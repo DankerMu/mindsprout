@@ -1568,60 +1568,98 @@ Issue type: feature (gate)
 Fixture level: expanded
 Upstream suggested level: expanded. Agree. This is the only path that can spend a real key, and it edits the guardrail script (Critical Path: full cross-review with a verifier).
 Blast radius: every `pnpm e2e`. A wrong default would let a CI or local run reach a real provider. A refusal that never fires turns decision 0039's CI guard into a written promise.
+Scope divergence (one line): the slice also edits `playwright.config.ts`. Without that edit, merging 7.1 alone would let an `E2E_AI_LIVE=1` line in the owner's `.env` turn a plain `pnpm e2e` live, which breaks "Default verification never calls a real provider" (`specs/ai-live-acceptance/spec.md`). 5.5 has no such path. The slice that opens the hole closes it.
 
-Governing invariant:
+Selected risk packs:
 
-- `E2E_AI_LIVE` and `CI` are read from the process environment **before** `.env` is loaded.
+- Auth/secrets (billing): the real-key path. Proven by cases (a)–(e2). The fixture `.env` uses sentinels, and the comparing helper never prints a value.
+- Public API/script entry: `scripts/e2e-server.mjs` and the Playwright `webServer` env. Proven by cases (a)–(e2).
+- Config: what `E2E_AI_LIVE` and `CI` mean, and the precedence of the process environment over `.env`. Proven by (a), (a2), (c0)–(c3), (d), (e1) and (e2).
+- Error handling: the refusal exits before anything starts. Proven by (c) and (c1), which assert the exact line and that the stub left no record.
+  Not selected:
+- Schema, File IO, Concurrency, Resource limits, Legacy, Release: none apply. The script reads one file, `.env`, which is unchanged since 5.5.
+- Docs: the AGENTS, CONTEXT and 0039 edits are task 7.2.
+
+Governing invariant: a run reaches a real provider only when the **process environment** that started it had `E2E_AI_LIVE=1` and no CI marker. `.env` never switches live mode on, at any layer.
+
+- `scripts/e2e-server.mjs` reads `E2E_AI_LIVE` and `CI` from `process.env` **before** `process.loadEnvFile('.env')`.
 - `live` is true only when `E2E_AI_LIVE === '1'`.
-- When `live` is true and `CI` is set to any value other than empty or `false`, the script prints one refusal line and exits non-zero. It does this before loading `.env`, deriving the database target or spawning anything. GitHub sets `CI=true`. The broader check costs nothing and also covers other CI conventions.
-- When `live` is false, the child gets `AI_PROVIDER: 'mock'` (unchanged from 5.5).
-- When `live` is true, the child gets `...process.env` after `process.loadEnvFile('.env')`. That load never overrides a variable already set, so the process environment wins over `.env` (fixture d). Next's own `.env` loading follows the same rule.
+- `ci` is true when `CI` is set to anything other than empty or `false`. GitHub sets `CI=true`. The wider check costs nothing and covers other CI conventions (`CI=1`). Cases (c1) and (c3) pin both edges.
+- When `live && ci`, the script prints exactly one line to stderr and exits 1. The line is the constant `E2E_AI_LIVE=1 is refused under CI: live acceptance runs locally only (decision 0039)`. It does this before loading `.env`, deriving the database target or spawning anything.
+- When `!live`, the child gets `AI_PROVIDER: 'mock'`, as in 5.5.
+- When `live`, the child gets `...process.env` after `process.loadEnvFile('.env')`, which never overrides a variable already set, so the process environment wins (case d). Next's own `.env` loading in the child follows the same rule.
+- `playwright.config.ts` captures `process.env.E2E_AI_LIVE` **before** its own `process.loadEnvFile('.env')`. It passes `E2E_AI_LIVE: captured === '1' ? '1' : ''` in `webServer.env`. Playwright spawns the web server with `{ ...process.env, ...webServer.env }` (`playwright/lib/runner/index.js:874-875`, 1.64.1), so a value that `.env` loaded into the config process is overwritten. An empty value is not `'1'`, so the server stays on mock. The captured value stays a module-local const. It is not exported, because knip rejects an unreferenced export. 7.2's `testIgnore` reads the same const in the same file.
+
+Sibling surfaces:
+
+- `scripts/dev-bg.sh`: D7 always-mock, proven by 9b, unchanged.
+- `playwright.config.ts`: loads `.env`, and its webServer inherits the config process's environment. Changed here, proven by (e1) and (e2).
+- `scripts/e2e-db.mjs`: runs under `node --env-file-if-exists=.env` in its own process before Playwright. It never spawns the server, so it is unaffected.
+- Next's own `.env` loading in the child: it never overrides, so the precedence holds.
+- CI layer7 e2e (`ci.yml`, `pnpm e2e` with `CI=true` and no `E2E_AI_LIVE`): must keep running on mock. Proven by (c0).
+- `e2e/topic-generation.spec.ts:6`: its comment relies on the mock forcing. Still true by default.
 
 Interface:
 
-1. `scripts/e2e-server.mjs`. Add the read-and-refuse block at the top, with the refusal message naming decision 0039. Make the `AI_PROVIDER` override conditional on `!live`. The forcing comment is updated: it no longer says 7.1 adds the pass-through. No other change.
-2. `scripts/test-guardrails.sh`, new section 9c, after 9b and before the residue sweep. It follows the 9b style.
-   - It runs `node "$repo_root/scripts/e2e-server.mjs"` in a per-case directory under `$tmp`, with a stub `pnpm` first on `PATH`.
-   - In its own mode (for example `record`, set through each 9c case's `mode` file), the stub records the child's `AI_PROVIDER`, `AI_MODEL`, `ANTHROPIC_API_KEY` and `ANTHROPIC_BASE_URL` into an `ai-seen` file in the case directory, then exits 0. 9b's cases never write `ai-seen`, and 9b's `provider-seen` semantics do not change.
-   - The comparing helper prints only `<name>: matches sentinel` or `<name>: differs` for each variable, never a value. On a failure the output therefore cannot echo a real key that leaked in from the caller.
-   - Each case directory has its own fixture `.env` with:
+1. `scripts/e2e-server.mjs`. Add the read-and-refuse block at the top, with the constant refusal line above. Make the `AI_PROVIDER` override conditional on `!live`. Update the forcing comment: it no longer says 7.1 adds the pass-through. No other change.
+2. `playwright.config.ts`. Add the captured const before `loadEnvFile`, plus the `webServer.env` entry with an inline comment naming the failure mode (a `.env` line turning `pnpm e2e` live). No other change.
+3. `scripts/test-guardrails.sh`, new section 9c, after 9b and before the residue sweep, in the 9b style.
+   - Each `e2e-server.mjs` case runs `node "$repo_root/scripts/e2e-server.mjs"` in its own directory under `$tmp`, with the existing stub `pnpm` first on `PATH`.
+   - A new stub mode `record`, set through each 9c case's `mode` file, records the child's `AI_PROVIDER`, `AI_MODEL`, `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` and `E2E_AI_LIVE` into an `ai-seen` file in the case directory, then exits 0.
+     - The stub keeps writing `provider-seen` first, as before.
+     - 9b's cases never use `record`, and their semantics do not change.
+   - The comparing helper prints only `<name>: matches sentinel` or `<name>: differs` for each variable, never a value. A failure therefore cannot echo a real key that leaked in from the caller.
+   - Each case directory gets its own fixture `.env`:
      - postgres `DATABASE_URL` and `MIGRATION_DATABASE_URL` (any syntactically valid value; nothing connects);
-     - AI variables using non-credential-shaped sentinels (for example `AI_MODEL=fixture-model`, `ANTHROPIC_API_KEY=fixture-dummy-key`, `ANTHROPIC_BASE_URL=http://127.0.0.1:9`; never `sk-…`).
+     - `AI_PROVIDER=anthropic`, `AI_MODEL=fixture-model`, `ANTHROPIC_API_KEY=fixture-dummy-key`, `ANTHROPIC_BASE_URL=http://127.0.0.1:9` (never `sk-…`).
    - The owner's `.env` is never read, written or printed.
-   - Every case runs from a clean environment: `env -i PATH="$tmp/bin:$PATH" HOME="$HOME" <case variables> node …`. CI sets `CI=true`, and a caller's shell may export `ANTHROPIC_*`, `AI_*` or `DATABASE_URL`. Any of those would override the fixture `.env`, because the process environment wins. A real key could then reach the stub's record.
-     - (a) No `E2E_AI_LIVE` in the process. The fixture `.env` has `AI_PROVIDER=anthropic` **and** `E2E_AI_LIVE=1`. The stub records `AI_PROVIDER=mock`. This also proves `E2E_AI_LIVE` is read before `.env` loads.
-     - (a2) Process `E2E_AI_LIVE=0`, fixture `.env` `AI_PROVIDER=anthropic`: the stub records `AI_PROVIDER=mock`. Only `'1'` turns live on.
-     - (b) `E2E_AI_LIVE=1`, `CI` unset: the stub records the fixture's `AI_PROVIDER=anthropic`, `AI_MODEL=fixture-model`, `ANTHROPIC_API_KEY=fixture-dummy-key` and `ANTHROPIC_BASE_URL`. Assert values by equality, and never print the key value beyond the sentinel.
-     - (c) `E2E_AI_LIVE=1 CI=true`: `expect_reject` on the refusal line. Afterwards neither `ai-seen` nor `provider-seen` exists, so no server or provider started.
+   - Every case runs from a clean environment: `env -i PATH="$tmp/bin:$PATH" HOME="$HOME" <case variables> node …`. CI sets `CI=true`, and a caller's shell may export `ANTHROPIC_*`, `AI_*` or `DATABASE_URL`. Any of those would win over the fixture `.env`, and a real key could then reach the stub's record.
+   - Cases. The parenthesised id is part of each PASS line's name: `e2e live gating (<id>) …`.
+     - (a) No `E2E_AI_LIVE` in the process. The fixture `.env` also has `E2E_AI_LIVE=1`. The stub records `AI_PROVIDER=mock`, which proves `E2E_AI_LIVE` is read before `.env` loads.
+     - (a2) Process `E2E_AI_LIVE=0`: the stub records `AI_PROVIDER=mock`. Only `'1'` turns live on.
+     - (b) `E2E_AI_LIVE=1`, `CI` unset: the stub records all four fixture AI values by equality (`AI_PROVIDER=anthropic`, `AI_MODEL`, `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL`).
+     - (c) `E2E_AI_LIVE=1 CI=true`: `expect_reject --line "<refusal line>"`, exit non-zero. A follow-up check fails if `ai-seen` or `provider-seen` exists.
+     - (c1) `E2E_AI_LIVE=1 CI=1`: the same as (c).
+     - (c0) `CI=true`, no `E2E_AI_LIVE`: accepted (exit 0), and the stub records `AI_PROVIDER=mock`. This is CI layer7's shape.
+     - (c3) `E2E_AI_LIVE=1 CI=false`: accepted, and the stub records `AI_PROVIDER=anthropic`.
      - (d) `E2E_AI_LIVE=1`, `CI` unset, process `AI_PROVIDER=mock`, fixture `.env` `AI_PROVIDER=anthropic`: the stub records `AI_PROVIDER=mock`.
+     - (e1) Playwright config. In a case directory whose fixture `.env` has `E2E_AI_LIVE=1`, and with no `E2E_AI_LIVE` in the process, import `"$repo_root/playwright.config.ts"`. Use `env -i` and `node --input-type=module -e` with the directory as cwd. The config's `webServer.env.E2E_AI_LIVE` prints as empty.
+     - (e2) The same import with process `E2E_AI_LIVE=1`: it prints `1`, so the 7.2 live path stays reachable.
+   - The (c) and (c1) absence checks are their own FAIL-only lines, like 9b's `dev_bg_left`.
    - Every case directory is removed at the end of the section.
 
 Must preserve:
 
 - 5.5 default forcing.
-- Decision 0026 (credentials stay out of Playwright's config; derived database variables).
-- Every existing guardrail case.
-- The residue sweep stays green: the stub exits at once, so no process outlives a case.
+- CI layer7 e2e on mock (c0).
+- Decision 0026: credentials stay out of Playwright's serialised config, and the database variables are derived. The new `webServer.env` entry is a flag, not a credential.
+- Every existing guardrail case, including 9b's stub semantics.
+- The residue sweep stays green: the stub exits at once, and the config import starts no server.
 
 Not in this slice (recorded):
 
-- `pnpm e2e:live`, `testIgnore` and the live spec (7.2).
-- `playwright.config.ts` also loads `.env` into its own process, and its web server inherits that environment. So an `E2E_AI_LIVE=1` written into the owner's `.env` would reach this script as if set in the process. 7.2 decides whether that is allowed. This slice never reads `E2E_AI_LIVE` from `.env` itself.
+- `pnpm e2e:live`, `testIgnore` and the live spec (7.2). 7.2 reuses the captured const in `playwright.config.ts`.
 - In mock mode the `.env` AI keys still reach the child, and Next loads them itself anyway. They are inert because `AI_PROVIDER=mock`.
 
 Evidence floor:
 
-- Red: the new fixtures fail against the 5.5 script.
-  - (b) fails, because the child still gets `mock`.
-  - (c) fails, because the script starts the stub.
-  - (a), (a2) and (d) already pass on 5.5. Each gets a mutation bite instead:
-    - (a): remove the `!live` condition so live is always on.
-    - (a) again: read `E2E_AI_LIVE` after `process.loadEnvFile`.
-    - (a2): test truthiness (`if (process.env.E2E_AI_LIVE)`) instead of `=== '1'`.
-    - (d): load `.env` with an override, for example by parsing it and spreading it last.
-- Green: `pnpm test:guardrails` exits 0, and its output shows the four new PASS lines and the residue PASS.
-- `pnpm e2e` still passes, proving the default mock path. `node scripts/e2e-server.mjs` with `E2E_AI_LIVE=1 CI=true` prints the refusal and exits non-zero (spot check).
-- `pnpm lint`, `fmt:check`. The PR flags the guardrail script edit as a Critical Path.
+- Red: the new cases fail against the 5.5 sources.
+  - (b) and (c3) fail, because the child still gets `mock`.
+  - (c) and (c1) fail, because the script starts the stub.
+  - (e1) fails, because the config passes no `E2E_AI_LIVE`, so it prints `undefined`/absent rather than empty. Assert the empty string exactly.
+  - (e2) fails for the same reason.
+  - (a), (a2), (c0) and (d) already pass on 5.5. Each gets a mutation bite, reported in the implementer's output:
+    - (a): drop `!live` so live is always on.
+    - (a) again: read `E2E_AI_LIVE` after `loadEnvFile`.
+    - (a2): test truthiness instead of `=== '1'`.
+    - (c0): refuse whenever `ci` is set.
+    - (c1): test `CI === 'true'` strictly.
+    - (d): load `.env` with an override, by parsing it and spreading it last.
+    - (e1): capture `E2E_AI_LIVE` after the config's `loadEnvFile`.
+- Green: `pnpm test:guardrails` exits 0. Its output shows ten PASS lines, `e2e live gating (a)`, `(a2)`, `(b)`, `(c)`, `(c1)`, `(c0)`, `(c3)`, `(d)`, `(e1)` and `(e2)`, no FAIL lines, and the residue PASS.
+- `pnpm e2e` still passes, proving the default mock path end to end. Spot check: `E2E_AI_LIVE=1 CI=true node scripts/e2e-server.mjs` prints the refusal line and exits 1.
+- `pnpm lint`, `pnpm fmt:check` and `pnpm typecheck` (for `playwright.config.ts`).
+- The PR flags the guardrail script edit as a Critical Path.
 - The PR's evidence includes the `Guardrail self-test` job green on the PR head. That job runs on every PR (`weekly.yml`) but is not part of `All checks passed`, so a red run would not block a merge. Making it required is a gate change for a separate issue.
 
 ## Impact
