@@ -1519,6 +1519,32 @@ Evidence floor:
 - `git diff` of `AGENTS.md` touches only the section's table and pointer lines.
 - `pnpm docs:check` and Prettier pass.
 
+## Issue #343 Fixture Triage
+
+Issue type: bug
+Fixture level: compact
+Owner decision, 2026-11-29: schedule within M3 after #317. The fix uses option (a) from the issue. It needs no spec or design change and keeps the canvas-scoped shortcuts from #21/#23.
+Blast radius: every generation ending. The focus fix must never steal focus from an element the user moved to on purpose.
+
+Governing invariant: when `generating` turns from true to false and `document.activeElement` is `body` or `null`, focus moves to the canvas region `思维导图画布` with `{ preventScroll: true }`. In every other case focus stays where it is. The region's history keys then work directly, with no change to their scope or guards.
+
+Interface:
+
+1. `src/components/canvas/MindMapCanvas.tsx` owns the region, and `selection.generating` is already its prop. An effect watches `generating`. On a true → false transition it applies the invariant to the region element, found through a ref or the existing region node. Nothing runs on mount, and nothing runs while `generating` stays false. The comment names the failure mode: after a generation, Cmd/Ctrl+Z dies on `body`.
+2. `e2e/topic-generation.spec.ts:176` loses its explicit `region.focus()`. The "Undo completed generation" walk then presses `ControlOrMeta+z` straight after completion. In the #311 fixture, the `:1361` workaround text and the `:1382` "Not in this slice" entry change to say #343 fixed it.
+
+Evidence floor:
+
+- jsdom (`MindMapCanvas` or `generation-lock` tests, real store and fake source). Each case is red first:
+  - The form unmounts after a click on `生成`. On completion, focus is on the region.
+  - After Stop (the button unmounts), focus is on the region.
+  - A failure after at least one op moves focus to the region.
+  - When focus is on another element at completion (for example the note textarea or a header link), it stays there.
+  - Mount with `generating` false does not move focus.
+- The e2e walk "Undo completed generation" passes without the explicit focus, under `pnpm e2e e2e/topic-generation.spec.ts`. A new e2e test covers Stop after the first op: `ControlOrMeta+z` restores the pre-generation map, and `ControlOrMeta+Shift+z` redoes it (spec "Undo partial generation"). That test sits in the same spec.
+- Bite check: remove the effect, and both the jsdom cases and the e2e walk fail.
+- Gates: per-file coverage ≥ 90%; `lint`, `typecheck`, `fmt:check`, `boundaries`. Confirm `native:browser:test` is unaffected, because the HMR anchors are not touched.
+
 ## Impact
 
 - **Code:**
