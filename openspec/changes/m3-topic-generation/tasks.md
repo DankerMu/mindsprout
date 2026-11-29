@@ -190,7 +190,7 @@ Minimal mergeable slice: 7.1 - the CI refusal, the pass-through rules and their 
 
 ## 8. Instruction-file budget
 
-- [ ] 8.1 Free at least 400 bytes in `AGENTS.md` for M3 by moving the `## Enforcement Index` table verbatim into `docs/engineering/enforcement-index.md` (which already holds the applied settings), leaving the section heading, one sentence and a link in `AGENTS.md`. The Strictness-profile line, the `constraints.yaml` paragraph and `### Known blind spots` stay in `AGENTS.md` unchanged. No rule is dropped or reworded; relocation only.
+- [x] 8.1 Free at least 400 bytes in `AGENTS.md` for M3 by moving the `## Enforcement Index` table verbatim into `docs/engineering/enforcement-index.md` (which already holds the applied settings), leaving the section heading, one sentence and a link in `AGENTS.md`. The Strictness-profile line, the `constraints.yaml` paragraph and `### Known blind spots` stay in `AGENTS.md` unchanged. No rule is dropped or reworded; relocation only.
   - The owner approves the `AGENTS.md` write (the committed instruction-guard hook requires it).
   - Verify: `wc -c AGENTS.md` is at least 400 bytes below 32,768 and no line exceeds 307 bytes; every table row removed from `AGENTS.md` appears unchanged in `docs/engineering/enforcement-index.md` (diff evidence in the PR); `pnpm docs:check` passes.
 
