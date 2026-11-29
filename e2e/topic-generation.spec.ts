@@ -20,6 +20,7 @@ const node = (page: Page, text: string) =>
   nodes(page).getByRole('button', { name: text, exact: true });
 const stop = (page: Page) => page.getByRole('button', { name: '停止生成', exact: true });
 const title = (page: Page) => page.getByTestId('editor-title');
+const canvas = (page: Page) => page.getByRole('region', { name: '思维导图画布' });
 
 async function capture(page: Page, name: string) {
   await page.screenshot({ path: `${EVIDENCE}/topic-generation-${name}.png`, fullPage: true });
@@ -173,10 +174,28 @@ test.describe('topic-generation', () => {
     await openNewMap(page);
     await submit(page, TOPIC);
     await expectComplete(page);
-    await page.getByRole('region', { name: '思维导图画布' }).focus();
+    // The canvas takes focus when the generation ends (#343); the effect flushes after paint.
+    await expect(canvas(page)).toBeFocused();
     await page.keyboard.press('ControlOrMeta+z');
     await expect(nodes(page)).toHaveText(['新导图']);
     await expect(title(page)).toHaveText(TOPIC);
     await capture(page, 'undone');
+  });
+
+  test('Undo partial generation', async ({ page }) => {
+    await openNewMap(page);
+    await submit(page, TOPIC);
+    await firstOp(page);
+    await stop(page).click();
+    await expect(stop(page)).toHaveCount(0);
+    const count = await partialCount(page);
+    await expect(canvas(page)).toBeFocused();
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(nodes(page)).toHaveText(['新导图']);
+    await expect(title(page)).toHaveText(TOPIC);
+    await expect(canvas(page)).toBeFocused();
+    await page.keyboard.press('ControlOrMeta+Shift+z');
+    await expect(nodes(page)).toHaveCount(count);
+    await expectFirstLevel(page);
   });
 });

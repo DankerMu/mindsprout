@@ -215,6 +215,23 @@ function ViewportControls({
   );
 }
 
+// After a generation, focus sits on body: 生成, 停止生成 or the whole topic form unmounted under
+// it, and Cmd/Ctrl+Z dies on body because the history keys are canvas-scoped ("Issue #343 Fixture
+// Triage"). On generating true -> false, an effect (after the commit removed the button) hands
+// focus to the region, unless the user has moved it elsewhere on purpose.
+function useFocusAfterGeneration(generating: boolean): RefObject<HTMLDivElement | null> {
+  const region = useRef<HTMLDivElement>(null);
+  const wasGenerating = useRef(generating);
+  useEffect(() => {
+    const ended = wasGenerating.current && !generating;
+    wasGenerating.current = generating;
+    const active = document.activeElement;
+    if (ended && (active === null || active === document.body))
+      region.current?.focus({ preventScroll: true });
+  }, [generating]);
+  return region;
+}
+
 interface CanvasProps {
   map: MindMap;
   selection?: CanvasSelection | undefined;
@@ -227,6 +244,7 @@ interface CanvasProps {
 
 function CanvasView({ map, selection, titleEditing, history, deletion, drag, menu }: CanvasProps) {
   const composing = useRef(false);
+  const region = useFocusAfterGeneration(selection?.generating === true);
   const initialFitPendingRef = useRef(true);
   const supersedeInitialFit = useCallback(() => {
     initialFitPendingRef.current = false;
@@ -270,6 +288,7 @@ function CanvasView({ map, selection, titleEditing, history, deletion, drag, men
     <NodeMeasurerContext value={measurer}>
       <TitleEditingContext value={titleEditing}>
         <div
+          ref={region}
           role="region"
           aria-label="思维导图画布"
           tabIndex={0}

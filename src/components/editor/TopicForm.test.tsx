@@ -316,3 +316,125 @@ describe('a note draft when 生成 is clicked', () => {
     ]);
   });
 });
+
+// "Issue #343 Fixture Triage": a generation that ends with focus on body hands it to the canvas,
+// so the canvas-scoped Cmd/Ctrl+Z works at once. Keys go to document.activeElement, as a browser
+// delivers them; fireEvent.click moves no focus, so each click focuses its button first.
+describe('focus when a generation ends', () => {
+  const DEEPEN: TreeOp = { op: 'add_children', parentId: 'a', children: [{ id: 'c', text: 'C' }] };
+
+  function region(): HTMLElement {
+    return screen.getByRole('region', { name: '思维导图画布' });
+  }
+
+  async function press(button: HTMLButtonElement) {
+    act(() => {
+      button.focus();
+    });
+    await act(async () => {
+      fireEvent.click(button);
+      await Promise.resolve();
+    });
+  }
+
+  async function clickGenerate(topic: string) {
+    fireEvent.change(topicInput(), { target: { value: topic } });
+    await press(generateButton());
+  }
+
+  async function submitWithEnter(topic: string) {
+    fireEvent.change(topicInput(), { target: { value: topic } });
+    act(() => {
+      topicInput().focus();
+    });
+    await act(async () => {
+      fireEvent.submit(topicForm());
+      await Promise.resolve();
+    });
+  }
+
+  function undoKey() {
+    act(() => {
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'z', ctrlKey: true });
+    });
+  }
+
+  it('moves focus to the canvas after a 生成 click completes', async () => {
+    const lock = editor();
+    await clickGenerate('主题');
+    await lock.push();
+    lock.source.run(0).finish();
+    await lock.ended();
+
+    expect(document.activeElement).toBe(region());
+  });
+
+  it('moves focus to the canvas after an Enter submit completes, and Ctrl+Z leaves the root', async () => {
+    const lock = editor();
+    await submitWithEnter('学习 TypeScript');
+    await lock.push();
+    expect(formShown()).toBe(false);
+    lock.source.run(0).finish();
+    await lock.ended();
+
+    expect(document.activeElement).toBe(region());
+    undoKey();
+    expect(lock.state().map?.roots).toStrictEqual([{ id: 'r', text: '中心主题', children: [] }]);
+  });
+
+  it('moves focus to the canvas after Stop following two ops, and Ctrl+Z restores the map', async () => {
+    const lock = editor();
+    await clickGenerate('主题');
+    await lock.push();
+    await lock.push(DEEPEN);
+    await press(screen.getByRole<HTMLButtonElement>('button', { name: '停止生成' }));
+    lock.source.run(0).finish();
+    await lock.ended();
+
+    expect(document.activeElement).toBe(region());
+    undoKey();
+    expect(lock.state().map?.roots).toStrictEqual([{ id: 'r', text: '中心主题', children: [] }]);
+  });
+
+  it('moves focus to the canvas after a failure following one op', async () => {
+    const lock = editor();
+    await clickGenerate('主题');
+    await lock.push();
+    lock.source.run(0).fail(new GenerateError('network'));
+    await lock.ended();
+
+    expect(document.activeElement).toBe(region());
+  });
+
+  it('keeps focus and the draft on 主题 after an Enter submit fails before any op', async () => {
+    const lock = editor();
+    await submitWithEnter('主题');
+    lock.source.run(0).fail(new GenerateError('network'));
+    await lock.ended();
+
+    expect(document.activeElement).toBe(topicInput());
+    expect(topicInput().value).toBe('主题');
+  });
+
+  it.each([
+    ['the note field', () => screen.getByRole('textbox', { name: '节点备注' })],
+    ['the library link', () => screen.getByRole('link', { name: '返回导图列表' })],
+  ])(
+    'leaves focus on %s when the user moved it there during the generation',
+    async (_label, target) => {
+      const lock = editor();
+      act(() => {
+        lock.state().setSelection(['r']);
+      });
+      await clickGenerate('主题');
+      await lock.push();
+      act(() => {
+        target().focus();
+      });
+      lock.source.run(0).finish();
+      await lock.ended();
+
+      expect(document.activeElement).toBe(target());
+    },
+  );
+});
