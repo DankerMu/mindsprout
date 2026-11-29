@@ -166,7 +166,7 @@ Minimal mergeable slice: atomic - the CSS, the drag suppression and the reduced-
 
 ## 7. Live acceptance
 
-- [ ] 7.1 Add live gating to `scripts/e2e-server.mjs`.
+- [x] 7.1 Add live gating to `scripts/e2e-server.mjs`.
   - It passes the `.env` AI variables through only when `E2E_AI_LIVE=1`; variables already in the process environment always win over `.env`.
   - It exits non-zero before starting when `E2E_AI_LIVE=1` and `CI=true`.
   - Add the matching fixtures to `scripts/test-guardrails.sh`, each using a temporary `.env` fixture (never the owner's `.env`): (a) without `E2E_AI_LIVE` the child process gets `AI_PROVIDER=mock`; (b) with `E2E_AI_LIVE=1` and no `CI` the child gets the fixture's AI variables; (c) with `E2E_AI_LIVE=1` and `CI=true` the script exits non-zero and no server process or provider request starts; (d) with `E2E_AI_LIVE=1`, no `CI`, `AI_PROVIDER=mock` in the process environment and `AI_PROVIDER=anthropic` in the fixture `.env`, the child gets `AI_PROVIDER=mock`.
