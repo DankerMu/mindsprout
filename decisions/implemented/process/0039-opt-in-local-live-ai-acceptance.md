@@ -2,7 +2,7 @@
 id: 0039
 title: Opt-in local live AI acceptance is the only real-key exception
 kind: process
-status: proposed
+status: implemented
 date: 2026-11-26
 ---
 

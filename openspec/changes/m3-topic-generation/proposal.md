@@ -1662,6 +1662,130 @@ Evidence floor:
 - The PR flags the guardrail script edit as a Critical Path.
 - The PR's evidence includes the `Guardrail self-test` job green on the PR head. That job runs on every PR (`weekly.yml`) but is not part of `All checks passed`, so a red run would not block a merge. Making it required is a gate change for a separate issue.
 
+## Issue #314 Fixture Triage
+
+Issue type: feature (gate + docs)
+Fixture level: expanded
+Upstream suggested level: expanded. Agree. This adds the only real-key surface, and it edits Critical Path files (`AGENTS.md`, `constraints.yaml`, and `scripts/test-guardrails.sh` for the collection cases).
+Scope divergence: three additions go beyond the issue text. Each closes one PR #348 review note on #314.
+
+- `testMatch` is narrowed in live mode (note 1: live mode must not bill every spec).
+- Guardrail cases (f1) and (f2) prove collection through the real Playwright CLI (note 2).
+- The config pins `process.env.E2E_AI_LIVE` before `.env` loads, replacing 7.1's `webServer.env` entry, so the guarantee no longer rests on Playwright's env merge order (note 3).
+  Blast radius:
+
+- A `testIgnore` that fails to exclude the live spec breaks CI's zero-skip gate, or puts a real-key spec into every `pnpm e2e`.
+- A live mode that runs every spec bills the whole suite (the PR #348 review note on #314).
+- A wrong citation leaves AGENTS and CONTEXT contradicting decision 0039.
+
+Selected risk packs:
+
+- Auth/secrets (billing): live mode collects only `e2e/ai-live.spec.ts`, and `.env` can never switch collection to live. Proven by guardrail cases (f1) and (f2), and by the `pnpm e2e` collection check.
+- Public API/script entry: the new `pnpm e2e:live` script, and the Playwright `testIgnore`/`testMatch`. Proven by (f1), (f2) and the mock rehearsal.
+- Config: what `E2E_AI_LIVE` means for collection, and the pinned `process.env.E2E_AI_LIVE`. Proven by (f1), (f2), (e1) and (e2).
+- Resource limits / discovery: test discovery (`testMatch`/`testIgnore`) is the core of this change, and "one generation per run" is the billing limit. Proven by (f1), (f2), and the rehearsal's "exactly 1 test" with `retries: 0`.
+- Schema: the live spec reads the persisted map envelope. Proven by the depth parse in the rehearsal: the mock tree has max depth 2, so a wrong walk fails.
+- Documentation: AGENTS, CONTEXT and decisions 0039 and 0002. Checked by `pnpm docs:check` and `pnpm decisions:check`, the AGENTS command-table liveness job (`weekly.yml`), and the byte and line budget.
+  Not selected:
+- File IO, Concurrency, Legacy, Release: none apply. No file write, shared state or published artifact changes. The only file output is the gitignored screenshot.
+- Error handling: the live spec fails on any error notice or console error. No new error path is added.
+
+Governing invariant:
+
+- A real provider is reachable only through `pnpm e2e:live`, which sets `E2E_AI_LIVE=1` in the starting process.
+- In that mode Playwright collects `e2e/ai-live.spec.ts` and nothing else.
+- In every other run, the live spec is not collected, so it is not reported as skipped either.
+
+Interface:
+
+1. `playwright.config.ts`. Reuse the module-local `liveRequested` from 7.1, which is captured before `.env` loads.
+   - When `!liveRequested`: `testIgnore` contains the live spec.
+   - When `liveRequested`: `testMatch` is narrowed to the live spec.
+   - Each value is one expression on the existing const, with a comment naming the failure mode (a live run billing every spec; the CI zero-skip gate).
+   - Collection runs in the Playwright CLI process. Workers re-evaluate the config, but they run only the tests the CLI assigned. (f1) and (f2) go through the real Playwright CLI, so they prove the collection the runner actually performs.
+   - Pin before `.env` loads: `process.env.E2E_AI_LIVE = liveRequested ? '1' : ''`. `process.loadEnvFile` never overrides a set key, even an empty one, so the value every child inherits is fixed. That includes the webServer, workers and the loader, so a worker's re-evaluated `liveRequested` agrees with the CLI's. The 7.1 `webServer.env` `E2E_AI_LIVE` entry is then redundant and is removed; `NEXT_DIST_DIR` stays.
+   - Guardrail (e1)/(e2) change accordingly: `playwright_live_flag` prints the JSON of `process.env.E2E_AI_LIVE` after the import, not of `webServer.env.E2E_AI_LIVE`. The expected values stay `""` and `"1"`. Mutation: remove the pin, and (e1) goes red (the value prints `"1"` from `.env`).
+2. `package.json`. The script `"e2e:live": "node --env-file-if-exists=.env scripts/e2e-db.mjs && E2E_AI_LIVE=1 playwright test"`.
+   - It uses the same database preparation as `e2e`.
+   - `testMatch` limits it to the live spec, so it takes no file argument.
+3. New `e2e/ai-live.spec.ts`, one test. It reuses the patterns of `e2e/topic-generation.spec.ts` (signed-in `test` from `e2e/support/session.ts`, `新建导图`, the `主题` form, and the expected-responses helper or the same console-error rejection). It runs one generation from a fixed topic constant, for example `学习 TypeScript`. It asserts:
+   - the first generated node is visible < 6000 ms after the submit click. A node count above 1 is sampled by `waitForFunction` with `polling: 'raf'`, measured with `Date.now()` from just before the click.
+   - the generation completes, meaning `停止生成` is gone, < 10000 ms after the submit click, and no error notice is visible. Error notices are the `role="alert"`/notice region the editor uses, read from the component, never invented.
+   - depth: at least one node is exactly two levels below the primary root, and no node is deeper. Depth comes from the map the editor persists after completion.
+     - Register the `PUT /api/maps/{id}` wait only after `停止生成` is gone. Autosave is suppressed while the generate group is open (`editor-store.ts:151-152`) and fires about 500 ms after `endSession` closes it (`autosave.ts`).
+     - The body is the envelope `{ schemaVersion: 1, map }` (`http-map-repository.ts:83`). `map.roots[0]` is a nested `children` tree with no parent links (`src/contexts/map/domain/types.ts`).
+     - Walk `map.roots[0]` recursively and require max depth === 2, where the root is depth 0.
+   - It prints `first-node: <n> ms` and `complete: <n> ms` to stdout. That is the evidence 7.3 records.
+   - It writes one screenshot to `.run/ui-evidence/ai-live-complete.png`.
+   - There are no retries (config `retries: 0`) and exactly one generation per run (decision 0039).
+4. `scripts/test-guardrails.sh` section 9c gains two cases, using the 9c helpers and isolation (`env -i`, a sentinel fixture `.env`, nothing printed except names).
+   - Each case runs `node "$repo_root/node_modules/@playwright/test/cli.js" test --list --config "$repo_root/playwright.config.ts"` with the case directory as cwd, so the config reads the fixture `.env`.
+   - It runs the Playwright CLI directly, not through `pnpm`, because 9b's stub `pnpm` is first on `PATH`.
+   - The fixture `.env` is the one the existing 9c loop writes, with `DATABASE_URL`, `MIGRATION_DATABASE_URL` and the AI sentinels. The config calls `deriveTestDatabaseTarget`, which throws without them.
+   - The list reporter prints each path relative to `rootDir`, which is the resolved `testDir`, `<repo>/e2e`. Lines therefore look like `  smoke.spec.ts:<line>:<col> › …`.
+   - (f1) The fixture `.env` also has `E2E_AI_LIVE=1`, and the process has no `E2E_AI_LIVE`. The listing has a line matching `^  smoke\.spec\.ts:` and no line matching `ai-live\.spec\.ts:`.
+   - (f2) The process has `E2E_AI_LIVE=1`. The listing contains `Total: 1 test in 1 file`, and every test line starts with `  ai-live.spec.ts:`.
+   - `--list` must start no webServer and run no globalSetup. If it does, stop and report instead of working around it. The residue sweep stays green.
+5. `constraints.yaml` `verification.surfaces` gains `live_ai_acceptance`, with these fields:
+   - `command: "pnpm e2e:live"`
+   - `evidence: "first-node and completion timings recorded in the PR or Epic; owner key; local only (decision 0039)"`
+   - `required_at: "opt-in"`
+   - an inline comment saying no profile level requires it, because it is never routine.
+   - Check first that no script parses `required_at` as a level. A grep found none outside `constraints.yaml`.
+6. Decisions.
+   - `git mv decisions/proposed/process/0039-opt-in-local-live-ai-acceptance.md decisions/implemented/process/`, then set `status: implemented`.
+   - Decision 0002's Consequences "never call paid keys" line gains: "Partially superseded by decision 0039 on this point only: `pnpm e2e:live` is the single owner-opted exception." Link to the moved file.
+   - No new record. This PR implements 0039.
+7. `CONTEXT.md` forbidden-logic row "Tests and CI never call a real paid AI key". Its Why cell gains the exception: "…; sole exception `pnpm e2e:live` (decision 0039)". The table stays prettier-aligned.
+8. `AGENTS.md`. All M3 edits land here, within the 32,768-byte budget. No line may exceed 307 bytes, counted in UTF-8 bytes, not characters.
+   - Daily-commands table: a new row `Live AI acceptance (owner key, local only; decision 0039)` | `` `pnpm e2e:live` ``. It fits the existing column widths, so prettier does not reflow the table.
+   - Verification Matrix: a new row `Live AI latency` | `Opt-in live spec, owner key, local only (0039)` | `` `pnpm e2e:live` `` | `First-node + completion timings in PR or Epic`. Matrix rows mirror `constraints.yaml`.
+   - Runtime Lifecycle: the `Start (background) / stop / status / tail logs` line (116 bytes today) gains `; the verification servers (`pnpm dev:bg`, `pnpm e2e`) always use the mock provider (decision 0039)`.
+   - Important Development Note 5: date updated to 2026-11-29, and the exception appended: "…never a real paid key, except the owner-opted `pnpm e2e:live` (decision 0039) (because …)". The note keeps its "because" clause.
+   - Critical Paths `providers/` row: its Requirement cell becomes "…; never a real key in tests (sole exception `pnpm e2e:live`, decision 0039)".
+   - "What agents may not do": the bullet becomes "Call a real paid AI key from tests, CI, or local verification, except `pnpm e2e:live` for M3-class acceptance evidence, one generation per run (decision 0039)."
+   - Owner approval: before committing, the orchestrator shows the owner the `AGENTS.md` diff and gets an explicit approval in the session. The PR records that approval.
+
+Sibling surfaces:
+
+- `scripts/e2e-server.mjs`: 7.1 gating, unchanged. The live server gets the `.env` AI configuration; a mock rehearsal wins through the process environment.
+- `scripts/dev-bg.sh`: always mock, unchanged.
+- CI layer7 e2e (`ci.yml`): `pnpm e2e` with `CI=true`. It never sets `E2E_AI_LIVE`, and the zero-skip gate (`openspec/specs/ci-e2e-results`) sees no live test.
+- `pnpm verify-ui`: in a default run it filters only by title, and the live spec is never collected there.
+- The AGENTS liveness job (`weekly.yml`): every `pnpm <script>` named in AGENTS must exist in `package.json`.
+- `e2e/topic-generation.spec.ts`: never collected in live mode, so its mock-paced assertions never meet a real model.
+
+Must preserve:
+
+- `pnpm e2e` collects exactly the specs it collects on `main` today, plus nothing. Its zero skipped count holds.
+- 7.1's server gating and guardrail cases (a)–(d), unchanged. (e1) and (e2) keep their names and expected values, and now read the pinned `process.env`.
+- Decision 0026.
+- Every existing AGENTS rule, worded as before except the four cited lines and the two added rows.
+
+Not in this slice:
+
+- Running the live spec with a real key. That is 7.3, and this PR uses no real key.
+- Making the Guardrail self-test job blocking (#349).
+- A runner-level webServer case. Playwright runs the webServer in the config directory (the repo root), so `scripts/e2e-server.mjs` would read the owner's `.env`, which the secrets rule forbids. The `process.env` pin removes the dependence on the merge order instead.
+
+Evidence floor:
+
+- Red:
+  - (f1) and (f2) fail before the config change. Without `testIgnore`, (f1) lists `ai-live.spec.ts` once the spec file exists. Without `testMatch`, (f2) lists other specs.
+  - Mutation bites:
+    - drop `testIgnore` → (f1) red;
+    - drop `testMatch` → (f2) red;
+    - compute live from `process.env` after `loadEnvFile` → (f1) and (e1) red;
+    - drop the `process.env` pin → (e1) red.
+- Green:
+  - `pnpm test:guardrails` exits 0. The (f1) and (f2) PASS lines are added; the earlier ten 9c cases and the residue sweep stay PASS.
+  - `pnpm e2e` exits 0, its summary shows no skipped tests, and `pnpm exec playwright test --list` shows no `ai-live.spec.ts` (the "Default e2e" scenario).
+  - Mock rehearsal: `AI_PROVIDER=mock E2E_AI_LIVE=1 pnpm e2e:live` exits 0, runs exactly 1 test, and prints both timings. No real key is used, because the process environment wins over `.env`.
+  - `pnpm decisions:check`, `pnpm docs:check`, `pnpm lint`, `pnpm fmt:check` and `pnpm typecheck` all pass.
+  - `wc -c AGENTS.md` is ≤ 32,768, and the longest line in bytes is ≤ 307.
+  - The AGENTS liveness check is reproduced locally with the `weekly.yml` jq/grep pipeline: nothing missing.
+- The PR flags the `AGENTS.md`, `constraints.yaml` and `scripts/test-guardrails.sh` edits as Critical Path, and records the owner's `AGENTS.md` approval.
+
 ## Impact
 
 - **Code:**

@@ -4,6 +4,10 @@ import { deriveTestDatabaseTarget } from './scripts/test-database.mjs';
 
 // Captured before .env loads: only the starting process can switch live mode on (decision 0039).
 const liveRequested = process.env.E2E_AI_LIVE === '1';
+// Pinned before .env loads, which never overrides a set key: an E2E_AI_LIVE=1 line there cannot reach
+// the webServer, workers or loader, so none of them turns a plain `pnpm e2e` live and bills a real key.
+process.env.E2E_AI_LIVE = liveRequested ? '1' : '';
+const LIVE_SPEC = 'ai-live.spec.ts';
 
 // Preparation runs in a separate process; direct Playwright runs need the same environment.
 if (existsSync('.env')) process.loadEnvFile('.env');
@@ -11,6 +15,10 @@ deriveTestDatabaseTarget('app_e2e', process.env);
 
 export default defineConfig({
   testDir: './e2e',
+  // A live run collects only the live spec, so it never bills the key for every other spec.
+  ...(liveRequested ? { testMatch: LIVE_SPEC } : {}),
+  // A default run never collects it, so the CI zero-skip gate never sees it reported as skipped.
+  testIgnore: liveRequested ? [] : LIVE_SPEC,
   // Runs after the reset and webServer readiness, before any test registers a user.
   globalSetup: './e2e/global-setup.ts',
   timeout: 30_000,
@@ -32,12 +40,7 @@ export default defineConfig({
     url: 'http://localhost:3100/api/healthz',
     // E2E must own its server, database and build lock (decision 0026).
     reuseExistingServer: false,
-    env: {
-      NEXT_DIST_DIR: '.next-e2e',
-      // Overwrites a value loaded from .env above, so an E2E_AI_LIVE=1 line there cannot turn a plain
-      // `pnpm e2e` live and bill a real key.
-      E2E_AI_LIVE: liveRequested ? '1' : '',
-    },
+    env: { NEXT_DIST_DIR: '.next-e2e' },
     timeout: 120_000,
   },
 });
