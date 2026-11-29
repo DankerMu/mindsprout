@@ -1486,6 +1486,37 @@ Evidence floor:
 - Run e2e only with the mock forced, which `scripts/e2e-server.mjs` now guarantees. `.env` is neither read nor written.
 - Gates: per-file coverage ≥ 90% for changed `src/**` files; `pnpm lint`, `typecheck`, `fmt:check`, `boundaries` and `native:browser:test` pass. The native HMR source anchors are in `MapEditor.tsx` and `MapRepositoryProvider.tsx`, so confirm none of them is touched.
 
+## Issue #317 Fixture Triage
+
+Issue type: docs (relocation)
+Fixture level: compact
+Upstream suggested level: compact. Agree.
+Blast radius: every agent session reads `AGENTS.md`. A dropped or reworded row silently loses a rule. A broken link hides the table.
+
+Governing invariant: every rule row leaves `AGENTS.md` byte-for-byte and lands unchanged in `docs/engineering/enforcement-index.md`. Nothing else in `AGENTS.md` changes except the pointer sentence.
+
+Owner approval: on 2026-11-29 the owner approved the `AGENTS.md` write, as the committed instruction-guard hook requires.
+
+Interface:
+
+1. `AGENTS.md ## Enforcement Index` keeps:
+   - its heading;
+   - the Strictness-profile line (unchanged);
+   - one pointer sentence with a link to `docs/engineering/enforcement-index.md#rule-table`. It replaces both the 29-row table and the old "Applied branch-protection settings…" line, which pointed to the same file;
+   - the `constraints.yaml` paragraph (unchanged);
+   - `### Known blind spots` (unchanged).
+2. `docs/engineering/enforcement-index.md` gets a `## Rule table` section before `## Branch protection (applied)`, holding the 29 rows verbatim. Its intro sentence no longer claims that `AGENTS.md` keeps one row per rule.
+
+Known effect, recorded: `pnpm dead-code`, `pnpm duplicate-code` and `pnpm mutation` were mentioned in `AGENTS.md` only inside the table. After the move, the weekly and per-PR check "AGENTS.md command table vs package.json scripts" lists them as undocumented. That listing is a `::warning::`, not a failure (`.github/workflows/weekly.yml:47-50`). They stay documented in the rule table. Re-adding them to the Daily commands table would be new wording, which is out of scope here.
+
+Evidence floor:
+
+- `wc -c AGENTS.md` is at least 400 bytes below 32,768.
+- The longest line in `AGENTS.md` is at most 307 bytes.
+- A script shows every removed row present unchanged in the destination.
+- `git diff` of `AGENTS.md` touches only the section's table and pointer lines.
+- `pnpm docs:check` and Prettier pass.
+
 ## Impact
 
 - **Code:**
