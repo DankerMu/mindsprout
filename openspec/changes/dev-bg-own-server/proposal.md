@@ -40,6 +40,98 @@ Review round 1, deferred P2s, filed as a follow-up:
 - No guardrail case covers the pid-leader guard, which leaves a live pidfile pid that does not lead its own group unsignalled.
 - The `dev-bg.sh` comment "removed without signalling anything" overstates the guarantee. A reused pid that leads its own group is still stopped.
 
+## Issue #336 Fixture Triage
+
+Issue type: test + bug (gate)
+Fixture level: expanded. Agrees with this change's level: `scripts/test-guardrails.sh` is a Critical Path, and `pnpm dev:bg` sits in front of `pnpm smoke`.
+Blast radius: once #305's generation smoke entry exists, these stop paths stand in front of billing. Without tests:
+
+- a refactor that skips the pre-start probe when a pidfile exists would report a TERM-ignoring earlier server as ready;
+- dropping the leader check would signal an unrelated process group.
+
+A pidfile containing `1` makes both scripts run `kill -- -1`, a SIGTERM broadcast to every process the user owns. The owner's session would end.
+
+Selected risk packs:
+
+- **Error handling:** the "Earlier server does not stop" refusal. Proven by f5.
+- **Concurrency / shared state:** never signal another process group. Proven by f6, f7, f8 and f9.
+- **Public API / script entry:** the `pnpm dev:bg` and `pnpm dev:stop` behaviour. f5–f9 (and the f7-shim precondition) run the real scripts.
+- **Not selected:**
+  - Config, Schema, File IO beyond `.run/`, Resource limits, Legacy and Release: none change.
+  - Docs: there is no AGENTS change; only the script comment is corrected.
+
+Governing invariant: a dev script sends a group signal only to a live pid that is greater than 1 and leads its own group. Every other pidfile is removed without a signal. A successful `dev:bg` still means this run started the server on `:3000`.
+
+Interface:
+
+1. **`scripts/dev-bg.sh:17-19` comment.** It states the real rule: a pidfile pid that is dead, non-numeric, ≤ 1, or alive but not a group leader is removed without signalling. A live leader is stopped as ours, even when it is a reused pid; see Risks.
+   - The condition at `:23` adds `&& [ "$old_pid" -gt 1 ]`. The numeric check comes first, so `-gt` never sees garbage.
+2. **`scripts/dev-stop.sh`.** It signals the group only when the pid is numeric, greater than 1, and live, and the pid leads its own group (`pgid = pid`). In every other case it prints `ignoring stale pidfile: no live dev:bg process group`, removes the pidfile and sends no signal. That covers a dead, non-numeric, ≤ 1 or non-leader pid. A real dev:bg server always leads its group, because it is started with `set -m`, so normal stops are unchanged.
+3. **`scripts/test-guardrails.sh` section 9b.** New cases use the existing stubs, `dev_bg`, `stop_dev_bg`, `dev_bg_left` and `spawn_fixture`.
+   - **f5, earlier server ignores TERM.**
+     - `spawn_fixture f5-old sh -c 'trap "" TERM; sleep 60'`. Write its pid to `dev-bg-f5/.run/dev.pid`, pre-create the `healthz` marker, and use mode `serve`.
+     - Assert `expect_reject --absent ready "…(f5)…" "$foreign_msg"`, then `dev_bg_left … provider-seen .run/dev.pid`.
+     - Finally the case itself sends SIGKILL to the f5 group. It ignores TERM, so it must not be left for section 10.
+     - It takes about 10–11 s, because of `STOP_WAIT_TENTHS=100`. That is the accepted cost; no env knob is added.
+   - **f6, live pid that is not a group leader.**
+     - `spawn_fixture f6-host sh -c 'sleep 60 & echo $! > <dir>/child; wait'`, then wait until the child file is non-empty (`-s`). The pid in it goes into the pidfile.
+     - Before calling `dev_bg`, check the setup: `ps -o pgid= -p <child>` equals the host pid and differs from the child pid. Otherwise the case FAILs as a broken setup.
+     - `expect_accept` a helper that asserts all of the following:
+       - `dev_bg` exits 0;
+       - the host group is still alive (`kill -0 -- -<host>`);
+       - the pidfile names a new pid;
+       - the stub recorded `mock`.
+     - Then `stop_dev_bg` stops the new server.
+   - **Kill shim (safety rule for f7, f8 and f9).** These cases run the scripts with an exported bash function `kill`:
+     - `kill -0 …` passes through to `builtin kill`, which only checks and sends nothing;
+     - every other call appends `kill <args>` to a per-case `kill-log` and sends nothing.
+
+     Where it lives:
+     - The shim is defined and exported (`kill() { … }; export -f kill`, together with an exported `KILL_LOG` path) **only inside a subshell** `( … )` that wraps each shimmed script command.
+     - It is never defined in the test-guardrails shell itself. The test's own `kill` calls must stay real: `reap_fixtures`, `stop_dev_bg`, the f5 and f9 SIGKILLs and the residue sweep.
+     - The exported function reaches the `env … bash script` child through the subshell's environment.
+     - **Precondition case (f7-shim).** Before any pidfile containing `1` is used, a dry case proves the shim reaches the child script. A pidfile names a spawned group leader, `dev-stop.sh` runs under the shim, and the case asserts both that the kill-log recorded `kill -- -<leader>` and that the leader is still alive. If this fails, f7–f9 are skipped as FAIL and never run unshimmed.
+     - With the shim, a lost guard shows up as a red case, a recorded `kill -- -1`, instead of a SIGTERM broadcast. This holds in the weekly guardrail run too.
+     - The red for f7–f9 therefore runs on the real unfixed scripts.
+
+   - **f7, pidfile `1` in `dev:bg`, shimmed.** Asserts `dev_bg` exits 0; its output has no `stopping the earlier dev:bg server`; the kill-log has no `-- -1` entry; the pidfile is replaced. `stop_dev_bg` then stops the new server.
+     - `stop_dev_bg` runs unshimmed, on a real leader pid. This is safe, because the pidfile now names the stub server.
+   - **f8, pidfile `1` in `dev:stop`, shimmed.** Asserts exit 0, the line `ignoring stale pidfile: no live dev:bg process group`, an empty kill-log, and no pidfile left.
+   - **f9, live non-leader pid in `dev:stop`, shimmed.** It uses the f6-style host and child, with the same setup check. Asserts the ignoring line, an empty kill-log, the host group still alive, and no pidfile left. The case then SIGKILLs the host group.
+
+Mutation bites, each reported and then reverted on the real scripts:
+
+- Move the pre-start probe into the no-pidfile branch: f1–f4 still PASS, and f5 goes red.
+- Drop `&& [ "$old_pgid" = "$old_pid" ]` in `dev-bg.sh`: f1–f5 still PASS, and f6 goes red, because the host group is killed.
+- Drop the `-gt 1` guard in `dev-bg.sh`: f7 goes red, with `kill -- -1` recorded by the shim.
+- Drop the `-gt 1` or leader guard in `dev-stop.sh`: f8 or f9 goes red, with the shim recording the kill.
+
+Must preserve:
+
+- f1–f4, m1 and m2, unchanged.
+- The pre-start probe and the alive-gated readiness, unchanged.
+- `dev-status.sh`, unchanged.
+- The section 10 residue sweep PASSes.
+- The only accepted increase in `pnpm test:guardrails` time is f5's wait.
+
+Not in this follow-up (recorded):
+
+- After f5, `dev-bg.sh` removes the pidfile even though the earlier group survived, so `pnpm dev:stop` loses its handle. That is a behaviour change with its own trade-offs; it stays as the issue's optional observation.
+- The `lstart`/mtime identity check: its portability is unverified.
+- The `DEV_BG_STOP_WAIT_TENTHS` knob: rejected, because test and production waits must stay the same.
+
+Evidence floor:
+
+- **Red:**
+  - f5 and f6 pass on the current scripts, which are correct for them, so they are proven red through the mutation bites above.
+  - f7, f8 and f9, shimmed, are red on the unfixed scripts: the shim records `kill -- -1` or the group kill.
+  - The f7-shim precondition passes first.
+- **Green:** `pnpm test:guardrails` exits 0, with the f7-shim and f5–f9 PASS lines, residue PASS, and the section 9b duration recorded.
+- `bash -n` and `shellcheck` pass on `dev-bg.sh`, `dev-stop.sh` and `test-guardrails.sh`; existing warnings are noted and must not grow.
+- `design.md` records the `pid > 1` and `dev:stop` leader rules, replacing the line "`pnpm dev:stop` run by hand is unchanged".
+- A live `pnpm dev:bg && pnpm dev:status && pnpm dev:stop` exits 0.
+- The PR flags the Critical Path guardrail edit.
+
 ## Why
 
 Issue #333. `scripts/dev-bg.sh` declares the server ready as soon as anything on `:3000` answers `/api/healthz`. It also reuses any live `.run/dev.pid` as is.
