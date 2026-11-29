@@ -1358,7 +1358,7 @@ Scenarios (spec `specs/topic-generation/spec.md`), each a `test` in the new spec
   - opening the `学习 TypeScript` entry shows `要点 1`–`要点 4` and a node count in [5, 14].
     The spec logs the measured time from leaving to `requestfailed`. Screenshot of the reopened map.
 - Saved after completion: submit with `Enter` in the `主题` input (the real implicit submit, #310 handoff), wait for completion and for the `PUT` that follows it to return 2xx, then reload. The reloaded map has 17 nodes, including `要点 4.3`.
-- Undo completed generation: after completion, focus the canvas region (`getByRole('region', { name: '思维导图画布' }).focus()`). The undo shortcut is handled only on that region (`MindMapCanvas.tsx:285-291`), and after submit the focus is on `body`, because the form unmounts. Then press `ControlOrMeta+z` once. The map has exactly one node, and it reads `新导图`. The title stays `学习 TypeScript`, because the title is metadata and not an undo step (`editor-store.ts:358-361`).
+- Undo completed generation: after completion, #343 has already moved focus from `body` to the canvas region, where the undo shortcut is handled, so the walk asserts that focus instead of calling `.focus()`. Then press `ControlOrMeta+z` once. The map has exactly one node, and it reads `新导图`. The title stays `学习 TypeScript`, because the title is metadata and not an undo step (`editor-store.ts:358-361`).
 
 Every scenario fails on any console error, warning or uncaught page error, through `collectExpectedResponses(page, [])` with no declarations. An aborted fetch produces no console event in Chromium, so the abort is asserted only through `requestfailed` and is never declared.
 
@@ -1379,7 +1379,7 @@ Shipped deviations (PR for #311):
 Not in this slice (recorded):
 
 - The IME check (an Enter that confirms a Chinese candidate must not submit) cannot be driven by Playwright. It is a manual WebKit check for the owner's functional acceptance.
-- Undo focus after a generation. After a generation the focus is on `body`, so Cmd/Ctrl+Z does nothing until the user clicks the canvas. The spec scenario assumes the shortcut works directly. Changing that needs `src/**`, so it is filed as a follow-up, and this walk focuses the canvas explicitly.
+- Undo focus after a generation: #343 fixed it by focusing the canvas when a generation ends, so Cmd/Ctrl+Z works directly.
 - The keyboard and pointer lock during a generation (Cmd/Ctrl+Z, Tab, the context menu, a drag in progress) is proven in jsdom by #309. The 600 ms mock window is too short for a deterministic browser assertion.
 - Live pass-through, the CI refusal, `pnpm e2e:live` (7.1, 7.2); `reducedMotion` (6.1).
 
@@ -1556,6 +1556,11 @@ Evidence floor:
 - Bite check: remove the effect. The positive jsdom cases and both e2e tests fail.
 - A changeset, because the change is user-visible.
 - Gates: per-file coverage ≥ 90%; `lint`, `typecheck`, `fmt:check`, `boundaries`. Confirm `native:browser:test` is unaffected, because the HMR anchors are not touched.
+
+Shipped deviations (PR for #343):
+
+- The mutation "focus whenever the active element is not a text input" cannot kill the Enter-failure case, because `主题` is itself a text input. A non-text row (the `返回导图列表` link) was added to the focus-elsewhere cases, and that row kills the mutation. Every negative case is killed by at least one mutation, and every mutation kills at least one case.
+- `preventScroll` is not asserted, because jsdom ignores it.
 
 ## Impact
 
