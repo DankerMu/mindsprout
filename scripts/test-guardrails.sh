@@ -679,13 +679,17 @@ fi
 # selects the stubs: serve = pnpm records the AI_PROVIDER it sees, creates the healthz marker and
 # sleeps until stopped, while curl answers only while the marker exists; exit = pnpm logs a line and
 # exits 1; block = pnpm only records, while curl waits (once .run/dev.pid exists) for that pid to
-# die and then answers, so the health success always arrives after our child is dead.
+# die and then answers, so the health success always arrives after our child is dead. record is
+# section 9c's mode.
 cat > "$tmp/bin/pnpm" <<'STUB'
 #!/bin/sh
 printf '%s\n' "${AI_PROVIDER-<unset>}" > provider-seen
 case "$(cat mode)" in
   serve) : > healthz; exec sleep 60 ;;
   exit) echo "stub pnpm: exited before listening"; exit 1 ;;
+  record)
+    env | grep -E '^(AI_PROVIDER|AI_MODEL|ANTHROPIC_API_KEY|ANTHROPIC_BASE_URL|E2E_AI_LIVE)=' > ai-seen
+    exit 0 ;;
 esac
 STUB
 cat > "$tmp/bin/curl" <<'STUB'
@@ -803,6 +807,112 @@ expect_reject --absent ready "dev-bg own server (f4) health answers, our child d
   "$foreign_msg" dev_bg "$tmp/dev-bg-f4"
 dev_bg_left "dev-bg own server (f4)" "$tmp/dev-bg-f4" .run/dev.pid
 rm -rf "$tmp"/dev-bg-*
+
+# 9c. E2E live gating (decision 0039, design D11): only the starting process's E2E_AI_LIVE=1 with no
+# CI marker reaches a real provider; .env never switches live mode on. The repo root's e2e-server.mjs
+# runs in its own dir under $tmp with 9b's stub pnpm in record mode: it writes the child's AI
+# variables to ai-seen and exits 0. Each dir holds a sentinel fixture .env (never the owner's), and
+# every case starts from env -i, so a caller's CI, AI_*, ANTHROPIC_* or DATABASE_URL cannot win over
+# it. The comparing helper prints only whether a variable matches its sentinel, never a value.
+live_refusal="E2E_AI_LIVE=1 is refused under CI: live acceptance runs locally only (decision 0039)"
+# e2e_server <dir> <env args...> — runs the repo root's e2e-server.mjs in <dir> from a clean env.
+e2e_server() {
+  dir="$1"
+  shift
+  printf 'record\n' > "$dir/mode"
+  in_dir "$dir" env -i PATH="$tmp/bin:$PATH" HOME="$HOME" "$@" node "$repo_root/scripts/e2e-server.mjs"
+}
+# ai_seen <dir> <var=sentinel...> — exits 0 only if the child's record holds every exact pair.
+ai_seen() {
+  dir="$1"
+  shift
+  [ -f "$dir/ai-seen" ] || { echo "the pnpm child left no ai-seen record"; return 1; }
+  differs=0
+  for pair in "$@"; do
+    if grep -qxF -- "$pair" "$dir/ai-seen"; then
+      echo "${pair%%=*}: matches sentinel"
+    else
+      echo "${pair%%=*}: differs"
+      differs=1
+    fi
+  done
+  return "$differs"
+}
+# e2e_server_sees <dir> <var=sentinel...> -- <env args...> — exits 0 only if e2e-server.mjs exits 0
+# and its child recorded every pair.
+e2e_server_sees() {
+  dir="$1"
+  shift
+  pairs=()
+  while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do
+    pairs+=("$1")
+    shift
+  done
+  shift
+  e2e_server "$dir" "$@" || { echo "e2e-server.mjs exited $?"; return 1; }
+  ai_seen "$dir" "${pairs[@]}"
+}
+# playwright_live_flag <dir> <expected JSON> <env args...> — imports the repo root's
+# playwright.config.ts in <dir> from a clean env and compares the JSON of its webServer.env.E2E_AI_LIVE
+# (stdout only: Node 22 may warn about type stripping on stderr).
+playwright_live_flag() {
+  dir="$1"
+  want="$2"
+  shift 2
+  got=$(in_dir "$dir" env -i PATH="$tmp/bin:$PATH" HOME="$HOME" "$@" node --input-type=module -e "
+    const { pathToFileURL } = await import('node:url');
+    const { default: config } = await import(pathToFileURL(process.argv[1]).href);
+    console.log(JSON.stringify(config.webServer?.env?.E2E_AI_LIVE) ?? '<absent>');
+  " "$repo_root/playwright.config.ts" 2>"$dir/import.err") || {
+    echo "importing playwright.config.ts failed:"
+    cat "$dir/import.err"
+    return 1
+  }
+  echo "webServer.env.E2E_AI_LIVE is $got, want $want"
+  [ "$got" = "$want" ]
+}
+fixture_ai=(AI_PROVIDER=anthropic AI_MODEL=fixture-model ANTHROPIC_API_KEY=fixture-dummy-key
+  ANTHROPIC_BASE_URL=http://127.0.0.1:9)
+for id in a a2 b c c1 c0 c3 d e1 e2; do
+  mkdir -p "$tmp/e2e-live-$id"
+  printf '%s\n' "DATABASE_URL=postgres://app:fixture@127.0.0.1:9/app" \
+    "MIGRATION_DATABASE_URL=postgres://owner:fixture@127.0.0.1:9/app" "${fixture_ai[@]}" \
+    > "$tmp/e2e-live-$id/.env"
+done
+printf 'E2E_AI_LIVE=1\n' >> "$tmp/e2e-live-a/.env"
+printf 'E2E_AI_LIVE=1\n' >> "$tmp/e2e-live-e1/.env"
+
+expect_accept --what "an unset E2E_AI_LIVE with .env E2E_AI_LIVE=1" \
+  "e2e live gating (a) unset E2E_AI_LIVE, .env E2E_AI_LIVE=1 → mock" \
+  e2e_server_sees "$tmp/e2e-live-a" AI_PROVIDER=mock --
+expect_accept --what "E2E_AI_LIVE=0" "e2e live gating (a2) E2E_AI_LIVE=0 → mock" \
+  e2e_server_sees "$tmp/e2e-live-a2" AI_PROVIDER=mock -- E2E_AI_LIVE=0
+expect_accept --what "E2E_AI_LIVE=1 without CI" \
+  "e2e live gating (b) E2E_AI_LIVE=1, CI unset → fixture AI values" \
+  e2e_server_sees "$tmp/e2e-live-b" "${fixture_ai[@]}" -- E2E_AI_LIVE=1
+
+expect_reject --line "$live_refusal" "e2e live gating (c) E2E_AI_LIVE=1 CI=true" \
+  "is refused under CI" e2e_server "$tmp/e2e-live-c" E2E_AI_LIVE=1 CI=true
+dev_bg_left "e2e live gating (c) nothing may start" "$tmp/e2e-live-c" ai-seen provider-seen
+expect_reject --line "$live_refusal" "e2e live gating (c1) E2E_AI_LIVE=1 CI=1" \
+  "is refused under CI" e2e_server "$tmp/e2e-live-c1" E2E_AI_LIVE=1 CI=1
+dev_bg_left "e2e live gating (c1) nothing may start" "$tmp/e2e-live-c1" ai-seen provider-seen
+
+expect_accept --what "CI=true without E2E_AI_LIVE" "e2e live gating (c0) CI=true, no E2E_AI_LIVE → mock" \
+  e2e_server_sees "$tmp/e2e-live-c0" AI_PROVIDER=mock -- CI=true
+expect_accept --what "E2E_AI_LIVE=1 with CI=false" \
+  "e2e live gating (c3) E2E_AI_LIVE=1 CI=false → anthropic" \
+  e2e_server_sees "$tmp/e2e-live-c3" AI_PROVIDER=anthropic -- E2E_AI_LIVE=1 CI=false
+expect_accept --what "E2E_AI_LIVE=1 with process AI_PROVIDER=mock over .env anthropic" \
+  "e2e live gating (d) E2E_AI_LIVE=1, process AI_PROVIDER=mock wins over .env" \
+  e2e_server_sees "$tmp/e2e-live-d" AI_PROVIDER=mock -- E2E_AI_LIVE=1 AI_PROVIDER=mock
+
+expect_accept --what "an unset E2E_AI_LIVE with .env E2E_AI_LIVE=1" \
+  "e2e live gating (e1) playwright config, .env E2E_AI_LIVE=1 → empty flag" \
+  playwright_live_flag "$tmp/e2e-live-e1" '""'
+expect_accept --what "process E2E_AI_LIVE=1" "e2e live gating (e2) playwright config, E2E_AI_LIVE=1 → 1" \
+  playwright_live_flag "$tmp/e2e-live-e2" '"1"' E2E_AI_LIVE=1
+rm -rf "$tmp"/e2e-live-*
 
 # 10. Residue — reap every recorded fixture group, then sweep for anything that still names the root.
 reap_fixtures

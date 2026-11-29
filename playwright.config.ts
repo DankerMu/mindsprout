@@ -2,6 +2,9 @@ import { existsSync } from 'node:fs';
 import { defineConfig } from '@playwright/test';
 import { deriveTestDatabaseTarget } from './scripts/test-database.mjs';
 
+// Captured before .env loads: only the starting process can switch live mode on (decision 0039).
+const liveRequested = process.env.E2E_AI_LIVE === '1';
+
 // Preparation runs in a separate process; direct Playwright runs need the same environment.
 if (existsSync('.env')) process.loadEnvFile('.env');
 deriveTestDatabaseTarget('app_e2e', process.env);
@@ -31,6 +34,9 @@ export default defineConfig({
     reuseExistingServer: false,
     env: {
       NEXT_DIST_DIR: '.next-e2e',
+      // Overwrites a value loaded from .env above, so an E2E_AI_LIVE=1 line there cannot turn a plain
+      // `pnpm e2e` live and bill a real key.
+      E2E_AI_LIVE: liveRequested ? '1' : '',
     },
     timeout: 120_000,
   },
