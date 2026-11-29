@@ -37,11 +37,11 @@ if ! git rev-parse --verify --quiet "$base^{commit}" >/dev/null; then
 fi
 
 # Captured first so a failing git diff aborts under set -e instead of counting as 0 lines.
-DIFF=$(git diff --diff-filter=ACMR --ignore-all-space "$base"...HEAD -- . \
+NUMSTAT=$(git diff --numstat --diff-filter=ACMR --ignore-all-space "$base"...HEAD -- . \
   ':(exclude)*.lock' ':(glob,exclude)**/pnpm-lock.yaml' ':(glob,exclude)**/__snapshots__/**' \
   ':(glob,exclude)**/*.snapshot' ':(exclude).changeset/**' ':(exclude)decisions/**')
-# grep -c exits 1 when nothing matches (count 0); that is the only failure tolerated.
-LINES=$(grep -c '^[+-][^+-]' <<<"$DIFF") || [ "$?" -eq 1 ]
+# Count = added + deleted over every numstat row (decision 0041); a binary row ("-\t-") counts 0.
+LINES=$(awk -F '\t' '$1 != "-" { n += $1 + $2 } END { print n + 0 }' <<<"$NUMSTAT")
 
 echo "Changed lines (excluding lockfiles/snapshots/records): $LINES (limit: $MAX_DIFF_LINES)"
 if [ "$LINES" -gt "$MAX_DIFF_LINES" ]; then

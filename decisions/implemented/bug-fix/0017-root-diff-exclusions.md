@@ -32,5 +32,6 @@ Keep the other exclusions (`*.lock`, `.changeset/**`, `decisions/**`), diff filt
 
 - Generated paths consume no diff allowance at any intended depth; ordinary files still count, including a manifest paired with an excluded lockfile. Excluded content remains subject to independent gates, including lockfile–manifest consistency.
 - Native CLI fixtures assert exact counts and exit statuses for root/nested exclusions and separate near-misses. Existing 400/401 boundaries, label handling, fail-closed cases and fixture cleanup remain covered.
+- [Decision 0041](0041-count-diff-lines-like-numstat.md) later replaced the counting expression with the `git diff --numstat` sum; the exclusions decided here stand.
 - No active decision is superseded. [Decision 0001](../process/0001-l4-profile-and-agent-review-governance.md) retains L4 gate policy; [decision 0013](../process/0013-pin-required-checks-to-github-actions.md) retains required-check identities and source pins.
 - This guard correction does not change application behavior or dependencies and needs no product changeset.
