@@ -1,4 +1,4 @@
-import { test, expect, type Page, type BrowserContext } from '@playwright/test';
+import { test, expect, type Page, type BrowserContext, type Route } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import type { MindMap } from '../src/contexts/map/domain/types';
@@ -13,6 +13,9 @@ import { E2E_ADMIN_USERNAME, E2E_ADMIN_PASSWORD } from './support/session';
 
 const EVIDENCE = '.run/ui-evidence';
 const NOW = '2026-11-16T12:00:00.000Z';
+// Holds each library list load so a sign-out that does not wait for the rendered list lands while
+// a list request is in flight or queued, and that request returns 401 (#342).
+const LIST_DELAY_MS = 300;
 const CHILDREN = ['第一步：播种', '第二步：生长', '第三步：收获'];
 const nodeAt = (page: Page, id: string) => page.locator(`.react-flow__node[data-id="${id}"]`);
 const titleInput = (page: Page) => page.getByRole('textbox', { name: '节点标题' });
@@ -344,8 +347,17 @@ test('M2 acceptance — two devices, pending-edit recovery and owner-only maps',
     await expect(login.locator(`a[href="/maps/${own.id}"]`)).toHaveCount(0);
     await notFound(bob, map.id, 'bob-not-found');
     expect(await readRecord(editor, map.id)).toStrictEqual(recovered);
+    const isMapList = (url: URL) => url.pathname === '/api/maps';
+    const delayMapList = async (route: Route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      await new Promise((resolve) => setTimeout(resolve, LIST_DELAY_MS));
+      await route.continue();
+    };
+    await bob.route(isMapList, delayMapList);
     await bob.getByRole('link', { name: '返回导图列表' }).click();
     await expect(bob).toHaveURL('/');
+    await expect(bob.getByRole('listitem').getByRole('link')).toHaveText(['Bob 的私有导图']);
+    await bob.unroute(isMapList, delayMapList);
     await signOut(bob);
 
     const admin = await newPage(contextB, [{ url: `/api/maps/${map.id}`, status: 404 }]);
