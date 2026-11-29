@@ -280,6 +280,11 @@ for (const surface of ['library', 'admin list', 'admin reset'] as const) {
     try {
       await page.goto(path, { waitUntil: 'domcontentloaded' });
       await expect(page.getByTestId('session-username')).toHaveText(account.username);
+      if (surface === 'admin reset') {
+        await expect(
+          page.getByRole('button', { name: `重置密码 ${account.username}`, exact: true }),
+        ).toBeEnabled();
+      }
       expect((await page.request.post('/api/auth/logout', { data: {} })).status()).toBe(204);
       const denied = page.waitForResponse((response) => {
         const { pathname } = new URL(response.url());
