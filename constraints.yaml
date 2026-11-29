@@ -320,6 +320,10 @@ verification:
       command: "pnpm test:integration"
       evidence: "real Postgres schema + RLS + grants + migration atomicity"
       required_at: "L2+"
+    live_ai_acceptance:
+      command: "pnpm e2e:live"
+      evidence: "first-node and completion timings recorded in the PR or Epic; owner key; local only (decision 0039)"
+      required_at: "opt-in" # no profile level requires it: a live run bills the owner's key, so it is never routine
   enforced_by: "Stage 4 matrix-to-target check over constraints.yaml + AGENTS.md Verification Matrix + PR Runtime evidence section"
 
 # ── Exemptions ──────────────────────────────────────────────────

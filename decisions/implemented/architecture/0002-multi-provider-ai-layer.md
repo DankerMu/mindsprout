@@ -30,5 +30,5 @@ The product must work with Claude, OpenAI-style APIs (OpenAI, DeepSeek, Qwen, Mo
 ## Consequences
 
 - `src/contexts/ai/infrastructure/providers/` holds one adapter per transport; `application/` holds the router and prompt assembly; `domain/` holds `TreeOp` schemas and capability types.
-- Tests and CI never call paid keys: provider tests use recorded fixtures or a mock provider (`AGENTS.md ## Agent Operating Rules`).
+- Tests and CI never call paid keys: provider tests use recorded fixtures or a mock provider (`AGENTS.md ## Agent Operating Rules`). Partially superseded by [decision 0039](../process/0039-opt-in-local-live-ai-acceptance.md) on this point only: `pnpm e2e:live` is the single owner-opted exception.
 - See `docs/TECH.md` §5 for the full design.
