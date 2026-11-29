@@ -1502,12 +1502,14 @@ Interface:
 1. `AGENTS.md ## Enforcement Index` keeps:
    - its heading;
    - the Strictness-profile line (unchanged);
-   - one pointer sentence with a link to `docs/engineering/enforcement-index.md#rule-table`. It replaces both the 29-row table and the old "Applied branch-protection settings…" line, which pointed to the same file;
+   - one pointer sentence with a link to `docs/engineering/enforcement-index.md#rule-table`. It replaces both the table (29 lines: header, separator and 27 rule rows) and the old "Applied branch-protection settings…" line, which pointed to the same file;
    - the `constraints.yaml` paragraph (unchanged);
    - `### Known blind spots` (unchanged).
-2. `docs/engineering/enforcement-index.md` gets a `## Rule table` section before `## Branch protection (applied)`, holding the 29 rows verbatim. Its intro sentence no longer claims that `AGENTS.md` keeps one row per rule.
+2. `docs/engineering/enforcement-index.md` gets a `## Rule table` section before `## Branch protection (applied)`, holding those 29 lines verbatim. Its intro sentence no longer claims that `AGENTS.md` keeps one row per rule.
 
 Known effect, recorded: `pnpm dead-code`, `pnpm duplicate-code` and `pnpm mutation` were mentioned in `AGENTS.md` only inside the table. After the move, the weekly and per-PR check "AGENTS.md command table vs package.json scripts" lists them as undocumented. That listing is a `::warning::`, not a failure (`.github/workflows/weekly.yml:47-50`). They stay documented in the rule table. Re-adding them to the Daily commands table would be new wording, which is out of scope here.
+
+Known effect, recorded: the gitignored eng-init checker (`check_rendered_harness.py --require-enforcement-index`) reads rule rows only from `AGENTS.md`, so it now reports that the section has none. It already failed on main, where it reports the unknown level `warn (advisory)`. A future eng-init run must not move the table back into `AGENTS.md`.
 
 Evidence floor:
 
