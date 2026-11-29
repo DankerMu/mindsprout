@@ -171,13 +171,13 @@ Minimal mergeable slice: atomic - the CSS, the drag suppression and the reduced-
   - It exits non-zero before starting when `E2E_AI_LIVE=1` and `CI=true`.
   - Add the matching fixtures to `scripts/test-guardrails.sh`, each using a temporary `.env` fixture (never the owner's `.env`): (a) without `E2E_AI_LIVE` the child process gets `AI_PROVIDER=mock`; (b) with `E2E_AI_LIVE=1` and no `CI` the child gets the fixture's AI variables; (c) with `E2E_AI_LIVE=1` and `CI=true` the script exits non-zero and no server process or provider request starts; (d) with `E2E_AI_LIVE=1`, no `CI`, `AI_PROVIDER=mock` in the process environment and `AI_PROVIDER=anthropic` in the fixture `.env`, the child gets `AI_PROVIDER=mock`.
   - Verify: ai-live-acceptance "Live under CI refused", "Process environment wins in live mode" and the pass-through rules via `pnpm test:guardrails`. The PR flags the guardrail script edit.
-- [ ] 7.2 Add `e2e/ai-live.spec.ts`, its `testIgnore` unless `E2E_AI_LIVE=1`, and the `pnpm e2e:live` script.
+- [x] 7.2 Add `e2e/ai-live.spec.ts`, its `testIgnore` unless `E2E_AI_LIVE=1`, and the `pnpm e2e:live` script.
   - Add the script to the AGENTS daily-commands table and to `constraints.yaml` verification.
   - Move decision 0039 to implemented, citing it in AGENTS Important Development Note 5, the AGENTS Critical Paths `providers/` row, the AGENTS "What agents may not do" bullet, the CONTEXT forbidden-logic row and decision 0002's Consequences.
   - Update the AGENTS Runtime Lifecycle line to say that the verification servers (`pnpm dev:bg`, `pnpm e2e`) always use the mock provider (tasks 4.2 and 5.5).
   - All `AGENTS.md` edits of M3 land here, within the byte budget freed by 8.1; the owner approves the `AGENTS.md` write (the committed instruction-guard hook requires it).
   - Verify: ai-live-acceptance "Default e2e" (`pnpm e2e` lists no live test and reports zero skipped); a mock rehearsal `AI_PROVIDER=mock E2E_AI_LIVE=1 pnpm e2e:live` passes all four live assertions without a real key (decision 0039: a rehearsal is not a real-key run); `pnpm e2e:live` is listed in the AGENTS table and in `constraints.yaml` verification; `pnpm decisions:check`, `pnpm docs:check` and `pnpm test:guardrails` pass; the PR flags the `AGENTS.md` and `constraints.yaml` edits.
-- [ ] 7.3 Run the live acceptance with the owner's dmxapi key, three times:
+- [x] 7.3 Run the live acceptance with the owner's dmxapi key, three times:
   - the platform default (`anthropic` + `https://www.dmxapi.cn` + `deepseek-v4.1-flash-1017`);
   - `openai-compatible` with the same model;
   - a Claude model through the Anthropic-native endpoint.
