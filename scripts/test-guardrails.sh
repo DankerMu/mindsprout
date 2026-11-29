@@ -814,7 +814,8 @@ rm -rf "$tmp"/dev-bg-*
 # variables to ai-seen and exits 0. Each dir holds a sentinel fixture .env (never the owner's), and
 # every case starts from env -i, so a caller's CI, AI_*, ANTHROPIC_* or DATABASE_URL cannot win over
 # it. The comparing helper prints only whether a variable matches its sentinel, never a value.
-# (f1)/(f2) prove collection through the real Playwright CLI: the live spec only, and only live.
+# (f1)/(f2) prove collection through the real Playwright CLI: the live spec only, and only live;
+# (f3)/(f4) prove `pnpm e2e` and `pnpm verify-ui` clear an inherited E2E_AI_LIVE=1.
 live_refusal="E2E_AI_LIVE=1 is refused under CI: live acceptance runs locally only (decision 0039)"
 # e2e_server <dir> <env args...> — runs the repo root's e2e-server.mjs in <dir> from a clean env.
 e2e_server() {
@@ -892,11 +893,28 @@ playwright_list() {
 # ai-live.spec.ts (the CI zero-skip gate must never see the live spec).
 collects_default() {
   playwright_list "$@" || return 1
+  lists_default "$1"
+}
+lists_default() {
   grep -q '^  smoke\.spec\.ts:' "$1/list" || { echo "smoke.spec.ts is not collected"; return 1; }
   if grep -q 'ai-live\.spec\.ts:' "$1/list"; then
     echo "ai-live.spec.ts is collected"
     return 1
   fi
+}
+# script_collects_default <dir> <script> <args...> — runs the Playwright segment (after `&& `) of the
+# repo root's package.json <script> under process E2E_AI_LIVE=1, appending <args...> and --list, and
+# exits 0 only if the listing is the default one (the script clears an inherited flag).
+script_collects_default() {
+  dir="$1"
+  segment=$(node -e 'const s = require(process.argv[1]).scripts[process.argv[2]];
+    console.log(s.slice(s.indexOf("&& ") + 3))' "$repo_root/package.json" "$2") || return 1
+  shift 2
+  echo "segment: $segment"
+  in_dir "$dir" env -i PATH="$repo_root/node_modules/.bin:$tmp/bin:$PATH" HOME="$HOME" E2E_AI_LIVE=1 \
+    sh -c "$segment \"\$@\"" sh "$@" --list --config "$repo_root/playwright.config.ts" \
+    >"$dir/list" 2>&1 || { echo "the $segment segment exited $?:"; cat "$dir/list"; return 1; }
+  lists_default "$dir"
 }
 # collects_live_only <dir> <env args...> — exits 0 only if the listing totals one test in one file
 # and every test line is ai-live.spec.ts (a live run must not bill any other spec).
@@ -908,7 +926,7 @@ collects_live_only() {
 }
 fixture_ai=(AI_PROVIDER=anthropic AI_MODEL=fixture-model ANTHROPIC_API_KEY=fixture-dummy-key
   ANTHROPIC_BASE_URL=http://127.0.0.1:9)
-for id in a a2 b c c1 c0 c3 d e1 e2 f1 f2; do
+for id in a a2 b c c1 c0 c3 d e1 e2 f1 f2 f3 f4; do
   mkdir -p "$tmp/e2e-live-$id"
   printf '%s\n' "DATABASE_URL=postgres://app:fixture@127.0.0.1:9/app" \
     "MIGRATION_DATABASE_URL=postgres://owner:fixture@127.0.0.1:9/app" "${fixture_ai[@]}" \
@@ -954,6 +972,12 @@ expect_accept --what "an unset E2E_AI_LIVE with .env E2E_AI_LIVE=1" \
 expect_accept --what "process E2E_AI_LIVE=1" \
   "e2e live gating (f2) playwright --list, E2E_AI_LIVE=1 → only the live spec" \
   collects_live_only "$tmp/e2e-live-f2" E2E_AI_LIVE=1
+expect_accept --what "process E2E_AI_LIVE=1" \
+  "e2e live gating (f3) pnpm e2e segment, E2E_AI_LIVE=1 → no live spec" \
+  script_collects_default "$tmp/e2e-live-f3" e2e
+expect_accept --what "process E2E_AI_LIVE=1" \
+  "e2e live gating (f4) pnpm verify-ui segment, E2E_AI_LIVE=1 → no live spec" \
+  script_collects_default "$tmp/e2e-live-f4" verify-ui .
 rm -rf "$tmp"/e2e-live-*
 
 # 10. Residue — reap every recorded fixture group, then sweep for anything that still names the root.

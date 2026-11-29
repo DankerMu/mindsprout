@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { errors, expect, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { collectExpectedResponses } from './support/expected-responses';
 import { test } from './support/session';
@@ -14,13 +14,14 @@ const TOPIC = '学习 TypeScript';
 const FIRST_NODE_MS = 6000;
 const COMPLETE_MS = 10_000;
 const DEPTH = 2;
+// Both waits share one budget from submit, so a slow run still prints its timings before failing.
+const BUDGET_MS = 45_000;
 
 interface TreeNode {
   readonly children: readonly TreeNode[];
 }
 
 const nodes = (page: Page) => page.locator('.react-flow__node');
-const stop = (page: Page) => page.getByRole('button', { name: '停止生成', exact: true });
 // The editor's NoticeToast: an alert with its dismiss button (Next's empty route announcer is an
 // alert too, so the role alone would always match).
 const notice = (page: Page) =>
@@ -31,7 +32,40 @@ function maxDepth(node: TreeNode): number {
   return node.children.reduce((deepest, child) => Math.max(deepest, 1 + maxDepth(child)), 0);
 }
 
+// Samples `ready` on every animation frame, so the time is frame-accurate. A notice fails the run at
+// once; running out of budget prints `>N ms (timed out)` first.
+async function timed(page: Page, label: string, start: number, ready: string): Promise<number> {
+  const noticed = `document.querySelector('[role="alert"] > button[aria-label="关闭提示"]')`;
+  // Never 0: Playwright reads a zero timeout as no timeout.
+  const timeout = Math.max(1, BUDGET_MS - (Date.now() - start));
+  try {
+    await page.waitForFunction(`(${ready}) || ${noticed} !== null`, undefined, {
+      polling: 'raf',
+      timeout,
+    });
+  } catch (error) {
+    if (error instanceof errors.TimeoutError)
+      process.stdout.write(`${label}: >${String(BUDGET_MS)} ms (timed out)\n`);
+    throw error;
+  }
+  const ms = Date.now() - start;
+  if (await notice(page).count())
+    throw new Error(
+      `${label}: error notice after ${String(ms)} ms: ${await notice(page).innerText()}`,
+    );
+  process.stdout.write(`${label}: ${String(ms)} ms\n`);
+  return ms;
+}
+
 test('Live generation meets the latency and depth targets', async ({ page }) => {
+  if (test.info().retry > 0 || test.info().repeatEachIndex > 0)
+    throw new Error('one generation per run (decision 0039): no retries or --repeat-each');
+  test.setTimeout(60_000);
+  const provider = process.env.AI_PROVIDER ?? 'unset';
+  const rehearsal = provider === 'mock' ? ' (rehearsal, not real-key evidence)' : '';
+  process.stdout.write(
+    `provider: ${provider} model: ${process.env.AI_MODEL ?? 'unset'}${rehearsal}\n`,
+  );
   const collector = collectExpectedResponses(page, []);
   await page.goto('/');
   await page.getByRole('button', { name: '新建导图' }).click();
@@ -42,17 +76,18 @@ test('Live generation meets the latency and depth targets', async ({ page }) => 
   await page.getByRole('textbox', { name: '主题' }).fill(TOPIC);
   const start = Date.now();
   await page.getByRole('button', { name: '生成', exact: true }).click();
-  await page.waitForFunction(
-    () => document.querySelectorAll('.react-flow__node').length > 1,
-    undefined,
-    { polling: 'raf' },
+  const firstNode = await timed(
+    page,
+    'first-node',
+    start,
+    "document.querySelectorAll('.react-flow__node').length > 1",
   );
-  const firstNode = Date.now() - start;
-  process.stdout.write(`first-node: ${String(firstNode)} ms\n`);
-  // Longer than the target, so a slow run is measured and reported rather than timed out.
-  await expect(stop(page)).toHaveCount(0, { timeout: 20_000 });
-  const complete = Date.now() - start;
-  process.stdout.write(`complete: ${String(complete)} ms\n`);
+  const complete = await timed(
+    page,
+    'complete',
+    start,
+    "![...document.querySelectorAll('button')].some((b) => b.textContent.trim() === '停止生成')",
+  );
 
   // Autosave is suppressed while the generate group is open and fires about 500 ms after it
   // closes, so a wait registered now sees the completed map.
