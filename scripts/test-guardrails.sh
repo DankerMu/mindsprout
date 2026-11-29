@@ -480,8 +480,9 @@ fi
 # restores the worktree to $diff_base and leaves it clean.
 diff_guard="$repo_root/scripts/check-diff-size.sh"
 diff_base="$(git rev-parse HEAD)"
+# fixture_lines <n> [<prefix>] — n numbered lines, each "<prefix><N>".
 fixture_lines() {
-  if ! (set -o pipefail; seq 1 "$1" | sed 's/^/diff guard fixture line /'); then
+  if ! (set -o pipefail; seq 1 "$1" | sed "s/^/${2:-diff guard fixture line }/"); then
     echo "FATAL: fixture_lines failed to generate $1 lines" >&2
     exit 1
   fi
@@ -497,9 +498,10 @@ commit_fixture() {
       exit 1
     }
 }
+# assert_fixture_delta <path> <added> <deleted> [<base>] — base defaults to $diff_base.
 assert_fixture_delta() {
   local actual expected
-  actual=$(git diff --numstat --no-renames --no-ext-diff "$diff_base" HEAD -- ":(literal)$1") || {
+  actual=$(git diff --numstat --no-renames --no-ext-diff "${4:-$diff_base}" HEAD -- ":(literal)$1") || {
     echo "FATAL: could not inspect committed fixture delta for $1" >&2
     exit 1
   }
@@ -598,6 +600,74 @@ for fixture_path in pnpm-lock.yaml.txt __snapshots__extra/fixture.txt fixture.sn
   fi
   restore_fixture
 done
+
+# Every added or deleted line counts like git diff --numstat (#332, decision 0041): lines whose
+# content starts with "-" or "+", blank lines, the deleted side of a modification, and a rename's
+# edit; a binary file counts 0. (D) and (R) commit an intermediate fixture first and use it as the
+# guard's base; restore_fixture drops both commits.
+fixture_lines 401 '- item ' > diff-guard-fixture.txt
+commit_fixture diff-guard-fixture.txt
+assert_fixture_delta diff-guard-fixture.txt 401 0
+expect_reject --line "Changed lines (excluding lockfiles/snapshots/records): 401 (limit: 400)" \
+  "diff guard (L401: 401 '- item' lines)" "diff limit" \
+  env -u PR_LABELS bash "$diff_guard" "$diff_base"
+restore_fixture
+
+fixture_lines 400 '- item ' > diff-guard-fixture.txt
+commit_fixture diff-guard-fixture.txt
+assert_fixture_delta diff-guard-fixture.txt 400 0
+expect_accept --what "a PR at the limit" \
+  --line "Changed lines (excluding lockfiles/snapshots/records): 400 (limit: 400)" \
+  "diff guard (L400: 400 '- item' lines)" \
+  env -u PR_LABELS bash "$diff_guard" "$diff_base"
+restore_fixture
+
+fixture_lines 201 > "$tmp/diff-guard-b401.txt"
+awk 'NR > 1 { print "" } { print }' "$tmp/diff-guard-b401.txt" > diff-guard-fixture.txt
+commit_fixture diff-guard-fixture.txt
+assert_fixture_delta diff-guard-fixture.txt 401 0
+expect_reject --line "Changed lines (excluding lockfiles/snapshots/records): 401 (limit: 400)" \
+  "diff guard (B401: 201 content + 200 blank lines)" "diff limit" \
+  env -u PR_LABELS bash "$diff_guard" "$diff_base"
+restore_fixture
+
+fixture_lines 300 '- item ' > diff-guard-fixture.txt
+commit_fixture diff-guard-fixture.txt
+fixture_mid=$(git rev-parse HEAD)
+fixture_lines 50 > diff-guard-fixture.txt
+commit_fixture diff-guard-fixture.txt
+assert_fixture_delta diff-guard-fixture.txt 50 300 "$fixture_mid"
+expect_accept --what "a modification within the limit" \
+  --line "Changed lines (excluding lockfiles/snapshots/records): 350 (limit: 400)" \
+  "diff guard (D: 300 '- item' lines replaced by 50 lines, same path)" \
+  env -u PR_LABELS bash "$diff_guard" "$fixture_mid"
+restore_fixture
+
+head -c 4096 /dev/urandom > diff-guard-fixture.bin
+commit_fixture diff-guard-fixture.bin
+assert_fixture_delta diff-guard-fixture.bin - -
+expect_accept --what "a binary file" \
+  --line "Changed lines (excluding lockfiles/snapshots/records): 0 (limit: 400)" \
+  "diff guard (BIN: 4 KiB binary file)" \
+  env -u PR_LABELS bash "$diff_guard" "$diff_base"
+restore_fixture
+
+fixture_lines 100 > diff-guard-fixture.txt
+commit_fixture diff-guard-fixture.txt
+fixture_mid=$(git rev-parse HEAD)
+git mv diff-guard-fixture.txt diff-guard-renamed.txt
+fixture_lines 5 'diff guard appended line ' >> diff-guard-renamed.txt
+commit_fixture diff-guard-renamed.txt
+fixture_rename=$(git diff --name-status -M "$fixture_mid" HEAD | cut -f1,2,3)
+case "$fixture_rename" in
+  R*$'\t'diff-guard-fixture.txt$'\t'diff-guard-renamed.txt) ;;
+  *) echo "FATAL: rename fixture must be one R row; got: ${fixture_rename:-<no change>}" >&2; exit 1 ;;
+esac
+expect_accept --what "a rename with a small edit" \
+  --line "Changed lines (excluding lockfiles/snapshots/records): 5 (limit: 400)" \
+  "diff guard (R: renamed 100-line file + 5 appended lines)" \
+  env -u PR_LABELS bash "$diff_guard" "$fixture_mid"
+restore_fixture
 
 missing_base="deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
 expect_reject --absent "Changed lines" "diff guard (unresolvable base)" "base ref '$missing_base'" \
