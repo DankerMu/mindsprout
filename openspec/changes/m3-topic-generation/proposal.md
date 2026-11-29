@@ -1582,15 +1582,17 @@ Interface:
 1. `scripts/e2e-server.mjs`. Add the read-and-refuse block at the top, with the refusal message naming decision 0039. Make the `AI_PROVIDER` override conditional on `!live`. The forcing comment is updated: it no longer says 7.1 adds the pass-through. No other change.
 2. `scripts/test-guardrails.sh`, new section 9c, after 9b and before the residue sweep. It follows the 9b style.
    - It runs `node "$repo_root/scripts/e2e-server.mjs"` in a per-case directory under `$tmp`, with a stub `pnpm` first on `PATH`.
-   - The stub records the child's `AI_PROVIDER`, `AI_MODEL`, `ANTHROPIC_API_KEY` and `ANTHROPIC_BASE_URL` into a file in the case directory, then exits 0. Extend the 9b stub with a new mode, or add a separate `ai-seen` record; do not change 9b's `provider-seen` semantics.
+   - In its own mode (for example `record`, set through each 9c case's `mode` file), the stub records the child's `AI_PROVIDER`, `AI_MODEL`, `ANTHROPIC_API_KEY` and `ANTHROPIC_BASE_URL` into an `ai-seen` file in the case directory, then exits 0. 9b's cases never write `ai-seen`, and 9b's `provider-seen` semantics do not change.
+   - The comparing helper prints only `<name>: matches sentinel` or `<name>: differs` for each variable, never a value. On a failure the output therefore cannot echo a real key that leaked in from the caller.
    - Each case directory has its own fixture `.env` with:
      - postgres `DATABASE_URL` and `MIGRATION_DATABASE_URL` (any syntactically valid value; nothing connects);
      - AI variables using non-credential-shaped sentinels (for example `AI_MODEL=fixture-model`, `ANTHROPIC_API_KEY=fixture-dummy-key`, `ANTHROPIC_BASE_URL=http://127.0.0.1:9`; never `sk-…`).
    - The owner's `.env` is never read, written or printed.
-   - The cases run with `env -u E2E_AI_LIVE -u CI -u AI_PROVIDER …` as their baseline, because CI itself sets `CI=true`:
-     - (a) No `E2E_AI_LIVE`, fixture `.env` `AI_PROVIDER=anthropic`: the stub records `AI_PROVIDER=mock`.
+   - Every case runs from a clean environment: `env -i PATH="$tmp/bin:$PATH" HOME="$HOME" <case variables> node …`. CI sets `CI=true`, and a caller's shell may export `ANTHROPIC_*`, `AI_*` or `DATABASE_URL`. Any of those would override the fixture `.env`, because the process environment wins. A real key could then reach the stub's record.
+     - (a) No `E2E_AI_LIVE` in the process. The fixture `.env` has `AI_PROVIDER=anthropic` **and** `E2E_AI_LIVE=1`. The stub records `AI_PROVIDER=mock`. This also proves `E2E_AI_LIVE` is read before `.env` loads.
+     - (a2) Process `E2E_AI_LIVE=0`, fixture `.env` `AI_PROVIDER=anthropic`: the stub records `AI_PROVIDER=mock`. Only `'1'` turns live on.
      - (b) `E2E_AI_LIVE=1`, `CI` unset: the stub records the fixture's `AI_PROVIDER=anthropic`, `AI_MODEL=fixture-model`, `ANTHROPIC_API_KEY=fixture-dummy-key` and `ANTHROPIC_BASE_URL`. Assert values by equality, and never print the key value beyond the sentinel.
-     - (c) `E2E_AI_LIVE=1 CI=true`: `expect_reject` on the refusal line. Afterwards no stub record exists (no server or provider started).
+     - (c) `E2E_AI_LIVE=1 CI=true`: `expect_reject` on the refusal line. Afterwards neither `ai-seen` nor `provider-seen` exists, so no server or provider started.
      - (d) `E2E_AI_LIVE=1`, `CI` unset, process `AI_PROVIDER=mock`, fixture `.env` `AI_PROVIDER=anthropic`: the stub records `AI_PROVIDER=mock`.
    - Every case directory is removed at the end of the section.
 
@@ -1612,12 +1614,15 @@ Evidence floor:
 - Red: the new fixtures fail against the 5.5 script.
   - (b) fails, because the child still gets `mock`.
   - (c) fails, because the script starts the stub.
-  - (a) and (d) already pass on 5.5. Each gets a mutation bite instead:
+  - (a), (a2) and (d) already pass on 5.5. Each gets a mutation bite instead:
     - (a): remove the `!live` condition so live is always on.
+    - (a) again: read `E2E_AI_LIVE` after `process.loadEnvFile`.
+    - (a2): test truthiness (`if (process.env.E2E_AI_LIVE)`) instead of `=== '1'`.
     - (d): load `.env` with an override, for example by parsing it and spreading it last.
 - Green: `pnpm test:guardrails` exits 0, and its output shows the four new PASS lines and the residue PASS.
 - `pnpm e2e` still passes, proving the default mock path. `node scripts/e2e-server.mjs` with `E2E_AI_LIVE=1 CI=true` prints the refusal and exits non-zero (spot check).
 - `pnpm lint`, `fmt:check`. The PR flags the guardrail script edit as a Critical Path.
+- The PR's evidence includes the `Guardrail self-test` job green on the PR head. That job runs on every PR (`weekly.yml`) but is not part of `All checks passed`, so a red run would not block a merge. Making it required is a gate change for a separate issue.
 
 ## Impact
 
