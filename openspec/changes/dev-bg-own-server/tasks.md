@@ -13,12 +13,25 @@
   - Keep m1 and m2.
   - Add f1 (foreign; no pidfile, no record), f2 (`spawn_fixture` old server replaced; old group dead, new pid, `mock`), f3 (reason `dev server exited before ready`) and f4 (health answers, child dead).
   - Prove each case bites by removing its check, then restore.
-- [ ] 1.3 Verify:
+- [x] 1.3 Verify (evidence in PR #335's Runtime evidence):
   - `pnpm test:guardrails`;
   - `bash -n` and `shellcheck`;
   - live `pnpm dev:bg`, `pnpm dev:status`, `pnpm smoke`, a second `pnpm dev:bg` that restarts, and `pnpm dev:stop`;
   - a live refusal against a `node -e` healthz stub only;
   - PR CI layer3.
+
+## 2. Follow-up #336: the untested stop paths
+
+- [x] 2.1 `scripts/dev-bg.sh`:
+  - the stale-pidfile comment states the real rule (see the proposal's "Issue #336 Fixture Triage");
+  - a pid ≤ 1 is never a stop target.
+- [x] 2.2 `scripts/dev-stop.sh`: signal only a live pid that is numeric, greater than 1, and its own group leader. Any other pidfile is removed with `ignoring stale pidfile: no live dev:bg process group`.
+- [x] 2.3 `scripts/test-guardrails.sh` section 9b: add the f7-shim precondition and cases f5, f6, f7, f8 and f9. f7–f9 run under the exported `kill` shim. Prove the mutation bites, and show f7–f9 red on the unfixed scripts, shimmed.
+- [x] 2.4 Update `design.md`: add the `pid > 1` and `dev:stop` leader rules, and replace "`pnpm dev:stop` run by hand is unchanged".
+- [x] 2.5 Verify:
+  - `pnpm test:guardrails`, with the residue PASS and the section 9b time noted;
+  - `bash -n` and `shellcheck` on the three scripts;
+  - a live `pnpm dev:bg` → `pnpm dev:status` → `pnpm dev:stop` round trip.
 
 Suggested fixture level: expanded - gate integrity (`scripts/test-guardrails.sh`) and the verification server in front of smoke
 Minimal mergeable slice: atomic - the script checks and their guardrail cases must land together, or the fixtures either fail or prove nothing
