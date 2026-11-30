@@ -292,3 +292,21 @@ Before hydration, the sign-in and registration forms SHALL submit with POST to t
 
 - **WHEN** the native action carries a same-site `next`, or an external/unsafe `next`
 - **THEN** the 303 Location preserves the sanitized same-site path and query for the subsequent hydrated submission, replaces an unsafe value with `/`, and never names an external origin
+
+### Requirement: Browser sign-out evidence waits for the library's last list load
+
+Browser tests that sign out from the map library SHALL first wait until the library shows the list from its last, uncancelled load. Under development StrictMode that is the second of two queued list requests. They SHALL NOT sign out as soon as the library URL is reached. They SHALL NOT absorb the resulting 401 by declaring it, or by relaxing the zero-console-noise assertion. A request made with the signed-out session SHALL still be refused with 401.
+
+#### Scenario: Slow library list before sign-out
+
+- **WHEN** the library's list requests each take 300 ms longer than usual, and the test returns to the library and then signs out
+- **THEN** the sign-out happens after the list has rendered, no 401 for `/api/maps` is logged, and the final URL is exactly `/login`
+
+### Requirement: Browser admin-reset expiry evidence waits for the loaded user list
+
+Browser tests that revoke the session to prove an admin action's expiry handling SHALL first wait until the admin user list has loaded and shows the action's control. Under development StrictMode that is the list's last, uncancelled load. They SHALL NOT revoke the session as soon as the signed-in username is visible. The expiry evidence SHALL remain the action request's own 401, followed by a fresh `/login?next=%2Fadmin` document, with no undeclared console noise.
+
+#### Scenario: Slow admin list before revocation
+
+- **WHEN** the admin user list loads after the signed-in username is already visible, and the test revokes the session and then clicks the reset control
+- **THEN** the session is revoked only after the reset control is enabled, the reset request returns 401, and the page lands on `/login?next=%2Fadmin`
