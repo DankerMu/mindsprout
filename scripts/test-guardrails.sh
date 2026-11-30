@@ -750,7 +750,10 @@ fi
 # sleeps until stopped, while curl answers only while the marker exists; exit = pnpm logs a line and
 # exits 1; block = pnpm only records, while curl waits (once .run/dev.pid exists) for that pid to
 # die and then answers, so the health success always arrives after our child is dead. record is
-# section 9c's mode.
+# section 9c's mode. f5–f9 cover the stop paths (#336): a script signals a group only for a live
+# pid > 1 that leads it. f7–f9 put a pid that must never be signalled (`1`, or a live non-leader) in
+# the pidfile, so they run the scripts under shimmed (below), and only after f7-shim proves the
+# shim reaches them: a lost guard then shows up as a recorded `kill -- -1`, not a SIGTERM broadcast.
 cat > "$tmp/bin/pnpm" <<'STUB'
 #!/bin/sh
 printf '%s\n' "${AI_PROVIDER-<unset>}" > provider-seen
@@ -785,10 +788,15 @@ dev_bg() {
 }
 # stop_dev_bg <dir> — stops the server in <dir>/.run/dev.pid through dev-stop.sh and fails unless
 # its process group is gone within 5 s. A surviving group is killed: an exec'd `sleep 60` no longer
-# names $tmp, so fixture_strays cannot see it.
+# names $tmp, so fixture_strays cannot see it. Only a pid > 1 is stopped: this runs unshimmed, and
+# `kill -KILL -- -1` (f7's pidfile left in place) would kill every process the user owns.
 stop_dev_bg() {
   [ -f "$1/.run/dev.pid" ] || { echo "no .run/dev.pid to stop in $1"; return 1; }
   pid=$(cat "$1/.run/dev.pid")
+  if ! [[ "$pid" =~ ^[0-9]+$ ]] || [ "$pid" -le 1 ]; then
+    echo "refusing to stop .run/dev.pid \"$pid\" in $1: not a pid greater than 1"
+    return 1
+  fi
   in_dir "$1" bash "$repo_root/scripts/dev-stop.sh" >/dev/null
   i=0
   while kill -0 -- "-$pid" 2>/dev/null && [ "$i" -lt 50 ]; do
@@ -841,8 +849,106 @@ dev_bg_left() {
   done
   if [ -f "$dir/.run/dev.pid" ]; then stop_dev_bg "$dir" >/dev/null; fi
 }
+# dev_stop <dir> — runs the repo root's dev-stop.sh in <dir> the way dev_bg runs dev-bg.sh.
+dev_stop() {
+  in_dir "$1" env PATH="$tmp/bin:$PATH" bash "$repo_root/scripts/dev-stop.sh"
+}
+# shimmed <kill log> <cmd...> — runs <cmd...> in a subshell with an exported bash function kill:
+# `kill -0` passes through to the builtin (a check, no signal); every other call is appended to
+# <kill log> and sends nothing. The shim exists only inside this subshell, so this shell's own kill
+# (reap_fixtures, stop_dev_bg, the SIGKILLs below) stays real.
+shimmed() {
+  (
+    KILL_LOG="$1"
+    export KILL_LOG
+    kill() {
+      if [ "${1-}" = -0 ]; then
+        builtin kill "$@"
+        return
+      fi
+      printf 'kill %s\n' "$*" >> "$KILL_LOG"
+    }
+    export -f kill
+    shift
+    "$@"
+  )
+}
+# no_kill <dir> — exits 0 only if the shim in <dir> recorded no signal.
+no_kill() {
+  [ ! -s "$1/kill-log" ] && return 0
+  echo "the kill shim recorded:"
+  cat "$1/kill-log"
+  return 1
+}
+# spawn_non_leader <name> <dir> — spawns fixture <name>, whose leader $host backgrounds `sleep 60`
+# and writes its pid $child to <dir>/child; exits 0 only if $child is alive in $host's group and does
+# not lead it (anything else is a broken setup).
+spawn_non_leader() {
+  spawn_fixture "$1" sh -c "sleep 60 & echo \$! > '$2/child'; wait"
+  host=$(cat "$tmp/pids/$1")
+  i=0
+  while [ ! -s "$2/child" ] && [ "$i" -lt 50 ]; do
+    sleep 0.1
+    i=$((i + 1))
+  done
+  child=$(cat "$2/child" 2>/dev/null)
+  child_pgid=$(ps -o pgid= -p "${child:-0}" 2>/dev/null | tr -d ' ')
+  [ -n "$child" ] && [ "$child" != "$host" ] && [ "$child_pgid" = "$host" ] && return 0
+  echo "FAIL  $1 broken setup: child ${child:-<none>} has pgid ${child_pgid:-<none>}, host $host"
+  fail=$((fail + 1))
+  return 1
+}
+# dev_bg_spares <dir> <old pid> <host|-> <shim|real> — exits 0 only if dev-bg.sh (under shimmed for
+# shim) exits 0 without stopping an earlier server, the shim recorded no signal, <host>'s group is
+# alive, .run/dev.pid names a new pid and the new child recorded mock; then stops the new server.
+dev_bg_spares() {
+  printf 'serve\n' > "$1/mode"
+  if [ "$4" = shim ]; then
+    bg_out=$(shimmed "$1/kill-log" dev_bg "$1" 2>&1)
+  else
+    bg_out=$(dev_bg "$1" 2>&1)
+  fi
+  bg_rc=$?
+  printf '%s\n' "$bg_out"
+  [ "$bg_rc" -eq 0 ] || { echo "dev-bg.sh exited $bg_rc"; return 1; }
+  new=$(cat "$1/.run/dev.pid")
+  host_alive=yes
+  [ "$3" = - ] || kill -0 -- "-$3" 2>/dev/null || host_alive=no
+  stop_dev_bg "$1" || return 1
+  no_kill "$1" || return 1
+  [ "$host_alive" = yes ] || { echo "the process group $3 was killed"; return 1; }
+  if printf '%s\n' "$bg_out" | grep -qF "stopping the earlier dev:bg server"; then
+    echo "dev-bg.sh stopped an earlier server for pidfile pid $2"
+    return 1
+  fi
+  [ "$new" != "$2" ] || { echo ".run/dev.pid still names the earlier pid $2"; return 1; }
+  seen_mock "$1"
+}
+# dev_stop_ignores <dir> [<host>] — exits 0 only if dev-stop.sh, under shimmed, exits 0, the shim
+# recorded no signal, <host>'s group (if given) is alive and no .run/dev.pid is left.
+dev_stop_ignores() {
+  shimmed "$1/kill-log" dev_stop "$1" || { echo "dev-stop.sh exited $?"; return 1; }
+  no_kill "$1" || return 1
+  if [ -n "${2-}" ] && ! kill -0 -- "-$2" 2>/dev/null; then
+    echo "the process group $2 is gone"
+    return 1
+  fi
+  [ ! -e "$1/.run/dev.pid" ] || { echo "left .run/dev.pid behind"; return 1; }
+}
+# shim_reaches <dir> <leader> — exits 0 only if dev-stop.sh under shimmed, one bash level below the
+# first as when dev-bg.sh runs it (so f7, f8 and f9 are all covered), recorded the group kill of the
+# live leader named by the pidfile while that leader stays alive, and this shell's kill is still the
+# builtin.
+shim_reaches() {
+  shimmed "$1/kill-log" in_dir "$1" env PATH="$tmp/bin:$PATH" bash -c 'bash "$1"' sh \
+    "$repo_root/scripts/dev-stop.sh" || { echo "dev-stop.sh exited $?"; return 1; }
+  grep -qxF -- "kill -- -$2" "$1/kill-log" || { echo "the shim recorded no kill -- -$2"; return 1; }
+  kill -0 -- "-$2" 2>/dev/null || { echo "the leader $2 was really signalled"; return 1; }
+  [ "$(type -t kill)" = builtin ] || { echo "the shim leaked into the guardrail shell"; return 1; }
+}
 mkdir -p "$tmp/dev-bg-m1" "$tmp/dev-bg-m2" "$tmp/dev-bg-f1" "$tmp/dev-bg-f2/.run" "$tmp/dev-bg-f3" \
-  "$tmp/dev-bg-f4"
+  "$tmp/dev-bg-f4" "$tmp/dev-bg-f5/.run" "$tmp/dev-bg-f6/.run" "$tmp/dev-bg-f7shim/.run" \
+  "$tmp/dev-bg-f7/.run" "$tmp/dev-bg-f8/.run" "$tmp/dev-bg-f9/.run"
 printf 'AI_PROVIDER=anthropic\n' > "$tmp/dev-bg-m2/.env"
 expect_accept --what "a caller with AI_PROVIDER=anthropic" \
   "dev-bg mock forcing (m1) caller AI_PROVIDER=anthropic" \
@@ -876,6 +982,62 @@ printf 'block\n' > "$tmp/dev-bg-f4/mode"
 expect_reject --absent ready "dev-bg own server (f4) health answers, our child dead" \
   "$foreign_msg" dev_bg "$tmp/dev-bg-f4"
 dev_bg_left "dev-bg own server (f4)" "$tmp/dev-bg-f4" .run/dev.pid
+
+# f5: the earlier server ignores TERM and still answers after the 10 s wait. It never exits on its
+# own, so the case SIGKILLs its group instead of leaving it for section 10.
+printf 'serve\n' > "$tmp/dev-bg-f5/mode"
+: > "$tmp/dev-bg-f5/healthz"
+spawn_fixture f5-old sh -c 'trap "" TERM; sleep 60'
+f5_old=$(cat "$tmp/pids/f5-old")
+printf '%s\n' "$f5_old" > "$tmp/dev-bg-f5/.run/dev.pid"
+expect_reject --absent ready "dev-bg own server (f5) earlier server ignores TERM, still answers" \
+  "$foreign_msg" dev_bg "$tmp/dev-bg-f5"
+dev_bg_left "dev-bg own server (f5) pnpm dev must not start" "$tmp/dev-bg-f5" \
+  provider-seen .run/dev.pid
+kill -KILL -- "-$f5_old" 2>/dev/null
+
+if spawn_non_leader f6-host "$tmp/dev-bg-f6"; then
+  printf '%s\n' "$child" > "$tmp/dev-bg-f6/.run/dev.pid"
+  expect_accept --what "a pidfile naming a live pid that does not lead its group" \
+    "dev-bg stop paths (f6) live non-leader pid is not signalled" \
+    dev_bg_spares "$tmp/dev-bg-f6" "$child" "$host" real
+fi
+
+# f7-shim: the precondition for f7–f9. A pidfile pid that must never be signalled is used only if
+# the shim provably reaches dev-stop.sh; otherwise f7–f9 FAIL unrun.
+spawn_fixture f7-shim-leader sleep 60
+f7_leader=$(cat "$tmp/pids/f7-shim-leader")
+printf '%s\n' "$f7_leader" > "$tmp/dev-bg-f7shim/.run/dev.pid"
+fail_before_shim=$fail
+expect_accept --what "a pidfile naming a live leader, under the kill shim" \
+  "dev-bg stop paths (f7-shim) the kill shim reaches dev-stop.sh and sends nothing" \
+  shim_reaches "$tmp/dev-bg-f7shim" "$f7_leader"
+if [ "$fail" -ne "$fail_before_shim" ]; then
+  for c in "f7 pidfile 1 in dev:bg" "f8 pidfile 1 in dev:stop" "f9 live non-leader in dev:stop"; do
+    echo "FAIL  dev-bg stop paths ($c) not run: the kill shim does not reach the scripts (f7-shim)"
+    fail=$((fail + 1))
+  done
+else
+  printf '1\n' > "$tmp/dev-bg-f7/.run/dev.pid"
+  expect_accept --what "a pidfile naming pid 1, under the kill shim" \
+    "dev-bg stop paths (f7) pidfile 1 is never a dev:bg stop target" \
+    dev_bg_spares "$tmp/dev-bg-f7" 1 - shim
+
+  printf '1\n' > "$tmp/dev-bg-f8/.run/dev.pid"
+  expect_accept --what "a pidfile naming pid 1, under the kill shim" \
+    --line "ignoring stale pidfile: no live dev:bg process group" \
+    "dev-bg stop paths (f8) pidfile 1 is never a dev:stop target" \
+    dev_stop_ignores "$tmp/dev-bg-f8"
+
+  if spawn_non_leader f9-host "$tmp/dev-bg-f9"; then
+    printf '%s\n' "$child" > "$tmp/dev-bg-f9/.run/dev.pid"
+    expect_accept --what "a pidfile naming a live pid that does not lead its group, under the kill shim" \
+      --line "ignoring stale pidfile: no live dev:bg process group" \
+      "dev-bg stop paths (f9) live non-leader pid is never a dev:stop target" \
+      dev_stop_ignores "$tmp/dev-bg-f9" "$host"
+    kill -KILL -- "-$host" 2>/dev/null
+  fi
+fi
 rm -rf "$tmp"/dev-bg-*
 
 # 9c. E2E live gating (decision 0039, design D11): only the starting process's E2E_AI_LIVE=1 with no

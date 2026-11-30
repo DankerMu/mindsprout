@@ -22,13 +22,13 @@
 
 ## 2. Follow-up #336: the untested stop paths
 
-- [ ] 2.1 `scripts/dev-bg.sh`:
+- [x] 2.1 `scripts/dev-bg.sh`:
   - the stale-pidfile comment states the real rule (see the proposal's "Issue #336 Fixture Triage");
   - a pid ≤ 1 is never a stop target.
-- [ ] 2.2 `scripts/dev-stop.sh`: signal only a live pid that is numeric, greater than 1, and its own group leader. Any other pidfile is removed with `ignoring stale pidfile: no live dev:bg process group`.
-- [ ] 2.3 `scripts/test-guardrails.sh` section 9b: add the f7-shim precondition and cases f5, f6, f7, f8 and f9. f7–f9 run under the exported `kill` shim. Prove the mutation bites, and show f7–f9 red on the unfixed scripts, shimmed.
-- [ ] 2.4 Update `design.md`: add the `pid > 1` and `dev:stop` leader rules, and replace "`pnpm dev:stop` run by hand is unchanged".
-- [ ] 2.5 Verify:
+- [x] 2.2 `scripts/dev-stop.sh`: signal only a live pid that is numeric, greater than 1, and its own group leader. Any other pidfile is removed with `ignoring stale pidfile: no live dev:bg process group`.
+- [x] 2.3 `scripts/test-guardrails.sh` section 9b: add the f7-shim precondition and cases f5, f6, f7, f8 and f9. f7–f9 run under the exported `kill` shim. Prove the mutation bites, and show f7–f9 red on the unfixed scripts, shimmed.
+- [x] 2.4 Update `design.md`: add the `pid > 1` and `dev:stop` leader rules, and replace "`pnpm dev:stop` run by hand is unchanged".
+- [x] 2.5 Verify:
   - `pnpm test:guardrails`, with the residue PASS and the section 9b time noted;
   - `bash -n` and `shellcheck` on the three scripts;
   - a live `pnpm dev:bg` → `pnpm dev:status` → `pnpm dev:stop` round trip.

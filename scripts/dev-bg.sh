@@ -15,12 +15,14 @@ stop_script="$(dirname "$0")/dev-stop.sh"
 probe() { curl -fsS --max-time 2 "$HEALTH_URL" > /dev/null 2>&1; }
 mkdir -p .run
 # Restart, never reuse (#333): a live earlier server may predate the current environment (the
-# pre-#306 scenario). Only a pid that leads its own process group is ours to stop; any other
-# pidfile (dead pid, reused pid, garbage) is stale and removed without signalling anything.
+# pre-#306 scenario). A live pid greater than 1 that leads its own process group is stopped as
+# ours, even a reused pid that happens to lead its group (design Risks). A pidfile whose pid is
+# dead, non-numeric, 1 or lower (`kill -- -1` signals every process we own; #336), or alive but
+# not a group leader is stale and removed without signalling.
 if [ -f .run/dev.pid ]; then
   old_pid="$(cat .run/dev.pid)"
   old_pgid="$(ps -o pgid= -p "$old_pid" 2>/dev/null | tr -d ' ')" || old_pgid=""
-  if [[ "$old_pid" =~ ^[0-9]+$ ]] && [ "$old_pgid" = "$old_pid" ]; then
+  if [[ "$old_pid" =~ ^[0-9]+$ ]] && [ "$old_pid" -gt 1 ] && [ "$old_pgid" = "$old_pid" ]; then
     echo "stopping the earlier dev:bg server (pid $old_pid) to restart it"
     bash "$stop_script"
     for _ in $(seq 1 "$STOP_WAIT_TENTHS"); do
