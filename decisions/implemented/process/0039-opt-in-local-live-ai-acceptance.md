@@ -10,7 +10,7 @@ date: 2026-11-26
 
 ## Problem
 
-M3's acceptance has two latency limits that only a real model can show: the first node within 6 s (PRD §6, relaxed from 3 s by the owner on 2026-11-26 after provider probes) and a three-layer map within 10 s (PRD §8). AGENTS.md ("What agents may not do"), CONTEXT.md (Forbidden Logic) and decision 0002 (Consequences) forbid calling a real paid key from tests, CI or local verification. With that rule, no agent-run check can prove the acceptance. In the M3 Stage 1 grill (2026-11-26), the owner chose to verify with their own dmxapi.cn key and `deepseek-v4.1-flash-1017`, including from local e2e.
+M3's acceptance has two latency limits that only a real model can show: the first node within 8 s (PRD §6; relaxed from 3 s to 6 s by the owner on 2026-11-26 after provider probes, then to 8 s on 2026-11-30, decision 0043) and a three-layer map within 15 s (PRD §8; relaxed from 10 s on 2026-11-30, decision 0043). AGENTS.md ("What agents may not do"), CONTEXT.md (Forbidden Logic) and decision 0002 (Consequences) forbid calling a real paid key from tests, CI or local verification. With that rule, no agent-run check can prove the acceptance. In the M3 Stage 1 grill (2026-11-26), the owner chose to verify with their own dmxapi.cn key and `deepseek-v4.1-flash-1017`, including from local e2e.
 
 ## Decision
 
