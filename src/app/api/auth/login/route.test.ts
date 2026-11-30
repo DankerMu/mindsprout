@@ -139,17 +139,21 @@ describe('POST /api/auth/login', () => {
   );
 
   it.each([
-    Object.assign(new Error('body-secret cookie-secret private-session-token'), { credentials }),
-    new AccountError('username-taken'),
-    new AccountError('forbidden'),
-    new AccountError('not-found'),
-  ])('keeps unexpected failures internal: %s', async (error) => {
+    [
+      Object.assign(new Error('body-secret cookie-secret private-session-token'), { credentials }),
+      'Error',
+    ],
+    [new AccountError('username-taken'), 'AccountError'],
+    [new AccountError('forbidden'), 'AccountError'],
+    [new AccountError('not-found'), 'AccountError'],
+  ])('keeps unexpected failures internal: %s', async (error, errorName) => {
     signInAccount.mockRejectedValue(error);
     const response = await POST(request());
     expect(signInAccount).toHaveBeenCalledExactlyOnceWith(credentials);
     expect(response.status).toBe(500);
     await expect(response.json()).resolves.toEqual({ error: 'internal' });
     expect(response.headers.get('set-cookie')).toBeNull();
-    expect(errorLog).toHaveBeenCalledExactlyOnceWith({ event: 'account.login.failed' });
+    expect(errorLog).toHaveBeenCalledExactlyOnceWith({ event: 'account.login.failed', errorName });
+    expect(JSON.stringify(errorLog.mock.calls)).not.toMatch(/secret|token|Alice/);
   });
 });

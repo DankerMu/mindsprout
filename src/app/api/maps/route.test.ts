@@ -82,7 +82,10 @@ describe('GET /api/maps', () => {
       );
       expect(response.status).toBe(500);
       await expect(response.json()).resolves.toEqual({ error: 'internal' });
-      expect(errorLog).toHaveBeenCalledExactlyOnceWith({ event: 'map.list.failed' });
+      expect(errorLog).toHaveBeenCalledExactlyOnceWith({
+        event: 'map.list.failed',
+        errorName: source === 'version' ? 'UnsupportedSchemaVersionError' : 'Error',
+      });
       expect(response.headers.get('set-cookie')).toBeNull();
       if (source === 'session') expect(mapsForUser).not.toHaveBeenCalled();
     },

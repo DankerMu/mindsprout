@@ -57,7 +57,10 @@ describe('GET /api/auth/session', () => {
     const response = await GET(request);
     expect(response.status).toBe(500);
     await expect(response.json()).resolves.toEqual({ error: 'internal' });
-    expect(errorLog).toHaveBeenCalledExactlyOnceWith({ event: 'account.session.failed' });
+    expect(errorLog).toHaveBeenCalledExactlyOnceWith({
+      event: 'account.session.failed',
+      errorName: 'Error',
+    });
     expect(response.headers.get('set-cookie')).toBeNull();
   });
 });

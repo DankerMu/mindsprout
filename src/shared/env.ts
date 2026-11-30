@@ -57,11 +57,22 @@ const envSchema = z
 
 export type Env = z.infer<typeof envSchema>;
 
+type EnvIssue = Pick<z.core.$ZodIssue, 'path' | 'message'>;
+
+// `fields` holds schema keys only, never values, so it is safe to log (decision 0042).
+export class EnvConfigError extends Error {
+  override readonly name = 'EnvConfigError';
+  readonly fields: readonly string[];
+
+  constructor(issues: readonly EnvIssue[]) {
+    const described = issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ');
+    super(`Invalid environment configuration — ${described}`);
+    this.fields = [...new Set(issues.map((i) => i.path.join('.')))];
+  }
+}
+
 export function loadEnv(source: Record<string, string | undefined>): Env {
   const result = envSchema.safeParse(source);
-  if (!result.success) {
-    const issues = result.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ');
-    throw new Error(`Invalid environment configuration — ${issues}`);
-  }
+  if (!result.success) throw new EnvConfigError(result.error.issues);
   return result.data;
 }

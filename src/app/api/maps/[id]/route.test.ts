@@ -146,7 +146,10 @@ describe('GET /api/maps/{id}', () => {
       const response = await GET(request('cookie-secret'), { params });
       expect(response.status).toBe(500);
       await expect(response.json()).resolves.toEqual({ error: 'internal' });
-      expect(errorLog).toHaveBeenCalledExactlyOnceWith({ event: 'map.get.failed' });
+      expect(errorLog).toHaveBeenCalledExactlyOnceWith({
+        event: 'map.get.failed',
+        errorName: 'Error',
+      });
       expect(response.headers.get('set-cookie')).toBeNull();
       if (source === 'session') {
         expect(paramsAwaited).not.toHaveBeenCalled();
@@ -241,6 +244,7 @@ describe.each([
       await expect(response.json()).resolves.toEqual({ error: 'internal' });
       expect(errorLog).toHaveBeenCalledExactlyOnceWith({
         event: `map.${method.toLowerCase()}.failed`,
+        errorName: 'Error',
       });
       expect(response.headers.get('set-cookie')).toBeNull();
     },
@@ -548,7 +552,10 @@ describe('PUT map validation and size', () => {
     const response = await PUT(input, { params: Promise.resolve({ id: 'map-id' }) });
     expect(response.status).toBe(500);
     await expect(response.json()).resolves.toEqual({ error: 'internal' });
-    expect(errorLog).toHaveBeenCalledExactlyOnceWith({ event: 'map.put.failed' });
+    expect(errorLog).toHaveBeenCalledExactlyOnceWith({
+      event: 'map.put.failed',
+      errorName: 'Error',
+    });
     expect(mapsForUser).not.toHaveBeenCalled();
     expect(stream.locked).toBe(false);
   });

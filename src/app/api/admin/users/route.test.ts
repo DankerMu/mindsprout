@@ -125,7 +125,10 @@ describe('GET /api/admin/users', () => {
     );
     expect(response.status).toBe(500);
     await expect(response.json()).resolves.toEqual({ error: 'internal' });
-    expect(logger.error).toHaveBeenCalledExactlyOnceWith({ event: 'account.list.failed' });
+    expect(logger.error).toHaveBeenCalledExactlyOnceWith({
+      event: 'account.list.failed',
+      errorName: source.endsWith('account-error') ? 'AccountError' : 'Error',
+    });
     expect(logger.info).not.toHaveBeenCalled();
     expect(logger.warn).not.toHaveBeenCalled();
     expect(response.headers.get('set-cookie')).toBeNull();

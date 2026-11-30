@@ -1,6 +1,6 @@
 import { listAccounts, requireUser } from '@/app/server/account-services';
 import { AccountError } from '@/contexts/account/domain/account';
-import { logger } from '@/shared/logger';
+import { logFailure } from '@/shared/failure-log';
 
 export async function GET(request: Request): Promise<Response> {
   try {
@@ -16,8 +16,8 @@ export async function GET(request: Request): Promise<Response> {
       }
       throw error;
     }
-  } catch {
-    logger.error({ event: 'account.list.failed' });
+  } catch (error) {
+    logFailure('account.list.failed', error);
     return Response.json({ error: 'internal' }, { status: 500 });
   }
 }

@@ -1,6 +1,6 @@
 import { requireJson, requireUser, resetAccountPassword } from '@/app/server/account-services';
 import { AccountError } from '@/contexts/account/domain/account';
-import { logger } from '@/shared/logger';
+import { logFailure } from '@/shared/failure-log';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -31,8 +31,8 @@ export async function POST(
       return Response.json({ error: 'not-found' }, { status: 404 });
     }
     return await resetResponse(resetAccountPassword(user, id));
-  } catch {
-    logger.error({ event: 'account.password-reset.failed' });
+  } catch (error) {
+    logFailure('account.password-reset.failed', error);
     return Response.json({ error: 'internal' }, { status: 500 });
   }
 }
