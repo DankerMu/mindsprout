@@ -746,19 +746,22 @@ fi
 # 9b. Verification server forces the mock provider (decision 0039, design D7) and reports only a
 # server it started (#333). The repo root's dev-bg.sh runs with stub pnpm and curl from $tmp/bin,
 # each case in its own dir under $tmp so .run/ never lands in the worktree. The case dir's mode file
-# selects the stubs: serve = pnpm records the AI_PROVIDER it sees, creates the healthz marker and
-# sleeps until stopped, while curl answers only while the marker exists; exit = pnpm logs a line and
-# exits 1; block = pnpm only records, while curl waits (once .run/dev.pid exists) for that pid to
-# die and then answers, so the health success always arrives after our child is dead. record is
-# section 9c's mode. f5–f9 cover the stop paths (#336): a script signals a group only for a live
-# pid > 1 that leads it. f7–f9 put a pid that must never be signalled (`1`, or a live non-leader) in
-# the pidfile, so they run the scripts under shimmed (below), and only after f7-shim proves the
-# shim reaches them: a lost guard then shows up as a recorded `kill -- -1`, not a SIGTERM broadcast.
+# selects the stubs: serve = pnpm records the AI_PROVIDER it sees and its own pid (server-pid; exec
+# keeps it), creates the healthz marker and sleeps until stopped, while curl answers only while the
+# marker exists; exit = pnpm logs a line and exits 1; block = pnpm only records, while curl waits
+# (once .run/dev.pid exists) for that pid to die and then answers, so the health success always
+# arrives after our child is dead. record is section 9c's mode. f5–f9 cover the stop paths (#336): a
+# script signals a group only for a live pid > 1 that leads it. f7–f9 put a pid that must never be
+# signalled (`1`, or a live non-leader) in the pidfile, so they run the scripts under shimmed
+# (below), and only after f7-shim proves the shim reaches them. A lost guard then shows up, never as
+# a SIGTERM broadcast, either as a kill the shim recorded (dev-stop.sh's guards) or as the printed
+# `stopping the earlier dev:bg server` line: with dev-stop.sh guarding too, a lost dev-bg.sh guard
+# sends no signal at all.
 cat > "$tmp/bin/pnpm" <<'STUB'
 #!/bin/sh
 printf '%s\n' "${AI_PROVIDER-<unset>}" > provider-seen
 case "$(cat mode)" in
-  serve) : > healthz; exec sleep 60 ;;
+  serve) echo "$$" > server-pid; : > healthz; exec sleep 60 ;;
   exit) echo "stub pnpm: exited before listening"; exit 1 ;;
   record)
     env | grep -E '^(AI_PROVIDER|AI_MODEL|ANTHROPIC_API_KEY|ANTHROPIC_BASE_URL|E2E_AI_LIVE)=' > ai-seen
@@ -898,10 +901,30 @@ spawn_non_leader() {
   fail=$((fail + 1))
   return 1
 }
+# reap_server <dir> — kills, from this unshimmed shell, the group of the serve stub recorded in
+# <dir>/server-pid if that pid is numeric, > 1 and still leads its own group. A regressed dev-bg.sh
+# can exit non-zero after start, or leave an empty or <= 1 pidfile that stop_dev_bg refuses; under
+# the shim its EXIT trap's dev-stop.sh sends nothing, and an exec'd `sleep 60` is invisible to
+# section 10.
+reap_server() {
+  [ -f "$1/server-pid" ] || return 0
+  spid=$(cat "$1/server-pid")
+  [[ "$spid" =~ ^[0-9]+$ ]] && [ "$spid" -gt 1 ] || return 0
+  [ "$(ps -o pgid= -p "$spid" 2>/dev/null | tr -d ' ')" = "$spid" ] || return 0
+  kill -KILL -- "-$spid" 2>/dev/null
+  return 0
+}
 # dev_bg_spares <dir> <old pid> <host|-> <shim|real> — exits 0 only if dev-bg.sh (under shimmed for
 # shim) exits 0 without stopping an earlier server, the shim recorded no signal, <host>'s group is
 # alive, .run/dev.pid names a new pid and the new child recorded mock; then stops the new server.
+# Whatever the outcome, any serve stub it started is reaped.
 dev_bg_spares() {
+  spares_checks "$@"
+  spares_rc=$?
+  reap_server "$1"
+  return "$spares_rc"
+}
+spares_checks() {
   printf 'serve\n' > "$1/mode"
   if [ "$4" = shim ]; then
     bg_out=$(shimmed "$1/kill-log" dev_bg "$1" 2>&1)
@@ -917,6 +940,8 @@ dev_bg_spares() {
   stop_dev_bg "$1" || return 1
   no_kill "$1" || return 1
   [ "$host_alive" = yes ] || { echo "the process group $3 was killed"; return 1; }
+  # The sole bite for dev-bg.sh's own guards (f6 leader, f7 > 1): dev-stop.sh guards too, so a lost
+  # dev-bg.sh guard sends no signal, and only this printed stop line shows it.
   if printf '%s\n' "$bg_out" | grep -qF "stopping the earlier dev:bg server"; then
     echo "dev-bg.sh stopped an earlier server for pidfile pid $2"
     return 1
@@ -1005,6 +1030,8 @@ fi
 
 # f7-shim: the precondition for f7–f9. A pidfile pid that must never be signalled is used only if
 # the shim provably reaches dev-stop.sh; otherwise f7–f9 FAIL unrun.
+# Boundary: it proves the shim reaches `bash dev-stop.sh` one bash level down; a stop path that
+# bypasses the function name (`/bin/kill`, `command kill`, `env -i`) is not covered.
 spawn_fixture f7-shim-leader sleep 60
 f7_leader=$(cat "$tmp/pids/f7-shim-leader")
 printf '%s\n' "$f7_leader" > "$tmp/dev-bg-f7shim/.run/dev.pid"

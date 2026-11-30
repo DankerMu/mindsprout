@@ -88,10 +88,12 @@ Interface:
 
      Where it lives:
      - The shim is defined and exported (`kill() { … }; export -f kill`, together with an exported `KILL_LOG` path) **only inside a subshell** `( … )` that wraps each shimmed script command.
-     - It is never defined in the test-guardrails shell itself. The test's own `kill` calls must stay real: `reap_fixtures`, `stop_dev_bg`, the f5 and f9 SIGKILLs and the residue sweep.
+     - It is never defined in the test-guardrails shell itself. The test's own `kill` calls must stay real: `reap_fixtures`, `stop_dev_bg`, `reap_server` (which SIGKILLs the serve stub `dev_bg_spares` started, if it still leads its group), the f5 and f9 SIGKILLs and the residue sweep.
      - The exported function reaches the `env … bash script` child through the subshell's environment.
      - **Precondition case (f7-shim).** Before any pidfile containing `1` is used, a dry case proves the shim reaches the child script. A pidfile names a spawned group leader, `dev-stop.sh` runs under the shim, and the case asserts both that the kill-log recorded `kill -- -<leader>` and that the leader is still alive. If this fails, f7–f9 are skipped as FAIL and never run unshimmed.
-     - With the shim, a lost guard shows up as a red case, a recorded `kill -- -1`, instead of a SIGTERM broadcast. This holds in the weekly guardrail run too.
+     - With the shim, a lost guard shows up as a red case instead of a SIGTERM broadcast. This holds in the weekly guardrail run too.
+       - A lost `dev-stop.sh` guard shows up as a kill recorded by the shim.
+       - A lost `dev-bg.sh` guard shows up as the printed `stopping the earlier dev:bg server` line. `dev-stop.sh` guards too, so it sends no signal.
      - The red for f7–f9 therefore runs on the real unfixed scripts.
 
    - **f7, pidfile `1` in `dev:bg`, shimmed.** Asserts `dev_bg` exits 0; its output has no `stopping the earlier dev:bg server`; the kill-log has no `-- -1` entry; the pidfile is replaced. `stop_dev_bg` then stops the new server.
@@ -102,8 +104,8 @@ Interface:
 Mutation bites, each reported and then reverted on the real scripts:
 
 - Move the pre-start probe into the no-pidfile branch: f1–f4 still PASS, and f5 goes red.
-- Drop `&& [ "$old_pgid" = "$old_pid" ]` in `dev-bg.sh`: f1–f5 still PASS, and f6 goes red, because the host group is killed.
-- Drop the `-gt 1` guard in `dev-bg.sh`: f7 goes red, with `kill -- -1` recorded by the shim.
+- Drop `&& [ "$old_pgid" = "$old_pid" ]` in `dev-bg.sh`: f1–f5 still PASS, and f6 goes red on the printed `stopping the earlier dev:bg server` line. `dev-stop.sh`'s own leader guard means no signal is sent, so that line is the only bite. With the unfixed `dev-stop.sh` as well, f6 goes red because the host group is killed.
+- Drop the `-gt 1` guard in `dev-bg.sh`: f7 goes red on the same printed stop line. `dev-stop.sh`'s own `-gt 1` guard means no kill is recorded. On the unfixed scripts, f7 is red with `kill -- -1` recorded by the shim.
 - Drop the `-gt 1` or leader guard in `dev-stop.sh`: f8 or f9 goes red, with the shim recording the kill.
 
 Must preserve:
