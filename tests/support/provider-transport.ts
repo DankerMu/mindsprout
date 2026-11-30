@@ -1,6 +1,6 @@
 import type { TreeOp } from '../../src/contexts/ai/acl/map';
 
-// Generic provider adapter test helpers (issue #328): an id counter, a drain helper, a request
+// Generic provider adapter test helpers: an id counter, a drain helper, a request
 // builder, a tool-call builder and the injected per-turn fetch transport. Each adapter test keeps
 // only its wire-specific parts: its `Reply` shape, its `respond` and its body and event builders.
 

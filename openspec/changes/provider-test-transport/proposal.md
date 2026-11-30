@@ -41,7 +41,8 @@ Decided out of the shared set; the PR states the same reasons:
 
 - `provider-contract.ts` `request` stays. The shared `request` hard-codes `primary-root`, while the contract suite's root is `contract-root`, and it asserts that root (`:131`).
 - `provider-contract.ts` `collect` stays. It lets an error throw, so the contract case fails at once. `attempt` returns the error for the case to assert on. These are different semantics.
-- `src/contexts/ai/application/generate.test.ts` `attempt` is out of scope. It is an application-layer test, outside the provider adapter tests the issue names. The PR lists it as a remaining copy.
+- `src/contexts/ai/application/generate.test.ts` `attempt` is not a copy. It shares the name, but it builds a fake `Attempt` generator from a list of ops, while the shared `attempt` drains a stream.
+- `src/contexts/ai/application/turn-loop.test.ts` `collect` is a verbatim copy of the contract's `collect`. It is out of scope: it is an application-layer test, outside the provider adapter tests the issue names. The PR lists it as a remaining copy.
 
 Must preserve:
 
@@ -58,7 +59,7 @@ Not in this change:
 
 Deviations from the issue's acceptance criteria, stated in the PR:
 
-- The definition grep is scoped to the provider adapter tests and `tests/support/`. Run over all of `src tests`, it also hits `generate.test.ts:57` `attempt`, which is out of scope (see above).
+- The definition grep is scoped to the provider adapter tests and `tests/support/`. Run over all of `src tests`, it also hits `generate.test.ts:57` `attempt`, which is a same-named, different helper (see above).
 - The diff also contains this change's `openspec/` files, as every subagent-workflow PR does.
 - `request` has the signature in interface item 7.
 

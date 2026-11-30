@@ -10,4 +10,4 @@
   - delete the local copies and import the shared helpers. OpenAI-compatible also imports `type SentRequest`; only mock imports `ROOT_ID`.
   - adapt only the call sites: `sentAt(wire.sent, n)`, `url.href` at OpenAI-compatible `:294` and `:311`, `request(TOPIC, …)`, the extra `respond` argument, and `Call` → `ToolCall`.
 - [x] 1.4 Run bite proofs 1–3 from the proposal, then revert them.
-- [ ] 1.5 Verify against the proposal's evidence floor, and record the before/after case lists, the coverage tables, the `expect(` diff list and the measured diff size for the PR. Add the `diff-limit-exempt` label, with its justification.
+- [x] 1.5 Verify against the proposal's evidence floor, and record the before/after case lists, the coverage tables, the `expect(` diff list and the measured diff size for the PR. Add the `diff-limit-exempt` label, with its justification.
