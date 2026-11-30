@@ -32,6 +32,10 @@ M3's acceptance has two latency limits that only a real model can show: the firs
 - When this record moves to `implemented` (M3 task 7.2), the following change in the same PR:
   - AGENTS.md Important Development Note 5, its Critical Paths `providers/` row and its "What agents may not do" bullet, and the CONTEXT.md forbidden-logic row, cite this exception.
   - Decision 0002's Consequences line is cross-linked as partially superseded on this point only.
-- The CI guard is a script check in `scripts/e2e-server.mjs`, proven on every pull request by a fixture in `scripts/test-guardrails.sh`. Without that check, this exception would be only a written rule.
+- CI never runs live AI acceptance; live runs are local only (owner decision, #349). Two things enforce this:
+  - **The hard guarantee:** CI holds no AI provider key. No workflow under `.github/workflows/` references a provider key secret, so a live run in CI has no key to bill against.
+  - **Defence in depth:** `scripts/e2e-server.mjs` refuses `E2E_AI_LIVE=1` under CI, and a fixture in `scripts/test-guardrails.sh` (section 9c) proves the refusal on every pull request.
+- The guardrail self-test stays advisory, as decision 0014 classifies it, so a red 9c run does not block a merge.
+- Adding a provider key secret to CI would remove the hard guarantee, so it needs its own decision record first.
 - Live results are evidence for latency only. Correctness stays proven by the mock and fixture tests.
 - A rehearsal `AI_PROVIDER=mock E2E_AI_LIVE=1 pnpm e2e:live` uses no real key (process environment wins over `.env`) and is not a real-key run.
