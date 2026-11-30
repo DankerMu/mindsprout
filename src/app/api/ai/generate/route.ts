@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { requireJson, requireUser } from '@/app/server/account-services';
 import { type AiService, aiService } from '@/app/server/ai-services';
 import { GenerationError, generate } from '@/contexts/ai/application/generate';
-import { logger } from '@/shared/logger';
+import { logFailure } from '@/shared/failure-log';
 
 // The limit counts UTF-16 code units on the raw string, so it is `length`, not zod's `max`
 // (which counts code points past the limit). The topic reaches `generate` untrimmed.
@@ -74,8 +74,8 @@ export async function POST(request: Request): Promise<Response> {
     return new Response(eventStream(service, body.data, request.signal), {
       headers: STREAM_HEADERS,
     });
-  } catch {
-    logger.error({ event: 'ai.generate.failed' });
+  } catch (error) {
+    logFailure('ai.generate.failed', error);
     return Response.json({ error: 'internal' }, { status: 500 });
   }
 }

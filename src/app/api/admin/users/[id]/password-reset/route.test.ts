@@ -212,6 +212,7 @@ describe('POST /api/admin/users/{id}/password-reset', () => {
     await expect(response.json()).resolves.toEqual({ error: 'internal' });
     expect(logger.error).toHaveBeenCalledExactlyOnceWith({
       event: 'account.password-reset.failed',
+      errorName: source === 'unexpected-account-error' ? 'AccountError' : 'Error',
     });
     expect(logger.info).not.toHaveBeenCalled();
     expect(logger.warn).not.toHaveBeenCalled();
@@ -236,6 +237,7 @@ describe('POST /api/admin/users/{id}/password-reset', () => {
       await expect(response.json()).resolves.toEqual({ error: 'internal' });
       expect(logger.error).toHaveBeenCalledExactlyOnceWith({
         event: 'account.password-reset.failed',
+        errorName: 'AccountError',
       });
       expect(logger.info).not.toHaveBeenCalled();
       expect(logger.warn).not.toHaveBeenCalled();

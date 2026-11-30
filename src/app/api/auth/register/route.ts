@@ -6,7 +6,7 @@ import {
   setSessionCookie,
 } from '@/app/server/account-services';
 import { AccountError } from '@/contexts/account/domain/account';
-import { logger } from '@/shared/logger';
+import { logFailure } from '@/shared/failure-log';
 
 export async function POST(request: Request): Promise<Response> {
   const rejected = requireJson(request);
@@ -28,7 +28,7 @@ export async function POST(request: Request): Promise<Response> {
         return Response.json({ error: error.code }, { status: 409 });
       }
     }
-    logger.error({ event: 'account.register.failed' });
+    logFailure('account.register.failed', error);
     return Response.json({ error: 'internal' }, { status: 500 });
   }
 }

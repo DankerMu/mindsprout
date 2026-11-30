@@ -2,7 +2,7 @@ import { mapsForUser, requireJson, requireUser } from '@/app/server/account-serv
 import { UnsupportedSchemaVersionError } from '@/contexts/account/acl/map';
 import { parseMindMap } from '@/contexts/map/domain/parse-mind-map';
 import type { MindMap } from '@/contexts/map/domain/types';
-import { logger } from '@/shared/logger';
+import { logFailure } from '@/shared/failure-log';
 
 export async function GET(
   request: Request,
@@ -22,7 +22,7 @@ export async function GET(
         { status: 409 },
       );
     }
-    logger.error({ event: 'map.get.failed' });
+    logFailure('map.get.failed', error);
     return Response.json({ error: 'internal' }, { status: 500 });
   }
 }
@@ -91,8 +91,8 @@ export async function PUT(
     if (!map) return Response.json({ error: 'invalid-map' }, { status: 400 });
     await mapsForUser(user.id).put(map);
     return new Response(null, { status: 204 });
-  } catch {
-    logger.error({ event: 'map.put.failed' });
+  } catch (error) {
+    logFailure('map.put.failed', error);
     return Response.json({ error: 'internal' }, { status: 500 });
   }
 }
@@ -109,8 +109,8 @@ export async function DELETE(
     const { id } = await params;
     await mapsForUser(user.id).delete(id);
     return new Response(null, { status: 204 });
-  } catch {
-    logger.error({ event: 'map.delete.failed' });
+  } catch (error) {
+    logFailure('map.delete.failed', error);
     return Response.json({ error: 'internal' }, { status: 500 });
   }
 }

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
 import { describe, expect, it } from 'vitest';
-import { loadEnv } from './env';
+import { EnvConfigError, loadEnv } from './env';
 
 const AI_KEYS = [
   'AI_PROVIDER',
@@ -200,5 +200,58 @@ describe('load errors never echo input values', () => {
 
     expect(message).toContain('AI_MODEL');
     expect(message).not.toContain('sk-leaky-secret');
+  });
+});
+
+describe('EnvConfigError', () => {
+  function loadFailure(source: Record<string, string | undefined>): unknown {
+    try {
+      loadEnv(source);
+    } catch (error) {
+      return error;
+    }
+    throw new Error('expected loadEnv to throw');
+  }
+
+  it('names the invalid fields in issue order, once each, with the message unchanged', () => {
+    const error = loadFailure({
+      AI_PROVIDER: 'openai-compatible',
+      OPENAI_API_KEY: 'sk-leaky-secret',
+      OPENAI_BASE_URL: 'leaky-host.example:8080/v1',
+      ANTHROPIC_BASE_URL: 'leaky-host.example:8080/v1',
+    });
+
+    expect(error).toBeInstanceOf(EnvConfigError);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as EnvConfigError).name).toBe('EnvConfigError');
+    expect((error as EnvConfigError).fields).toEqual([
+      'ANTHROPIC_BASE_URL',
+      'OPENAI_BASE_URL',
+      'AI_MODEL',
+    ]);
+    expect((error as EnvConfigError).message).toBe(
+      'Invalid environment configuration — ANTHROPIC_BASE_URL: Invalid URL; ' +
+        'OPENAI_BASE_URL: Invalid URL; AI_MODEL: required when AI_PROVIDER=openai-compatible',
+    );
+  });
+
+  it('lists a field once when several issues name it', () => {
+    const error = new EnvConfigError([
+      { path: ['AI_PROVIDER'], message: 'first' },
+      { path: ['AI_MODEL'], message: 'second' },
+      { path: ['AI_PROVIDER'], message: 'third' },
+    ]);
+
+    expect(error.fields).toEqual(['AI_PROVIDER', 'AI_MODEL']);
+    expect(error.message).toBe(
+      'Invalid environment configuration — AI_PROVIDER: first; AI_MODEL: second; AI_PROVIDER: third',
+    );
+  });
+
+  it('carries no input value in its fields', () => {
+    const error = loadFailure({ AI_PROVIDER: 'anthropic', ANTHROPIC_API_KEY: 'sk-leaky-secret' });
+
+    expect((error as EnvConfigError).fields).toEqual(['AI_MODEL']);
+    expect(JSON.stringify(error)).not.toContain('sk-leaky-secret');
   });
 });

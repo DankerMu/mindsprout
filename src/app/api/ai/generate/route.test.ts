@@ -220,7 +220,10 @@ describe('POST /api/ai/generate checks', () => {
       const text = await response.text();
       expect(JSON.parse(text)).toEqual({ error: 'internal' });
       expect(text).not.toContain('ANTHROPIC_API_KEY');
-      expect(mocks.errorLog).toHaveBeenCalledExactlyOnceWith({ event: 'ai.generate.failed' });
+      expect(mocks.errorLog).toHaveBeenCalledExactlyOnceWith({
+        event: 'ai.generate.failed',
+        errorName: 'Error',
+      });
       expectNoProviderWork();
     },
   );

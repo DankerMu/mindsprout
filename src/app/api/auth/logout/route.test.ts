@@ -93,6 +93,9 @@ describe('POST /api/auth/logout', () => {
     expect(response.status).toBe(500);
     await expect(response.json()).resolves.toEqual({ error: 'internal' });
     expect(response.headers.get('set-cookie')).toBeNull();
-    expect(errorLog).toHaveBeenCalledExactlyOnceWith({ event: 'account.logout.failed' });
+    expect(errorLog).toHaveBeenCalledExactlyOnceWith({
+      event: 'account.logout.failed',
+      errorName: 'Error',
+    });
   });
 });

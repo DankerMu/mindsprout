@@ -6,7 +6,7 @@ import {
   signInAccount,
 } from '@/app/server/account-services';
 import { AccountError } from '@/contexts/account/domain/account';
-import { logger } from '@/shared/logger';
+import { logFailure } from '@/shared/failure-log';
 
 export async function POST(request: Request): Promise<Response> {
   const rejected = requireJson(request);
@@ -25,7 +25,7 @@ export async function POST(request: Request): Promise<Response> {
         return Response.json({ error: error.code }, { status: 401 });
       }
     }
-    logger.error({ event: 'account.login.failed' });
+    logFailure('account.login.failed', error);
     return Response.json({ error: 'internal' }, { status: 500 });
   }
 }

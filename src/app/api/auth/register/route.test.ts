@@ -2,14 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as AccountServices from '@/app/server/account-services';
 import { AccountError } from '@/contexts/account/domain/account';
 
-const { registerAccount, errorLog } = vi.hoisted(() => ({
+const { registerAccount, errorLog, actual } = vi.hoisted(() => ({
   registerAccount: vi.fn(),
   errorLog: vi.fn(),
+  actual: {} as Pick<typeof AccountServices, 'registerAccount'>,
 }));
-vi.mock('@/app/server/account-services', async (importOriginal) => ({
-  ...(await importOriginal<typeof AccountServices>()),
-  registerAccount,
-}));
+vi.mock('@/app/server/account-services', async (importOriginal) => {
+  const original = await importOriginal<typeof AccountServices>();
+  actual.registerAccount = original.registerAccount;
+  return { ...original, registerAccount };
+});
 vi.mock('@/shared/logger', () => ({ logger: { error: errorLog } }));
 
 import { POST } from './route';
@@ -136,21 +138,61 @@ describe('POST /api/auth/register', () => {
   });
 
   it.each([
-    new Error('Registration session issuance refused'),
-    Object.assign(new Error('body-secret cookie-secret private-session-token'), { credentials }),
-    new AccountError('invalid-credentials'),
-    new AccountError('forbidden'),
-    new AccountError('not-found'),
+    [new Error('Registration session issuance refused'), 'Error'],
+    [
+      Object.assign(new Error('body-secret cookie-secret private-session-token'), { credentials }),
+      'Error',
+    ],
+    [new AccountError('invalid-credentials'), 'AccountError'],
+    [new AccountError('forbidden'), 'AccountError'],
+    [new AccountError('not-found'), 'AccountError'],
   ])(
     'keeps unexpected failures internal, including interrupted registration: %s',
-    async (error) => {
+    async (error, errorName) => {
       registerAccount.mockRejectedValue(error);
       const response = await POST(request());
       expect(registerAccount).toHaveBeenCalledExactlyOnceWith(credentials);
       expect(response.status).toBe(500);
       await expect(response.json()).resolves.toEqual({ error: 'internal' });
       expect(response.headers.get('set-cookie')).toBeNull();
-      expect(errorLog).toHaveBeenCalledExactlyOnceWith({ event: 'account.register.failed' });
+      expect(errorLog).toHaveBeenCalledExactlyOnceWith({
+        event: 'account.register.failed',
+        errorName,
+      });
+      expect(JSON.stringify(errorLog.mock.calls)).not.toMatch(/secret|token|Alice/);
     },
   );
+
+  it('names the missing provider variable, without any value, when the environment is invalid', async () => {
+    vi.stubEnv('NODE_ENV', 'development');
+    vi.stubEnv('LOG_LEVEL', 'info');
+    vi.stubEnv('DATABASE_URL', 'postgres://app:app@localhost:5432/app_test');
+    vi.stubEnv('AI_PROVIDER', 'anthropic');
+    vi.stubEnv('AI_MODEL', 'test-model');
+    vi.stubEnv('ANTHROPIC_BASE_URL', 'https://sk-leaky-secret.example');
+    vi.stubEnv('ANTHROPIC_API_KEY', undefined);
+    vi.stubEnv('OPENAI_API_KEY', undefined);
+    vi.stubEnv('OPENAI_BASE_URL', undefined);
+    registerAccount.mockImplementation(actual.registerAccount);
+    const response = await POST(request());
+    expect(registerAccount).toHaveBeenCalledExactlyOnceWith(credentials);
+    expect(response.status).toBe(500);
+    await expect(response.json()).resolves.toEqual({ error: 'internal' });
+    expect(response.headers.get('set-cookie')).toBeNull();
+    expect(errorLog).toHaveBeenCalledExactlyOnceWith({
+      event: 'account.register.failed',
+      errorName: 'EnvConfigError',
+      envFields: ['ANTHROPIC_API_KEY'],
+    });
+    const logged = JSON.stringify(errorLog.mock.calls);
+    for (const secret of [
+      'sk-leaky-secret',
+      'Alice',
+      'body-secret',
+      'cookie-secret',
+      'query-secret',
+    ]) {
+      expect(logged).not.toContain(secret);
+    }
+  });
 });

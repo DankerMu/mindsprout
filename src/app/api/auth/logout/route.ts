@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { clearSessionCookie, requireJson, signOutRequest } from '@/app/server/account-services';
-import { logger } from '@/shared/logger';
+import { logFailure } from '@/shared/failure-log';
 
 export async function POST(request: Request): Promise<Response> {
   const rejected = requireJson(request);
@@ -10,8 +10,8 @@ export async function POST(request: Request): Promise<Response> {
     const response = new NextResponse(null, { status: 204 });
     clearSessionCookie(response);
     return response;
-  } catch {
-    logger.error({ event: 'account.logout.failed' });
+  } catch (error) {
+    logFailure('account.logout.failed', error);
     return Response.json({ error: 'internal' }, { status: 500 });
   }
 }
