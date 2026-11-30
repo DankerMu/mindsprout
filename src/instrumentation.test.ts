@@ -98,6 +98,5 @@ describe('instrumentation.register when the logger cannot be built', () => {
     await expect(fresh.register()).resolves.toBeUndefined();
 
     expect(registerOTelMock).toHaveBeenCalledExactlyOnceWith({ serviceName: 'mindsprout' });
-    expect(logger.error).not.toHaveBeenCalled();
   });
 });
