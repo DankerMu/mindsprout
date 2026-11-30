@@ -2,17 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { parseTreeOp, type TreeOp } from '../../src/contexts/ai/acl/map';
 import type { Provider } from '../../src/contexts/ai/application/provider';
 import type { TurnEnd } from '../../src/contexts/ai/application/turn-loop';
+import { call, type ToolCall } from './provider-transport';
 
 // Shared Provider contract (design "Sketch seams under test", proposal "Issue #300 Fixture
 // Triage"). Every adapter runs it unchanged: its harness encodes the canonical per-turn inputs
 // below into its own wire format, counts the turn requests its transport receives and resolves
 // `waiting` once a stalled turn's transport is waiting. A stalled transport settles only through
 // the signal the adapter passed to it, so a dropped signal fails as a hang.
-
-interface ToolCall {
-  parentId: string;
-  children: { id: string; text: string }[];
-}
 
 // One model turn: completed add_children inputs in order, then how the turn ended. `stall` is a
 // turn whose request never answers until its own signal aborts.
@@ -30,10 +26,6 @@ export interface ProviderHarness {
 
 const ROOT_ID = 'contract-root';
 const SETTLE_MS = 1000;
-
-function call(parentId: string, ...ids: string[]): ToolCall {
-  return { parentId, children: ids.map((id) => ({ id, text: `节点 ${id}` })) };
-}
 
 const FIRST_LEVEL = ['n1', 'n2', 'n3', 'n4'];
 const SKELETON_ROOT_TURN: CanonicalTurn = {

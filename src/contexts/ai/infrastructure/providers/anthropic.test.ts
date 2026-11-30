@@ -11,7 +11,16 @@ import {
   type ProviderHarness,
   type ProviderScenarioName,
 } from '../../../../../tests/support/provider-contract';
-import type { TreeOp } from '../../acl/map';
+import {
+  attempt,
+  call,
+  counterIds,
+  request,
+  sentAt,
+  sequence,
+  type ToolCall,
+  transport,
+} from '../../../../../tests/support/provider-transport';
 import {
   GENERATE_SYSTEM_PROMPT,
   GENERATE_TOOL_DEFINITION,
@@ -30,27 +39,13 @@ import { createAnthropicProvider } from './anthropic';
 // call is one model turn.
 
 type StreamEvent = BetaRawMessageStreamEvent;
-interface Call {
-  parentId: string;
-  children: { id: string; text: string }[];
-}
 
 const API_KEY = 'fixture-credential-302';
 const MODEL = 'claude-opus-5-5';
 const FALLBACK_MODEL = 'claude-fallback-fixture';
-const ROOT_ID = 'primary-root';
 const TOPIC = '学习 TypeScript';
 const TOOL_NAME = GENERATE_TOOL_DEFINITION.name;
 const SSE_INIT = { status: 200, headers: { 'content-type': 'text/event-stream' } };
-
-function counterIds(prefix: string) {
-  let issued = 0;
-  return () => `${prefix}${String((issued += 1))}`;
-}
-
-function call(parentId: string, ...ids: string[]): Call {
-  return { parentId, children: ids.map((id) => ({ id, text: `节点 ${id}` })) };
-}
 
 function messageStart(): StreamEvent {
   return {
@@ -104,7 +99,7 @@ function rawToolUse(index: number, id: string, json: string): StreamEvent[] {
   ];
 }
 
-function toolUse(index: number, id: string, input: Call): StreamEvent[] {
+function toolUse(index: number, id: string, input: ToolCall): StreamEvent[] {
   return rawToolUse(index, id, JSON.stringify(input));
 }
 
@@ -212,14 +207,6 @@ function sse(events: readonly StreamEvent[]): string {
 // `stall` sends nothing; `open` sends its events and then stalls the same way.
 type Reply = StreamEvent[] | Response | 'stall' | { open: StreamEvent[] };
 
-interface SentRequest {
-  url: URL;
-  headers: Headers;
-  body: Record<string, unknown>;
-  text: string;
-  signal: AbortSignal | undefined;
-}
-
 // A body that sends `prefix` and then settles only when `signal` aborts.
 function heldBody(prefix: string, signal: AbortSignal | undefined, started: () => void) {
   return new ReadableStream<Uint8Array>({
@@ -237,38 +224,12 @@ function heldBody(prefix: string, signal: AbortSignal | undefined, started: () =
   });
 }
 
-function recorded(input: string | URL | Request, init?: RequestInit): SentRequest {
-  const text = typeof init?.body === 'string' ? init.body : '';
-  return {
-    url: new URL(input instanceof Request ? input.url : input),
-    headers: new Headers(init?.headers),
-    body: JSON.parse(text) as Record<string, unknown>,
-    text,
-    signal: init?.signal ?? undefined,
-  };
-}
-
+// A stalled or open turn's body settles only when the request's own init.signal aborts.
 function respond(answer: Reply, signal: AbortSignal | undefined, started: () => void): Response {
   if (answer instanceof Response) return answer;
   if (Array.isArray(answer)) return new Response(sse(answer), SSE_INIT);
   const prefix = answer === 'stall' ? '' : sse(answer.open);
   return new Response(heldBody(prefix, signal, started), SSE_INIT);
-}
-
-// The injected transport: records each request and answers turn n with `reply(n)`. A stalled
-// turn's body settles only when the request's own init.signal aborts.
-function transport(reply: (turn: number) => Reply) {
-  const sent: SentRequest[] = [];
-  const box: { release?: () => void } = {};
-  const waiting = new Promise<void>((resolve) => {
-    box.release = resolve;
-  });
-  const fetch = (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
-    const request = recorded(input, init);
-    sent.push(request);
-    return Promise.resolve(respond(reply(sent.length), request.signal, () => box.release?.()));
-  };
-  return { fetch, sent, waiting };
 }
 
 function providerOver(fetch: ReturnType<typeof transport>['fetch'], baseURL?: string) {
@@ -281,38 +242,10 @@ function providerOver(fetch: ReturnType<typeof transport>['fetch'], baseURL?: st
   });
 }
 
-function sequence(turns: readonly Reply[]) {
-  return transport((turn) => {
-    const answer = turns[turn - 1];
-    if (answer === undefined) throw new Error(`turn ${String(turn)} has no fixture`);
-    return answer;
-  });
-}
-
-function request(signal: AbortSignal = new AbortController().signal) {
-  return { topic: TOPIC, rootId: ROOT_ID, signal };
-}
-
-async function attempt(ops: AsyncIterable<TreeOp>) {
-  const emitted: TreeOp[] = [];
-  try {
-    for await (const op of ops) emitted.push(op);
-    return { emitted, error: undefined };
-  } catch (error) {
-    return { emitted, error };
-  }
-}
-
-function sentAt(wire: { sent: SentRequest[] }, turn: number): SentRequest {
-  const sent = wire.sent[turn - 1];
-  if (sent === undefined) throw new Error(`turn ${String(turn)} was not requested`);
-  return sent;
-}
-
 // One fixture turn with a sentinel tool_use turn behind it, so a second request is counted.
 async function oneTurn(reply: Reply) {
-  const wire = sequence([reply, ROOT_TURN]);
-  const result = await attempt(providerOver(wire.fetch).streamOps(request()));
+  const wire = sequence([reply, ROOT_TURN], respond);
+  const result = await attempt(providerOver(wire.fetch).streamOps(request(TOPIC)));
   return { ...result, wire };
 }
 
@@ -356,7 +289,7 @@ function claudeHarness(scenario: ProviderScenarioName): ProviderHarness {
       toolUse(index, `toolu_${String(turn)}_${String(index)}`, input),
     );
     return turnOf(blocks, canonical.end === 'tool-use' ? 'tool_use' : 'end_turn');
-  });
+  }, respond);
   return {
     provider: providerOver(wire.fetch),
     turnsRequested: () => wire.sent.length,
@@ -382,11 +315,11 @@ const SINGLE_TURN = turnOf([toolUse(0, 'toolu_root', ROOT_CALL)], 'end_turn');
 
 describe('Claude adapter: request', () => {
   it('sends the D4 settings, the shared prompt and tool, and the topic only in the user turn', async () => {
-    const wire = sequence([SINGLE_TURN]);
+    const wire = sequence([SINGLE_TURN], respond);
 
-    await attempt(providerOver(wire.fetch).streamOps(request()));
+    await attempt(providerOver(wire.fetch).streamOps(request(TOPIC)));
 
-    const { body, headers, url } = sentAt(wire, 1);
+    const { body, headers, url } = sentAt(wire.sent, 1);
     expect(body).toStrictEqual({
       model: MODEL,
       max_tokens: 8000,
@@ -415,9 +348,9 @@ describe('Claude adapter: request', () => {
 
   it('sends the key only as x-api-key over the env key, token, host, log and pinned custom-header decoys, and logs nothing', async () => {
     const logged = consoleSpies();
-    const wire = sequence([ROOT_TURN, NATURAL_TURN]);
+    const wire = sequence([ROOT_TURN, NATURAL_TURN], respond);
 
-    await attempt(providerOver(wire.fetch).streamOps(request()));
+    await attempt(providerOver(wire.fetch).streamOps(request(TOPIC)));
 
     expect(wire.sent).toHaveLength(2);
     for (const sent of wire.sent) {
@@ -435,11 +368,13 @@ describe('Claude adapter: request', () => {
   });
 
   it('uses the injected baseURL host', async () => {
-    const wire = sequence([SINGLE_TURN]);
+    const wire = sequence([SINGLE_TURN], respond);
 
-    await attempt(providerOver(wire.fetch, 'https://gateway.example.test').streamOps(request()));
+    await attempt(
+      providerOver(wire.fetch, 'https://gateway.example.test').streamOps(request(TOPIC)),
+    );
 
-    const { url } = sentAt(wire, 1);
+    const { url } = sentAt(wire.sent, 1);
     expect(url.origin + url.pathname).toBe('https://gateway.example.test/v1/messages');
   });
 
@@ -456,9 +391,9 @@ describe('Claude adapter: request', () => {
     };
     expect(trace.setGlobalTracerProvider({ getTracer: () => tracer })).toBe(true);
     try {
-      const wire = sequence([ROOT_TURN, NATURAL_TURN]);
+      const wire = sequence([ROOT_TURN, NATURAL_TURN], respond);
 
-      const result = await attempt(providerOver(wire.fetch).streamOps(request()));
+      const result = await attempt(providerOver(wire.fetch).streamOps(request(TOPIC)));
 
       expect(result.error).toBeUndefined();
       expect(wire.sent).toHaveLength(2);
@@ -489,25 +424,28 @@ function sdkOpenTelemetryApi(): OpenTelemetryApi {
 describe('Claude adapter: turn loop', () => {
   it('follows a tool_use turn with its assistant content and one ok tool_result per call', async () => {
     const firstCalls = [ROOT_CALL, call('a', 'a1', 'a2')];
-    const wire = sequence([
-      turnOf(
-        [
-          textBlock(0, '先建根节点'),
-          thinkingBlock(1, '根下先放两枝', 'sig-signed-302'),
-          toolUse(2, 'toolu_1', ROOT_CALL),
-          toolUse(3, 'toolu_2', call('a', 'a1', 'a2')),
-        ],
-        'tool_use',
-      ),
-      turnOf([toolUse(0, 'toolu_3', call('b', 'b1'))], 'end_turn'),
-    ]);
+    const wire = sequence(
+      [
+        turnOf(
+          [
+            textBlock(0, '先建根节点'),
+            thinkingBlock(1, '根下先放两枝', 'sig-signed-302'),
+            toolUse(2, 'toolu_1', ROOT_CALL),
+            toolUse(3, 'toolu_2', call('a', 'a1', 'a2')),
+          ],
+          'tool_use',
+        ),
+        turnOf([toolUse(0, 'toolu_3', call('b', 'b1'))], 'end_turn'),
+      ],
+      respond,
+    );
 
-    const result = await attempt(providerOver(wire.fetch).streamOps(request()));
+    const result = await attempt(providerOver(wire.fetch).streamOps(request(TOPIC)));
 
     expect(result.error).toBeUndefined();
     expect(result.emitted).toHaveLength(3);
-    const first = sentAt(wire, 1).body;
-    const second = sentAt(wire, 2).body;
+    const first = sentAt(wire.sent, 1).body;
+    const second = sentAt(wire.sent, 2).body;
     expect(second.messages).toStrictEqual([
       { role: 'user', content: TOPIC },
       {
@@ -528,30 +466,30 @@ describe('Claude adapter: turn loop', () => {
       },
     ]);
     expect({ ...second, messages: [] }).toStrictEqual({ ...first, messages: [] });
-    expect(sentAt(wire, 2).text).toContain(
+    expect(sentAt(wire.sent, 2).text).toContain(
       JSON.stringify({ type: 'thinking', thinking: '根下先放两枝', signature: 'sig-signed-302' }),
     );
   });
 
   it('starts every attempt from the topic alone', async () => {
-    const wire = sequence([ROOT_TURN, NATURAL_TURN, ROOT_TURN, NATURAL_TURN]);
+    const wire = sequence([ROOT_TURN, NATURAL_TURN, ROOT_TURN, NATURAL_TURN], respond);
     const provider = providerOver(wire.fetch);
 
-    const one = await attempt(provider.streamOps(request()));
-    const two = await attempt(provider.streamOps(request()));
+    const one = await attempt(provider.streamOps(request(TOPIC)));
+    const two = await attempt(provider.streamOps(request(TOPIC)));
 
     expect(one.emitted).toHaveLength(2);
     expect(two.emitted).toHaveLength(2);
-    expect(sentAt(wire, 3).body.messages).toStrictEqual([{ role: 'user', content: TOPIC }]);
+    expect(sentAt(wire.sent, 3).body.messages).toStrictEqual([{ role: 'user', content: TOPIC }]);
   });
 
   it('maps stop_sequence to a natural end after 1 turn', async () => {
-    const wire = sequence([
-      turnOf([toolUse(0, 'toolu_root', ROOT_CALL)], 'stop_sequence'),
-      ROOT_TURN,
-    ]);
+    const wire = sequence(
+      [turnOf([toolUse(0, 'toolu_root', ROOT_CALL)], 'stop_sequence'), ROOT_TURN],
+      respond,
+    );
 
-    const result = await attempt(providerOver(wire.fetch).streamOps(request()));
+    const result = await attempt(providerOver(wire.fetch).streamOps(request(TOPIC)));
 
     expect(result.error).toBeUndefined();
     expect(result.emitted).toHaveLength(1);
@@ -618,23 +556,24 @@ describe('Claude adapter: turn-end verdict', () => {
   });
 
   it('rejects a block after an unfinished tool input as invalid output and aborts the request', async () => {
-    const wire = sequence([
-      { open: [messageStart(), ...cutToolUse(0, true), ...toolUse(1, 'toolu_root', ROOT_CALL)] },
-    ]);
+    const wire = sequence(
+      [{ open: [messageStart(), ...cutToolUse(0, true), ...toolUse(1, 'toolu_root', ROOT_CALL)] }],
+      respond,
+    );
 
-    const result = await attempt(providerOver(wire.fetch).streamOps(request()));
+    const result = await attempt(providerOver(wire.fetch).streamOps(request(TOPIC)));
 
     expect(result.emitted).toStrictEqual([]);
     expect(result.error).toBeInstanceOf(ProviderOutputError);
-    expect(sentAt(wire, 1).signal?.aborted).toBe(true);
+    expect(sentAt(wire.sent, 1).signal?.aborted).toBe(true);
   });
 });
 
 describe('Claude adapter: tool input and fallback', () => {
   it('rejects a truncated partial_json at block stop as invalid output, never repaired', async () => {
-    const wire = sequence([turnOf([cutToolUse(0, true)], 'tool_use')]);
+    const wire = sequence([turnOf([cutToolUse(0, true)], 'tool_use')], respond);
 
-    const result = await attempt(providerOver(wire.fetch).streamOps(request()));
+    const result = await attempt(providerOver(wire.fetch).streamOps(request(TOPIC)));
 
     expect(result.emitted).toStrictEqual([]);
     expect(result.error).toBeInstanceOf(ProviderOutputError);
@@ -661,22 +600,22 @@ describe('Claude adapter: tool input and fallback', () => {
       const error = result.error as Error;
       expect(`${error.message}\n${String(error.stack)}`).not.toContain('leak-marker');
       expect(error.cause).toBeUndefined();
-      expect(sentAt(result.wire, 1).signal?.aborted).toBe(true);
+      expect(sentAt(result.wire.sent, 1).signal?.aborted).toBe(true);
       expect(result.wire.sent).toHaveLength(1);
     },
   );
 
   it('replays a fallback-first turn with the fallback block in place and acks only the later call', async () => {
-    const wire = sequence([
-      turnOf([fallbackBlock(0), toolUse(1, 'toolu_after', ROOT_CALL)], 'tool_use'),
-      NATURAL_TURN,
-    ]);
+    const wire = sequence(
+      [turnOf([fallbackBlock(0), toolUse(1, 'toolu_after', ROOT_CALL)], 'tool_use'), NATURAL_TURN],
+      respond,
+    );
 
-    const result = await attempt(providerOver(wire.fetch).streamOps(request()));
+    const result = await attempt(providerOver(wire.fetch).streamOps(request(TOPIC)));
 
     expect(result.error).toBeUndefined();
     expect(result.emitted).toHaveLength(2);
-    expect(sentAt(wire, 2).body.messages).toStrictEqual([
+    expect(sentAt(wire.sent, 2).body.messages).toStrictEqual([
       { role: 'user', content: TOPIC },
       {
         role: 'assistant',
@@ -693,19 +632,22 @@ describe('Claude adapter: tool input and fallback', () => {
   });
 
   it('rejects a fallback block after a yielded tool input as a transport error', async () => {
-    const wire = sequence([
-      turnOf(
-        [
-          toolUse(0, 'toolu_root', ROOT_CALL),
-          fallbackBlock(1),
-          toolUse(2, 'toolu_a', call('a', 'a1')),
-        ],
-        'tool_use',
-      ),
-      NATURAL_TURN,
-    ]);
+    const wire = sequence(
+      [
+        turnOf(
+          [
+            toolUse(0, 'toolu_root', ROOT_CALL),
+            fallbackBlock(1),
+            toolUse(2, 'toolu_a', call('a', 'a1')),
+          ],
+          'tool_use',
+        ),
+        NATURAL_TURN,
+      ],
+      respond,
+    );
 
-    const result = await attempt(providerOver(wire.fetch).streamOps(request()));
+    const result = await attempt(providerOver(wire.fetch).streamOps(request(TOPIC)));
 
     expect(result.emitted).toHaveLength(1);
     expect(result.error).toBeInstanceOf(ProviderTransportError);
@@ -714,26 +656,29 @@ describe('Claude adapter: tool input and fallback', () => {
   });
 
   it('drops thinking blocks before the last fallback block and replays the rest unchanged', async () => {
-    const wire = sequence([
-      turnOf(
-        [
-          textBlock(0, '主模型的话'),
-          thinkingBlock(1, '', 'sig-primary'),
-          redactedThinkingBlock(2, 'redacted-primary'),
-          fallbackBlock(3),
-          thinkingBlock(4, '换模型后继续', 'sig-fallback'),
-          toolUse(5, 'toolu_after', ROOT_CALL),
-        ],
-        'tool_use',
-      ),
-      NATURAL_TURN,
-    ]);
+    const wire = sequence(
+      [
+        turnOf(
+          [
+            textBlock(0, '主模型的话'),
+            thinkingBlock(1, '', 'sig-primary'),
+            redactedThinkingBlock(2, 'redacted-primary'),
+            fallbackBlock(3),
+            thinkingBlock(4, '换模型后继续', 'sig-fallback'),
+            toolUse(5, 'toolu_after', ROOT_CALL),
+          ],
+          'tool_use',
+        ),
+        NATURAL_TURN,
+      ],
+      respond,
+    );
 
-    const result = await attempt(providerOver(wire.fetch).streamOps(request()));
+    const result = await attempt(providerOver(wire.fetch).streamOps(request(TOPIC)));
 
     expect(result.error).toBeUndefined();
     expect(result.emitted).toHaveLength(2);
-    expect(sentAt(wire, 2).body.messages).toStrictEqual([
+    expect(sentAt(wire.sent, 2).body.messages).toStrictEqual([
       { role: 'user', content: TOPIC },
       {
         role: 'assistant',

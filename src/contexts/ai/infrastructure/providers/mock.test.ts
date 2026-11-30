@@ -5,6 +5,12 @@ import {
   type ProviderHarness,
   type ProviderScenarioName,
 } from '../../../../../tests/support/provider-contract';
+import {
+  attempt,
+  counterIds,
+  request,
+  ROOT_ID,
+} from '../../../../../tests/support/provider-transport';
 import type { TreeOp } from '../../acl/map';
 import {
   ProviderOutputError,
@@ -12,13 +18,6 @@ import {
   ProviderTransportError,
 } from '../../domain/errors';
 import { createMockProvider, type MockScript, mockScriptFor } from './mock';
-
-const ROOT_ID = 'primary-root';
-
-function counterIds(prefix: string) {
-  let issued = 0;
-  return () => `${prefix}${String((issued += 1))}`;
-}
 
 // Mock harness: the injected script replays the canonical inputs, counts each turn the loop
 // requests, and turns a stalled turn into a wait step whose onWait resolves `waiting`.
@@ -46,21 +45,6 @@ function mockHarness(scenario: ProviderScenarioName): ProviderHarness {
 }
 
 describeProviderContract('mock', mockHarness);
-
-function request(topic: string, signal: AbortSignal = new AbortController().signal) {
-  return { topic, rootId: ROOT_ID, signal };
-}
-
-// Drains an attempt, keeping the ops emitted before it settled and how it settled.
-async function attempt(ops: AsyncIterable<TreeOp>) {
-  const emitted: TreeOp[] = [];
-  try {
-    for await (const op of ops) emitted.push(op);
-    return { emitted, error: undefined };
-  } catch (error) {
-    return { emitted, error };
-  }
-}
 
 function children(op: TreeOp | undefined) {
   if (op?.op !== 'add_children') throw new Error('expected an add_children op');
