@@ -7,6 +7,17 @@ import {
   type ProviderHarness,
   type ProviderScenarioName,
 } from '../../../../../tests/support/provider-contract';
+import {
+  attempt,
+  call,
+  counterIds,
+  request,
+  type SentRequest,
+  sentAt,
+  sequence,
+  type ToolCall,
+  transport,
+} from '../../../../../tests/support/provider-transport';
 import type { TreeOp } from '../../acl/map';
 import {
   GENERATE_SYSTEM_PROMPT,
@@ -24,11 +35,6 @@ import { createOpenAICompatibleProvider } from './openai-compatible';
 // chunk with `finish_reason`, then `data: [DONE]`). They are served through the injected `fetch`
 // under the real AI SDK; each fetch call is one model turn.
 
-interface Call {
-  parentId: string;
-  children: { id: string; text: string }[];
-}
-
 // One wire tool call: its id and its raw `arguments` text (valid, truncated or malformed JSON).
 interface WireCall {
   id: string;
@@ -39,22 +45,12 @@ interface WireCall {
 const API_KEY = 'fixture-credential-301';
 const MODEL = 'deepseek-v4.1-flash-1017';
 const BASE_URL = 'https://gateway.example.test/v1';
-const ROOT_ID = 'primary-root';
 const TOPIC = '学习 TypeScript';
 const TOOL_NAME = GENERATE_TOOL_DEFINITION.name;
 const SSE_INIT = { status: 200, headers: { 'content-type': 'text/event-stream' } };
 const DONE = 'data: [DONE]\n\n';
 
-function counterIds(prefix: string) {
-  let issued = 0;
-  return () => `${prefix}${String((issued += 1))}`;
-}
-
-function call(parentId: string, ...ids: string[]): Call {
-  return { parentId, children: ids.map((id) => ({ id, text: `节点 ${id}` })) };
-}
-
-function wire(id: string, input: Call): WireCall {
+function wire(id: string, input: ToolCall): WireCall {
   return { id, args: JSON.stringify(input) };
 }
 
@@ -100,14 +96,6 @@ function turnSse(
 // the request's init.signal aborts; `broken` sends its prefix and then fails the body read.
 type Reply = string | Response | { stall: true } | { broken: string };
 
-interface SentRequest {
-  url: string;
-  headers: Headers;
-  body: Record<string, unknown>;
-  text: string;
-  signal: AbortSignal | undefined;
-}
-
 const BODY_FAILURE = 'socket-reset-marker';
 
 function heldBody(signal: AbortSignal | undefined, started: () => void) {
@@ -134,39 +122,14 @@ function brokenBody(prefix: string) {
   });
 }
 
-function recorded(input: string | URL | Request, init?: RequestInit): SentRequest {
-  const text = typeof init?.body === 'string' ? init.body : '';
-  return {
-    url: input instanceof Request ? input.url : String(input),
-    headers: new Headers(init?.headers),
-    body: JSON.parse(text) as Record<string, unknown>,
-    text,
-    signal: init?.signal ?? undefined,
-  };
-}
-
+// A stalled turn ends on abort both through its body (init.signal errors it) and through the
+// SDK's own abort handling, which cancels its read; only the recorded init.signal shows the wire
+// abort.
 function respond(answer: Reply, signal: AbortSignal | undefined, started: () => void): Response {
   if (answer instanceof Response) return answer;
   if (typeof answer === 'string') return new Response(answer, SSE_INIT);
   if ('broken' in answer) return new Response(brokenBody(answer.broken), SSE_INIT);
   return new Response(heldBody(signal, started), SSE_INIT);
-}
-
-// The injected transport: records each request and answers turn n with `reply(n)`. A stalled
-// turn ends on abort both through its body (init.signal errors it) and through the SDK's own
-// abort handling, which cancels its read; only the recorded init.signal shows the wire abort.
-function transport(reply: (turn: number) => Reply) {
-  const sent: SentRequest[] = [];
-  const box: { release?: () => void } = {};
-  const waiting = new Promise<void>((resolve) => {
-    box.release = resolve;
-  });
-  const fetch = (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
-    const request = recorded(input, init);
-    sent.push(request);
-    return Promise.resolve(respond(reply(sent.length), request.signal, () => box.release?.()));
-  };
-  return { fetch, sent, waiting };
 }
 
 function providerOver(fetch: ReturnType<typeof transport>['fetch']) {
@@ -179,42 +142,14 @@ function providerOver(fetch: ReturnType<typeof transport>['fetch']) {
   });
 }
 
-function sequence(turns: readonly Reply[]) {
-  return transport((turn) => {
-    const answer = turns[turn - 1];
-    if (answer === undefined) throw new Error(`turn ${String(turn)} has no fixture`);
-    return answer;
-  });
-}
-
-function request(signal: AbortSignal = new AbortController().signal) {
-  return { topic: TOPIC, rootId: ROOT_ID, signal };
-}
-
-async function attempt(ops: AsyncIterable<TreeOp>) {
-  const emitted: TreeOp[] = [];
-  try {
-    for await (const op of ops) emitted.push(op);
-    return { emitted, error: undefined };
-  } catch (error) {
-    return { emitted, error };
-  }
-}
-
-function sentAt(sent: readonly SentRequest[], turn: number): SentRequest {
-  const found = sent[turn - 1];
-  if (found === undefined) throw new Error(`turn ${String(turn)} was not requested`);
-  return found;
-}
-
 const ROOT_CALL = call('root', 'a', 'b');
 const ROOT_WIRE = wire('call_root', ROOT_CALL);
 const ROOT_TURN = turnSse([ROOT_WIRE], 'tool_calls');
 
 // One fixture turn with a sentinel tool-calls turn behind it, so a second request is counted.
 async function oneTurn(reply: Reply) {
-  const { fetch, sent } = sequence([reply, ROOT_TURN]);
-  const result = await attempt(providerOver(fetch).streamOps(request()));
+  const { fetch, sent } = sequence([reply, ROOT_TURN], respond);
+  const result = await attempt(providerOver(fetch).streamOps(request(TOPIC)));
   return { ...result, sent };
 }
 
@@ -243,7 +178,7 @@ afterEach(() => {
 // Contract harness: canonical inputs become one wire tool call per call, a tool-use end becomes
 // `tool_calls` and a natural end `stop`.
 function openAICompatibleHarness(scenario: ProviderScenarioName): ProviderHarness {
-  const { fetch, sent, waiting } = transport((turn) => {
+  const { fetch, sent, waiting } = transport<Reply>((turn) => {
     const canonical = PROVIDER_SCENARIOS[scenario][turn - 1];
     if (canonical === undefined) throw new Error(`turn ${String(turn)} is not in ${scenario}`);
     if (canonical === 'stall') return { stall: true };
@@ -251,7 +186,7 @@ function openAICompatibleHarness(scenario: ProviderScenarioName): ProviderHarnes
       wire(`call_${String(turn)}_${String(index)}`, input),
     );
     return turnSse(calls, canonical.end === 'tool-use' ? 'tool_calls' : 'stop');
-  });
+  }, respond);
   return { provider: providerOver(fetch), turnsRequested: () => sent.length, waiting };
 }
 
@@ -264,9 +199,9 @@ const SYSTEM_AND_TOPIC = [
 
 describe('OpenAI-compatible adapter: request', () => {
   it('sends the D4 settings, the shared prompt and tool, and the topic only in the user message', async () => {
-    const { fetch, sent } = sequence([turnSse([ROOT_WIRE], 'stop')]);
+    const { fetch, sent } = sequence([turnSse([ROOT_WIRE], 'stop')], respond);
 
-    const result = await attempt(providerOver(fetch).streamOps(request()));
+    const result = await attempt(providerOver(fetch).streamOps(request(TOPIC)));
 
     expect(result.error).toBeUndefined();
     expect(sent).toHaveLength(1);
@@ -291,16 +226,16 @@ describe('OpenAI-compatible adapter: request', () => {
     expect(JSON.stringify({ ...body, messages: SYSTEM_AND_TOPIC.slice(0, 1) })).not.toContain(
       TOPIC,
     );
-    expect(url).toBe(`${BASE_URL}/chat/completions`);
+    expect(url.href).toBe(`${BASE_URL}/chat/completions`);
   });
 
   it('sends the key only as Authorization: Bearer on every turn', async () => {
-    const { fetch, sent } = sequence([
-      ROOT_TURN,
-      turnSse([wire('call_a', call('a', 'a1'))], 'stop'),
-    ]);
+    const { fetch, sent } = sequence(
+      [ROOT_TURN, turnSse([wire('call_a', call('a', 'a1'))], 'stop')],
+      respond,
+    );
 
-    await attempt(providerOver(fetch).streamOps(request()));
+    await attempt(providerOver(fetch).streamOps(request(TOPIC)));
 
     expect(sent).toHaveLength(2);
     for (const { headers, text, url } of sent) {
@@ -308,7 +243,7 @@ describe('OpenAI-compatible adapter: request', () => {
       const others = [...headers].filter(([name]) => name !== 'authorization');
       expect(JSON.stringify(others)).not.toContain(API_KEY);
       expect(text).not.toContain(API_KEY);
-      expect(url).not.toContain(API_KEY);
+      expect(url.href).not.toContain(API_KEY);
     }
   });
 });
@@ -316,14 +251,17 @@ describe('OpenAI-compatible adapter: request', () => {
 describe('OpenAI-compatible adapter: turn loop', () => {
   it('follows a tool-calls turn with the assistant message and one ok tool message per call id', async () => {
     const second = call('a', 'a1', 'a2');
-    const { fetch, sent } = sequence([
-      turnSse([ROOT_WIRE, wire('call_a', second)], 'tool_calls', {
-        lead: [{ reasoning_content: '根下先放两枝' }],
-      }),
-      turnSse([wire('call_b', call('b', 'b1'))], 'stop'),
-    ]);
+    const { fetch, sent } = sequence(
+      [
+        turnSse([ROOT_WIRE, wire('call_a', second)], 'tool_calls', {
+          lead: [{ reasoning_content: '根下先放两枝' }],
+        }),
+        turnSse([wire('call_b', call('b', 'b1'))], 'stop'),
+      ],
+      respond,
+    );
 
-    const result = await attempt(providerOver(fetch).streamOps(request()));
+    const result = await attempt(providerOver(fetch).streamOps(request(TOPIC)));
 
     expect(result.error).toBeUndefined();
     expect(result.emitted).toHaveLength(3);
@@ -357,11 +295,11 @@ describe('OpenAI-compatible adapter: turn loop', () => {
 
   it('starts every attempt from the topic alone', async () => {
     const natural = turnSse([wire('call_a', call('a', 'a1'))], 'stop');
-    const { fetch, sent } = sequence([ROOT_TURN, natural, ROOT_TURN, natural]);
+    const { fetch, sent } = sequence([ROOT_TURN, natural, ROOT_TURN, natural], respond);
     const provider = providerOver(fetch);
 
-    const one = await attempt(provider.streamOps(request()));
-    const two = await attempt(provider.streamOps(request()));
+    const one = await attempt(provider.streamOps(request(TOPIC)));
+    const two = await attempt(provider.streamOps(request(TOPIC)));
 
     expect(one.emitted).toHaveLength(2);
     expect(two.emitted).toHaveLength(2);
@@ -499,9 +437,9 @@ describe('OpenAI-compatible adapter: HTTP failure', () => {
 
 describe('OpenAI-compatible adapter: abort', () => {
   it('aborts a stalled turn on the wire: the request init.signal is aborted', async () => {
-    const { fetch, sent, waiting } = sequence([{ stall: true }]);
+    const { fetch, sent, waiting } = sequence([{ stall: true }], respond);
     const controller = new AbortController();
-    const pending = attempt(providerOver(fetch).streamOps(request(controller.signal)));
+    const pending = attempt(providerOver(fetch).streamOps(request(TOPIC, controller.signal)));
     await waiting;
     const reason = new Error('adapter abort');
 
@@ -546,12 +484,12 @@ describe('OpenAI-compatible adapter: telemetry', () => {
     traced.start.subscribe(onTraceStart);
     registerTelemetry(recordingTelemetry(integration));
     try {
-      const { fetch, sent } = sequence([
-        ROOT_TURN,
-        turnSse([wire('call_a', call('a', 'a1'))], 'stop'),
-      ]);
+      const { fetch, sent } = sequence(
+        [ROOT_TURN, turnSse([wire('call_a', call('a', 'a1'))], 'stop')],
+        respond,
+      );
 
-      const result = await attempt(providerOver(fetch).streamOps(request()));
+      const result = await attempt(providerOver(fetch).streamOps(request(TOPIC)));
 
       expect(result.error).toBeUndefined();
       expect(sent).toHaveLength(2);

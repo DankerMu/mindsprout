@@ -1,0 +1,93 @@
+import type { TreeOp } from '../../src/contexts/ai/acl/map';
+
+// Generic provider adapter test helpers: an id counter, a drain helper, a request
+// builder, a tool-call builder and the injected per-turn fetch transport. Each adapter test keeps
+// only its wire-specific parts: its `Reply` shape, its `respond` and its body and event builders.
+
+export const ROOT_ID = 'primary-root';
+
+export interface ToolCall {
+  parentId: string;
+  children: { id: string; text: string }[];
+}
+
+export interface SentRequest {
+  url: URL;
+  headers: Headers;
+  body: Record<string, unknown>;
+  text: string;
+  signal: AbortSignal | undefined;
+}
+
+export function counterIds(prefix: string) {
+  let issued = 0;
+  return () => `${prefix}${String((issued += 1))}`;
+}
+
+export function call(parentId: string, ...ids: string[]): ToolCall {
+  return { parentId, children: ids.map((id) => ({ id, text: `节点 ${id}` })) };
+}
+
+export function request(topic: string, signal: AbortSignal = new AbortController().signal) {
+  return { topic, rootId: ROOT_ID, signal };
+}
+
+// Drains an attempt, keeping the ops emitted before it settled and how it settled.
+export async function attempt(ops: AsyncIterable<TreeOp>) {
+  const emitted: TreeOp[] = [];
+  try {
+    for await (const op of ops) emitted.push(op);
+    return { emitted, error: undefined };
+  } catch (error) {
+    return { emitted, error };
+  }
+}
+
+// An adapter's wire answer for one turn; a stalled body calls `started` once it waits on `signal`.
+type Respond<Reply> = (
+  answer: Reply,
+  signal: AbortSignal | undefined,
+  started: () => void,
+) => Response;
+
+function recorded(input: string | URL | Request, init?: RequestInit): SentRequest {
+  const text = typeof init?.body === 'string' ? init.body : '';
+  return {
+    url: new URL(input instanceof Request ? input.url : input),
+    headers: new Headers(init?.headers),
+    body: JSON.parse(text) as Record<string, unknown>,
+    text,
+    signal: init?.signal ?? undefined,
+  };
+}
+
+// The injected transport: records each request and answers turn n with `respond(reply(n), …)`,
+// passing the request's own init.signal. `waiting` resolves once `respond` calls `started`, which
+// a stalled turn's body does when it starts waiting on that signal.
+export function transport<Reply>(reply: (turn: number) => Reply, respond: Respond<Reply>) {
+  const sent: SentRequest[] = [];
+  const box: { release?: () => void } = {};
+  const waiting = new Promise<void>((resolve) => {
+    box.release = resolve;
+  });
+  const fetch = (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const request = recorded(input, init);
+    sent.push(request);
+    return Promise.resolve(respond(reply(sent.length), request.signal, () => box.release?.()));
+  };
+  return { fetch, sent, waiting };
+}
+
+export function sequence<Reply>(turns: readonly Reply[], respond: Respond<Reply>) {
+  return transport((turn) => {
+    const answer = turns[turn - 1];
+    if (answer === undefined) throw new Error(`turn ${String(turn)} has no fixture`);
+    return answer;
+  }, respond);
+}
+
+export function sentAt(sent: readonly SentRequest[], turn: number): SentRequest {
+  const found = sent[turn - 1];
+  if (found === undefined) throw new Error(`turn ${String(turn)} was not requested`);
+  return found;
+}
