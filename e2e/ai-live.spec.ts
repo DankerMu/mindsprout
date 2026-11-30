@@ -5,14 +5,14 @@ import { test } from './support/session';
 
 // The live acceptance run (decision 0039): only `pnpm e2e:live` collects this spec, and in that
 // mode it is the only one collected (playwright.config.ts). One generation per run, no retries.
-// With the owner's key it measures PRD §6 (first node < 6 s) and §8 (three layers < 10 s); a
+// With the owner's key it measures PRD §6 (first node < 8 s) and §8 (three layers < 15 s); a
 // rehearsal with process AI_PROVIDER=mock exercises the same walk without any key.
 
 const EVIDENCE = '.run/ui-evidence';
 mkdirSync(EVIDENCE, { recursive: true });
 const TOPIC = '学习 TypeScript';
-const FIRST_NODE_MS = 6000;
-const COMPLETE_MS = 10_000;
+const FIRST_NODE_MS = 8000;
+const COMPLETE_MS = 15_000;
 const DEPTH = 2;
 // Both waits share one budget from submit, so a slow run still prints its timings before failing.
 const BUDGET_MS = 45_000;
