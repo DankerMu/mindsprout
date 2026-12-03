@@ -156,9 +156,16 @@ Minimal mergeable slice: 1.1 - the env field is self-contained. 1.2 and 1.3 are 
     - Legacy compatibility / examples: a provider finishing at 60 s retains its ops with no error/abort and normal `done` logging; custom timeout, caller abort, retry and logging tests stay green.
     - Documentation / migration notes: decision 0045 is implemented with mandatory alternatives/consequences; TECH §5 states 120 s; `pnpm decisions:check`, `pnpm docs:check` and a grep over docs/README/CONTEXT find no stale 30 s generation limit.
   - Not selected: Public API / CLI / script entry (signature unchanged); Config / project setup, File IO / path safety / overwrite, Schema / columns / units / field names and Auth / permissions / secrets (none touched); Release / packaging / dependency compatibility (no dependency/package change).
-- [ ] 2.2 Make the OpenAI-compatible adapter's `apiKey` optional (design D7).
+- [x] 2.2 Make the OpenAI-compatible adapter's `apiKey` optional (design D7).
   - TECH §5.3: Ollama as a keyless OpenAI-compatible configuration, tool-calling models only, and online Ollama not supported.
   - Verify (unit, injected fetch): ai-provider "Keyless local endpoint", with no `Authorization` header on any turn. The shared contract suite passes unchanged with and without a key.
+  - Slice must preserve: a supplied key is sent only as `Authorization: Bearer` on every turn; Claude still requires its key; base URL, model, injected transport, retry/cancellation and output behavior are unchanged. Downstream 2.4 reuses the adapter's key handling for probes, and 2.5 composes user configurations.
+  - Selected risk packs and evidence:
+    - Public API / CLI / script entry: `createOpenAICompatibleProvider` accepts `apiKey?`; typecheck and both keyed/keyless factory configurations cover the contract.
+    - Auth / permissions / secrets and Concurrency / shared state / ordering: with `apiKey` omitted, two successful tool-call replies produce exactly two recorded requests, neither with `Authorization`, and the emitted ops equal the keyed generation result. Existing keyed tests assert no alternate key location.
+    - Legacy compatibility / examples and Error handling / rollback / partial outputs: the unchanged `describeProviderContract` suite runs once with a key and once without; all existing OpenAI adapter error/stream tests stay green.
+    - Documentation / migration notes: TECH §5.3 documents keyless Ollama, tool-calling-only models and no online-Ollama support; `pnpm docs:check` passes.
+  - Not selected: Config / project setup, File IO / path safety / overwrite, Schema / columns / units / field names and Resource limits / large input / discovery (none touched); Release / packaging / dependency compatibility (no dependency change and no user-accessible keyless path until 2.5, whose composition carries the release note).
 - [ ] 2.3 Add the `ConnectionCheck` port and the `ConnectionResult` type in `ai/application/provider.ts`, and the Claude-protocol probe in `providers/anthropic.ts` (design D6).
   - The probe is one non-streaming `messages.create`: `max_tokens: 1`, message `ping`, `maxRetries: 0`, no tools and no beta options, with the adapter's key-header handling.
   - Verify (unit, shared injected transport):

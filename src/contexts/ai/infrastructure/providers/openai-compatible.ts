@@ -29,7 +29,7 @@ import { PRODUCTION_CAPS } from '../../domain/generate-tool';
 // message and no cause.
 
 interface OpenAICompatibleProviderOptions {
-  apiKey: string;
+  apiKey?: string;
   model: string;
   // Chat-completions origin including its version path, such as `https://www.dmxapi.cn/v1`.
   baseURL: string;
@@ -214,13 +214,16 @@ function attemptTurns(model: LanguageModel, request: GenerateRequest) {
 export function createOpenAICompatibleProvider({
   model,
   idFactory,
+  apiKey,
   ...settings
 }: OpenAICompatibleProviderOptions): Provider {
-  // `settings` is exactly apiKey, baseURL and the optional fetch. A model object, never a string
-  // id: the SDK resolves a string through the AI gateway.
-  const chatModel = createOpenAICompatible({ name: 'openai-compatible', ...settings }).chatModel(
-    model,
-  );
+  // `settings` is exactly baseURL and the optional fetch; `apiKey` is forwarded only when supplied.
+  // A model object, never a string id: the SDK resolves a string through the AI gateway.
+  const chatModel = createOpenAICompatible({
+    name: 'openai-compatible',
+    ...settings,
+    ...(apiKey === undefined ? {} : { apiKey }),
+  }).chatModel(model);
   return {
     streamOps(request: GenerateRequest) {
       return runTurnLoop({
