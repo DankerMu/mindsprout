@@ -72,9 +72,9 @@ interface MindMap {
 - `maps`（M2）：`id text`、`owner_id uuid`（引用 users，级联删除）、`schema_version integer`、`map jsonb`（完整 MindMap）均非空；主键 `(owner_id, id)`。`title text`、`updated_at text` 分别由 `map->>'title'`、`map->>'updatedAt'` 存储生成；检查 `map->>'id' = id`；索引 `(owner_id, updated_at desc, id collate "C")`。
 - `map_versions`（M6）：id, map_id, roots (jsonb), created_at，保留最近 20 版
 - `ai_usage`（M4）：user_id, date, provider, model, tokens_in, tokens_out, calls，做每日配额
-- `user_providers`（M3.5）：user_id, provider, base_url, encrypted_key, default_model，用户自定义提供方
+- `user_providers`（M3.5）：`user_id uuid` 主键（引用 users，级联删除），`protocol text` 非空且限 `anthropic` / `openai-compatible`，`base_url text`、`model text` 非空，`encrypted_key text` 可空，`updated_at timestamptz` 非空且默认 now()；检查 `anthropic` 行的 `encrypted_key` 非空，用户自定义提供方。
 
-`maps` 启用并强制 RLS：`maps_owner` 的 USING 和 WITH CHECK 均为 `owner_id = nullif(current_setting('app.user_id', true), '')::uuid`；缺失或空身份看不到行、不能插入。每个请求在事务内 `set_config('app.user_id', …, true)`。应用以不拥有表、无 SUPERUSER/BYPASSRLS 的 `mindsprout_app` 连接，迁移用单独的 owner 角色。应用角色仅有 public 的 USAGE、maps 的 CRUD、users 的 SELECT/INSERT/UPDATE(password_hash)、sessions 的 SELECT/INSERT/DELETE；users/sessions 无 RLS，只由 account/infrastructure 访问。
+`maps` 启用并强制 RLS：`maps_owner` 的 USING 和 WITH CHECK 均为 `owner_id = nullif(current_setting('app.user_id', true), '')::uuid`；缺失或空身份看不到行、不能插入。`user_providers` 也启用并强制 RLS：`user_providers_owner` 的 USING 和 WITH CHECK 均为 `user_id = nullif(current_setting('app.user_id', true), '')::uuid`；`mindsprout_app` 不拥有该表，且仅有 SELECT/INSERT/UPDATE/DELETE。每个请求在事务内 `set_config('app.user_id', …, true)`。应用以不拥有表、无 SUPERUSER/BYPASSRLS 的 `mindsprout_app` 连接，迁移用单独的 owner 角色。应用角色仅有 public 的 USAGE、maps/user_providers 的 CRUD、users 的 SELECT/INSERT/UPDATE(password_hash)、sessions 的 SELECT/INSERT/DELETE；users/sessions 无 RLS，只由 account/infrastructure 访问。
 
 迁移 0001 拒绝已有 SUPERUSER 或 BYPASSRLS 的 `mindsprout_app`，不修改共享角色的权限。`db:setup` 与测试库重置在 production 模式下均于创建数据库客户端前拒绝执行。
 

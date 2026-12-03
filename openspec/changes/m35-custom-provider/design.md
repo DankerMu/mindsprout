@@ -87,6 +87,8 @@ Each item is out of scope; its revival trigger is in parentheses.
 - **Grants:** `select, insert, update, delete` to `mindsprout_app`.
 - **Store:** every store operation runs in a transaction that sets `app.user_id` first, like `PostgresMapStore`. `save` is an upsert (`on conflict (user_id) do update`). `clear` deletes the row and is idempotent.
 - **Alternative rejected:** a `users` column set. A separate table keeps `users` free of RLS changes and lets RLS hold the secret-bearing row.
+- **Slice 1.3 governing invariant:** forced RLS restricts every application-role `user_providers` read/write to the transaction-local `app.user_id`; a missing, empty or different identity cannot read or mutate another user's row.
+- **Sibling surfaces:** migration 0001's users/maps/sessions schema and grants; the `schema_migrations` runner; existing integration tests, especially `accounts-schema.test.ts`; TECH §3 and decision 0023; task 1.6's transactional `forUser` store.
 
 ### D3. Key encryption
 

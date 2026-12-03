@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -102,6 +102,89 @@ describe('ordered database migrations', () => {
           expect(await sql`select name from schema_migrations`).toEqual([
             { name: '0001_first.sql' },
           ]);
+        } finally {
+          await sql.end();
+        }
+      });
+    });
+  });
+
+  it('Actual 0002: rolls back its table, policy, grants and record while retaining 0001', async () => {
+    await withScratchDatabase(async ({ migrationDatabaseUrl }) => {
+      await fixture(async (_root, directory) => {
+        const first = '0001_accounts_and_maps.sql';
+        const second = '0002_user_providers.sql';
+        await copyFile(resolve('db/migrations', first), join(directory, first));
+        const options = { migrationsDir: directory, databaseUrl: migrationDatabaseUrl };
+        await migrateDatabase(options);
+        const sql = postgres(migrationDatabaseUrl, { max: 1 });
+        try {
+          await sql
+            .unsafe(
+              `
+            create function reject_0002_provider_record() returns trigger
+            language plpgsql as $$
+            begin
+              if new.name = '0002_user_providers.sql' then
+                raise exception 'reject 0002 provider record';
+              end if;
+              return new;
+            end;
+            $$;
+            create trigger reject_0002_provider_record before insert on schema_migrations
+            for each row execute function reject_0002_provider_record();
+          `,
+            )
+            .simple();
+          await copyFile(resolve('db/migrations', second), join(directory, second));
+          await expect(migrateDatabase(options)).rejects.toMatchObject({ code: 'P0001' });
+          expect(await sql`select name from schema_migrations order by name`).toEqual([
+            { name: first },
+          ]);
+          expect(
+            await sql`select to_regclass('public.users') as users,
+              to_regclass('public.user_providers') as providers`,
+          ).toEqual([{ users: 'users', providers: null }]);
+          expect(
+            await sql`select policyname from pg_policies where schemaname = 'public'
+              and tablename = 'user_providers'`,
+          ).toEqual([]);
+          expect(
+            await sql`select privilege_type from information_schema.role_table_grants
+              where table_schema = 'public' and table_name = 'user_providers'
+                and grantee = 'mindsprout_app'`,
+          ).toEqual([]);
+          await sql`drop trigger reject_0002_provider_record on schema_migrations`;
+          await sql`drop function reject_0002_provider_record()`;
+          await migrateDatabase(options);
+          const records = await sql<
+            { name: string; appliedAt: Date }[]
+          >`select name, applied_at as "appliedAt" from schema_migrations order by applied_at, name`;
+          expect(records.map((record) => record.name)).toEqual([first, second]);
+          expect(records[0]?.appliedAt.getTime()).toBeLessThanOrEqual(
+            records[1]?.appliedAt.getTime() ?? 0,
+          );
+          expect(await sql`select to_regclass('public.user_providers') as providers`).toEqual([
+            { providers: 'user_providers' },
+          ]);
+          expect(
+            await sql`select policyname from pg_policies where schemaname = 'public'
+              and tablename = 'user_providers'`,
+          ).toEqual([{ policyname: 'user_providers_owner' }]);
+          expect(
+            await sql`select privilege_type from information_schema.role_table_grants
+              where table_schema = 'public' and table_name = 'user_providers'
+                and grantee = 'mindsprout_app' order by privilege_type`,
+          ).toEqual([
+            { privilege_type: 'DELETE' },
+            { privilege_type: 'INSERT' },
+            { privilege_type: 'SELECT' },
+            { privilege_type: 'UPDATE' },
+          ]);
+          await migrateDatabase(options);
+          expect(
+            await sql`select name, applied_at as "appliedAt" from schema_migrations order by applied_at, name`,
+          ).toEqual(records);
         } finally {
           await sql.end();
         }
