@@ -39,3 +39,4 @@ M3's acceptance has two latency limits that only a real model can show: the firs
 - Adding a provider key secret to CI would remove the hard guarantee, so it needs its own decision record first.
 - Live results are evidence for latency only. Correctness stays proven by the mock and fixture tests.
 - A rehearsal `AI_PROVIDER=mock E2E_AI_LIVE=1 pnpm e2e:live` uses no real key (process environment wins over `.env`) and is not a real-key run.
+- [Decision 0044](../../proposed/architecture/0044-user-supplied-provider-settings.md) proposes a second local-only exception, `pnpm e2e:live:user`, for one user-provider connection probe and one generation. It retains the CI refusal, mock-only default, no-retry and evidence rules. When 0044 is implemented, the "only real-key exception" wording covers both named live commands rather than the platform path alone.

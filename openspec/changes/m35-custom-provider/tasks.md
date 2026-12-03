@@ -289,7 +289,7 @@ Minimal mergeable slice: 5.1 - the server mode, its CI refusal and its environme
 
 ## 6. Decisions and documentation
 
-- [ ] 6.1 Add decision 0044 "User-supplied provider settings" as `proposed` (design D1, D3, D4, D7, D10).
+- [x] 6.1 Add decision 0044 "User-supplied provider settings" as `proposed` (design D1, D3, D4, D7, D10).
   - It records:
     - ciphertext with owner AAD;
     - the composition-root bridge;
