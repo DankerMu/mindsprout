@@ -1,4 +1,4 @@
-import type { GenerateErrorCode } from '../../domain/errors';
+import type { GenerateErrorCode, GenerateErrorSource } from '../../domain/errors';
 
 // The single source of the editor's generation notices (design D9, spec topic-generation
 // "Failure notices use fixed texts") and of the account-auth session-expiry notice, which the
@@ -7,7 +7,10 @@ import type { GenerateErrorCode } from '../../domain/errors';
 export const SESSION_EXPIRED = '登录已过期，请在新标签页重新登录后继续编辑';
 
 const FAILURE_TEXTS: Record<
-  Exclude<GenerateErrorCode, 'ai-unavailable' | 'unauthenticated'>,
+  Exclude<
+    GenerateErrorCode,
+    'ai-unavailable' | 'provider-settings-unavailable' | 'unauthenticated'
+  >,
   string
 > = {
   timeout: '生成超时，请重试',
@@ -16,11 +19,21 @@ const FAILURE_TEXTS: Record<
   refused: 'AI 拒绝了这个主题，请换一个主题',
   network: '网络连接失败，请检查网络后重试',
 };
+const USER_SOURCE_SUFFIX = '（使用的是你在设置页配置的模型，请检查设置）';
 
 // `opsApplied` counts the source ops dispatched before the failure. `ai-unavailable` has no
 // notice: its state is the store's aiUnavailable flag, and the form shows AI 未配置.
-export function generationNotice(code: GenerateErrorCode, opsApplied: number): string | null {
+export function generationNotice(
+  code: GenerateErrorCode,
+  opsApplied: number,
+  source?: GenerateErrorSource,
+): string | null {
   if (code === 'ai-unavailable') return null;
+  if (code === 'provider-settings-unavailable') {
+    return '生成失败：自定义模型配置无法使用，请到设置页重新填写 Key 或清除配置';
+  }
   if (code === 'unauthenticated') return SESSION_EXPIRED;
-  return `${opsApplied === 0 ? '生成失败：' : '生成中断：'}${FAILURE_TEXTS[code]}`;
+  return `${opsApplied === 0 ? '生成失败：' : '生成中断：'}${FAILURE_TEXTS[code]}${
+    source === 'user' ? USER_SOURCE_SUFFIX : ''
+  }`;
 }

@@ -134,6 +134,37 @@ describe('HTTP generate source frames', () => {
   );
 
   it.each([
+    ['user', { source: 'user' }, 'user'],
+    ['platform', { source: 'platform' }, 'platform'],
+    ['absent', {}, undefined],
+  ] as const)(
+    'carries an optional %s error source without the server message',
+    async (_, fields, source) => {
+      const { error } = await drain([
+        frame('error', { code: 'timeout', message: SENTINEL, ...fields }),
+      ]);
+      expect(error).toBeInstanceOf(GenerateError);
+      expect(codeOf(error)).toBe('timeout');
+      expect(error instanceof GenerateError && 'source' in error ? error.source : undefined).toBe(
+        source,
+      );
+      expect(String(error)).not.toContain(SENTINEL);
+    },
+  );
+
+  it('keeps a valid error code and ignores an invalid source', async () => {
+    const { error } = await drain([
+      frame('error', { code: 'timeout', message: SENTINEL, source: 'account' }),
+    ]);
+    expect(error).toBeInstanceOf(GenerateError);
+    expect(codeOf(error)).toBe('timeout');
+    expect(error instanceof GenerateError && 'source' in error ? error.source : undefined).toBe(
+      undefined,
+    );
+    expect(String(error)).not.toContain(SENTINEL);
+  });
+
+  it.each([
     [
       'an error frame with an unknown code',
       [frame('error', { code: 'internal' })],
@@ -171,7 +202,6 @@ describe('HTTP generate source frames', () => {
 describe('HTTP generate source status', () => {
   it.each([
     [401, '{"error":"unauthenticated"}', 'unauthenticated'],
-    [503, '{"error":"ai-unavailable"}', 'ai-unavailable'],
     [400, frame('error', { code: 'timeout', message: SENTINEL }), 'provider-error'],
     [415, '{"error":"unsupported-media-type"}', 'provider-error'],
     [500, '{"error":"unauthenticated"}', 'provider-error'],
@@ -187,6 +217,43 @@ describe('HTTP generate source status', () => {
     expect({ ops, code: codeOf(error) }).toStrictEqual({ ops: [], code });
     expect(response.bodyUsed).toBe(false);
     expect(body.pulls).toBe(0);
+  });
+
+  it('maps only the provider-settings-unavailable 503 to its own code', async () => {
+    const response = new Response(
+      JSON.stringify({ error: 'provider-settings-unavailable', message: SENTINEL }),
+      { status: 503 },
+    );
+    const { ops, error } = await run(
+      new HttpGenerateSource(() => Promise.resolve(response)),
+      new AbortController().signal,
+    );
+    expect({ ops, code: codeOf(error) }).toStrictEqual({
+      ops: [],
+      code: 'provider-settings-unavailable',
+    });
+    expect(String(error)).not.toContain(SENTINEL);
+  });
+
+  it.each([
+    ['another code', '{"error":"ai-unavailable"}'],
+    ['malformed JSON', '{'],
+    ['a non-object body', 'null'],
+  ])('keeps a 503 with %s as ai-unavailable', async (_, text) => {
+    const { ops, error } = await run(
+      new HttpGenerateSource(() => Promise.resolve(new Response(text, { status: 503 }))),
+      new AbortController().signal,
+    );
+    expect({ ops, code: codeOf(error) }).toStrictEqual({ ops: [], code: 'ai-unavailable' });
+  });
+
+  it('keeps a 503 as ai-unavailable when reading its body fails', async () => {
+    const body = new FakeBody([new Error('response-broke-307')]);
+    const { ops, error } = await run(
+      new HttpGenerateSource(() => Promise.resolve(new Response(body.stream, { status: 503 }))),
+      new AbortController().signal,
+    );
+    expect({ ops, code: codeOf(error) }).toStrictEqual({ ops: [], code: 'ai-unavailable' });
   });
 
   it('maps a 200 without a body to provider-error', async () => {
@@ -302,6 +369,19 @@ describe('HTTP generate source abort', () => {
     const running = run(source, controller.signal);
     controller.abort();
     expect(await running).toStrictEqual({ ops: [], error: undefined });
+  });
+
+  it('ends with no value when Stop lands while a 503 body is read', async () => {
+    const body = new FakeBody([HANG]);
+    const controller = new AbortController();
+    const running = run(
+      new HttpGenerateSource(() => Promise.resolve(new Response(body.stream, { status: 503 }))),
+      controller.signal,
+    );
+    await drainMacrotask();
+    controller.abort();
+    const settled = await Promise.race([running, drainMacrotask().then(() => 'pending')]);
+    expect(settled).toStrictEqual({ ops: [], error: undefined });
   });
 
   it('cancels the body when the consumer breaks out after one op', async () => {

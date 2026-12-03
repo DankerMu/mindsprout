@@ -144,3 +144,12 @@ Upstream suggested level: expanded (agree: provider Critical Path, external requ
 Blast radius: incorrect probing can leak a key/response body, issue extra billed requests, or misreport a usable configuration
 Selected risk packs: Public API / CLI / script entry; Schema / columns / units / field names; Auth / permissions / secrets; Concurrency / shared state / ordering; Resource limits / large input / discovery; Legacy compatibility / examples; Error handling / rollback / partial outputs
 Evidence floor: injected-transport unit tests cover exact Claude request, every result mapping, body non-disclosure and fake-timer 15 s abort; existing Claude generation tests stay green
+
+## Issue #382 slice triage
+
+Issue type: feature
+Fixture level: expanded
+Upstream suggested level: expanded (agree: shared client stream/error contract and legacy notice behavior; no Critical Path edit)
+Blast radius: incorrect mapping can hide a user-configuration failure, disable the topic form, mutate a map after failure, or expose provider diagnostics
+Selected risk packs: Public API / CLI / script entry; Schema / columns / units / field names; Legacy compatibility / examples; Error handling / rollback / partial outputs
+Evidence floor: HTTP-source, generation-notice and all editor-store unit tests prove the new 503 split, optional source propagation, fixed user-source suffix, unchanged no-source/platform/AI-unavailable behavior, unchanged map/undo and a reusable topic form; coverage includes every touched map source file

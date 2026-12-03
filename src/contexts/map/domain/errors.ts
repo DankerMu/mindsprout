@@ -45,16 +45,22 @@ export type GenerateErrorCode =
   | 'invalid-output'
   | 'refused'
   | 'ai-unavailable'
+  | 'provider-settings-unavailable'
   | 'unauthenticated'
   | 'network';
+
+export type GenerateErrorSource = 'platform' | 'user';
 
 // The fixed message names only the code, so no server diagnostic text can reach it.
 export class GenerateError extends Error {
   override readonly name = 'GenerateError';
   readonly code: GenerateErrorCode;
+  // `declare`: an absent source does not add an own property to legacy errors.
+  declare readonly source?: GenerateErrorSource;
 
-  constructor(code: GenerateErrorCode) {
+  constructor(code: GenerateErrorCode, source?: GenerateErrorSource) {
     super(`generation failed: ${code}`);
     this.code = code;
+    if (source !== undefined) this.source = source;
   }
 }
