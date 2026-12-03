@@ -239,6 +239,7 @@ describe('HTTP generate source status', () => {
     ['another code', '{"error":"ai-unavailable"}'],
     ['malformed JSON', '{'],
     ['a non-object body', 'null'],
+    ['a null body', null],
   ])('keeps a 503 with %s as ai-unavailable', async (_, text) => {
     const { ops, error } = await run(
       new HttpGenerateSource(() => Promise.resolve(new Response(text, { status: 503 }))),
@@ -382,6 +383,26 @@ describe('HTTP generate source abort', () => {
     controller.abort();
     const settled = await Promise.race([running, drainMacrotask().then(() => 'pending')]);
     expect(settled).toStrictEqual({ ops: [], error: undefined });
+    expect(body.cancelled).toBe(true);
+  });
+
+  it('keeps Stop as the outcome when a 503 body rejection settles afterward', async () => {
+    await withoutUnhandledRejection(async () => {
+      const body = new FakeBody([HANG]);
+      const controller = new AbortController();
+      const running = run(
+        new HttpGenerateSource(() => Promise.resolve(new Response(body.stream, { status: 503 }))),
+        controller.signal,
+      );
+      await drainMacrotask();
+      expect(body.pulls).toBe(1);
+      // The stream is already errored, but its pending read rejects in a later microtask.
+      body.fail(new Error('late-response-broke-307'));
+      controller.abort();
+      const settled = await running;
+      await drainMacrotask();
+      expect(settled).toStrictEqual({ ops: [], error: undefined });
+    });
   });
 
   it('cancels the body when the consumer breaks out after one op', async () => {

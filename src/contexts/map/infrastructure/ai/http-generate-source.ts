@@ -20,32 +20,51 @@ const errorFrameSchema = z.object({
 const providerSettingsUnavailableSchema = z.object({
   error: z.literal('provider-settings-unavailable'),
 });
-const UNREADABLE_RESPONSE = Symbol('unreadable-response');
 
 async function unavailableErrorCode(
   response: Response,
   signal: AbortSignal,
 ): Promise<'ai-unavailable' | 'provider-settings-unavailable' | undefined> {
   if (signal.aborted) return undefined;
-  let onAbort = (): void => undefined;
-  const cancelled = new Promise<void>((resolve) => {
-    onAbort = resolve;
-  });
-  signal.addEventListener('abort', onAbort, { once: true });
+  if (response.body === null) return 'ai-unavailable';
+  let reader: BodyReader;
   try {
-    const body = await Promise.race([
-      response.json().then(
-        (value: unknown) => value,
-        () => UNREADABLE_RESPONSE,
-      ),
-      cancelled,
-    ]);
-    if (body === undefined) return undefined;
-    return body !== UNREADABLE_RESPONSE && providerSettingsUnavailableSchema.safeParse(body).success
-      ? 'provider-settings-unavailable'
-      : 'ai-unavailable';
+    reader = response.body.getReader();
+  } catch {
+    return 'ai-unavailable';
+  }
+  const cancel = (): void => {
+    // An already-errored stream stores the error that `cancel()` rejects with.
+    reader.cancel().catch(() => undefined);
+  };
+  signal.addEventListener('abort', cancel, { once: true });
+  const decoder = new TextDecoder('utf-8');
+  let text = '';
+  try {
+    for (;;) {
+      let result: ReadableStreamReadResult<Uint8Array>;
+      try {
+        result = await reader.read();
+      } catch {
+        return 'ai-unavailable';
+      }
+      if (result.done) break;
+      text += decoder.decode(result.value, { stream: true });
+    }
+    text += decoder.decode();
+    try {
+      const body: unknown = JSON.parse(text);
+      return providerSettingsUnavailableSchema.safeParse(body).success
+        ? 'provider-settings-unavailable'
+        : 'ai-unavailable';
+    } catch {
+      return 'ai-unavailable';
+    }
   } finally {
-    signal.removeEventListener('abort', onAbort);
+    signal.removeEventListener('abort', cancel);
+    // Cleanup must not replace the selected outcome with an errored stream's cancellation error.
+    reader.cancel().catch(() => undefined);
+    reader.releaseLock();
   }
 }
 
