@@ -99,3 +99,12 @@ Upstream suggested level: expanded (agree: production environment config and a n
 Blast radius: invalid values can prevent environment loading; unsafe diagnostics can expose key material
 Selected risk packs: Public API / CLI / script entry; Config / project setup; Schema / columns / units / field names; Auth / permissions / secrets; Legacy compatibility / examples; Error handling / rollback / partial outputs; Documentation / migration notes
 Evidence floor: `src/shared/env.test.ts` covers malformed and valid secrets, verbatim `.env.example`, shared URL validation, and existing environment behavior
+
+## Issue #377 slice triage
+
+Issue type: feature
+Fixture level: expanded
+Upstream suggested level: expanded (agree: account Critical Path and owner-bound encryption)
+Blast radius: weak authentication or parsing can expose plaintext keys or decrypt them for the wrong user
+Selected risk packs: Public API / CLI / script entry; Schema / columns / units / field names; Auth / permissions / secrets; Resource limits / large input / discovery; Legacy compatibility / examples; Error handling / rollback / partial outputs; Documentation / migration notes
+Evidence floor: cipher unit tests cover round trips, fresh IVs, all failure classes and plaintext non-disclosure; existing crypto tests and real-Postgres integration tests stay green

@@ -1,5 +1,6 @@
 import { randomBytes, scrypt, timingSafeEqual, type ScryptOptions } from 'node:crypto';
 import { promisify } from 'node:util';
+import { decodeCanonical } from '@/shared/canonical-base64';
 import type { PasswordHasher, TokenSource } from '../domain/account';
 
 const PROFILE = 'scrypt$32768$8$1';
@@ -14,14 +15,6 @@ const SCRYPT_OPTIONS = {
 };
 
 const derive = promisify<string, Buffer, number, ScryptOptions, Buffer>(scrypt);
-
-function decodeCanonical(value: string | undefined, bytes: number): Buffer | undefined {
-  if (value?.length !== 4 * Math.ceil(bytes / 3) || !/^[A-Za-z0-9+/]+={0,2}$/.test(value)) {
-    return undefined;
-  }
-  const decoded = Buffer.from(value, 'base64');
-  return decoded.length === bytes && decoded.toString('base64') === value ? decoded : undefined;
-}
 
 function parse(stored: string): { salt: Buffer; key: Buffer } | undefined {
   // Bound allocation before splitting or decoding untrusted stored credentials.

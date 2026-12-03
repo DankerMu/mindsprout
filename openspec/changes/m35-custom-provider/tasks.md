@@ -80,7 +80,7 @@
     - Legacy compatibility / examples: verbatim `.env.example` and all existing env tests must pass with no behavior change to existing variables.
     - Documentation / migration notes: `.env.example` retains an empty value and documents `openssl rand -base64 32`.
   - Not selected: File IO / path safety / overwrite (only the existing test reads the example); Concurrency / shared state / ordering and Resource limits / large input / discovery (pure synchronous validation with fixed-size output); Release / packaging / dependency compatibility (no dependency or package change).
-- [ ] 1.2 Add the `SecretCipher` port and the fixed `SecretCipherError` in `account/domain/provider-settings.ts`, and `AesGcmSecretCipher` in `account/infrastructure/secret-cipher.ts` (design D3).
+- [x] 1.2 Add the `SecretCipher` port and the fixed `SecretCipherError` in `account/domain/provider-settings.ts`, and `AesGcmSecretCipher` in `account/infrastructure/secret-cipher.ts` (design D3).
   - The cipher uses AES-256-GCM with a 12-byte random IV, a 16-byte tag and the user id as AAD.
   - The stored form is `aes-256-gcm$<iv>$<tag>$<ct>`, in canonical padded base64.
   - TECH §8 gains the key-encryption paragraph.
@@ -89,6 +89,14 @@
     - A fresh IV per encryption: the same plaintext gives different output.
     - Decryption fails with `SecretCipherError` and no cause in each of these cases: wrong secret; another user id (provider-settings "Ciphertext moved to another user" at the cipher level); flipped tag byte; flipped ciphertext byte; malformed string (wrong prefix, wrong part count, non-canonical base64).
     - No output contains the plaintext.
+  - Slice must preserve: existing scrypt and token behavior; canonical padded standard base64 has one implementation. Downstream 1.4 consumes the `SecretCipher` port, and 1.7 constructs the adapter from the 32-byte environment secret.
+  - Selected risk packs and evidence:
+    - Public API / CLI / script entry and Schema / columns / units / field names: unit tests exercise the domain port and exact `aes-256-gcm$<iv>$<tag>$<ct>` shape.
+    - Auth / permissions / secrets: wrong-secret and wrong-user AAD cases fail closed; no output or error contains plaintext.
+    - Resource limits / large input / discovery and Error handling / rollback / partial outputs: malformed input tests cover prefix, part count, non-canonical base64, tag and ciphertext tampering with fixed `SecretCipherError` and no cause.
+    - Legacy compatibility / examples: existing `crypto.test.ts` and all account tests remain green when canonical decoding is reused.
+    - Documentation / migration notes: TECH §8 states the cipher, owner binding and stored format without documenting rotation as supported.
+  - Not selected: Config / project setup (environment loading landed in 1.1 and composition is 1.7); File IO / path safety / overwrite (none); Concurrency / shared state / ordering (each operation is independent); Release / packaging / dependency compatibility (`node:crypto` only).
 - [ ] 1.3 Add `db/migrations/0002_user_providers.sql` (design D2).
   - It contains the table, the checks, forced RLS, the `user_providers_owner` policy and the `mindsprout_app` grants.
   - TECH §3: replace the `user_providers` line with D2's columns, and add the RLS and grants sentence beside the `maps` RLS paragraph.
