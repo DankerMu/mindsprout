@@ -255,17 +255,36 @@ describe('generate', () => {
     expectLogged(1, 0, 'provider-error');
   });
 
-  it('slow provider: the default 30 s limit aborts the provider and ends timeout', async () => {
+  it('slow provider: the default 120 s limit aborts the provider and ends timeout', async () => {
     const fake = fakeProvider(waitsForAbort(), emits(op('retried')));
     const settled = drain(generate(fake.provider, request(), options()));
-    await vi.advanceTimersByTimeAsync(29_999);
+    await vi.advanceTimersByTimeAsync(119_999);
     expect(fake.signals()[0]?.aborted).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
     expect(fake.signals()[0]?.aborted).toBe(true);
     const result = await settled;
     expectGenerationError(result.error, 'timeout');
     expect(fake.requests).toHaveLength(1);
-    expectLogged(1, 0, 'timeout', 30_000);
+    expectLogged(1, 0, 'timeout', 120_000);
+  });
+
+  it('slow but within the limit: a provider finishing at 60 s ends normally', async () => {
+    const fake = fakeProvider(
+      attempt([op('a'), op('b')], async (signal) => {
+        const delayed = new Promise<void>((resolve) => {
+          setTimeout(resolve, 60_000);
+        });
+        await Promise.race([delayed, untilAborted(signal)]);
+      }),
+    );
+    const settled = drain(generate(fake.provider, request(), options()));
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(fake.signals()[0]?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    const result = await settled;
+    expect(result).toEqual({ ops: [op('a'), op('b')], error: undefined });
+    expect(fake.requests).toHaveLength(1);
+    expectLogged(1, 2, 'done', 60_000);
   });
 
   it('the time limit spans both attempts', async () => {
@@ -276,23 +295,23 @@ describe('generate', () => {
     const settled = drain(generate(fake.provider, request(), options()));
     await vi.advanceTimersByTimeAsync(20_000);
     expect(fake.requests).toHaveLength(2);
-    await vi.advanceTimersByTimeAsync(9_999);
+    await vi.advanceTimersByTimeAsync(99_999);
     expect(fake.signals()[1]?.aborted).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
     expect(fake.signals()[1]?.aborted).toBe(true);
     const result = await settled;
     expectGenerationError(result.error, 'timeout');
-    expectLogged(2, 0, 'timeout', 30_000);
+    expectLogged(2, 0, 'timeout', 120_000);
   });
 
   it('a timeout is never retried, even when the provider throws a retryable error', async () => {
     const fake = fakeProvider(failsWhenAborted(), emits(op('retried')));
     const settled = drain(generate(fake.provider, request(), options()));
-    await vi.advanceTimersByTimeAsync(30_000);
+    await vi.advanceTimersByTimeAsync(120_000);
     const result = await settled;
     expectGenerationError(result.error, 'timeout');
     expect(fake.requests).toHaveLength(1);
-    expectLogged(1, 0, 'timeout', 30_000);
+    expectLogged(1, 0, 'timeout', 120_000);
   });
 
   it('honours a custom timeoutMs', async () => {

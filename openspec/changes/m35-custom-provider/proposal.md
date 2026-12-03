@@ -117,3 +117,12 @@ Upstream suggested level: expanded (agree: migration and RLS Critical Path)
 Blast radius: a policy or grant error can expose another user's provider ciphertext or block all settings persistence
 Selected risk packs: Schema / columns / units / field names; Auth / permissions / secrets; Concurrency / shared state / ordering; Legacy compatibility / examples; Error handling / rollback / partial outputs; Documentation / migration notes
 Evidence floor: real-Postgres `pnpm test:integration` runs `provider-settings-schema.test.ts`, `db-migrate.test.ts` and existing integration coverage for schema, RLS, grants, cascade, ordering, rollback and compatibility; `pnpm docs:check` covers TECH §3
+
+## Issue #379 slice triage
+
+Issue type: feature
+Fixture level: expanded
+Upstream suggested level: expanded (agree: shared generation entrypoint and timing behavior; no Critical Path edit)
+Blast radius: timer drift can abort slow local models early or hold paid platform calls longer than intended
+Selected risk packs: Concurrency / shared state / ordering; Resource limits / large input / discovery; Legacy compatibility / examples; Error handling / rollback / partial outputs; Documentation / migration notes
+Evidence floor: `generate.test.ts` fake timers prove 120 s abort/not-before and 60 s success; `pnpm decisions:check`, `pnpm docs:check` and a stale-30-second documentation grep pass
