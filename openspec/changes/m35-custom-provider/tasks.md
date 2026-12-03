@@ -184,6 +184,7 @@ Minimal mergeable slice: 2.1 - the time limit is a one-constant change with its 
   - Verify (contract, smoke and gates) as in 3.1.
 - [ ] 3.4 Switch `POST /api/ai/generate` to `aiServiceFor(user.id)` (design D8).
   - Add 503 `provider-settings-unavailable` and `source` in `error` events, and update OpenAPI.
+  - Delete the env-only `aiService()` / `createAiService` entry points and their tests once the route no longer uses them (no parallel implementation).
   - Verify (unit, real handler, real generate, real mock provider):
     - ai-generate-api "Key cannot be decrypted", "Secret removed after saving" and "Invalid body first".
     - "AI disabled", with the precondition that the user has no configuration.
