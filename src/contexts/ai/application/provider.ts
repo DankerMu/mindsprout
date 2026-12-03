@@ -1,8 +1,5 @@
 import type { NodeId, TreeOp } from '../acl/map';
 
-// The ai context's single port (decision 0002, design D1). Type-only: adapters live in
-// infrastructure/providers/.
-
 export interface GenerateRequest {
   topic: string;
   // The map's primary root: the target of the model's `root` parent.
@@ -14,3 +11,9 @@ export interface GenerateRequest {
 export interface Provider {
   streamOps(request: GenerateRequest): AsyncIterable<TreeOp>;
 }
+
+export type ConnectionCheck = (signal: AbortSignal) => Promise<ConnectionResult>;
+
+export type ConnectionResult =
+  | { result: 'ok' | 'auth-failed' | 'unreachable' | 'timeout' }
+  | { result: 'http-error'; status: number };

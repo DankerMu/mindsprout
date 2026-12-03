@@ -1,3 +1,4 @@
+import { getEventListeners } from 'node:events';
 import { createRequire } from 'node:module';
 import type {
   BetaRawMessageStreamEvent,
@@ -25,12 +26,13 @@ import {
   GENERATE_SYSTEM_PROMPT,
   GENERATE_TOOL_DEFINITION,
 } from '../../application/generate-prompt';
+import type { ConnectionCheck } from '../../application/provider';
 import {
   ProviderOutputError,
   ProviderRefusedError,
   ProviderTransportError,
 } from '../../domain/errors';
-import { createAnthropicProvider } from './anthropic';
+import { createAnthropicConnectionCheck, createAnthropicProvider } from './anthropic';
 
 // Hand-authored Messages SSE fixtures (Anthropic streaming wire format: message_start, then a
 // content_block_start / _delta / _stop group per block, message_delta with the stop reason,
@@ -276,6 +278,80 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
+});
+
+const PROBE_BASE_URL = 'https://probe.example.test';
+const PROBE_DETAIL = 'private-probe-response-marker';
+
+function checkOver(fetch: typeof globalThis.fetch): ConnectionCheck {
+  return createAnthropicConnectionCheck({
+    apiKey: API_KEY,
+    model: MODEL,
+    baseURL: PROBE_BASE_URL,
+    fetch,
+  });
+}
+
+describe('Claude connection check', () => {
+  let caller: AbortController;
+
+  beforeEach(() => {
+    caller = new AbortController();
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    try {
+      expect(vi.getTimerCount()).toBe(0);
+      expect(getEventListeners(caller.signal, 'abort')).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(['honors', 'ignores'] as const)(
+    'aborts at 15 seconds and returns timeout even if a stalled body %s the abort',
+    async (behavior) => {
+      const release = new AbortController();
+      const wire = transport(
+        () => PROBE_DETAIL,
+        (prefix, signal, started) =>
+          new Response(heldBody(prefix, behavior === 'honors' ? signal : release.signal, started), {
+            headers: { 'content-type': 'application/json' },
+          }),
+      );
+      let settled = false;
+      const pending = checkOver(wire.fetch)(caller.signal).then((result) => {
+        settled = true;
+        return result;
+      });
+      await wire.waiting;
+      const { signal } = sentAt(wire.sent, 1);
+      try {
+        await vi.advanceTimersByTimeAsync(14_999);
+        expect(signal?.aborted).toBe(false);
+        expect(settled).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(signal?.aborted).toBe(true);
+        expect(settled).toBe(true);
+        expect(await pending).toStrictEqual({ result: 'timeout' });
+        expect(wire.sent).toHaveLength(1);
+      } finally {
+        release.abort();
+      }
+    },
+  );
+
+  it('aborts an in-flight request on caller cancellation without returning its reason', async () => {
+    const wire = sequence(['stall'], respond);
+    const pending = checkOver(wire.fetch)(caller.signal);
+    await wire.waiting;
+    caller.abort(new Error(PROBE_DETAIL));
+
+    expect(await pending).toStrictEqual({ result: 'unreachable' });
+    expect(sentAt(wire.sent, 1).signal?.aborted).toBe(true);
+    expect(wire.sent).toHaveLength(1);
+  });
 });
 
 // Contract harness: canonical inputs become one tool_use block per call, a tool-use end becomes
