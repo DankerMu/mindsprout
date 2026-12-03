@@ -11,7 +11,12 @@ import type {
 } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import type { NodeId } from '../../acl/map';
 import { buildGenerateRequest, GENERATE_TOOL_DEFINITION } from '../../application/generate-prompt';
-import type { GenerateRequest, Provider } from '../../application/provider';
+import type {
+  ConnectionCheck,
+  ConnectionResult,
+  GenerateRequest,
+  Provider,
+} from '../../application/provider';
 import { runTurnLoop, type TurnEnd, type TurnItem } from '../../application/turn-loop';
 import {
   ProviderOutputError,
@@ -24,14 +29,17 @@ import { PRODUCTION_CAPS } from '../../domain/generate-tool';
 // shared turn loop. Every failure becomes a provider error with a fixed message and no cause
 // (proposal "Issue #303 Fixture Triage").
 
-interface AnthropicProviderOptions {
+interface AnthropicOptions {
   apiKey: string;
   model: string;
   // Gateway origin such as dmxapi; unset means the SDK default host.
   baseURL?: string;
-  idFactory: () => NodeId;
-  // Transport under the real SDK client: tests inject SSE fixtures; composition leaves it unset.
+  // Tests inject responses under the real SDK client; composition leaves the transport unset.
   fetch?: ClientOptions['fetch'];
+}
+
+interface AnthropicProviderOptions extends AnthropicOptions {
+  idFactory: () => NodeId;
 }
 
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
@@ -238,14 +246,8 @@ function attemptTurns(client: Anthropic, model: string, request: GenerateRequest
   };
 }
 
-export function createAnthropicProvider({
-  apiKey,
-  model,
-  baseURL,
-  idFactory,
-  fetch,
-}: AnthropicProviderOptions): Provider {
-  const client = new Anthropic({
+function createClient({ apiKey, baseURL, fetch }: AnthropicOptions) {
+  return new Anthropic({
     // Passed so the SDK never reads ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN or the on-disk
     // credential chain for a key.
     apiKey,
@@ -264,6 +266,59 @@ export function createAnthropicProvider({
     openTelemetry: false,
     fetch,
   });
+}
+
+const CONNECTION_TIMEOUT_MS = 15_000;
+
+function connectionResult(status: number | undefined): ConnectionResult {
+  if (status === undefined) return { result: 'unreachable' };
+  if (status === 200) return { result: 'ok' };
+  if (status === 401 || status === 403) return { result: 'auth-failed' };
+  return { result: 'http-error', status };
+}
+
+export function createAnthropicConnectionCheck(options: AnthropicOptions): ConnectionCheck {
+  const client = createClient(options);
+  const { model } = options;
+  return async (signal) => {
+    if (signal.aborted) return { result: 'unreachable' };
+
+    const controller = new AbortController();
+    const abort = () => {
+      controller.abort();
+    };
+    // The SDK's fetch timeout ends at the headers. The probe deadline also covers a stalled body.
+    const stopped = new Promise<ConnectionResult>((resolve) => {
+      controller.signal.onabort = () => {
+        resolve({ result: signal.aborted ? 'unreachable' : 'timeout' });
+      };
+    });
+    signal.addEventListener('abort', abort, { once: true });
+    const timer = setTimeout(abort, CONNECTION_TIMEOUT_MS);
+    try {
+      const answer = client.messages
+        .create(
+          { model, max_tokens: 1, messages: [{ role: 'user', content: 'ping' }] },
+          { signal: controller.signal },
+        )
+        .withResponse()
+        .then(({ response }) => connectionResult(response.status));
+      return await Promise.race([stopped, answer]);
+    } catch (error) {
+      return connectionResult(
+        error instanceof APIError && typeof error.status === 'number' ? error.status : undefined,
+      );
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', abort);
+      controller.signal.onabort = null;
+    }
+  };
+}
+
+export function createAnthropicProvider(options: AnthropicProviderOptions): Provider {
+  const { model, idFactory } = options;
+  const client = createClient(options);
   return {
     streamOps(request: GenerateRequest) {
       return runTurnLoop({

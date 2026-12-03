@@ -166,7 +166,7 @@ Minimal mergeable slice: 1.1 - the env field is self-contained. 1.2 and 1.3 are 
     - Legacy compatibility / examples and Error handling / rollback / partial outputs: the unchanged `describeProviderContract` suite runs once with a key and once without; all existing OpenAI adapter error/stream tests stay green.
     - Documentation / migration notes: TECH §5.3 documents keyless Ollama, tool-calling-only models and no online-Ollama support; `pnpm docs:check` passes.
   - Not selected: Config / project setup, File IO / path safety / overwrite, Schema / columns / units / field names and Resource limits / large input / discovery (none touched); Release / packaging / dependency compatibility (no dependency change and no user-accessible keyless path until 2.5, whose composition carries the release note).
-- [ ] 2.3 Add the `ConnectionCheck` port and the `ConnectionResult` type in `ai/application/provider.ts`, and the Claude-protocol probe in `providers/anthropic.ts` (design D6).
+- [x] 2.3 Add the `ConnectionCheck` port and the `ConnectionResult` type in `ai/application/provider.ts`, and the Claude-protocol probe in `providers/anthropic.ts` (design D6).
   - The probe is one non-streaming `messages.create`: `max_tokens: 1`, message `ping`, `maxRetries: 0`, no tools and no beta options, with the adapter's key-header handling.
   - Verify (unit, shared injected transport):
     - The request body has exactly those fields, and the key appears only as `x-api-key`.
@@ -174,6 +174,14 @@ Minimal mergeable slice: 1.1 - the env field is self-contained. 1.2 and 1.3 are 
     - A fetch rejection gives `unreachable`.
     - A stalled body gives `timeout` at 15 s (fake timers) and aborts the request.
     - No result carries body text.
+  - Slice must preserve: generation uses the same client defaults (key only as x-api-key, baseURL behavior, maxRetries 0, logs/telemetry off and injected fetch), with all existing Claude generation tests green. Downstream 2.4 supplies the other protocols, 2.6 selects a probe and 3.3 exposes only result/status.
+  - Selected risk packs and evidence:
+    - Public API / CLI / script entry and Schema / columns / units / field names: typecheck plus direct port-level tests cover the `ConnectionCheck` signature and exact discriminated `ConnectionResult` shapes.
+    - Auth / permissions / secrets: exact request assertions prove one non-streaming `messages.create`, only model/max_tokens=1/ping fields, no tools/fallbacks/effort/beta options, and the key only as x-api-key.
+    - Concurrency / shared state / ordering and Resource limits / large input / discovery: fake timers prove no abort at 14999 ms, then request abort and `timeout` at 15000 ms; one request and no retry.
+    - Legacy compatibility / examples: the existing Claude generation suite passes after sharing client construction.
+    - Error handling / rollback / partial outputs: 200, 401, 403, 404, 500, fetch rejection and stalled body map exactly; no result contains response body, error message or cause.
+  - Not selected: Config / project setup, File IO / path safety / overwrite (none); Documentation / migration notes (no doc surface in this task); Release / packaging / dependency compatibility (no dependency or user-accessible route until 3.3, which carries the release note).
 - [ ] 2.4 Add the OpenAI-compatible probe in `providers/openai-compatible.ts` and the mock probe in `providers/mock.ts` (design D6).
   - The OpenAI-compatible probe is one `generateText` with `maxOutputTokens: 1`, `maxRetries: 0`, telemetry off and an empty `onError`.
   - Verify (unit, shared injected transport):

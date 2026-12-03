@@ -135,3 +135,12 @@ Upstream suggested level: expanded (agree: provider adapter Critical Path and cr
 Blast radius: an optional-key error can send an unintended credential, break keyed providers, or prevent local keyless generation
 Selected risk packs: Public API / CLI / script entry; Auth / permissions / secrets; Concurrency / shared state / ordering; Legacy compatibility / examples; Error handling / rollback / partial outputs; Documentation / migration notes
 Evidence floor: injected-transport unit tests prove no Authorization header on any keyless turn and unchanged keyed behavior; the same shared provider contract suite runs with and without a key; `pnpm docs:check` covers TECH §5.3
+
+## Issue #381 slice triage
+
+Issue type: feature
+Fixture level: expanded
+Upstream suggested level: expanded (agree: provider Critical Path, external request and credential handling)
+Blast radius: incorrect probing can leak a key/response body, issue extra billed requests, or misreport a usable configuration
+Selected risk packs: Public API / CLI / script entry; Schema / columns / units / field names; Auth / permissions / secrets; Concurrency / shared state / ordering; Resource limits / large input / discovery; Legacy compatibility / examples; Error handling / rollback / partial outputs
+Evidence floor: injected-transport unit tests cover exact Claude request, every result mapping, body non-disclosure and fake-timer 15 s abort; existing Claude generation tests stay green

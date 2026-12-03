@@ -159,6 +159,10 @@ Checks run in this order, the first failing one answering:
   - **anthropic:** one non-streaming `messages.create` with `max_tokens: 1`, one user message `ping`, `maxRetries: 0`. It sends no tools, no `fallbacks`, no `effort`, and does not use the beta endpoint.
   - **openai-compatible:** one `generateText` with `maxOutputTokens: 1`, prompt `ping` and `maxRetries: 0`, with telemetry off and an empty `onError` (the same SDK hygiene as the adapter).
   - **mock:** resolves `ok` without any network request.
+- **Slice 2.3 governing invariant:** one non-streaming Claude `messages.create` uses the same client/key handling as generation but only `model`, `max_tokens: 1` and one `ping` user message; no beta/generation options or retry. Every outcome is a fixed `ConnectionResult`, and the 15 s timer aborts the in-flight request without exposing response detail.
+- **Sibling surfaces:** the shared Anthropic client construction and existing generation tests; application `ConnectionCheck`/`ConnectionResult`; shared injected transport; task 2.4's other protocol/mock probes; task 2.6's factory; task 3.3's route/log boundary.
+- **Seam under test:** invoke the exported Claude `ConnectionCheck` through the real SDK with injected fetch and fake timers.
+- **Required evidence:** exact request body and x-api-key-only placement; 200 → `ok`; 401/403 → `auth-failed`; 404/500 → `http-error` with status; rejection → `unreachable`; no abort at 14999 ms, then abort and `timeout` at 15000 ms; no result contains fixture body text.
 - **Mapping:**
   - HTTP 401 or 403 → `auth-failed`.
   - Any other HTTP status → `http-error` with that status.
