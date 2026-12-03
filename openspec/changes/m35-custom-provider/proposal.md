@@ -1,0 +1,92 @@
+# Proposal
+
+## Why
+
+PRD §8 M3.5 is "本地 Ollama 可用，用户可自填提供方". M3 shipped one platform provider chosen by server environment, so a user cannot bring their own key, endpoint or local model. The provider adapters, the Generate protocol and the editor flow are already built, so this milestone only has to choose a provider per user.
+
+The owner's Stage 1 grill (2026-12-03) fixed the shape:
+
+- A user configures at most one provider: a protocol (Anthropic-native or OpenAI-compatible), a base URL, an API key and one model. There are no model lists, no per-task models and no JSON-mode channel; only tool-calling models are supported.
+- Any http(s) base URL is accepted. Guarding server-side requests to user URLs (SSRF) becomes a hard prerequisite of the first deployment, alongside quota.
+- A user's configuration always wins, and its failures are shown, never hidden by a fallback to the platform provider.
+- Verification servers stay mock-only, whatever users have configured.
+- Live acceptance uses a DeepSeek key entered as a user configuration over the OpenAI-compatible protocol. No Claude model is tested. Ollama is documented as compatible but not live-tested.
+- The generation time limit becomes 120 s for every provider.
+
+## What Changes
+
+- **Provider settings storage (new, `account` context).**
+  - Migration `0002` adds `user_providers`: one row per user under forced RLS.
+  - The API key is stored only as AES-256-GCM ciphertext bound to the user id. The cipher key comes from `PROVIDER_KEY_ENCRYPTION_SECRET`.
+  - Without that variable the feature is unavailable: settings cannot be saved or tested.
+    - A user with no stored configuration generates with the platform provider, as in M3.
+    - A user with a stored configuration gets 503 `provider-settings-unavailable` and no fallback.
+  - A malformed value fails at load.
+- **Settings API (new routes).** `GET`, `PUT` and `DELETE /api/settings/provider` read, save and clear the signed-in user's configuration.
+  - A saved key is never returned: responses carry only `hasKey`.
+  - On save, a blank key keeps the stored key only while the protocol and base URL are unchanged (owner-ratified 2026-12-03).
+  - Request bodies are capped at 8 KiB.
+- **Test connection (new route).** `POST /api/settings/provider/test` sends one minimal chat request (`max_tokens` 1) with the form's values. It has a 15 s limit and no retry, and answers `ok`, `auth-failed`, `unreachable`, `timeout` or `http-error` with the status code. It never returns a response body.
+- **Per-user provider resolution (modified `ai-provider`).** Each generation resolves its provider in this order:
+  1. `AI_PROVIDER=mock` forces the mock for everyone.
+  2. Otherwise the user's saved configuration is used.
+  3. Otherwise the platform provider is used.
+  4. Otherwise generation answers 503 `ai-unavailable`.
+  - A saved configuration that cannot be decrypted answers 503 `provider-settings-unavailable`.
+  - Both protocols reuse the existing adapters. The OpenAI-compatible key becomes optional, for Ollama.
+- **Online Ollama (decided).** A deployed MindSprout will not connect to a user's local Ollama; that works only in a self-hosted deployment.
+- **Generation time limit (modified `ai-provider`).** The limit goes from 30 s to 120 s for every provider (decision 0045).
+- **Generate API (modified `ai-generate-api`).** It gains the new 503 code and a `source` (`platform` or `user`) on stream error events.
+- **Editor (modified `topic-generation`).** It shows a fixed notice for `provider-settings-unavailable`. Failures from a user's configuration get a suffix that points to the settings page.
+- **Settings page (new).** `/settings` has a protocol choice, base URL, key, model, Test, Save and Clear. An Ollama hint gives `http://localhost:11434/v1` and says the key may be left blank. The account menu links to it.
+- **Live acceptance (modified `ai-live-acceptance`).**
+  - A user-provider live mode starts the e2e server with no platform provider and a random per-run encryption secret.
+  - Its spec fills the settings page from local environment variables, tests the connection, saves, generates once, and clears the configuration.
+  - The platform live spec drops its never-run Claude-model scenario (owner decision).
+  - The paid-key rule sources (AGENTS, CONTEXT, decision 0002, `constraints.yaml`) name both live commands.
+- **Documentation.**
+  - CONTEXT: the SSRF prerequisite, and the ai/account integration through the composition root.
+  - TECH §3, §5, §8, §9 and §10. The JSON channel, router and per-task models are deferred beyond M3.5.
+  - PRD §8 M3.5 acceptance wording (PRD 0.5).
+  - README Known Limitations.
+  - Glossary: **Provider settings**.
+  - Decision 0044 (provider settings). It also partially supersedes 0002 (JSON channel and router deferred) and amends 0039 (a second live exception).
+  - Decision 0045 (120 s limit).
+
+## Capabilities
+
+### New Capabilities
+
+- `provider-settings`: storage, encryption and validation of a user's provider configuration, the settings HTTP API, the connection test, and the `/settings` page.
+
+### Modified Capabilities
+
+- `ai-provider`: per-user provider resolution with mock override and no fallback; the optional OpenAI-compatible key; the 120 s time limit.
+- `ai-generate-api`: 503 `ai-unavailable` only when neither the platform nor the user is configured; 503 `provider-settings-unavailable`; the `source` field on stream error events.
+- `topic-generation`: the notice for `provider-settings-unavailable`, and the settings hint on failures from a user configuration.
+- `ai-live-acceptance`: the user-provider live mode and its spec, and the platform live spec without the Claude scenario. Default verification stays mock-only with user configurations present.
+
+## Impact
+
+- **Code:**
+  - `db/migrations/0002_user_providers.sql`
+  - `src/contexts/account/{domain,application,infrastructure}` (settings, cipher, store)
+  - `src/shared/env.ts`
+  - `src/contexts/ai/infrastructure/providers/*` (connection probe, optional key)
+  - `src/contexts/ai/application/generate.ts`
+  - `src/app/server/{ai-services,account-services}.ts`
+  - `src/app/api/settings/provider/**`
+  - `src/app/api/ai/generate/route.ts`
+  - `src/contexts/map/infrastructure/ai/http-generate-source.ts` and the generation notices
+  - `src/app/settings/`
+  - `src/components/account/*`
+  - `scripts/e2e-server.mjs`, `playwright.config.ts`
+  - `e2e/*`
+- **Contracts:** `schemas/openapi.yaml` (new paths, a new 503 code, the `source` field on error events) and `smoke/api.hurl`. The new routes and `/settings` are added to `constraints.yaml` `key_api_routes` / `key_ui_paths`.
+- **Critical paths:**
+  - `db/migrations/` and `src/contexts/account/`: full cross-review plus real-database integration evidence.
+  - `src/app/api/` and `src/app/server/`.
+  - `src/contexts/ai/infrastructure/providers/`.
+  - `constraints.yaml` and `scripts/e2e-server.mjs` (guardrails).
+- **Dependencies:** none new; `node:crypto` provides AES-GCM.
+- **Deployment:** none. M3.5 stays local-only. Quota (M4) and SSRF protection are both prerequisites of the first deployment.
