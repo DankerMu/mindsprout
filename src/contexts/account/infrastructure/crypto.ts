@@ -15,12 +15,19 @@ const SCRYPT_OPTIONS = {
 
 const derive = promisify<string, Buffer, number, ScryptOptions, Buffer>(scrypt);
 
-function decodeCanonical(value: string | undefined, bytes: number): Buffer | undefined {
-  if (value?.length !== 4 * Math.ceil(bytes / 3) || !/^[A-Za-z0-9+/]+={0,2}$/.test(value)) {
+export function decodeCanonical(value: string | undefined, bytes?: number): Buffer | undefined {
+  if (
+    value === undefined ||
+    value.length % 4 !== 0 ||
+    (bytes !== undefined && value.length !== 4 * Math.ceil(bytes / 3)) ||
+    !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)
+  ) {
     return undefined;
   }
   const decoded = Buffer.from(value, 'base64');
-  return decoded.length === bytes && decoded.toString('base64') === value ? decoded : undefined;
+  return (bytes === undefined || decoded.length === bytes) && decoded.toString('base64') === value
+    ? decoded
+    : undefined;
 }
 
 function parse(stored: string): { salt: Buffer; key: Buffer } | undefined {
