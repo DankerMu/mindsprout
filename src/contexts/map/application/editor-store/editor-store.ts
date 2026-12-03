@@ -382,7 +382,8 @@ export function createEditorStore(
         throw error;
       }
       if (error.code === 'ai-unavailable') endSession({ aiUnavailable: true });
-      else endSession(generationFlags(generationNotice(error.code, active.opsApplied)));
+      else
+        endSession(generationFlags(generationNotice(error.code, active.opsApplied, error.source)));
     };
 
     // Every path acts only while `active` is still the session: after Stop, load or a newer

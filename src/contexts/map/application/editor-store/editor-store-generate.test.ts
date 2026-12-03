@@ -379,6 +379,40 @@ describe('failure notices (spec "Failure notices use fixed texts")', () => {
     expect(g.store.getState().aiUnavailable).toBe(true);
   });
 
+  it('User configuration unavailable: fixed notice, unchanged map and undo, and another submit', async () => {
+    const g = setup();
+    const first = start(g);
+    first.run.fail(new GenerateError('provider-settings-unavailable'));
+    await first.done;
+
+    expect(g.store.getState().map).toBe(g.before);
+    expect(g.store.getState().canUndo).toBe(false);
+    expect(g.store.getState().aiUnavailable).toBe(false);
+    expectEnded(g.store, '生成失败：自定义模型配置无法使用，请到设置页重新填写 Key 或清除配置');
+
+    const second = start(g);
+    expect(g.source.runs).toHaveLength(2);
+    expect(g.store.getState().generating).toBe(true);
+    second.run.finish();
+    await second.done;
+    expect(g.store.getState().map).toBe(g.before);
+    expect(g.store.getState().canUndo).toBe(false);
+  });
+
+  it('User provider error: the fixed failure notice ends with the settings hint', async () => {
+    const g = setup();
+    const { done, run } = start(g);
+    run.fail(new GenerateError('provider-error', 'user'));
+    await done;
+
+    expect(g.store.getState().map).toBe(g.before);
+    expect(g.store.getState().canUndo).toBe(false);
+    expectEnded(
+      g.store,
+      '生成失败：AI 服务出错，请稍后重试（使用的是你在设置页配置的模型，请检查设置）',
+    );
+  });
+
   it('Session expired at submit: unauthenticated shows SESSION_EXPIRED and keeps the map', async () => {
     const g = setup();
     const { done, run } = start(g);

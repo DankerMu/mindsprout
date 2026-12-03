@@ -35,6 +35,35 @@ describe('generationNotice (spec "Failure notices use fixed texts")', () => {
     expect(generationNotice('ai-unavailable', 0)).toBeNull();
     expect(generationNotice('ai-unavailable', 2)).toBeNull();
   });
+
+  it('provider-settings-unavailable has its own fixed notice', () => {
+    const text = '生成失败：自定义模型配置无法使用，请到设置页重新填写 Key 或清除配置';
+    expect(generationNotice('provider-settings-unavailable', 0)).toBe(text);
+    expect(generationNotice('provider-settings-unavailable', 3, 'user')).toBe(text);
+  });
+
+  it('a user source appends the settings hint after either failure prefix', () => {
+    const suffix = '（使用的是你在设置页配置的模型，请检查设置）';
+    expect(generationNotice('provider-error', 0, 'user')).toBe(
+      `生成失败：AI 服务出错，请稍后重试${suffix}`,
+    );
+    expect(generationNotice('provider-error', 2, 'user')).toBe(
+      `生成中断：AI 服务出错，请稍后重试${suffix}`,
+    );
+  });
+
+  it('a platform source keeps the existing notices byte for byte', () => {
+    expect(generationNotice('provider-error', 0, 'platform')).toBe(
+      '生成失败：AI 服务出错，请稍后重试',
+    );
+    expect(generationNotice('provider-error', 2, 'platform')).toBe(
+      '生成中断：AI 服务出错，请稍后重试',
+    );
+  });
+
+  it('a user source does not turn ai-unavailable into a notice', () => {
+    expect(generationNotice('ai-unavailable', 0, 'user')).toBeNull();
+  });
 });
 
 describe('SESSION_EXPIRED', () => {

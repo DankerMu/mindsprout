@@ -210,6 +210,7 @@ Other points:
   - `provider-settings-unavailable` → `生成失败：自定义模型配置无法使用，请到设置页重新填写 Key 或清除配置`. It does not set the `AI 未配置` flag, because the user can fix it and retry in the same visit.
   - A stream error with `source: 'user'` appends `（使用的是你在设置页配置的模型，请检查设置）` to the existing notice.
 - **Unchanged:** platform errors keep today's texts.
+- **Slice 4.1 contract.** Preserve 401, non-503 statuses, malformed frames, cancellation and all existing no-source/platform notices byte for byte. The new code and optional `source` travel only through the map-owned error/result path; provider diagnostic `message` remains unread. `source: 'user'` adds the suffix to stream-error notices, while `provider-settings-unavailable` uses its own fixed text, sets no AI-unavailable flag, leaves map/undo untouched and permits another submit. Sibling surfaces are `GenerateErrorCode`/`GenerateError`, HTTP response/frame parsing, editor-store error handling and the notice builder. Unit seams are the HTTP adapter, notice builder and editor-store generation path. Server emission, settings UI and e2e remain non-goals; review focuses on compatibility, source validation, fixed texts and retryability.
 
 ### D9. Settings page and verification
 

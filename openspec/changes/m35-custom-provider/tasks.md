@@ -244,7 +244,7 @@ Minimal mergeable slice: 3.4 - the generate switch needs only 2.5 and is indepen
 
 ## 4. Editor, settings page and end-to-end proof
 
-- [ ] 4.1 Extend `http-generate-source.ts` and `generation-notice.ts` (design D8).
+- [x] 4.1 Extend `http-generate-source.ts` and `generation-notice.ts` (design D8).
   - A 503 body with `provider-settings-unavailable` maps to its own `GenerateErrorCode`.
   - Error frames accept an optional `source`.
   - The notices gain the unavailable text and the user-source suffix. The unavailable case does not set the `AI 未配置` flag.

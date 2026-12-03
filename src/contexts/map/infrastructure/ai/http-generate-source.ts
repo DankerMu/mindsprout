@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { SESSION_BINDING_HEADER } from '@/shared/session-binding';
-import { GenerateError, type GenerateErrorCode } from '../../domain/errors';
+import { GenerateError } from '../../domain/errors';
 import type { GenerateInput, GenerateSource } from '../../domain/generate-source';
 import { parseTreeOp, type TreeOp } from '../../domain/tree-op';
 
@@ -14,11 +14,62 @@ const FRAME = /^event: ([^\n]*)\ndata: ([^\n]*)$/;
 // `z.object` drops every other key, so the server's diagnostic `message` is never read.
 const errorFrameSchema = z.object({
   code: z.enum(['timeout', 'provider-error', 'invalid-output', 'refused']),
+  // An invalid optional source must not discard an otherwise valid code.
+  source: z.enum(['platform', 'user']).optional().catch(undefined),
 });
+const providerSettingsUnavailableSchema = z.object({
+  error: z.literal('provider-settings-unavailable'),
+});
+
+async function unavailableErrorCode(
+  response: Response,
+  signal: AbortSignal,
+): Promise<'ai-unavailable' | 'provider-settings-unavailable' | undefined> {
+  if (signal.aborted) return undefined;
+  if (response.body === null) return 'ai-unavailable';
+  let reader: BodyReader;
+  try {
+    reader = response.body.getReader();
+  } catch {
+    return 'ai-unavailable';
+  }
+  const cancel = (): void => {
+    // An already-errored stream stores the error that `cancel()` rejects with.
+    reader.cancel().catch(() => undefined);
+  };
+  signal.addEventListener('abort', cancel, { once: true });
+  const decoder = new TextDecoder('utf-8');
+  let text = '';
+  try {
+    for (;;) {
+      let result: ReadableStreamReadResult<Uint8Array>;
+      try {
+        result = await reader.read();
+      } catch {
+        return 'ai-unavailable';
+      }
+      if (result.done) break;
+      text += decoder.decode(result.value, { stream: true });
+    }
+    text += decoder.decode();
+    try {
+      const body: unknown = JSON.parse(text);
+      return providerSettingsUnavailableSchema.safeParse(body).success
+        ? 'provider-settings-unavailable'
+        : 'ai-unavailable';
+    } catch {
+      return 'ai-unavailable';
+    }
+  } finally {
+    signal.removeEventListener('abort', cancel);
+    // Cleanup must not replace the selected outcome with an errored stream's cancellation error.
+    reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
+}
 
 function responseReader(response: Response): BodyReader {
   if (response.status === 401) throw new GenerateError('unauthenticated');
-  if (response.status === 503) throw new GenerateError('ai-unavailable');
   if (response.status !== 200 || response.body === null) throw new GenerateError('provider-error');
   return response.body.getReader();
 }
@@ -45,22 +96,24 @@ function opOf(data: string): TreeOp {
   }
 }
 
-function errorFrameCode(data: string): GenerateErrorCode {
+function errorFrame(data: string): GenerateError {
   let payload: unknown;
   try {
     payload = JSON.parse(data);
   } catch {
-    return 'provider-error';
+    return new GenerateError('provider-error');
   }
   const frame = errorFrameSchema.safeParse(payload);
-  return frame.success ? frame.data.code : 'provider-error';
+  return frame.success
+    ? new GenerateError(frame.data.code, frame.data.source)
+    : new GenerateError('provider-error');
 }
 
 // Returns the frame's op, or undefined for `done`; throws for `error` and any malformed frame.
 function frameOp(frame: string): TreeOp | undefined {
   const [, event, data = ''] = FRAME.exec(frame) ?? [];
   if (event === 'op') return opOf(data);
-  if (event === 'error') throw new GenerateError(errorFrameCode(data));
+  if (event === 'error') throw errorFrame(data);
   if (event === 'done' && data === '{}') return undefined;
   throw new GenerateError('provider-error');
 }
@@ -91,11 +144,17 @@ export class HttpGenerateSource implements GenerateSource {
   ) {}
 
   async *generate(input: GenerateInput, signal: AbortSignal): AsyncGenerator<TreeOp, void> {
-    // An already-aborted signal never fetches.
-    const response = signal.aborted ? undefined : await this.request(input, signal);
+    const response = await this.request(input, signal);
+    if (response === undefined) return;
+    if (response.status === 503) {
+      const code = await unavailableErrorCode(response, signal);
+      // Abort wins even if it lands after the body-read helper resolves.
+      if (code === undefined || signal.aborted) return;
+      throw new GenerateError(code);
+    }
     // Abort wins over any status, even from a fetch that ignores the signal. The listener is
     // added in this same synchronous run, so no abort falls between the check and it.
-    if (response === undefined || signal.aborted) return;
+    if (signal.aborted) return;
     const reader = responseReader(response);
     const cancel = (): void => {
       // Swallows the stored error `cancel()` rejects with on an already-errored stream.
@@ -119,6 +178,8 @@ export class HttpGenerateSource implements GenerateSource {
     if (this.binding !== undefined) headers.set(SESSION_BINDING_HEADER, this.binding);
     const body = JSON.stringify({ topic: input.topic, rootId: input.rootId });
     try {
+      // An already-aborted signal never fetches; the signal is checked again if fetch rejects.
+      if (signal.aborted) return undefined;
       return await this.fetchGenerate(GENERATE_PATH, { method: 'POST', headers, body, signal });
     } catch {
       if (signal.aborted) return undefined;
