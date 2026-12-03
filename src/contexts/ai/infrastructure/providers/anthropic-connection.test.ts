@@ -59,20 +59,30 @@ describe('Claude connection check: wire and outcomes', () => {
     }
   });
 
-  async function expectResult(fetch: typeof globalThis.fetch, expected: ConnectionResult) {
+  async function expectResult(
+    fetch: typeof globalThis.fetch,
+    expected: ConnectionResult,
+    secrets: readonly string[] = [],
+  ) {
     const check: ConnectionCheck = createAnthropicConnectionCheck({ ...SETTINGS, fetch });
     const result = await check(caller.signal);
     expect(result).toStrictEqual(expected);
     const encoded = JSON.stringify(result);
-    for (const secret of [DETAIL, SETTINGS.apiKey, SETTINGS.baseURL]) {
+    for (const secret of [DETAIL, SETTINGS.apiKey, SETTINGS.baseURL, ...secrets]) {
       expect(encoded).not.toContain(secret);
     }
   }
 
   it('sends one non-beta ping with only the configured key header and returns ok', async () => {
     const wire = replies(Response.json(MESSAGE));
-    await expectResult(wire.fetch, { result: 'ok' });
+    let capturedRedirect: RequestInit['redirect'];
+    const fetch: typeof globalThis.fetch = (input, init) => {
+      capturedRedirect = init?.redirect;
+      return wire.fetch(input, init);
+    };
+    await expectResult(fetch, { result: 'ok' });
 
+    expect(capturedRedirect).toBe('manual');
     expect(wire.sent).toHaveLength(1);
     const { body, headers, url, text } = sentAt(wire.sent, 1);
     expect(url.href).toBe(`${SETTINGS.baseURL}/v1/messages`);
@@ -92,16 +102,34 @@ describe('Claude connection check: wire and outcomes', () => {
 
   it.each<[number, ConnectionResult]>([
     [201, { result: 'http-error', status: 201 }],
+    [307, { result: 'http-error', status: 307 }],
+    [308, { result: 'http-error', status: 308 }],
     [401, { result: 'auth-failed' }],
     [403, { result: 'auth-failed' }],
     [404, { result: 'http-error', status: 404 }],
     [500, { result: 'http-error', status: 500 }],
   ])('reports HTTP %i without a retry or provider details', async (status, expected) => {
+    const redirecting = status === 307 || status === 308;
+    const redirectDetail = 'private-redirect-response-marker';
+    const redirectLocation = 'https://redirect-destination.example.test/collect';
     const body =
-      status === 201 ? MESSAGE : { type: 'error', error: { type: 'api_error', message: DETAIL } };
-    const wire = replies(Response.json(body, { status }));
+      status === 201
+        ? MESSAGE
+        : {
+            type: 'error',
+            error: {
+              type: 'api_error',
+              message: redirecting ? redirectDetail : DETAIL,
+            },
+          };
+    const wire = replies(
+      Response.json(body, {
+        status,
+        ...(redirecting ? { headers: { location: redirectLocation } } : {}),
+      }),
+    );
 
-    await expectResult(wire.fetch, expected);
+    await expectResult(wire.fetch, expected, redirecting ? [redirectDetail, redirectLocation] : []);
     expect(wire.sent).toHaveLength(1);
   });
 

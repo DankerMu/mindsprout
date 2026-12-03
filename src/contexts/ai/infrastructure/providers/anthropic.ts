@@ -299,7 +299,7 @@ export function createAnthropicConnectionCheck(options: AnthropicOptions): Conne
       const answer = client.messages
         .create(
           { model, max_tokens: 1, messages: [{ role: 'user', content: 'ping' }] },
-          { signal: controller.signal },
+          { signal: controller.signal, fetchOptions: { redirect: 'manual' } },
         )
         .withResponse()
         .then(({ response }) => connectionResult(response.status));
