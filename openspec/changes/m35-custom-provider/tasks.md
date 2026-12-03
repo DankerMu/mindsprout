@@ -1,0 +1,293 @@
+# Tasks
+
+## Conventions
+
+**Module boundaries.** Follow `AGENTS.md ## Directory Map` and design D1:
+
+- Provider settings belong to `account` (domain, application and infrastructure).
+- `ai` never imports `account`; the composition root `src/app/server/` bridges them with a plain `ProviderConfig`.
+- Only `src/app/server/ai-services.ts` constructs adapters.
+- Components never import infrastructure.
+
+**Tests and docs.**
+
+- TDD is required, and coverage is ≥ 90% per file. Every new `src/**` file ships its paired test.
+- Each task lands the docs its own work makes stale (design D12); each task names its doc lines.
+- **Critical Paths.** These are `db/migrations/`, `src/contexts/account/`, `src/contexts/ai/infrastructure/providers/`, `src/app/api/`, `src/app/server/`, `constraints.yaml`, `AGENTS.md`, `scripts/e2e-server.mjs`, `playwright.config.ts` and `scripts/test-guardrails.sh`.
+  - A task that edits one of them flags it in its PR.
+  - Account and migration tasks attach real-Postgres `pnpm test:integration` evidence.
+  - Tasks that touch `constraints.yaml`, `AGENTS.md`, the e2e server or the Playwright config attach `pnpm test:guardrails`.
+
+**No real key.** Every task verifies with the mock provider or injected wire fixtures. The only exception is 5.3, the owner's opt-in live run (decision 0039, as amended by 0044).
+
+**Verification tiers.**
+
+| Tier        | What it is                                                                                     |
+| ----------- | ---------------------------------------------------------------------------------------------- |
+| unit        | Vitest in node or jsdom; the per-file coverage gate.                                           |
+| integration | `pnpm test:integration` against real Postgres (RLS, grants, migrations).                       |
+| contract    | `pnpm test:contract` (OpenAPI snapshot).                                                       |
+| smoke       | `pnpm dev:bg && pnpm smoke` (hurl); the verification server forces the mock.                   |
+| e2e         | `pnpm e2e` (Playwright, own server and database, mock provider, fixed test encryption secret). |
+| live        | `pnpm e2e:live:user`, local only, with the owner's key (5.3).                                  |
+
+**Scenario naming.** A task's verify clause names the spec scenarios it proves.
+
+**External dependency.** `PUT` and the test route (3.2, 3.3) read bodies through the bounded body reader from issue #369 (design D5), so they depend on #369.
+
+**Ordering.** Every edge below is a real dependency:
+
+1. These have no prerequisites: 1.1, 1.2, 1.3, 2.1, 2.2, 2.3, 4.1, 4.2 and 6.1.
+2. Account:
+   - 1.4 needs 1.1 and 1.2.
+   - 1.5 needs 1.4.
+   - 1.6 needs 1.3 and 1.4.
+   - 1.7 needs 1.5 and 1.6.
+3. AI:
+   - 2.4 needs 2.2 and 2.3.
+   - 2.5 needs 1.7 and 2.2.
+   - 2.6 needs 2.4 and 2.5.
+4. Routes:
+   - 3.1 needs 1.7.
+   - 3.2 needs 3.1 and #369.
+   - 3.3 needs 2.6 and 3.2.
+   - 3.4 needs 2.5.
+5. UI:
+   - 4.3 needs 3.3 and 4.2.
+   - 4.4 needs 3.4, 4.1 and 4.3.
+6. Live:
+   - 5.1 needs 4.4 and 6.1.
+   - 5.2 needs 5.1.
+   - 5.3 needs every task except 6.2.
+7. 6.2 needs 5.3.
+
+## 1. Provider settings storage (account)
+
+- [ ] 1.1 Add `PROVIDER_KEY_ENCRYPTION_SECRET` to `src/shared/env.ts` (design D3).
+  - It is empty-as-unset, and when set it must be canonical standard base64 of exactly 32 bytes.
+  - Export the http(s) base-URL rule from `src/shared/` so that settings validation (1.4) reuses it.
+  - In `.env.example`, keep the variable empty and add a comment: generate a value with `openssl rand -base64 32`.
+  - Verify (unit, `src/shared/env.test.ts`):
+    - ai-provider "Malformed encryption secret": 16 bytes, non-canonical padding and non-base64 each throw an `EnvConfigError` whose `fields` include the variable. No message contains the value.
+    - "Example environment loads".
+    - A valid 32-byte value loads.
+    - Existing env tests stay green.
+- [ ] 1.2 Add the `SecretCipher` port and the fixed `SecretCipherError` in `account/domain/provider-settings.ts`, and `AesGcmSecretCipher` in `account/infrastructure/secret-cipher.ts` (design D3).
+  - The cipher uses AES-256-GCM with a 12-byte random IV, a 16-byte tag and the user id as AAD.
+  - The stored form is `aes-256-gcm$<iv>$<tag>$<ct>`, in canonical padded base64.
+  - TECH §8 gains the key-encryption paragraph.
+  - Verify (unit):
+    - Round trip.
+    - A fresh IV per encryption: the same plaintext gives different output.
+    - Decryption fails with `SecretCipherError` and no cause in each of these cases: wrong secret; another user id (provider-settings "Ciphertext moved to another user" at the cipher level); flipped tag byte; flipped ciphertext byte; malformed string (wrong prefix, wrong part count, non-canonical base64).
+    - No output contains the plaintext.
+- [ ] 1.3 Add `db/migrations/0002_user_providers.sql` (design D2).
+  - It contains the table, the checks, forced RLS, the `user_providers_owner` policy and the `mindsprout_app` grants.
+  - TECH §3: replace the `user_providers` line with D2's columns, and add the RLS and grants sentence beside the `maps` RLS paragraph.
+  - Verify (integration, real Postgres):
+    - provider-settings "Another user's row is invisible" and "No identity".
+    - An `anthropic` row with a null key is rejected by the check.
+    - Deleting a user cascades.
+    - The application role has exactly select, insert, update and delete, and is not the owner.
+    - The migration applies atomically with its `schema_migrations` row (the `db-migrate.test.ts` pattern).
+- [ ] 1.4 Add the `ProviderSettings` entity, validation, the `ProviderSettingsRepository` port, and the use cases `getProviderSettings`, `saveProviderSettings` and `clearProviderSettings` (design D4). Use in-memory fakes for the repository and the cipher.
+  - Verify (unit):
+    - provider-settings "Ollama-style configuration without a key", "Anthropic without a key", "Scheme-less base URL", "Non-http scheme", "Blank model", "Bounds" and "Missing and empty key are the same".
+    - "Change the model only", "Change the base URL without a key", "Change only the protocol without a key", and "Anthropic endpoint change without a key" (the store is untouched).
+    - Unknown and missing fields give `invalid-input`.
+    - No result carries ciphertext or a key.
+- [ ] 1.5 Add `resolveProviderCredentials(userId)` and `resolveTestConfig(userId, input)` (design D4, D7 step 2).
+  - Verify (unit, fakes):
+    - `resolveProviderCredentials` returns `none`, the decrypted config, or `unavailable` in two cases: a row exists but no cipher is available (a keyless row too), or decryption fails.
+    - `resolveTestConfig` applies the key rule: a blank key with the stored protocol and base URL uses the decrypted stored key, and a changed endpoint uses none. It returns `unavailable` when the stored key is needed and fails to decrypt.
+- [ ] 1.6 Add `PostgresProviderSettingsStore.forUser(userId)` in `account/infrastructure/provider-settings-store.ts` (design D2).
+  - It has `get`, an upsert `save` and an idempotent `clear`, each in one transaction that sets `app.user_id` first.
+  - Verify (integration):
+    - Save, read and clear as one user.
+    - The RLS isolation scenarios through the store, as two users.
+    - provider-settings "Ciphertext at rest" with the real cipher: the stored column holds no 4-character substring of the key.
+    - "Clear twice".
+- [ ] 1.7 Compose provider settings in `src/app/server/account-services.ts`.
+  - A cipher is built only when the secret is set.
+  - `providerSettingsForUser(userId)` exposes the five use cases with `available`.
+  - Update CONTEXT's account row.
+  - Verify (unit, store and env mocked):
+    - Without the secret, `available` is `false`, saving reports unavailable, get and clear work, and credential resolution of a stored row reports `unavailable`.
+    - With the secret, the use cases are wired to the store and the cipher of the same user.
+
+Suggested fixture level: expanded - Critical Path (`db/migrations/`, `src/contexts/account/`): key encryption, RLS isolation and a new secret; a slip leaks a user's key or another user's configuration.
+Minimal mergeable slice: 1.1 - the env field is self-contained. 1.2 and 1.3 are each green alone (cipher unit tests; migration integration tests). 1.4 joins 1.1 and 1.2; 1.5 and 1.6 each need only 1.4 (1.6 also 1.3); 1.7 composes on top.
+
+## 2. Provider resolution and probes (ai)
+
+- [ ] 2.1 Raise `DEFAULT_TIMEOUT_MS` in `ai/application/generate.ts` to `120_000` (design D11).
+  - Add decision record 0045 in `decisions/implemented/`, with the risk "platform calls held up to 120 s, bounded by the caps and M4 quota".
+  - Update TECH §5 and every doc line that states 30 s.
+  - Verify (unit, fake timers): ai-provider "Slow provider" (abort at 120 s, not before) and "Slow but within the limit" (a 60 s finish ends normally). `pnpm decisions:check` passes.
+- [ ] 2.2 Make the OpenAI-compatible adapter's `apiKey` optional (design D7).
+  - TECH §5.3: Ollama as a keyless OpenAI-compatible configuration, tool-calling models only, and online Ollama not supported.
+  - Verify (unit, injected fetch): ai-provider "Keyless local endpoint", with no `Authorization` header on any turn. The shared contract suite passes unchanged with and without a key.
+- [ ] 2.3 Add the `ConnectionCheck` port and the `ConnectionResult` type in `ai/application/provider.ts`, and the Claude-protocol probe in `providers/anthropic.ts` (design D6).
+  - The probe is one non-streaming `messages.create`: `max_tokens: 1`, message `ping`, `maxRetries: 0`, no tools and no beta options, with the adapter's key-header handling.
+  - Verify (unit, shared injected transport):
+    - The request body has exactly those fields, and the key appears only as `x-api-key`.
+    - 200 gives `ok`; 401 and 403 give `auth-failed`; 404 and 500 give `http-error` with the status.
+    - A fetch rejection gives `unreachable`.
+    - A stalled body gives `timeout` at 15 s (fake timers) and aborts the request.
+    - No result carries body text.
+- [ ] 2.4 Add the OpenAI-compatible probe in `providers/openai-compatible.ts` and the mock probe in `providers/mock.ts` (design D6).
+  - The OpenAI-compatible probe is one `generateText` with `maxOutputTokens: 1`, `maxRetries: 0`, telemetry off and an empty `onError`.
+  - Verify (unit, shared injected transport):
+    - The same result mapping as 2.3, with and without a key.
+    - The request carries `max_tokens: 1`.
+    - The mock probe resolves `ok`, and its fetch spy is never called.
+- [ ] 2.5 Recompose `src/app/server/ai-services.ts` around `providerFromConfig(config)` and `aiServiceFor(userId)` (design D1, D7).
+  - Add `source` to `GenerateOptions` and to the `ai.generate` log event in `ai/application/generate.ts`.
+  - TECH §5.1: configuration sources. Move the "M3.5" promises (JSON channel, router, per-task models) to "deferred beyond M3.5", with their revival triggers.
+  - Verify (unit, settings resolver and adapters faked):
+    - ai-provider "User configuration wins", "Mock overrides user configuration" (the resolver is never called), "No fallback after a user failure" (at the service level: the user config is selected and the platform factory is not invoked), "Undecryptable key", "Secret removed after saving", "Secret unset and nothing stored" and "No configuration anywhere".
+    - The platform service stays cached, and user services are built per call.
+    - "User configuration logged by source only", with a spy logger.
+- [ ] 2.6 Add `connectionCheckFor(config)` in `ai-services.ts` (design D6, D7).
+  - It returns the mock probe when the platform is `mock`; otherwise it returns the probe for the config's protocol.
+  - Verify (unit): under a `mock` platform the adapter probes are never constructed; otherwise the matching probe receives the config.
+
+Suggested fixture level: expanded - Critical Path (`src/contexts/ai/infrastructure/providers/`, `src/app/server/`): billing and key handling; the resolution order is the mock-only guarantee.
+Minimal mergeable slice: 2.1 - the time limit is a one-constant change with its tests and decision. 2.2 and 2.3 are independent of each other. 2.4 joins them. 2.5 needs 1.7 and 2.2. 2.6 joins 2.4 and 2.5.
+
+## 3. Routes
+
+- [ ] 3.1 Add `GET` and `DELETE /api/settings/provider` (design D5).
+  - Register them in `schemas/openapi.yaml` (GET 200/401/500; DELETE 204/401/415/500), in `smoke/api.hurl` (401 for both; 415 for DELETE), and in `constraints.yaml` `key_api_routes`.
+  - TECH §8 gains the settings routes.
+  - Verify (unit, real handlers with `account-services` partly mocked, the `maps/route.test.ts` precedent):
+    - provider-settings "Signed out" (including a Session binding mismatch), "Content type checked first" (DELETE) and "Clear twice".
+    - GET with and without the secret, and with and without a row.
+    - "Key never returned" for GET.
+  - Verify (contract, smoke and gates): `pnpm test:contract`, `pnpm dev:bg && pnpm smoke`, `pnpm test:guardrails`.
+- [ ] 3.2 Add `PUT /api/settings/provider` (design D4, D5).
+  - Register it in OpenAPI (200/400/401/413/415/503/500), in smoke (401 and 415), and in `key_api_routes`.
+  - Verify (unit):
+    - provider-settings "Save and read back", "Secret not configured", "Body cap" (8192 and 8193 bytes, by `content-length` and by a streamed body without one) and "Content type checked first".
+    - "Key never returned" for PUT.
+    - The check order 415 → 401 → 413 → 400 → 503.
+  - Verify (contract, smoke and gates) as in 3.1.
+- [ ] 3.3 Add `POST /api/settings/provider/test` (design D5, D6).
+  - It uses `resolveTestConfig` and `connectionCheckFor`.
+  - Register it in OpenAPI, smoke (401 and 415) and `key_api_routes`. TECH §8 gains the test route.
+  - Verify (unit):
+    - provider-settings "Wrong key", "Endpoint rejects the request", "Nothing listening" and "Slow endpoint", with checks faked per result.
+    - "Mock platform": the real mock probe is used, with and without the secret.
+    - "Stored key cannot be decrypted", "Test uses the stored key only for the same endpoint" and "Test never returns the key".
+    - 503 `settings-unavailable` without the secret on a non-mock platform.
+    - The `settings.provider.test` log carries only protocol, result and status.
+  - Verify (contract, smoke and gates) as in 3.1.
+- [ ] 3.4 Switch `POST /api/ai/generate` to `aiServiceFor(user.id)` (design D8).
+  - Add 503 `provider-settings-unavailable` and `source` in `error` events, and update OpenAPI.
+  - Verify (unit, real handler, real generate, real mock provider):
+    - ai-generate-api "Key cannot be decrypted", "Secret removed after saving" and "Invalid body first".
+    - "AI disabled", with the precondition that the user has no configuration.
+    - "User configuration without a platform provider".
+    - "Error after partial output" (`source: "platform"`) and "Error from a user configuration" (`source: "user"`).
+  - Verify (contract): ai-generate-api "Contract snapshot". The smoke generate entries pass unchanged.
+
+Suggested fixture level: expanded - Critical Path (`src/app/api/`, `src/app/server/`, `constraints.yaml`): new authenticated routes that handle keys, plus a changed public stream contract.
+Minimal mergeable slice: 3.4 - the generate switch needs only 2.5 and is independent of the settings routes. 3.1 (body-less GET and DELETE) needs only 1.7. 3.2 adds PUT once #369 lands. 3.3 adds the test route on top.
+
+## 4. Editor, settings page and end-to-end proof
+
+- [ ] 4.1 Extend `http-generate-source.ts` and `generation-notice.ts` (design D8).
+  - A 503 body with `provider-settings-unavailable` maps to its own `GenerateErrorCode`.
+  - Error frames accept an optional `source`.
+  - The notices gain the unavailable text and the user-source suffix. The unavailable case does not set the `AI 未配置` flag.
+  - Verify (unit):
+    - topic-generation "User configuration unavailable" (the form can still submit) and "User provider error".
+    - "AI unavailable" is unchanged.
+    - A frame without `source` keeps today's text.
+- [ ] 4.2 Add the client component `ProviderSettingsForm` in `src/components/account/` (design D9).
+  - Verify (unit, jsdom, fetch faked):
+    - provider-settings "Reload after saving a key", "Unavailable", "Anthropic endpoint change without a key in the form", "Save fails" and "Session expired while saving".
+    - Every test-result text and every failure text.
+    - The save and clear confirmations and the current-source line.
+    - The key input is never pre-filled.
+- [ ] 4.3 Add the `/settings` page (`src/app/settings/page.tsx`) and the `模型设置` link in `SessionMenu` (design D9).
+  - Add `/settings` to `constraints.yaml` `key_ui_paths` and `e2e/smoke.spec.ts`.
+  - Verify:
+    - Unit: the `SessionMenu` link.
+    - e2e: `pnpm verify-ui "settings"`, with a screenshot and zero console errors.
+    - `pnpm test:guardrails`.
+- [ ] 4.4 Prove the settings walk and the mock override end to end (design D9).
+  - `scripts/e2e-server.mjs` sets the fixed public test secret (base64 of 32 zero bytes) in the default mode.
+  - Add `e2e/provider-settings.spec.ts`:
+    - provider-settings "Save, test and clear";
+    - ai-live-acceptance "Stored user configuration under the mock": save a configuration pointing at an unroutable URL; a generation on an empty map then streams the mock skeleton with no notice.
+  - Verify:
+    - `pnpm e2e` is green with zero skipped tests.
+    - ai-live-acceptance "Default e2e" and "Default mode can save settings".
+    - `pnpm test:guardrails`.
+
+Suggested fixture level: expanded - 4.4 changes the e2e server (gate integrity) and is the one proof that page, routes, store, cipher and composition work together; 4.1 to 4.3 are UI logic over fixed contracts and are the smaller part of the risk.
+Minimal mergeable slice: 4.1 - the client mapping is unit-tested alone and inert until 3.4 emits the new codes. 4.2 is independent and fetch-faked. 4.3 needs 3.3 and 4.2. 4.4 needs 3.4, 4.1 and 4.3.
+
+## 5. User-provider live acceptance
+
+- [ ] 5.1 Add the `E2E_AI_LIVE=user` server mode in `scripts/e2e-server.mjs` (design D10).
+  - The child's `AI_PROVIDER` is the starting process's value, or the empty string; it is never deleted.
+  - Both live modes use a random per-run secret.
+  - The CI refusal applies to any non-empty `E2E_AI_LIVE`.
+  - Add guardrail fixtures in `scripts/test-guardrails.sh`.
+  - Verify (`pnpm test:guardrails`):
+    - ai-live-acceptance "Live under CI refused", for both modes.
+    - ".env cannot inject the mock": `.env` with `AI_PROVIDER=mock`; the child sees an empty value.
+    - A process `AI_PROVIDER=mock` reaches the child in `user` mode.
+    - "Live secret differs per run".
+    - "Process environment wins in live mode" is unchanged.
+- [ ] 5.2 Add `e2e/ai-live-user-provider.spec.ts`, its collection rule in `playwright.config.ts` (`E2E_AI_LIVE` may be `user`), and `pnpm e2e:live:user` (design D10).
+  - Add the collection guardrail: `user` mode lists exactly this spec, `1` lists only the platform spec, and the default run lists neither.
+  - With the owner's acceptance of the AGENTS edits, as in M3, update every paid-key rule source to name both live commands and their run sizes:
+    - AGENTS daily-command table;
+    - AGENTS Verification Matrix live row;
+    - AGENTS Important Note 5, the Critical Paths row and the agent rules line;
+    - CONTEXT Forbidden Logic;
+    - decision 0002 Consequences;
+    - a `constraints.yaml` `verification` entry for the new command.
+  - Verify:
+    - ai-live-acceptance "Missing variable" and "Rehearsal": `AI_PROVIDER=mock pnpm e2e:live:user` with placeholder values completes with no real request.
+    - `pnpm test:guardrails`.
+    - A grep showing `e2e:live:user` in `package.json`, AGENTS and `constraints.yaml`.
+- [ ] 5.3 Owner live run.
+  - Run `pnpm e2e:live:user` once, with dmxapi's OpenAI-compatible base URL, the owner's key and `deepseek-v4.1-flash-1017`, all passed by variable name, and no process `AI_PROVIDER`.
+  - Verify (live): ai-live-acceptance "Live run with a DeepSeek user configuration". Post the timings and the result on the Epic. A search of the live logs for the key value finds 0 matches.
+
+Suggested fixture level: expanded - gate integrity (`scripts/e2e-server.mjs`, `playwright.config.ts`, `scripts/test-guardrails.sh`, `AGENTS.md`, `constraints.yaml`) and the only path that spends a real key.
+Minimal mergeable slice: 5.1 - the server mode, its CI refusal and its environment fixtures are provable without the spec. 5.2 adds the spec, the collection rule with its own fixture, and the rule sources. 5.3 is evidence only.
+
+## 6. Decisions and documentation
+
+- [ ] 6.1 Add decision 0044 "User-supplied provider settings" as `proposed` (design D1, D3, D4, D7, D10).
+  - It records:
+    - ciphertext with owner AAD;
+    - the composition-root bridge;
+    - mock override and no fallback;
+    - the owner-ratified key-keep rule;
+    - unrestricted base URLs until the first deployment;
+    - online Ollama not supported;
+    - the second live exception amending 0039;
+    - the partial supersession of 0002 (JSON channel and router deferred, with revival triggers).
+  - Cross-link 0039 and 0002.
+  - Update CONTEXT:
+    - the ai row ("receives a resolved provider configuration from the composition root");
+    - a new invariant: SSRF protection for user base URLs is required before the first deployment, alongside quota.
+  - Add **Provider settings** to the glossary.
+  - TECH §10: drop the online-Ollama question (decided); keep the quota question.
+  - Verify: `pnpm decisions:check` and `pnpm docs:check` pass.
+- [ ] 6.2 Close-out docs.
+  - Move decision 0044 to `implemented/`.
+  - PRD 0.5, with the M3.5 acceptance `用户自定义提供方（OpenAI 兼容）可生成；Ollama 按 OpenAI 兼容接入，未实测`.
+  - TECH §9.
+  - README: check M3.5 in the roadmap, and update Known Limitations (tool-calling models only, Ollama not live-tested and not supported online, base URLs unrestricted while local-only).
+  - At archive, set the `ai-live-acceptance` Purpose to cover both opt-in live modes.
+  - Verify: `pnpm decisions:check` and `pnpm docs:check` pass.
+
+Suggested fixture level: none - documentation and decision records only; the checks are the docs and decisions gates.
+Minimal mergeable slice: 6.1 - the proposed record and the CONTEXT and glossary entries merge alone; 6.2 waits for the live evidence.

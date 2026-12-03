@@ -1,0 +1,311 @@
+# Design
+
+## Context
+
+See `proposal.md` (Why). These facts about the current code determine the approach (checked 2026-12-03):
+
+- **Composition.** `src/app/server/ai-services.ts` is the only module that imports adapters. It builds a single cached `AiService` from `loadEnv(process.env)`: `anthropic`, `openai-compatible` or `mock`, or `undefined` when nothing is configured. `generate(provider, request, { providerId, model, log, timeoutMs? })` defaults the time limit to `DEFAULT_TIMEOUT_MS = 30_000` (`src/contexts/ai/application/generate.ts:23`). The route never passes `timeoutMs`.
+- **Adapters.**
+  - `createAnthropicProvider` requires `apiKey`; `baseURL` is optional. It sends the key only as `x-api-key`.
+  - `createOpenAICompatibleProvider` requires both `apiKey` and `baseURL`.
+  - Both use `maxRetries: 0` and an injectable `fetch`.
+- **Account persistence.**
+  - `PostgresMapStore.forUser(userId)` wraps each operation in `sql.begin` and first runs `set_config('app.user_id', …, true)` (`map-store.ts:19-48`).
+  - Migration `0001` shows the pattern for RLS and grants: `enable` + `force row level security`, an owner policy on `nullif(current_setting('app.user_id', true), '')::uuid`, and explicit grants to `mindsprout_app`.
+  - `pnpm db:migrate` runs each file and its `schema_migrations` insert in one transaction.
+- **Cryptography.** `src/` has no symmetric encryption. `node:crypto` is used only for scrypt and tokens (`account/infrastructure/crypto.ts`).
+- **Environment.** `.env.example:35` already lists `PROVIDER_KEY_ENCRYPTION_SECRET=` (empty). `src/shared/env.ts` does not know it. `EnvConfigError` names fields, never values (decision 0042).
+- **Generate route order:** `requireJson` → `requireUser` → body schema → `aiService()` (503 `ai-unavailable`) → SSE.
+- **Client.**
+  - `http-generate-source.ts` maps 401 → `unauthenticated`, 503 → `ai-unavailable`, and any other non-200 → `provider-error`. It parses the code of an error frame against a fixed enum.
+  - Notices live in `editor-store/generation-notice.ts`. `ai-unavailable` sets a form flag that shows `AI 未配置`.
+- **UI.**
+  - `/admin` is a server page with `<Link href="/">返回导图列表</Link>`, `<SessionMenu/>` and a client component, styled by `list-page.module.css`.
+  - `SessionMenu.tsx:61` holds the admin link.
+- **Verification servers.**
+  - `scripts/dev-bg.sh:44` exports `AI_PROVIDER=mock` and uses the developer database.
+  - `scripts/e2e-server.mjs` uses its own database on port 3100 and sets `AI_PROVIDER=mock` unless `E2E_AI_LIVE=1`, which CI refuses.
+- **Logging.** `REDACT_PATHS` already censors `*.apiKey`.
+
+## Goals / Non-Goals
+
+**Goals:**
+
+- A signed-in user can save, test and clear one provider configuration. Every generation of that user then uses it.
+- Keys are only ever ciphertext at rest, bound to their owner, and never returned or logged.
+- The mock-only guarantee of verification servers holds with user configurations present.
+- One owner-run live acceptance proves that a user configuration drives a real generation.
+
+**Non-Goals:**
+
+Each item is out of scope; its revival trigger is in parentheses.
+
+- JSON-mode channel, capability flags and capability router (a model a real user needs cannot call tools).
+- `Provider.listModels()` and a model picker (a requirement for more than one model per user).
+- Per-task models (M4 Grow exists and a task needs a different model).
+- SSRF protection for user base URLs, such as blocking private and metadata addresses. This is a **hard prerequisite of the first deployment**, recorded in CONTEXT.
+- Rotating the encryption secret or re-encrypting stored keys (a rotation need, or the first deployment).
+- Fallback from a failing user configuration to the platform provider (rejected by the owner).
+- Quota and the question of whether user keys count against it (M4).
+- Live tests of Claude models or Ollama (owner decision; Ollama is documented as compatible but not live-tested). The M3 platform live scenario that required a Claude model is deleted.
+- Connecting a deployed MindSprout to a user's local Ollama: decided **not supported** (owner, 2026-12-03). It works only when MindSprout itself is self-hosted on that machine. Recorded in 0044 and removed from TECH §10.
+- Admin visibility of or control over other users' provider settings.
+- Changing the other generation caps (nodes, turns, tokens, attempts).
+
+## Decisions
+
+### D1. Ownership and the composition-root bridge
+
+- **account owns provider settings.**
+  - `domain/provider-settings.ts`: the `ProviderSettings` entity, the `ProviderProtocol` union, validation errors, and the ports `ProviderSettingsRepository` and `SecretCipher`.
+  - `application/provider-settings.ts`: the use cases `getProviderSettings`, `saveProviderSettings`, `clearProviderSettings`, `resolveProviderCredentials` (generation) and `resolveTestConfig` (connection test).
+  - `infrastructure/provider-settings-store.ts`: `PostgresProviderSettingsStore.forUser(userId)`, using the RLS pattern of `map-store.ts`.
+  - `infrastructure/secret-cipher.ts`: `AesGcmSecretCipher`.
+- **ai stays independent of account.**
+  - `src/app/server/` is the composition root. It reads credentials through `account-services.ts` and hands a plain `ProviderConfig` (`{ protocol, baseURL, apiKey?, model }`) to the ai factory.
+  - No `ai/acl/account.ts` is added. The CONTEXT ai row changes from "reads credentials through an account port" to "receives a resolved provider configuration from the composition root".
+  - Alternative rejected: an ai→account ACL. It would add a cross-context port whose only caller is the composition root, which already sees both contexts.
+- **One factory for both sources.** `providerFromConfig(config)` builds the adapter. It is used for both the env-derived platform configuration and the user configuration, so `anthropicService` and `openAICompatibleService` collapse into it.
+
+### D2. Storage: migration `0002_user_providers.sql`
+
+- **Table:**
+
+  ```sql
+  user_providers(
+    user_id       uuid primary key references users on delete cascade,
+    protocol      text not null check (protocol in ('anthropic','openai-compatible')),
+    base_url      text not null,
+    encrypted_key text,
+    model         text not null,
+    updated_at    timestamptz not null default now(),
+    check (protocol <> 'anthropic' or encrypted_key is not null)
+  )
+  ```
+
+- **RLS:** `enable` and `force row level security`. Policy `user_providers_owner` uses USING and WITH CHECK `user_id = nullif(current_setting('app.user_id', true), '')::uuid`.
+- **Grants:** `select, insert, update, delete` to `mindsprout_app`.
+- **Store:** every store operation runs in a transaction that sets `app.user_id` first, like `PostgresMapStore`. `save` is an upsert (`on conflict (user_id) do update`). `clear` deletes the row and is idempotent.
+- **Alternative rejected:** a `users` column set. A separate table keeps `users` free of RLS changes and lets RLS hold the secret-bearing row.
+
+### D3. Key encryption
+
+- **Cipher:** AES-256-GCM, with a fresh 12-byte IV per encryption and a 16-byte tag. The additional authenticated data is the UTF-8 user id, so a ciphertext copied to another user's row fails to decrypt.
+- **Stored form:** `aes-256-gcm$<ivB64>$<tagB64>$<ciphertextB64>`, using canonical padded standard base64, the same convention as the scrypt string.
+- **The secret:** `PROVIDER_KEY_ENCRYPTION_SECRET` is canonical standard base64 of exactly 32 bytes.
+  - `env.ts` validates it with the empty-as-unset rule. A malformed value is an `EnvConfigError` naming the field.
+  - When it is unset the feature is _unavailable_ (D5): settings cannot be saved or tested.
+  - With no secret, a user with no stored row generates with the platform provider as in M3. A user with a stored row gets `provider-settings-unavailable` (D7) and no fallback.
+- **Failures:**
+  - Decryption fails closed with a fixed `SecretCipherError` that has no cause and no message detail. The causes are a wrong secret, a tampered value, a wrong user or a malformed string.
+  - Plaintext keys exist only inside `resolveProviderCredentials` and the probe for one request.
+- **Alternative rejected:** `pgcrypto`. It would put the secret into SQL statements, where logs and query text could hold it.
+
+### D4. Validation and the save rule
+
+- **Input:** exactly `{ protocol, baseUrl, model, apiKey? }`. Unknown fields are rejected.
+  - `protocol` ∈ `anthropic | openai-compatible`.
+  - `baseUrl` is an `http:` or `https:` URL of at most 2048 code units. It goes through the same `z.url({ protocol: /^https?$/ })` rule as `env.ts`, moved into `src/shared` so both use it.
+  - `model` is 1–200 code units and not blank.
+  - `apiKey` is a string of 0–1024 code units; empty means "none given".
+  - No value is trimmed or normalised.
+- **Save rule** (owner-ratified 2026-12-03, recorded in 0044):
+  1. A non-empty `apiKey` replaces the stored key.
+  2. If `apiKey` is empty or absent, the stored key is kept **only if `protocol` and `baseUrl` both equal the stored values**. Otherwise the configuration is saved with no key, so a key is never sent to a host the user did not pair it with.
+  3. After applying the rule, `anthropic` without a key is `invalid-input`.
+- **Test request:** `resolveTestConfig(userId, input)` applies the same rule against the stored row and returns a plaintext config for one probe, or `unavailable` when a stored key is needed but cannot be decrypted. Nothing is saved. The rule therefore lives once in `account/application`.
+
+### D5. Settings API
+
+Checks run in this order, the first failing one answering:
+
+1. Non-GET routes (`PUT`, `DELETE`, `POST`) require `requireJson`: 415 `unsupported-media-type`. This follows the generate route and the existing maps `DELETE`.
+2. Every route requires `requireUser`: 401 `unauthenticated`, including a Session binding mismatch.
+3. Bodies of `PUT` and `POST` are read through the bounded reader of issue #369, with a cap of **8192 bytes**. The `content-length` header is checked first, then the streamed byte count. An oversized body returns 413 `too-large`. The largest valid body (2048 + 1024 + 200 code units of BMP text plus JSON) is far below the cap.
+4. Validation (D4): 400 `invalid-input`.
+5. Route-specific availability, as in the table.
+
+| Route                              | Success                                                                                       | Errors                                                                                   |
+| ---------------------------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `GET /api/settings/provider`       | 200 `{ available, settings }`; `settings` is `null` or `{ protocol, baseUrl, model, hasKey }` | 401, 500                                                                                 |
+| `PUT /api/settings/provider`       | 200 with the GET shape                                                                        | 400 `invalid-input`, 401, 413, 415, 503 `settings-unavailable`, 500                      |
+| `DELETE /api/settings/provider`    | 204                                                                                           | 401, 415, 500                                                                            |
+| `POST /api/settings/provider/test` | 200 `{ result }`, or `{ result: 'http-error', status }`                                       | 400, 401, 413, 415, 503 `settings-unavailable`, 503 `provider-settings-unavailable`, 500 |
+
+- **Availability:** `available` is `true` only when the encryption secret is set. `PUT` answers 503 `settings-unavailable` when it is not.
+- **Test route precedence, after step 4:**
+  1. When the platform is `mock`, the route answers `ok` with no network request and no decryption.
+  2. Otherwise, without the secret, it answers 503 `settings-unavailable`.
+  3. Otherwise, when `resolveTestConfig` returns `unavailable` (a blank key that pairs with a stored key that cannot be decrypted), it answers 503 `provider-settings-unavailable`.
+  4. Otherwise it probes.
+- **Without the secret:** `GET` and `DELETE` still work, so a user can see and clear a configuration whose key can no longer be decrypted.
+- **No key material in responses:** a response never contains key material, and `hasKey` is the only key-related field.
+- **Contract:** every route is registered in `schemas/openapi.yaml` and `constraints.yaml` `key_api_routes`. `smoke/api.hurl` covers 401 for each route (sent as JSON) and 415 for `PUT`, `DELETE` and `POST` (sent without a session; 415 comes first).
+- **Why smoke covers only those cases:** smoke runs against `dev:bg`, which uses the developer database and the developer's `.env` secret. A full save would write to the developer's data, and the result would depend on whether the secret is set. The full flow is proven by e2e (D9) and integration tests.
+
+### D6. Connection probe
+
+- **Port.** In `ai/application/provider.ts`:
+
+  ```ts
+  type ConnectionCheck = (signal: AbortSignal) => Promise<ConnectionResult>;
+  ```
+
+  `ConnectionResult` is `{ result: 'ok' | 'auth-failed' | 'unreachable' | 'timeout' } | { result: 'http-error'; status: number }`.
+
+- **Adapters.** Each adapter module exports a probe built on the same client construction it uses for generation, so the probe tests what generation will use.
+  - **anthropic:** one non-streaming `messages.create` with `max_tokens: 1`, one user message `ping`, `maxRetries: 0`. It sends no tools, no `fallbacks`, no `effort`, and does not use the beta endpoint.
+  - **openai-compatible:** one `generateText` with `maxOutputTokens: 1`, prompt `ping` and `maxRetries: 0`, with telemetry off and an empty `onError` (the same SDK hygiene as the adapter).
+  - **mock:** resolves `ok` without any network request.
+- **Mapping:**
+  - HTTP 401 or 403 → `auth-failed`.
+  - Any other HTTP status → `http-error` with that status.
+  - A connection, DNS or TLS failure, or a non-HTTP SDK error → `unreachable`.
+  - The 15 s limit (fixed in code), when it fires before an answer → `timeout`.
+  - There is no retry. Response bodies, messages and causes are discarded, and the log records only `{ event: 'settings.provider.test', protocol, result, status? }`.
+- **Mock override.** Under `AI_PROVIDER=mock` (D7) the test route uses the mock probe, so no network is touched.
+
+### D7. Provider resolution, mock override, no fallback
+
+`aiServiceFor(userId)` in `ai-services.ts` returns one of three results:
+
+- `{ kind: 'service', service, source }`;
+- `{ kind: 'ai-unavailable' }`;
+- `{ kind: 'provider-settings-unavailable' }`. This is the same string as the wire code, so it is never confused with the settings routes' `settings-unavailable`.
+
+It checks, in order:
+
+1. **Platform is `mock`:** return the cached mock service with `source: 'platform'`. No user configuration is read. This one rule keeps `dev:bg`, smoke, default e2e and CI mock-only. `mock` is already refused in production.
+2. **User configuration exists:** `resolveProviderCredentials(userId)` returns `{ protocol, baseUrl, model, apiKey? }`, `none`, or `unavailable`.
+   - `unavailable` means a row exists but the secret is unset (also for a keyless row) or the key fails to decrypt. It yields `provider-settings-unavailable` and never falls back.
+   - Otherwise a fresh service is built for this request with `source: 'user'`. It is never cached across requests, so the plaintext key lives only for the request.
+3. **Platform configured:** return the cached platform service with `source: 'platform'`.
+4. **Otherwise:** return `ai-unavailable`.
+
+Other points:
+
+- **Logging:** `providerId` for a user configuration is its protocol, and `model` is the user's model. `ai.generate` gains `source`. Base URLs and keys are never logged.
+- **Ollama:** it is an `openai-compatible` configuration with an optional key. `createOpenAICompatibleProvider` takes `apiKey?`, and with no key it sends no `Authorization` header.
+- **Alternative rejected:** read the user row first and override with mock after. That reads and decrypts in every verification run for no benefit, and makes the mock guarantee depend on code order inside a branch.
+
+### D8. Generate API and editor
+
+- **Route.** After body validation, the route calls `aiServiceFor(user.id)`.
+  - `ai-unavailable` → 503 `ai-unavailable` (unchanged).
+  - `provider-settings-unavailable` → 503 `provider-settings-unavailable`.
+  - The stream `error` event data becomes `{ code, message, source }` with `source` ∈ `platform | user`. `done` is unchanged. The OpenAPI change is additive.
+- **Client.**
+  - `http-generate-source.ts` reads the 503 body's `error` code: `provider-settings-unavailable` maps to the new `GenerateErrorCode`, and anything else stays `ai-unavailable`.
+  - Error-frame parsing accepts an optional `source`.
+  - The generation result carries `source` to the notice builder.
+- **Notices.**
+  - `provider-settings-unavailable` → `生成失败：自定义模型配置无法使用，请到设置页重新填写 Key 或清除配置`. It does not set the `AI 未配置` flag, because the user can fix it and retry in the same visit.
+  - A stream error with `source: 'user'` appends `（使用的是你在设置页配置的模型，请检查设置）` to the existing notice.
+- **Unchanged:** platform errors keep today's texts.
+
+### D9. Settings page and verification
+
+- **Page.** `src/app/settings/page.tsx` is a server page like `/admin`: a heading `模型设置`, `返回导图列表`, `<SessionMenu/>`, and a client `ProviderSettingsForm` in `src/components/account/`.
+- **Form fields.**
+  - Protocol radios: `OpenAI 兼容` (default) and `Anthropic 原生`.
+  - `Base URL`, with the hint `本地 Ollama：http://localhost:11434/v1，Key 可留空；需要支持工具调用的模型`.
+  - `API Key`, a password input. While the protocol and base URL equal the saved ones, its placeholder is `已设置，留空保持不变`.
+  - `模型`.
+  - Buttons: `测试连接`, `保存`, `清除配置`.
+- **Status texts.**
+  - The current state reads `当前使用：平台默认模型` or `当前使用：自定义模型`.
+  - When unavailable: `服务器未配置加密密钥，暂时无法使用自定义模型`, and only Clear stays enabled.
+  - Test results: `连接成功`, `认证失败，请检查 API Key`, `无法连接，请检查 Base URL`, `连接超时（15 秒）`, `请求失败（HTTP <status>）`.
+  - Save: `已保存`. Clear: `已清除，将使用平台默认模型`.
+- **Failure texts** for the settings requests:
+  - 400 `invalid-input` or 413: `填写的内容不符合要求，请检查后重试`. For `Anthropic 原生` with an empty key that cannot be kept: `Anthropic 原生协议需要填写 API Key`, checked in the form before sending and also shown for the 400.
+  - 503 `settings-unavailable`: the unavailable banner.
+  - 503 `provider-settings-unavailable` from Test: `已保存的 Key 无法使用，请重新填写 API Key`.
+  - 401: the session-expiry notice `登录已过期，请在新标签页重新登录后继续编辑`.
+  - 500 or a network failure: `操作失败，请稍后重试`.
+- **Navigation.** `SessionMenu` shows `模型设置` (link to `/settings`) for every signed-in user. `/settings` joins `constraints.yaml` `key_ui_paths` and `e2e/smoke.spec.ts`.
+- **E2E.**
+  - In the default mode, `scripts/e2e-server.mjs` sets `PROVIDER_KEY_ENCRYPTION_SECRET` to a fixed, public, test-only value: base64 of 32 zero bytes. The low entropy is deliberate, so secret scanners do not flag it. This is safe because the default e2e server uses its own database (decision 0026) and only mock-run fake keys are ever stored there.
+  - The live modes use a random per-run secret instead (D10).
+  - With the mock forced, the e2e walk saves a configuration, sees `hasKey`, tests it (`连接成功` from the mock probe), generates (mock ops), and clears it.
+  - A second run proves that a saved configuration does not bypass the mock.
+  - The unavailable state is proven by unit tests of the form and the route, not by a second server.
+
+### D10. User-provider live acceptance
+
+- **Mode.** `E2E_AI_LIVE=user` is a second live mode, run by a new script `pnpm e2e:live:user`.
+  - **Child `AI_PROVIDER`.** The e2e server sets the child's `AI_PROVIDER` to the starting process's own value, or to the empty string when the process has none. It never deletes the key, because `next dev` (`@next/env`) refills only keys that are absent, so an empty string keeps `.env` out. An `AI_PROVIDER` from `.env` is therefore never used in this mode.
+  - **Real run.** With no process value, the platform is unset, so success can only come from the user configuration.
+  - **Rehearsal.** `AI_PROVIDER=mock pnpm e2e:live:user` exercises the same walk with the mock and no real request.
+  - **Secret.** The server sets a random per-run `PROVIDER_KEY_ENCRYPTION_SECRET` (32 bytes from `crypto.randomBytes`), so a key saved during the run cannot be decrypted afterwards.
+  - **CI and collection.** The same CI refusal applies to any non-empty `E2E_AI_LIVE`. `playwright.config.ts` accepts `user` and collects only the user spec in that mode.
+- **Spec.** `e2e/ai-live-user-provider.spec.ts` is collected only in this mode.
+  - It reads `E2E_LIVE_USER_BASE_URL`, `E2E_LIVE_USER_API_KEY` and `E2E_LIVE_USER_MODEL` from the process environment, and fails at once, naming the variable, if one is missing. It never prints values.
+  - It fills `/settings` with protocol `OpenAI 兼容`, tests (`连接成功`), saves, and generates once from the fixed topic on a new map.
+  - It asserts: no notice, depth 2 reached, nothing deeper.
+  - In a real run (no process `AI_PROVIDER=mock`), it also asserts that the first-level texts are not the mock skeleton's fixed texts. A run that silently used the mock therefore fails.
+  - It clears the configuration in a `finally` step and asserts that `GET` answers `settings: null`.
+  - It records the first-node and completion timings without asserting them. PRD M3.5's acceptance is functional ("切换模型后同一功能都正常"), and latency stays M3's platform acceptance.
+- **Cost:** two real calls per run (probe + generation).
+- **Decision 0039:** decision 0044 amends it to this second exception, and the stale fact in 0039 is cross-linked.
+- **Rule sources.** Every rule source that names `pnpm e2e:live` as the sole paid-key exception, or limits it to one generation per run, names both commands and their run sizes:
+  - AGENTS Important Note 5, the Critical Paths row and the agent rules line;
+  - CONTEXT Forbidden Logic;
+  - decision 0002 Consequences;
+  - `constraints.yaml` `verification`.
+
+### D11. Generation time limit 120 s
+
+- `DEFAULT_TIMEOUT_MS` becomes `120_000` for every provider (decision 0045). Local models are slower, and one limit is simpler than two.
+- Risk: a platform-key generation can now hold a provider call for up to 120 s. The other caps still bound the tokens, and quota (M4) bounds spend before deployment.
+
+### D12. Documentation lands with the code
+
+Each task updates what its own work makes stale:
+
+- **CONTEXT:**
+  - the ai and account rows;
+  - the invariant "SSRF protection for user base URLs is required before the first deployment".
+- **TECH** (each item lands with the task that makes it stale; tasks.md names the owner task):
+  - §3: replace the `user_providers` line (it names `provider` and `default_model`) with D2's columns, and add the RLS and grants sentence beside the `maps` RLS paragraph;
+  - §5.1: configuration sources;
+  - §5.1 and §5.3 lines that promise the JSON channel, the router and per-task models "in M3.5": move them to "deferred beyond M3.5", with the Non-Goals' revival triggers;
+  - §5.3: Ollama, and online Ollama not supported;
+  - §8: settings routes, key encryption, SSRF;
+  - §9: the M3.5 row;
+  - §10: drop the online-Ollama question (decided), and keep the question about quota for user keys.
+- **PRD:** 0.5, M3.5 acceptance `用户自定义提供方（OpenAI 兼容）可生成；Ollama 按 OpenAI 兼容接入，未实测`.
+- **README:** Known Limitations (tool-calling models only, Ollama untested, URLs unrestricted locally).
+- **Glossary:** **Provider settings**.
+- **AGENTS command table:** `pnpm e2e:live:user`.
+- **Decision records:**
+  - 0044 (provider settings) records: encryption, the composition bridge, mock override, no fallback, the owner-ratified key-keep rule, unrestricted URLs until deployment, online Ollama not supported, and the live amendment of 0039. It also records partial supersession of 0002: the JSON channel and the router are deferred, with revival triggers.
+  - 0045 (120 s limit).
+  - After archive, the `ai-live-acceptance` Purpose line is updated to cover both opt-in live modes.
+
+### Sketch seams under test
+
+- **`aiServiceFor(userId)`.** It is the single place where mock override, user configuration, platform and unavailability are decided. Unit tests with a fake settings resolver prove the order without HTTP.
+- **`PostgresProviderSettingsStore.forUser` plus migration 0002, against real Postgres** (`tests/integration/`). This is the only proof of RLS isolation, grants and the anthropic-key check.
+- **The settings routes over the real handler** with `account-services` partly mocked, following the precedent of `src/app/api/maps/route.test.ts`. This proves the HTTP contract, the save rule and that no key material is returned.
+- **Each adapter's probe over the injected `fetch`** (the shared provider test transport). This proves the status mapping without a network.
+- **The mock e2e settings walk.** This is the one proof that page, routes, store, cipher and composition work together.
+
+## Not yet specified
+
+- Whether `max_tokens: 1` is accepted by every OpenAI-compatible server users will point at. Some may reject very small limits with a 400, which reads as `http-error 400`. The live run confirms dmxapi only.
+
+## Risks / Trade-offs
+
+- [The server fetches any user URL (SSRF)] → M3.5 is local-only. CONTEXT and TECH §8 record that the protection must land before the first deployment, alongside quota.
+- [A lost or changed secret strands stored keys] → generation reports `provider-settings-unavailable`, and the user re-enters the key or clears the configuration. Rotation is a non-goal.
+- [The 120 s limit holds platform calls longer] → the other caps are unchanged, and quota (M4) is required before deployment.
+- [A tool-incapable local model fails generation] → the hint text, README Known Limitations, and the probe passing while generation fails with `invalid-output` or `provider-error` plus the settings suffix.
+- [The live run spends money] → it is opt-in, makes two calls, and is refused under CI.
+- [A user configuration silently replaced by mock in verification] → this is intentional and stated in the spec. The live mode is the only real-path proof.
+
+## Migration Plan
+
+- Migration 0002 is additive: a new table and grants. The application role was granted nothing on future tables, so the grants are explicit.
+- Rollback: `git revert` of the slice plus dropping `user_providers` on local databases. Nothing is deployed.
+- With the secret unset and no stored configurations, the feature is inert, and generation behaves as in M3 apart from the 120 s limit. A stored configuration under a removed secret answers `provider-settings-unavailable`.
