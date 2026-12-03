@@ -227,7 +227,7 @@ Other points:
 - **E2E.**
   - In the default mode, `scripts/e2e-server.mjs` sets `PROVIDER_KEY_ENCRYPTION_SECRET` to a fixed, public, test-only value: base64 of 32 zero bytes. The low entropy is deliberate, so secret scanners do not flag it. This is safe because the default e2e server uses its own database (decision 0026) and only mock-run fake keys are ever stored there.
   - The live modes use a random per-run secret instead (D10).
-  - With the mock forced, the e2e walk saves a configuration, sees `hasKey`, tests it (`连接成功` from the mock probe), generates (mock ops), and clears it.
+  - With the mock forced, the e2e walk follows the spec scenario "Save, test and clear": it fills the form, tests it (`连接成功` from the mock probe), saves it and sees `hasKey`, generates (mock ops), and clears it.
   - A second run proves that a saved configuration does not bypass the mock.
   - The unavailable state is proven by unit tests of the form and the route, not by a second server.
 
