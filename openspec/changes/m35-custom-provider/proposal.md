@@ -108,3 +108,12 @@ Upstream suggested level: expanded (agree: account Critical Path and owner-bound
 Blast radius: weak authentication or parsing can expose plaintext keys or decrypt them for the wrong user
 Selected risk packs: Public API / CLI / script entry; Schema / columns / units / field names; Auth / permissions / secrets; Resource limits / large input / discovery; Legacy compatibility / examples; Error handling / rollback / partial outputs; Documentation / migration notes
 Evidence floor: cipher unit tests cover round trips, fresh IVs, all failure classes and plaintext non-disclosure; existing crypto tests and real-Postgres integration tests stay green
+
+## Issue #378 slice triage
+
+Issue type: feature
+Fixture level: expanded
+Upstream suggested level: expanded (agree: migration and RLS Critical Path)
+Blast radius: a policy or grant error can expose another user's provider ciphertext or block all settings persistence
+Selected risk packs: Schema / columns / units / field names; Auth / permissions / secrets; Concurrency / shared state / ordering; Legacy compatibility / examples; Error handling / rollback / partial outputs; Documentation / migration notes
+Evidence floor: real-Postgres `pnpm test:integration` runs `provider-settings-schema.test.ts`, `db-migrate.test.ts` and existing integration coverage for schema, RLS, grants, cascade, ordering, rollback and compatibility; `pnpm docs:check` covers TECH §3

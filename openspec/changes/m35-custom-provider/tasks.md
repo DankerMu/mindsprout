@@ -97,7 +97,7 @@
     - Legacy compatibility / examples: existing `crypto.test.ts` and all account tests remain green when canonical decoding is reused.
     - Documentation / migration notes: TECH §8 states the cipher, owner binding and stored format without documenting rotation as supported.
   - Not selected: Config / project setup (environment loading landed in 1.1 and composition is 1.7); File IO / path safety / overwrite (none); Concurrency / shared state / ordering (each operation is independent); Release / packaging / dependency compatibility (`node:crypto` only).
-- [ ] 1.3 Add `db/migrations/0002_user_providers.sql` (design D2).
+- [x] 1.3 Add `db/migrations/0002_user_providers.sql` (design D2).
   - It contains the table, the checks, forced RLS, the `user_providers_owner` policy and the `mindsprout_app` grants.
   - TECH §3: replace the `user_providers` line with D2's columns, and add the RLS and grants sentence beside the `maps` RLS paragraph.
   - Verify (integration, real Postgres):
@@ -106,6 +106,14 @@
     - Deleting a user cascades.
     - The application role has exactly select, insert, update and delete, and is not the owner.
     - The migration applies atomically with its `schema_migrations` row (the `db-migrate.test.ts` pattern).
+  - Slice must preserve: 0001's columns, constraints, indexes and cascades; maps' forced RLS and CRUD; users/sessions' existing no-RLS privilege boundaries; `mindsprout_app` as non-owner, non-SUPERUSER and non-BYPASSRLS. `accounts-schema.test.ts` stays green and migration re-runs remain no-ops. Downstream 1.6 accesses the table only through `PostgresProviderSettingsStore.forUser` under RLS.
+  - Selected risk packs and evidence:
+    - Schema / columns / units / field names: real-Postgres `provider-settings-schema.test.ts` asserts the D2 catalog column order/types/nullability, `updated_at` default, primary/foreign keys and both checks. Invalid protocol and `anthropic` with `encrypted_key = NULL` reject with a check violation and leave no row.
+    - Auth / permissions / secrets: under the application role, missing and empty identities return zero rows, update/delete affect zero rows, and insert fails through RLS. User B cannot read/update/delete A's row and A stays unchanged. Catalogs prove enabled+forced RLS, exactly SELECT/INSERT/UPDATE/DELETE for `mindsprout_app`, and a different table owner.
+    - Concurrency / shared state / ordering and Error handling / rollback / partial outputs: `db-migrate.test.ts` runs unmodified 0001 then 0002 through the real runner. A test trigger rejects only 0002's `schema_migrations` insert; 0001 remains while the 0002 record, `user_providers` table/policy and its grants roll back. After removing the trigger, 0001/0002 record in order and a further re-run is a no-op.
+    - Legacy compatibility / examples: deleting user A cascades A's provider, session and map rows while B's rows remain; migration 0001, `accounts-schema.test.ts` and every other integration test remain green under `pnpm test:integration`.
+    - Documentation / migration notes: TECH §3 lists the D2 columns and the RLS/grants contract beside the existing maps paragraph; `pnpm docs:check` passes.
+  - Not selected: Public API / CLI / script entry (the existing migration runner interface is unchanged); Config / project setup and File IO / path safety / overwrite (no config or path handling added); Resource limits / large input / discovery (fixed DDL); Release / packaging / dependency compatibility (no dependency/package change).
 - [ ] 1.4 Add the `ProviderSettings` entity, validation, the `ProviderSettingsRepository` port, and the use cases `getProviderSettings`, `saveProviderSettings` and `clearProviderSettings` (design D4). Use in-memory fakes for the repository and the cipher.
   - Verify (unit):
     - provider-settings "Ollama-style configuration without a key", "Anthropic without a key", "Scheme-less base URL", "Non-http scheme", "Blank model", "Bounds" and "Missing and empty key are the same".
