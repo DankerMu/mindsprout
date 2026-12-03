@@ -279,6 +279,7 @@ Minimal mergeable slice: 5.1 - the server mode, its CI refusal and its environme
     - the ai row ("receives a resolved provider configuration from the composition root");
     - a new invariant: SSRF protection for user base URLs is required before the first deployment, alongside quota.
   - Add **Provider settings** to the glossary.
+  - TECH §8: add the SSRF note: the server fetches user base URLs unrestricted while MindSprout is local-only, and protection is required before the first deployment, alongside quota.
   - TECH §10: drop the online-Ollama question (decided); keep the quota question.
   - Verify: `pnpm decisions:check` and `pnpm docs:check` pass.
 - [ ] 6.2 Close-out docs.
