@@ -1,5 +1,5 @@
-import { Buffer } from 'node:buffer';
 import { z } from 'zod';
+import { decodeCanonical } from './canonical-base64';
 
 // `cp .env.example .env` leaves AI variables as `KEY=`; an empty value means unset, not invalid.
 function emptyAsUnset<T extends z.ZodType>(schema: T) {
@@ -10,14 +10,13 @@ function emptyAsUnset<T extends z.ZodType>(schema: T) {
 // as scheme `localhost:`.
 export const httpBaseUrlSchema = z.url({ protocol: /^https?$/ });
 
-const PADDED_32_BYTE_BASE64 = /^[A-Za-z0-9+/]{43}=$/;
-// Decoding alone is permissive; round-tripping also rejects non-zero padding bits.
 const providerKeyEncryptionSecret = emptyAsUnset(
-  z.string().refine((value) => {
-    if (!PADDED_32_BYTE_BASE64.test(value)) return false;
-    const decoded = Buffer.from(value, 'base64');
-    return decoded.length === 32 && decoded.toString('base64') === value;
-  }, 'must be canonical padded standard base64 of exactly 32 bytes'),
+  z
+    .string()
+    .refine(
+      (value) => decodeCanonical(value, 32) !== undefined,
+      'must be canonical padded standard base64 of exactly 32 bytes',
+    ),
 );
 
 const AI_PROVIDERS = ['anthropic', 'openai-compatible', 'mock'] as const;

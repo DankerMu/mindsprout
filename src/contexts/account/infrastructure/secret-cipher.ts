@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { decodeCanonical } from '@/shared/canonical-base64';
 import { SecretCipherError, type SecretCipher } from '../domain/provider-settings';
-import { decodeCanonical } from './crypto';
 
 const PREFIX = 'aes-256-gcm';
 const IV_BYTES = 12;
