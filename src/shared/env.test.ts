@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
 import { describe, expect, it } from 'vitest';
-import { EnvConfigError, loadEnv } from './env';
+import { EnvConfigError, httpBaseUrlSchema, loadEnv } from './env';
 
 const AI_KEYS = [
   'AI_PROVIDER',
@@ -10,6 +10,7 @@ const AI_KEYS = [
   'ANTHROPIC_BASE_URL',
   'OPENAI_API_KEY',
   'OPENAI_BASE_URL',
+  'PROVIDER_KEY_ENCRYPTION_SECRET',
 ] as const;
 
 const OPENAI_COMPATIBLE = {
@@ -79,6 +80,26 @@ describe('AI not configured', () => {
   });
 });
 
+describe('Shared HTTP base URL', () => {
+  it.each(['http://localhost:11434/v1', 'https://api.example.com/v1'])(
+    'accepts %s without changing it',
+    (value) => {
+      expect(httpBaseUrlSchema.parse(value)).toBe(value);
+    },
+  );
+
+  it.each(['localhost:11434/v1', 'ftp://example.com/v1'])('rejects %s', (value) => {
+    expect(httpBaseUrlSchema.safeParse(value).success).toBe(false);
+  });
+
+  it('preserves URL text through the schema and environment loading', () => {
+    const value = 'HTTPS://Example.COM:443/a/../v1?x=1#fragment';
+
+    expect(httpBaseUrlSchema.parse(value)).toBe(value);
+    expect(loadEnv({ ...ANTHROPIC, ANTHROPIC_BASE_URL: value }).ANTHROPIC_BASE_URL).toBe(value);
+  });
+});
+
 describe('Example environment loads', () => {
   const example = parseEnv(readFileSync(new URL('../../.env.example', import.meta.url), 'utf8'));
 
@@ -87,12 +108,57 @@ describe('Example environment loads', () => {
     expect(example).not.toHaveProperty('OLLAMA_BASE_URL');
   });
 
-  it('loads a verbatim copy with AI unconfigured', () => {
-    expect(loadEnv(example).AI_PROVIDER).toBeUndefined();
+  it('loads a verbatim copy with AI unconfigured and the encryption secret unset', () => {
+    const env = loadEnv(example);
+
+    expect(env.AI_PROVIDER).toBeUndefined();
+    expect(env.PROVIDER_KEY_ENCRYPTION_SECRET).toBeUndefined();
   });
 
   it('fails naming the key when only AI_PROVIDER=anthropic is filled in', () => {
     expect(() => loadEnv({ ...example, AI_PROVIDER: 'anthropic' })).toThrow(/ANTHROPIC_API_KEY/);
+  });
+});
+
+describe('Provider key encryption secret', () => {
+  it('loads canonical padded standard base64 of 32 bytes', () => {
+    const value = 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=';
+
+    expect(loadEnv({ PROVIDER_KEY_ENCRYPTION_SECRET: value }).PROVIDER_KEY_ENCRYPTION_SECRET).toBe(
+      value,
+    );
+  });
+
+  it('treats an empty value as unset', () => {
+    expect(
+      loadEnv({ PROVIDER_KEY_ENCRYPTION_SECRET: '' }).PROVIDER_KEY_ENCRYPTION_SECRET,
+    ).toBeUndefined();
+  });
+});
+
+describe('Malformed encryption secret', () => {
+  function loadSecretError(value: string): EnvConfigError {
+    try {
+      loadEnv({ PROVIDER_KEY_ENCRYPTION_SECRET: value });
+    } catch (error) {
+      expect(error).toBeInstanceOf(EnvConfigError);
+      return error as EnvConfigError;
+    }
+    throw new Error('expected loadEnv to throw');
+  }
+
+  it.each([
+    { case: '16 decoded bytes', value: 'AAECAwQFBgcICQoLDA0ODw==' },
+    { case: 'missing padding', value: 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8' },
+    { case: 'non-canonical pad bits', value: 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh9=' },
+    { case: 'non-base64 input', value: 'not*base64*secret*value!' },
+  ])('rejects $case without leaking the value', ({ value }) => {
+    const error = loadSecretError(value);
+
+    expect(error.fields).toContain('PROVIDER_KEY_ENCRYPTION_SECRET');
+    expect(error.message).toContain('PROVIDER_KEY_ENCRYPTION_SECRET');
+    expect(error.message).not.toContain(value);
+    expect(error.fields.join('\n')).not.toContain(value);
   });
 });
 

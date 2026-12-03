@@ -63,7 +63,7 @@
 
 ## 1. Provider settings storage (account)
 
-- [ ] 1.1 Add `PROVIDER_KEY_ENCRYPTION_SECRET` to `src/shared/env.ts` (design D3).
+- [x] 1.1 Add `PROVIDER_KEY_ENCRYPTION_SECRET` to `src/shared/env.ts` (design D3).
   - It is empty-as-unset, and when set it must be canonical standard base64 of exactly 32 bytes.
   - Export the http(s) base-URL rule from `src/shared/` so that settings validation (1.4) reuses it.
   - In `.env.example`, keep the variable empty and add a comment: generate a value with `openssl rand -base64 32`.
@@ -72,6 +72,14 @@
     - "Example environment loads".
     - A valid 32-byte value loads.
     - Existing env tests stay green.
+  - Slice must preserve: empty-as-unset for every AI variable, all existing provider validation, base URLs without trimming or normalising, and `EnvConfigError` diagnostics that name fields but never values. Downstream 1.4 imports the same base-URL schema.
+  - Selected risk packs and evidence:
+    - Public API / CLI / script entry: the exported shared base-URL schema is exercised through `loadEnv`; 1.4 is its declared downstream consumer.
+    - Config / project setup and Schema / columns / units / field names: malformed, valid and unset secret cases run in `src/shared/env.test.ts`.
+    - Auth / permissions / secrets and Error handling / rollback / partial outputs: every malformed-secret assertion checks `EnvConfigError.fields` and absence of the input value.
+    - Legacy compatibility / examples: verbatim `.env.example` and all existing env tests must pass with no behavior change to existing variables.
+    - Documentation / migration notes: `.env.example` retains an empty value and documents `openssl rand -base64 32`.
+  - Not selected: File IO / path safety / overwrite (only the existing test reads the example); Concurrency / shared state / ordering and Resource limits / large input / discovery (pure synchronous validation with fixed-size output); Release / packaging / dependency compatibility (no dependency or package change).
 - [ ] 1.2 Add the `SecretCipher` port and the fixed `SecretCipherError` in `account/domain/provider-settings.ts`, and `AesGcmSecretCipher` in `account/infrastructure/secret-cipher.ts` (design D3).
   - The cipher uses AES-256-GCM with a 12-byte random IV, a 16-byte tag and the user id as AAD.
   - The stored form is `aes-256-gcm$<iv>$<tag>$<ct>`, in canonical padded base64.

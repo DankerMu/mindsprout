@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import { z } from 'zod';
 
 // `cp .env.example .env` leaves AI variables as `KEY=`; an empty value means unset, not invalid.
@@ -7,7 +8,17 @@ function emptyAsUnset<T extends z.ZodType>(schema: T) {
 
 // The protocol check rejects scheme-less typos such as `localhost:11434/v1`, which WHATWG parses
 // as scheme `localhost:`.
-const baseUrl = z.url({ protocol: /^https?$/ });
+export const httpBaseUrlSchema = z.url({ protocol: /^https?$/ });
+
+const PADDED_32_BYTE_BASE64 = /^[A-Za-z0-9+/]{43}=$/;
+// Decoding alone is permissive; round-tripping also rejects non-zero padding bits.
+const providerKeyEncryptionSecret = emptyAsUnset(
+  z.string().refine((value) => {
+    if (!PADDED_32_BYTE_BASE64.test(value)) return false;
+    const decoded = Buffer.from(value, 'base64');
+    return decoded.length === 32 && decoded.toString('base64') === value;
+  }, 'must be canonical padded standard base64 of exactly 32 bytes'),
+);
 
 const AI_PROVIDERS = ['anthropic', 'openai-compatible', 'mock'] as const;
 type AiProvider = (typeof AI_PROVIDERS)[number];
@@ -30,9 +41,10 @@ const envSchema = z
     AI_PROVIDER: emptyAsUnset(z.enum(AI_PROVIDERS)),
     AI_MODEL: emptyAsUnset(z.string().min(1)),
     ANTHROPIC_API_KEY: emptyAsUnset(z.string().min(1)),
-    ANTHROPIC_BASE_URL: emptyAsUnset(baseUrl),
+    ANTHROPIC_BASE_URL: emptyAsUnset(httpBaseUrlSchema),
     OPENAI_API_KEY: emptyAsUnset(z.string().min(1)),
-    OPENAI_BASE_URL: emptyAsUnset(baseUrl),
+    OPENAI_BASE_URL: emptyAsUnset(httpBaseUrlSchema),
+    PROVIDER_KEY_ENCRYPTION_SECRET: providerKeyEncryptionSecret,
   })
   .superRefine((env, ctx) => {
     const provider = env.AI_PROVIDER;
