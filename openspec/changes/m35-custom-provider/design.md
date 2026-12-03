@@ -259,6 +259,10 @@ Other points:
 ### D11. Generation time limit 120 s
 
 - `DEFAULT_TIMEOUT_MS` becomes `120_000` for every provider (decision 0045). Local models are slower, and one limit is simpler than two.
+- **Governing invariant:** one timer per generation starts once and spans retries; 120 s applies only when `timeoutMs` is omitted. Caller cancellation and an explicit timeout retain their existing behavior.
+- **Sibling surfaces:** `linkAbort`, `runAttempts` and `classify`; the generate route's omitted `timeoutMs` and unchanged SSE outcomes; provider adapters; existing cancellation, custom-timeout, retry and logging tests; the ai-provider spec and TECH §5.
+- **Seam under test:** the public `generate` async generator with fake timers and an injected provider.
+- **Required evidence:** no provider abort at 119999 ms; provider abort plus `timeout` at 120000 ms; a provider finishing at 60000 ms retains its expected ops with no error or abort and logs `done` normally.
 - Risk: a platform-key generation can now hold a provider call for up to 120 s. The other caps still bound the tokens, and quota (M4) bounds spend before deployment.
 
 ### D12. Documentation lands with the code

@@ -20,7 +20,7 @@ interface GenerateOptions {
 }
 
 // Total limit across both attempts (ai-provider "Generation has a total time limit").
-const DEFAULT_TIMEOUT_MS = 30_000;
+const DEFAULT_TIMEOUT_MS = 120_000;
 
 // Fixed diagnostics: never the provider's message, body, key or the topic (design D5).
 const MESSAGES: Record<ProviderErrorCode, string> = {

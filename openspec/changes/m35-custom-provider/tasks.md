@@ -144,10 +144,18 @@ Minimal mergeable slice: 1.1 - the env field is self-contained. 1.2 and 1.3 are 
 
 ## 2. Provider resolution and probes (ai)
 
-- [ ] 2.1 Raise `DEFAULT_TIMEOUT_MS` in `ai/application/generate.ts` to `120_000` (design D11).
+- [x] 2.1 Raise `DEFAULT_TIMEOUT_MS` in `ai/application/generate.ts` to `120_000` (design D11).
   - Add decision record 0045 in `decisions/implemented/`, with the risk "platform calls held up to 120 s, bounded by the caps and M4 quota".
   - Update TECH §5 and every doc line that states 30 s.
   - Verify (unit, fake timers): ai-provider "Slow provider" (abort at 120 s, not before) and "Slow but within the limit" (a 60 s finish ends normally). `pnpm decisions:check` passes.
+  - Decision-ID ordering only: 6.1 landed the actual 0044 record before this task adds 0045; there is no code dependency. Decision 0045 is kind `feature`, with complete implemented-zone frontmatter, all mandatory sections and a write-time supersession search.
+  - Slice must preserve: caller cancellation, one total timer across retries, no timeout retry, custom `timeoutMs`, fixed diagnostics/logging, and every node/turn/token/attempt cap. The generate route and every provider continue to consume the same default.
+  - Selected risk packs and evidence:
+    - Concurrency / shared state / ordering and Error handling / rollback / partial outputs: `generate.test.ts` fake timers assert no abort at 119999 ms, abort and `timeout` at 120000 ms, the same limit across both attempts, and no timeout retry.
+    - Resource limits / large input / discovery: decision 0045 records the 120 s platform-call exposure and its token-cap/M4-quota bounds; no other cap changes.
+    - Legacy compatibility / examples: a provider finishing at 60 s retains its ops with no error/abort and normal `done` logging; custom timeout, caller abort, retry and logging tests stay green.
+    - Documentation / migration notes: decision 0045 is implemented with mandatory alternatives/consequences; TECH §5 states 120 s; `pnpm decisions:check`, `pnpm docs:check` and a grep over docs/README/CONTEXT find no stale 30 s generation limit.
+  - Not selected: Public API / CLI / script entry (signature unchanged); Config / project setup, File IO / path safety / overwrite, Schema / columns / units / field names and Auth / permissions / secrets (none touched); Release / packaging / dependency compatibility (no dependency/package change).
 - [ ] 2.2 Make the OpenAI-compatible adapter's `apiKey` optional (design D7).
   - TECH §5.3: Ollama as a keyless OpenAI-compatible configuration, tool-calling models only, and online Ollama not supported.
   - Verify (unit, injected fetch): ai-provider "Keyless local endpoint", with no `Authorization` header on any turn. The shared contract suite passes unchanged with and without a key.
