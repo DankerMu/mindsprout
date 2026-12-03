@@ -90,3 +90,12 @@ The owner's Stage 1 grill (2026-12-03) fixed the shape:
   - `constraints.yaml` and `scripts/e2e-server.mjs` (guardrails).
 - **Dependencies:** none new; `node:crypto` provides AES-GCM.
 - **Deployment:** none. M3.5 stays local-only. Quota (M4) and SSRF protection are both prerequisites of the first deployment.
+
+## Issue #376 slice triage
+
+Issue type: feature
+Fixture level: expanded
+Upstream suggested level: expanded (agree: production environment config and a new shared schema)
+Blast radius: invalid values can prevent environment loading; unsafe diagnostics can expose key material
+Selected risk packs: Public API / CLI / script entry; Config / project setup; Schema / columns / units / field names; Auth / permissions / secrets; Legacy compatibility / examples; Error handling / rollback / partial outputs; Documentation / migration notes
+Evidence floor: `src/shared/env.test.ts` covers malformed and valid secrets, verbatim `.env.example`, shared URL validation, and existing environment behavior
