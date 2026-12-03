@@ -153,3 +153,12 @@ Upstream suggested level: expanded (agree: shared client stream/error contract a
 Blast radius: incorrect mapping can hide a user-configuration failure, disable the topic form, mutate a map after failure, or expose provider diagnostics
 Selected risk packs: Public API / CLI / script entry; Schema / columns / units / field names; Legacy compatibility / examples; Error handling / rollback / partial outputs
 Evidence floor: HTTP-source, generation-notice and all editor-store unit tests prove the new 503 split, optional source propagation, fixed user-source suffix, unchanged no-source/platform/AI-unavailable behavior, unchanged map/undo and a reusable topic form; coverage includes every touched map source file
+
+## Issue #385 slice triage
+
+Issue type: feature
+Fixture level: expanded
+Upstream suggested level: expanded (agree: account Critical Path, secret handling and persisted-configuration mutation rule)
+Blast radius: a validation or save-rule error can retain a key for the wrong endpoint, drop a key unexpectedly, expose plaintext/ciphertext, or mutate settings after rejection
+Selected risk packs: Schema / columns / units / field names; Auth / permissions / secrets; Concurrency / shared state / ordering; Resource limits / large input / discovery; Legacy compatibility / examples; Error handling / rollback / partial outputs
+Evidence floor: paired domain/application unit tests with in-memory repository/cipher fakes cover strict bounds, every key-retention/drop/replacement branch, untouched storage on rejection and key/ciphertext-free results; real-Postgres `pnpm test:integration` is attached as Critical-Path evidence; every touched production file is in coverage

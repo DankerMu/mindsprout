@@ -114,7 +114,7 @@
     - Legacy compatibility / examples: deleting user A cascades A's provider, session and map rows while B's rows remain; migration 0001, `accounts-schema.test.ts` and every other integration test remain green under `pnpm test:integration`.
     - Documentation / migration notes: TECH §3 lists the D2 columns and the RLS/grants contract beside the existing maps paragraph; `pnpm docs:check` passes.
   - Not selected: Public API / CLI / script entry (the existing migration runner interface is unchanged); Config / project setup and File IO / path safety / overwrite (no config or path handling added); Resource limits / large input / discovery (fixed DDL); Release / packaging / dependency compatibility (no dependency/package change).
-- [ ] 1.4 Add the `ProviderSettings` entity, validation, the `ProviderSettingsRepository` port, and the use cases `getProviderSettings`, `saveProviderSettings` and `clearProviderSettings` (design D4). Use in-memory fakes for the repository and the cipher.
+- [x] 1.4 Add the `ProviderSettings` entity, validation, the `ProviderSettingsRepository` port, and the use cases `getProviderSettings`, `saveProviderSettings` and `clearProviderSettings` (design D4). Use in-memory fakes for the repository and the cipher.
   - Verify (unit):
     - provider-settings "Ollama-style configuration without a key", "Anthropic without a key", "Scheme-less base URL", "Non-http scheme", "Blank model", "Bounds" and "Missing and empty key are the same".
     - "Change the model only", "Change the base URL without a key", "Change only the protocol without a key", and "Anthropic endpoint change without a key" (the store is untouched).
