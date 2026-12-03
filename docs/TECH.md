@@ -193,14 +193,14 @@ interface Provider {
 
 ### 5.3 OpenAI 兼容与开源模型要点
 
-- 统一用 `@ai-sdk/openai-compatible`，差异只在 base URL、Key 和模型名。适配器用 `createOpenAICompatible({ name, baseURL, apiKey, fetch })` 建一个提供方，再用 `.chatModel(model)` 建模型对象；从不传字符串模型 id，因为字符串会经 AI Gateway 解析
+- 统一用 `@ai-sdk/openai-compatible`，差异只在 base URL、可选 Key 和模型名；省略 Key 时，任何请求都不发送 `Authorization` 头。适配器用 `createOpenAICompatible({ name, baseURL, apiKey, fetch })` 建一个提供方，再用 `.chatModel(model)` 建模型对象；从不传字符串模型 id，因为字符串会经 AI Gateway 解析
 - 每轮一次单步 `streamText`（不设 `stopWhen`，默认只走一步）：`instructions` 为统一系统提示，`messages` 从只含主题的 user 消息开始；工具 `add_children` 用 `jsonSchema(...)` 包装共享定义，不带 `execute`、`validate` 和 `strict`，校验只在装配器里做
 - 请求设置：每轮 `maxOutputTokens: 8000`；`maxRetries: 0`，HTTP 错误只请求一次，唯一一次重试由 `generate()` 负责；`abortSignal` 为请求的 signal；`onError` 为空函数，替换 SDK 默认的 `console.error`（它会打印带主题和响应体的错误对象），错误一律从流里读；`telemetry: { isEnabled: false }`
 - 整轮缓冲：SDK 只在流结束时发出工具调用（紧挨 `finish` 之前），所以适配器读完整轮再判定，不增加延迟。失败的一轮不产出 op，`generate()` 仍可在首个 op 前重试。代价是同一轮内节点不逐个出现，首个节点要等第 1 轮的流结束
 - 轮末判定，按以下顺序：`error` 或 `abort` 片段、迭代时抛错（如响应体中途读取失败）、缺少 `finish` 片段，以及 `finishReason` 为 `error`、`interrupted`、`other`（未知的 `finish_reason`；缺少 `finish_reason` 时 SDK 报 `error`）为 `ProviderTransportError`；`content-filter`（SDK 把带 refusal 的 `stop` 也映射为它）为 `ProviderRefusedError`，即使本轮有无效调用；任一 `invalid` 工具调用（参数截断或不是合法 JSON、工具名未知）为 `ProviderOutputError`；否则按序交出缓冲的工具输入，`tool-calls` 进入下一轮，`stop` 和 `length` 为自然结束。错误消息固定，不带 `cause`，从不包含响应体、Key、请求 id 或主题
 - 确认循环的历史：`tool-calls` 一轮之后，先追加 SDK 返回的 assistant 消息（保留 reasoning 部分，DeepSeek 思考模式的 `reasoning_content` 因此能回传），再追加一条 `role: 'tool'` 消息，按顺序给每次调用一个内容为 `ok` 的结果
-- 开源小模型容易多生成或格式漂移，服务端做三道防线：Zod 校验、超出层数或节点数截断、失败重试一次后向用户报错。不支持工具调用的模型要等 M3.5 的 JSON 模式通道
-- Ollama 是后续选项。默认地址 `http://localhost:11434/v1`，本地开发时服务端直连；线上部署若要用本地模型，需用户在浏览器侧配置并经由服务端代理，或者走"自托管模式"整套部署在用户机器上
+- 开源小模型容易多生成或格式漂移，服务端做三道防线：Zod 校验、超出层数或节点数截断、失败重试一次后向用户报错。仅支持可调用工具的模型
+- Ollama 以 OpenAI 兼容配置接入，Key 可省略；默认自托管地址 `http://localhost:11434/v1`。线上部署不支持连接用户的本地 Ollama；只有 MindSprout 本身自托管在该机器上时才能使用
 
 ### 5.4 上下文策略
 

@@ -188,6 +188,8 @@ Other points:
 
 - **Logging:** `providerId` for a user configuration is its protocol, and `model` is the user's model. `ai.generate` gains `source`. Base URLs and keys are never logged.
 - **Ollama:** it is an `openai-compatible` configuration with an optional key. `createOpenAICompatibleProvider` takes `apiKey?`, and with no key it sends no `Authorization` header.
+- **Slice 2.2 governing invariant:** every OpenAI-compatible turn sends `Authorization: Bearer <key>` only when a key is supplied; an omitted key produces no `Authorization` header and otherwise identical generation. Claude remains keyed.
+- **Sibling surfaces:** the OpenAI options/factory and per-turn adapter path; keyed adapter and Claude tests; the shared provider contract and injected transport; task 2.4 probe construction; task 2.5 composition; TECH §5.3.
 - **Alternative rejected:** read the user row first and override with mock after. That reads and decrypts in every verification run for no benefit, and makes the mock guarantee depend on code order inside a branch.
 
 ### D8. Generate API and editor

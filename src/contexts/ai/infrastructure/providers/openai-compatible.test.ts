@@ -132,9 +132,9 @@ function respond(answer: Reply, signal: AbortSignal | undefined, started: () => 
   return new Response(heldBody(signal, started), SSE_INIT);
 }
 
-function providerOver(fetch: ReturnType<typeof transport>['fetch']) {
+function providerOver(fetch: ReturnType<typeof transport>['fetch'], withKey = true) {
   return createOpenAICompatibleProvider({
-    apiKey: API_KEY,
+    ...(withKey ? { apiKey: API_KEY } : {}),
     model: MODEL,
     baseURL: BASE_URL,
     idFactory: counterIds('srv-'),
@@ -177,7 +177,7 @@ afterEach(() => {
 
 // Contract harness: canonical inputs become one wire tool call per call, a tool-use end becomes
 // `tool_calls` and a natural end `stop`.
-function openAICompatibleHarness(scenario: ProviderScenarioName): ProviderHarness {
+function openAICompatibleHarness(scenario: ProviderScenarioName, withKey = true): ProviderHarness {
   const { fetch, sent, waiting } = transport<Reply>((turn) => {
     const canonical = PROVIDER_SCENARIOS[scenario][turn - 1];
     if (canonical === undefined) throw new Error(`turn ${String(turn)} is not in ${scenario}`);
@@ -187,10 +187,13 @@ function openAICompatibleHarness(scenario: ProviderScenarioName): ProviderHarnes
     );
     return turnSse(calls, canonical.end === 'tool-use' ? 'tool_calls' : 'stop');
   }, respond);
-  return { provider: providerOver(fetch), turnsRequested: () => sent.length, waiting };
+  return { provider: providerOver(fetch, withKey), turnsRequested: () => sent.length, waiting };
 }
 
 describeProviderContract('openai-compatible', openAICompatibleHarness);
+describeProviderContract('openai-compatible without a key', (scenario) =>
+  openAICompatibleHarness(scenario, false),
+);
 
 const SYSTEM_AND_TOPIC = [
   { role: 'system', content: GENERATE_SYSTEM_PROMPT },
@@ -244,6 +247,25 @@ describe('OpenAI-compatible adapter: request', () => {
       expect(JSON.stringify(others)).not.toContain(API_KEY);
       expect(text).not.toContain(API_KEY);
       expect(url.href).not.toContain(API_KEY);
+    }
+  });
+
+  it('a keyless local endpoint emits the same ops over two turns without Authorization headers', async () => {
+    const replies = [ROOT_TURN, turnSse([wire('call_a', call('a', 'a1'))], 'stop')];
+    const keyed = sequence(replies, respond);
+    const keyless = sequence(replies, respond);
+
+    const expected = await attempt(providerOver(keyed.fetch).streamOps(request(TOPIC)));
+    const result = await attempt(providerOver(keyless.fetch, false).streamOps(request(TOPIC)));
+
+    expect(expected.error).toBeUndefined();
+    expect(result.error).toBeUndefined();
+    expect(keyed.sent).toHaveLength(2);
+    expect(expected.emitted).toHaveLength(2);
+    expect(keyless.sent).toHaveLength(2);
+    expect(result.emitted).toStrictEqual(expected.emitted);
+    for (const { headers } of keyless.sent) {
+      expect(headers.has('authorization')).toBe(false);
     }
   });
 });

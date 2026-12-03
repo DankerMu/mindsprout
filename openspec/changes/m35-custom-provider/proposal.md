@@ -126,3 +126,12 @@ Upstream suggested level: expanded (agree: shared generation entrypoint and timi
 Blast radius: timer drift can abort slow local models early or hold paid platform calls longer than intended
 Selected risk packs: Concurrency / shared state / ordering; Resource limits / large input / discovery; Legacy compatibility / examples; Error handling / rollback / partial outputs; Documentation / migration notes
 Evidence floor: `generate.test.ts` fake timers prove 120 s abort/not-before and 60 s success; `pnpm decisions:check`, `pnpm docs:check` and a stale-30-second documentation grep pass
+
+## Issue #380 slice triage
+
+Issue type: feature
+Fixture level: expanded
+Upstream suggested level: expanded (agree: provider adapter Critical Path and credential-header handling)
+Blast radius: an optional-key error can send an unintended credential, break keyed providers, or prevent local keyless generation
+Selected risk packs: Public API / CLI / script entry; Auth / permissions / secrets; Concurrency / shared state / ordering; Legacy compatibility / examples; Error handling / rollback / partial outputs; Documentation / migration notes
+Evidence floor: injected-transport unit tests prove no Authorization header on any keyless turn and unchanged keyed behavior; the same shared provider contract suite runs with and without a key; `pnpm docs:check` covers TECH §5.3
