@@ -1,5 +1,5 @@
 import type { NodeId } from '../../acl/map';
-import type { GenerateRequest, Provider } from '../../application/provider';
+import type { ConnectionCheck, GenerateRequest, Provider } from '../../application/provider';
 import { runTurnLoop, type TurnEnd, type TurnItem } from '../../application/turn-loop';
 import { ProviderRefusedError, ProviderTransportError } from '../../domain/errors';
 import { PRODUCTION_CAPS } from '../../domain/generate-tool';
@@ -154,6 +154,10 @@ async function* playTurn(
     }
   }
   return turn.end;
+}
+
+export function createMockConnectionCheck(): ConnectionCheck {
+  return () => Promise.resolve({ result: 'ok' });
 }
 
 export function createMockProvider({ idFactory, delayMs, script }: MockProviderOptions): Provider {

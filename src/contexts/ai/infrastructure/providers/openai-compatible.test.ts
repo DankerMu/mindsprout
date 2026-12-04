@@ -202,13 +202,19 @@ const SYSTEM_AND_TOPIC = [
 
 describe('OpenAI-compatible adapter: request', () => {
   it('sends the D4 settings, the shared prompt and tool, and the topic only in the user message', async () => {
-    const { fetch, sent } = sequence([turnSse([ROOT_WIRE], 'stop')], respond);
+    const wire = sequence([turnSse([ROOT_WIRE], 'stop')], respond);
+    let redirect: RequestInit['redirect'];
+    const fetch: typeof globalThis.fetch = (input, init) => {
+      redirect = init?.redirect;
+      return wire.fetch(input, init);
+    };
 
     const result = await attempt(providerOver(fetch).streamOps(request(TOPIC)));
 
     expect(result.error).toBeUndefined();
-    expect(sent).toHaveLength(1);
-    const { body, url } = sentAt(sent, 1);
+    expect(redirect).not.toBe('manual');
+    expect(wire.sent).toHaveLength(1);
+    const { body, url } = sentAt(wire.sent, 1);
     expect(body).toStrictEqual({
       model: MODEL,
       max_tokens: 8000,

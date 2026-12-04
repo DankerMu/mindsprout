@@ -3,6 +3,8 @@ import {
   type OpenAICompatibleProviderSettings,
 } from '@ai-sdk/openai-compatible';
 import {
+  APICallError,
+  generateText,
   jsonSchema,
   streamText,
   type FinishReason,
@@ -14,7 +16,12 @@ import {
 } from 'ai';
 import type { NodeId } from '../../acl/map';
 import { buildGenerateRequest, GENERATE_TOOL_DEFINITION } from '../../application/generate-prompt';
-import type { GenerateRequest, Provider } from '../../application/provider';
+import type {
+  ConnectionCheck,
+  ConnectionResult,
+  GenerateRequest,
+  Provider,
+} from '../../application/provider';
 import { runTurnLoop, type TurnEnd, type TurnItem } from '../../application/turn-loop';
 import {
   ProviderOutputError,
@@ -22,23 +29,30 @@ import {
   ProviderTransportError,
 } from '../../domain/errors';
 import { PRODUCTION_CAPS } from '../../domain/generate-tool';
+import { connectionResult } from './connection-result';
 
 // The OpenAI-compatible adapter (design D3, D4): one single-step AI SDK `streamText` call per turn,
 // driven by the shared turn loop. The turn's parts are buffered and judged once at the stream end
 // (proposal "Issue #301 Fixture Triage"). Every failure becomes a provider error with a fixed
 // message and no cause.
 
-interface OpenAICompatibleProviderOptions {
+interface OpenAICompatibleOptions {
   apiKey?: string;
   model: string;
   // Chat-completions origin including its version path, such as `https://www.dmxapi.cn/v1`.
   baseURL: string;
-  idFactory: () => NodeId;
   // Transport under the real SDK: tests inject SSE fixtures; composition leaves it unset.
   fetch?: NonNullable<OpenAICompatibleProviderSettings['fetch']>;
 }
 
+interface OpenAICompatibleProviderOptions extends OpenAICompatibleOptions {
+  idFactory: () => NodeId;
+}
+
 const MAX_OUTPUT_TOKENS_PER_TURN = 8000;
+const CONNECTION_TIMEOUT_MS = 15_000;
+// An untrusted endpoint can otherwise exhaust memory or block the event loop during SDK JSON parsing.
+const MAX_PROBE_RESPONSE_BYTES = 64 * 1024;
 
 // The shared schema (D6), with its two readonly `required` arrays copied because JSONSchema7
 // types them as mutable; every other part is referenced unchanged.
@@ -211,19 +225,98 @@ function attemptTurns(model: LanguageModel, request: GenerateRequest) {
   };
 }
 
-export function createOpenAICompatibleProvider({
-  model,
-  idFactory,
-  apiKey,
-  ...settings
-}: OpenAICompatibleProviderOptions): Provider {
+function createChatModel({ model, apiKey, ...settings }: OpenAICompatibleOptions) {
   // `settings` is exactly baseURL and the optional fetch; `apiKey` is forwarded only when supplied.
   // A model object, never a string id: the SDK resolves a string through the AI gateway.
-  const chatModel = createOpenAICompatible({
+  return createOpenAICompatible({
     name: 'openai-compatible',
     ...settings,
     ...(apiKey === undefined ? {} : { apiKey }),
   }).chatModel(model);
+}
+
+function boundedProbeResponse(response: Response, signal: AbortSignal, onOverflow: () => Error) {
+  const { body } = response;
+  if (Number(response.headers.get('content-length')) > MAX_PROBE_RESPONSE_BYTES) {
+    // A failed or stalled transport cancellation must not delay reporting an oversized response.
+    void body?.cancel().catch(() => undefined);
+    throw onOverflow();
+  }
+  if (body === null) return response;
+  let bytes = 0;
+  const limit = new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      bytes += chunk.byteLength;
+      if (bytes > MAX_PROBE_RESPONSE_BYTES) throw onOverflow();
+      controller.enqueue(chunk);
+    },
+  });
+  // The pipe cancels its source reader on overflow, downstream cancellation, or probe abort.
+  return new Response(body.pipeThrough(limit, { signal }), response);
+}
+
+export function createOpenAICompatibleConnectionCheck(
+  options: OpenAICompatibleOptions,
+): ConnectionCheck {
+  return async (signal) => {
+    if (signal.aborted) return { result: 'unreachable' };
+
+    const controller = new AbortController();
+    let resolveStop: (result: ConnectionResult) => void;
+    const stopped = new Promise<ConnectionResult>((resolve) => {
+      resolveStop = resolve;
+    });
+    const abort = () => {
+      resolveStop({ result: signal.aborted ? 'unreachable' : 'timeout' });
+      controller.abort();
+    };
+    signal.addEventListener('abort', abort, { once: true });
+    const timer = setTimeout(abort, CONNECTION_TIMEOUT_MS);
+    const received: { status?: number; oversized: boolean } = { oversized: false };
+    const receivedResult = () =>
+      connectionResult(received.oversized && received.status === 200 ? undefined : received.status);
+    try {
+      const model = createChatModel({
+        ...options,
+        async fetch(input, init) {
+          const response = await (options.fetch ?? globalThis.fetch)(input, {
+            ...init,
+            redirect: 'manual',
+          });
+          received.status = response.status;
+          return boundedProbeResponse(response, controller.signal, () => {
+            received.oversized = true;
+            return new Error('Probe response exceeds the size limit');
+          });
+        },
+      });
+      const answer = generateText({
+        model,
+        prompt: 'ping',
+        maxOutputTokens: 1,
+        maxRetries: 0,
+        telemetry: { isEnabled: false },
+        abortSignal: controller.signal,
+      }).then(receivedResult);
+      return await Promise.race([stopped, answer]);
+    } catch (error) {
+      if (received.oversized) return receivedResult();
+      // A rejected 200 means the SDK could not use the response, not a successful ping.
+      return connectionResult(
+        APICallError.isInstance(error) && error.statusCode !== 200 ? error.statusCode : undefined,
+      );
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', abort);
+    }
+  };
+}
+
+export function createOpenAICompatibleProvider({
+  idFactory,
+  ...options
+}: OpenAICompatibleProviderOptions): Provider {
+  const chatModel = createChatModel(options);
   return {
     streamOps(request: GenerateRequest) {
       return runTurnLoop({

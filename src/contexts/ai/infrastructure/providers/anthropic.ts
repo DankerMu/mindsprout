@@ -24,6 +24,7 @@ import {
   ProviderTransportError,
 } from '../../domain/errors';
 import { PRODUCTION_CAPS } from '../../domain/generate-tool';
+import { connectionResult } from './connection-result';
 
 // The Claude adapter (design D3, D4): one `client.beta.messages.stream` per turn, driven by the
 // shared turn loop. Every failure becomes a provider error with a fixed message and no cause
@@ -269,13 +270,6 @@ function createClient({ apiKey, baseURL, fetch }: AnthropicOptions) {
 }
 
 const CONNECTION_TIMEOUT_MS = 15_000;
-
-function connectionResult(status: number | undefined): ConnectionResult {
-  if (status === undefined) return { result: 'unreachable' };
-  if (status === 200) return { result: 'ok' };
-  if (status === 401 || status === 403) return { result: 'auth-failed' };
-  return { result: 'http-error', status };
-}
 
 export function createAnthropicConnectionCheck(options: AnthropicOptions): ConnectionCheck {
   const client = createClient(options);
