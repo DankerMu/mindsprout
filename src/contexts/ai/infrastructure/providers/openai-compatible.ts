@@ -51,6 +51,8 @@ interface OpenAICompatibleProviderOptions extends OpenAICompatibleOptions {
 
 const MAX_OUTPUT_TOKENS_PER_TURN = 8000;
 const CONNECTION_TIMEOUT_MS = 15_000;
+// An untrusted endpoint can otherwise exhaust memory or block the event loop during SDK JSON parsing.
+const MAX_PROBE_RESPONSE_BYTES = 64 * 1024;
 
 // The shared schema (D6), with its two readonly `required` arrays copied because JSONSchema7
 // types them as mutable; every other part is referenced unchanged.
@@ -233,6 +235,26 @@ function createChatModel({ model, apiKey, ...settings }: OpenAICompatibleOptions
   }).chatModel(model);
 }
 
+function boundedProbeResponse(response: Response, signal: AbortSignal, onOverflow: () => Error) {
+  const { body } = response;
+  if (Number(response.headers.get('content-length')) > MAX_PROBE_RESPONSE_BYTES) {
+    // A failed or stalled transport cancellation must not delay reporting an oversized response.
+    void body?.cancel().catch(() => undefined);
+    throw onOverflow();
+  }
+  if (body === null) return response;
+  let bytes = 0;
+  const limit = new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      bytes += chunk.byteLength;
+      if (bytes > MAX_PROBE_RESPONSE_BYTES) throw onOverflow();
+      controller.enqueue(chunk);
+    },
+  });
+  // The pipe cancels its source reader on overflow, downstream cancellation, or probe abort.
+  return new Response(body.pipeThrough(limit, { signal }), response);
+}
+
 export function createOpenAICompatibleConnectionCheck(
   options: OpenAICompatibleOptions,
 ): ConnectionCheck {
@@ -250,8 +272,10 @@ export function createOpenAICompatibleConnectionCheck(
     };
     signal.addEventListener('abort', abort, { once: true });
     const timer = setTimeout(abort, CONNECTION_TIMEOUT_MS);
+    const received: { status?: number; oversized: boolean } = { oversized: false };
+    const receivedResult = () =>
+      connectionResult(received.oversized && received.status === 200 ? undefined : received.status);
     try {
-      let status: number | undefined;
       const model = createChatModel({
         ...options,
         async fetch(input, init) {
@@ -259,8 +283,11 @@ export function createOpenAICompatibleConnectionCheck(
             ...init,
             redirect: 'manual',
           });
-          status = response.status;
-          return response;
+          received.status = response.status;
+          return boundedProbeResponse(response, controller.signal, () => {
+            received.oversized = true;
+            return new Error('Probe response exceeds the size limit');
+          });
         },
       });
       const answer = generateText({
@@ -270,9 +297,10 @@ export function createOpenAICompatibleConnectionCheck(
         maxRetries: 0,
         telemetry: { isEnabled: false },
         abortSignal: controller.signal,
-      }).then(() => connectionResult(status));
+      }).then(receivedResult);
       return await Promise.race([stopped, answer]);
     } catch (error) {
+      if (received.oversized) return receivedResult();
       // A rejected 200 means the SDK could not use the response, not a successful ping.
       return connectionResult(
         APICallError.isInstance(error) && error.statusCode !== 200 ? error.statusCode : undefined,

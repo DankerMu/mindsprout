@@ -246,11 +246,44 @@ describe('OpenAI-compatible connection failures', () => {
   });
 });
 
+describe('OpenAI-compatible connection response limit', () => {
+  it.each<[number, boolean, ConnectionResult]>([
+    [200, false, { result: 'unreachable' }],
+    [401, false, { result: 'auth-failed' }],
+    [200, true, { result: 'unreachable' }],
+  ])('caps HTTP %i (declared size: %s)', async (status, declared, expected) => {
+    const bytes = new TextEncoder().encode(JSON.stringify(completion()).padEnd(65_537));
+    const chunks = [bytes.subarray(0, 65_536), bytes.subarray(65_536)];
+    const pull = vi.fn((controller: ReadableStreamDefaultController<Uint8Array>) => {
+      const chunk = chunks.shift();
+      if (chunk === undefined) controller.close();
+      else controller.enqueue(chunk);
+    });
+    const cancel = vi.fn();
+    const body = new ReadableStream<Uint8Array>({ pull, cancel }, { highWaterMark: 0 });
+    const wire = replies(
+      new Response(body, { status, headers: declared ? { 'content-length': '65537' } : {} }),
+    );
+
+    await expectResult(checkOver(wire.fetch), expected);
+
+    expect(pull).toHaveBeenCalledTimes(declared ? 0 : 2);
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expectPing(wire.sent, true);
+    const signal = sentAt(wire.sent, 1).signal;
+    if (signal === undefined) throw new Error('probe request has no abort signal');
+    expect(getEventListeners(signal, 'abort')).toHaveLength(0);
+    expect(body.locked).toBe(false);
+  });
+});
+
 describe('OpenAI-compatible connection check: cancellation and hygiene', () => {
   it('aborts an in-flight request on caller cancellation without returning its reason', async () => {
+    const cancel = vi.fn();
     const wire = transport(
       () => undefined,
-      (_answer, signal, started) => stalledResponse(signal, started),
+      (_answer, _signal, started) =>
+        new Response(new ReadableStream({ pull: started, cancel }, { highWaterMark: 0 })),
     );
     const pending = checkOver(wire.fetch)(caller.signal);
     await wire.waiting;
@@ -260,6 +293,7 @@ describe('OpenAI-compatible connection check: cancellation and hygiene', () => {
 
     expectFixedResult(await pending, { result: 'unreachable' });
     expect(signal.aborted).toBe(true);
+    expect(cancel).toHaveBeenCalledTimes(1);
     expect(getEventListeners(signal, 'abort')).toHaveLength(0);
     expect(wire.sent).toHaveLength(1);
   });
