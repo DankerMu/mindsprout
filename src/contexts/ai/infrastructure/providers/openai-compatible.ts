@@ -3,6 +3,8 @@ import {
   type OpenAICompatibleProviderSettings,
 } from '@ai-sdk/openai-compatible';
 import {
+  APICallError,
+  generateText,
   jsonSchema,
   streamText,
   type FinishReason,
@@ -14,7 +16,12 @@ import {
 } from 'ai';
 import type { NodeId } from '../../acl/map';
 import { buildGenerateRequest, GENERATE_TOOL_DEFINITION } from '../../application/generate-prompt';
-import type { GenerateRequest, Provider } from '../../application/provider';
+import type {
+  ConnectionCheck,
+  ConnectionResult,
+  GenerateRequest,
+  Provider,
+} from '../../application/provider';
 import { runTurnLoop, type TurnEnd, type TurnItem } from '../../application/turn-loop';
 import {
   ProviderOutputError,
@@ -22,23 +29,28 @@ import {
   ProviderTransportError,
 } from '../../domain/errors';
 import { PRODUCTION_CAPS } from '../../domain/generate-tool';
+import { connectionResult } from './connection-result';
 
 // The OpenAI-compatible adapter (design D3, D4): one single-step AI SDK `streamText` call per turn,
 // driven by the shared turn loop. The turn's parts are buffered and judged once at the stream end
 // (proposal "Issue #301 Fixture Triage"). Every failure becomes a provider error with a fixed
 // message and no cause.
 
-interface OpenAICompatibleProviderOptions {
+interface OpenAICompatibleOptions {
   apiKey?: string;
   model: string;
   // Chat-completions origin including its version path, such as `https://www.dmxapi.cn/v1`.
   baseURL: string;
-  idFactory: () => NodeId;
   // Transport under the real SDK: tests inject SSE fixtures; composition leaves it unset.
   fetch?: NonNullable<OpenAICompatibleProviderSettings['fetch']>;
 }
 
+interface OpenAICompatibleProviderOptions extends OpenAICompatibleOptions {
+  idFactory: () => NodeId;
+}
+
 const MAX_OUTPUT_TOKENS_PER_TURN = 8000;
+const CONNECTION_TIMEOUT_MS = 15_000;
 
 // The shared schema (D6), with its two readonly `required` arrays copied because JSONSchema7
 // types them as mutable; every other part is referenced unchanged.
@@ -211,19 +223,72 @@ function attemptTurns(model: LanguageModel, request: GenerateRequest) {
   };
 }
 
-export function createOpenAICompatibleProvider({
-  model,
-  idFactory,
-  apiKey,
-  ...settings
-}: OpenAICompatibleProviderOptions): Provider {
+function createChatModel({ model, apiKey, ...settings }: OpenAICompatibleOptions) {
   // `settings` is exactly baseURL and the optional fetch; `apiKey` is forwarded only when supplied.
   // A model object, never a string id: the SDK resolves a string through the AI gateway.
-  const chatModel = createOpenAICompatible({
+  return createOpenAICompatible({
     name: 'openai-compatible',
     ...settings,
     ...(apiKey === undefined ? {} : { apiKey }),
   }).chatModel(model);
+}
+
+export function createOpenAICompatibleConnectionCheck(
+  options: OpenAICompatibleOptions,
+): ConnectionCheck {
+  return async (signal) => {
+    if (signal.aborted) return { result: 'unreachable' };
+
+    const controller = new AbortController();
+    let resolveStop: (result: ConnectionResult) => void;
+    const stopped = new Promise<ConnectionResult>((resolve) => {
+      resolveStop = resolve;
+    });
+    const abort = () => {
+      resolveStop({ result: signal.aborted ? 'unreachable' : 'timeout' });
+      controller.abort();
+    };
+    signal.addEventListener('abort', abort, { once: true });
+    const timer = setTimeout(abort, CONNECTION_TIMEOUT_MS);
+    try {
+      let status: number | undefined;
+      const model = createChatModel({
+        ...options,
+        async fetch(input, init) {
+          const response = await (options.fetch ?? globalThis.fetch)(input, {
+            ...init,
+            redirect: 'manual',
+          });
+          status = response.status;
+          return response;
+        },
+      });
+      const answer = generateText({
+        model,
+        prompt: 'ping',
+        maxOutputTokens: 1,
+        maxRetries: 0,
+        telemetry: { isEnabled: false },
+        abortSignal: controller.signal,
+      }).then(() => connectionResult(status));
+      return await Promise.race([stopped, answer]);
+    } catch (error) {
+      // A rejected 200 means the SDK could not use the response, not a successful ping.
+      return connectionResult(
+        APICallError.isInstance(error) && error.statusCode !== 200 ? error.statusCode : undefined,
+      );
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', abort);
+    }
+  };
+}
+
+export function createOpenAICompatibleProvider({
+  idFactory,
+  ...options
+}: OpenAICompatibleProviderOptions): Provider {
+  const chatModel = createChatModel(options);
   return {
     streamOps(request: GenerateRequest) {
       return runTurnLoop({

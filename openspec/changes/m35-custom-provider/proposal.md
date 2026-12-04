@@ -189,3 +189,12 @@ Upstream suggested level: expanded (agree: `src/app/server/` Critical Path joini
 Blast radius: incorrect lifecycle or user binding can construct the wrong cipher, share plaintext/settings across users, bypass unavailable behavior, or mutate settings after invalid input
 Selected risk packs: Public API / shared composition entrypoint; Auth / permissions / secrets; Concurrency / shared state / ordering; Error handling / rollback / partial outputs; Legacy compatibility / examples
 Evidence floor: paired `account-services` unit tests run the real five use cases over store/cipher fakes for both secret states; prove full D4 invalid-input-before-unavailable behavior (including no-row/changed-endpoint keyless Anthropic), literal-preserving save discrimination, none/keyed/keyless resolution, no-cipher test resolution, exact same-user wiring, one decoded pool/store/cipher, and interleaved/no-cache behavior with ambient secret cleared; touched-file coverage, typecheck, boundaries, dead-code, lint/format, docs and OpenSpec checks pass
+
+## Issue #389 slice triage
+
+Issue type: feature
+Fixture level: expanded
+Upstream suggested level: expanded (agree: provider Critical Path, external request, optional credential and fixed-deadline behavior)
+Blast radius: an incorrect probe can leak a key on redirect, expose response detail, hang after a stalled body, issue extra billed requests, or misreport configuration usability
+Selected risk packs: Public API / shared probe entrypoint; Auth / permissions / secrets; Concurrency / shared state / ordering; Resource limits / timeout / retry; Legacy compatibility / examples; Error handling / rollback / partial outputs
+Evidence floor: real-SDK injected-transport tests cover exact ping/max_tokens and keyed/keyless headers for OpenAI, observed manual redirects over injected and stubbed-global default transports, valid 200/201 and malformed-200 precedence, every sibling status/rejection/cancellation/15-second outcome, no telemetry/log/detail leaks or timer/listener leaks; a paired neutral status-mapper test and mechanical Claude migration preserve canonicality; mock resolves ok with zero fetch; OpenAI generation keeps default redirect behavior and existing Claude/OpenAI/mock suites plus touched-file coverage/static gates pass

@@ -186,8 +186,8 @@ Minimal mergeable slice: 1.1 - the env field is self-contained. 1.2 and 1.3 are 
     - Legacy compatibility / examples: the existing Claude generation suite passes after sharing client construction.
     - Error handling / rollback / partial outputs: 200, 401, 403, 404, 500, fetch rejection and stalled body map exactly; no result contains response body, error message or cause.
   - Not selected: Config / project setup, File IO / path safety / overwrite (none); Documentation / migration notes (no doc surface in this task); Release / packaging / dependency compatibility (no dependency or user-accessible route until 3.3, which carries the release note).
-- [ ] 2.4 Add the OpenAI-compatible probe in `providers/openai-compatible.ts` and the mock probe in `providers/mock.ts` (design D6).
-  - The OpenAI-compatible probe is one `generateText` with `maxOutputTokens: 1`, `maxRetries: 0`, telemetry off and an empty `onError`.
+- [x] 2.4 Add the OpenAI-compatible probe in `providers/openai-compatible.ts` and the mock probe in `providers/mock.ts` (design D6).
+  - The OpenAI-compatible probe is one `generateText` with `maxOutputTokens: 1`, `maxRetries: 0` and telemetry off. Installed AI SDK 7 has no `GenerateTextOptions.onError`; pass no unsupported callback and no cast. Extract the existing HTTP status mapper into one neutral provider helper with a paired test and mechanically migrate Claude to it.
   - Verify (unit, shared injected transport):
     - The same result mapping as 2.3, with and without a key.
     - The request carries `max_tokens: 1`.
