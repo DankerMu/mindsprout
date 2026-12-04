@@ -251,3 +251,12 @@ Fixture level: expanded
 Upstream suggested level: expanded (agree: authenticated key-bearing connection-test route, outbound probe and constraints)
 Selected risk packs: Public API / authenticated outbound request; Auth / permissions / secrets; Resource limits / timeout / abort; Validation / error precedence; Logging / sensitive-data hygiene; OpenAPI / docs / constraints
 Evidence floor: real-handler tests prove 415→401→413→400 precedence, declared/streamed 8192 validation versus 8193 no-work overflow, schema-invalid and resolver-only Anthropic 400 before no-secret mapping, real no-network mock probe with/without secret and zero account/decrypt work, non-mock no-secret before decrypt-unavailable, same-endpoint stored-key and changed-endpoint keyless behavior, one check per exact closed result with event/protocol/result and status only for http-error, no save, and safe exact 500/logFailure for session/body-read/env/composition/resolver/factory/check failures without key/base-URL/body/message/cause disclosure; OpenAPI closed result union/all statuses and identical snapshot, signed-out smoke, constraints/TECH/changeset/guardrails and touched-file coverage/static gates pass without changing probe or key-rule internals.
+
+## Issue #383 slice triage
+
+Issue type: feature
+Fixture level: expanded
+Upstream suggested level: expanded (agree: shared settings UI state, secrets and request failure semantics)
+Blast radius: stale stored-key placeholders or incorrect request/failure state can discard a stored key, send the wrong endpoint credentials, misrepresent the active source, or navigate away from unsaved input
+Selected risk packs: UI state / async races; Secrets / key-field hygiene; Validation / error mapping; Legacy compatibility / fixed texts and API contracts
+Evidence floor: callable-boundary behavioral RED before implementation; jsdom fake-fetch tests prove single StrictMode load, raw values/no key prefill, dynamic same-endpoint keep rule, local Anthropic Test/Save rejection, five test results, save/clear source and confirmations, unavailable Clear-only state, every failure mapping with values/no navigation, pending/unmount safety and ≥90% per-file coverage; no page/routes/e2e changes.
