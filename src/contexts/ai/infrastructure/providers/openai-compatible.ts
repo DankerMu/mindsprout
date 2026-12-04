@@ -30,6 +30,7 @@ import {
 } from '../../domain/errors';
 import { PRODUCTION_CAPS } from '../../domain/generate-tool';
 import { connectionResult } from './connection-result';
+import { createUserFetch } from './user-transport';
 
 // The OpenAI-compatible adapter (design D3, D4): one single-step AI SDK `streamText` call per turn,
 // driven by the shared turn loop. The turn's parts are buffered and judged once at the stream end
@@ -43,6 +44,7 @@ interface OpenAICompatibleOptions {
   baseURL: string;
   // Transport under the real SDK: tests inject SSE fixtures; composition leaves it unset.
   fetch?: NonNullable<OpenAICompatibleProviderSettings['fetch']>;
+  userEndpoint?: boolean;
 }
 
 interface OpenAICompatibleProviderOptions extends OpenAICompatibleOptions {
@@ -51,8 +53,6 @@ interface OpenAICompatibleProviderOptions extends OpenAICompatibleOptions {
 
 const MAX_OUTPUT_TOKENS_PER_TURN = 8000;
 const CONNECTION_TIMEOUT_MS = 15_000;
-// An untrusted endpoint can otherwise exhaust memory or block the event loop during SDK JSON parsing.
-const MAX_PROBE_RESPONSE_BYTES = 64 * 1024;
 
 // The shared schema (D6), with its two readonly `required` arrays copied because JSONSchema7
 // types them as mutable; every other part is referenced unchanged.
@@ -225,34 +225,15 @@ function attemptTurns(model: LanguageModel, request: GenerateRequest) {
   };
 }
 
-function createChatModel({ model, apiKey, ...settings }: OpenAICompatibleOptions) {
-  // `settings` is exactly baseURL and the optional fetch; `apiKey` is forwarded only when supplied.
+function createChatModel({ model, apiKey, baseURL, fetch }: OpenAICompatibleOptions) {
+  // `userEndpoint` selects transport above this SDK settings boundary and is never forwarded.
   // A model object, never a string id: the SDK resolves a string through the AI gateway.
   return createOpenAICompatible({
     name: 'openai-compatible',
-    ...settings,
+    baseURL,
+    ...(fetch === undefined ? {} : { fetch }),
     ...(apiKey === undefined ? {} : { apiKey }),
   }).chatModel(model);
-}
-
-function boundedProbeResponse(response: Response, signal: AbortSignal, onOverflow: () => Error) {
-  const { body } = response;
-  if (Number(response.headers.get('content-length')) > MAX_PROBE_RESPONSE_BYTES) {
-    // A failed or stalled transport cancellation must not delay reporting an oversized response.
-    void body?.cancel().catch(() => undefined);
-    throw onOverflow();
-  }
-  if (body === null) return response;
-  let bytes = 0;
-  const limit = new TransformStream<Uint8Array, Uint8Array>({
-    transform(chunk, controller) {
-      bytes += chunk.byteLength;
-      if (bytes > MAX_PROBE_RESPONSE_BYTES) throw onOverflow();
-      controller.enqueue(chunk);
-    },
-  });
-  // The pipe cancels its source reader on overflow, downstream cancellation, or probe abort.
-  return new Response(body.pipeThrough(limit, { signal }), response);
 }
 
 export function createOpenAICompatibleConnectionCheck(
@@ -276,20 +257,21 @@ export function createOpenAICompatibleConnectionCheck(
     const receivedResult = () =>
       connectionResult(received.oversized && received.status === 200 ? undefined : received.status);
     try {
-      const model = createChatModel({
-        ...options,
-        async fetch(input, init) {
-          const response = await (options.fetch ?? globalThis.fetch)(input, {
-            ...init,
-            redirect: 'manual',
-          });
+      const transport = createUserFetch(
+        async (input, init) => {
+          const response = await (options.fetch ?? globalThis.fetch)(input, init);
           received.status = response.status;
-          return boundedProbeResponse(response, controller.signal, () => {
+          return response;
+        },
+        {
+          mode: 'all',
+          onOverflow: () => {
             received.oversized = true;
             return new Error('Probe response exceeds the size limit');
-          });
+          },
         },
-      });
+      );
+      const model = createChatModel({ ...options, fetch: transport });
       const answer = generateText({
         model,
         prompt: 'ping',
@@ -316,7 +298,17 @@ export function createOpenAICompatibleProvider({
   idFactory,
   ...options
 }: OpenAICompatibleProviderOptions): Provider {
-  const chatModel = createChatModel(options);
+  const chatModel = createChatModel({
+    ...options,
+    ...(options.userEndpoint === true
+      ? {
+          fetch: createUserFetch(options.fetch ?? globalThis.fetch, {
+            mode: 'errors',
+            onOverflow: () => new Error('Generation response exceeds the size limit'),
+          }),
+        }
+      : {}),
+  });
   return {
     streamOps(request: GenerateRequest) {
       return runTurnLoop({

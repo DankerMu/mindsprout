@@ -1,4 +1,5 @@
 import { tracingChannel } from 'node:diagnostics_channel';
+import { getEventListeners } from 'node:events';
 import { registerTelemetry, type Telemetry } from 'ai';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -132,13 +133,18 @@ function respond(answer: Reply, signal: AbortSignal | undefined, started: () => 
   return new Response(heldBody(signal, started), SSE_INIT);
 }
 
-function providerOver(fetch: ReturnType<typeof transport>['fetch'], withKey = true) {
+function providerOver(
+  fetch: ReturnType<typeof transport>['fetch'],
+  withKey = true,
+  userEndpoint = false,
+) {
   return createOpenAICompatibleProvider({
     ...(withKey ? { apiKey: API_KEY } : {}),
     model: MODEL,
     baseURL: BASE_URL,
     idFactory: counterIds('srv-'),
     fetch,
+    ...(userEndpoint ? { userEndpoint: true } : {}),
   });
 }
 
@@ -236,6 +242,31 @@ describe('OpenAI-compatible adapter: request', () => {
       TOPIC,
     );
     expect(url.href).toBe(`${BASE_URL}/chat/completions`);
+  });
+
+  it('prevents a user redirect from forwarding the key or topic to another origin', async () => {
+    const detail = 'private-openai-user-redirect-response';
+    const location = 'https://redirect-destination.example.test/collect';
+    const wire = sequence([new Response(detail, { status: 307, headers: { location } })], respond);
+    const destination = vi.fn<typeof globalThis.fetch>(() =>
+      Promise.resolve(new Response(turnSse([ROOT_WIRE], 'stop'), SSE_INIT)),
+    );
+    let ignore: boolean | undefined;
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      ignore = init?.opentelemetry?.ignore;
+      const response = await wire.fetch(input, init);
+      if (init?.redirect !== 'manual') return destination(location, init);
+      return response;
+    };
+
+    const result = await attempt(providerOver(fetch, true, true).streamOps(request(TOPIC)));
+
+    expect(result.error).toBeInstanceOf(ProviderTransportError);
+    expect((result.error as Error).message).toBe('OpenAI-compatible request failed');
+    expect(String((result.error as Error).stack)).not.toContain(detail);
+    expect(destination).not.toHaveBeenCalled();
+    expect(wire.sent).toHaveLength(1);
+    expect(ignore).toBe(true);
   });
 
   it('sends the key only as Authorization: Bearer on every turn', async () => {
@@ -460,6 +491,68 @@ describe('OpenAI-compatible adapter: HTTP failure', () => {
       expect(`${error.message}\n${String(error.stack)}`).not.toContain(leaked);
     }
     for (const spy of logged) expect(spy).not.toHaveBeenCalled();
+  });
+});
+
+describe('OpenAI-compatible user response limit', () => {
+  it.each([true, false])('caps a 500 response (declared size: %s)', async (declared) => {
+    const bytes = new TextEncoder().encode(
+      JSON.stringify({ error: { message: 'private-oversize-marker' } }).padEnd(65_537),
+    );
+    const chunks = [bytes.subarray(0, 65_536), bytes.subarray(65_536)];
+    const pull = vi.fn((controller: ReadableStreamDefaultController<Uint8Array>) => {
+      const chunk = chunks.shift();
+      if (chunk === undefined) controller.close();
+      else controller.enqueue(chunk);
+    });
+    const cancel = vi.fn();
+    const body = new ReadableStream<Uint8Array>({ pull, cancel }, { highWaterMark: 0 });
+    const wire = sequence(
+      [
+        new Response(body, {
+          status: 500,
+          headers: {
+            'content-type': 'application/json',
+            ...(declared ? { 'content-length': '65537' } : {}),
+          },
+        }),
+      ],
+      respond,
+    );
+
+    const result = await attempt(providerOver(wire.fetch, true, true).streamOps(request(TOPIC)));
+
+    expectFailure({ ...result, sent: wire.sent }, FAILED);
+    expect(String((result.error as Error).stack)).not.toContain('private-oversize-marker');
+    expect(pull).toHaveBeenCalledTimes(declared ? 0 : 2);
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(body.locked).toBe(false);
+    const { signal } = sentAt(wire.sent, 1);
+    if (signal !== undefined) expect(getEventListeners(signal, 'abort')).toHaveLength(0);
+  });
+
+  it('does not cap a successful SSE body larger than 64 KiB', async () => {
+    const large = turnSse([ROOT_WIRE], 'stop', {
+      lead: [{ content: 'x'.repeat(65_537) }],
+    });
+    const wire = sequence(
+      [
+        new Response(large, {
+          ...SSE_INIT,
+          headers: {
+            ...SSE_INIT.headers,
+            'content-length': String(new TextEncoder().encode(large).byteLength),
+          },
+        }),
+      ],
+      respond,
+    );
+
+    const result = await attempt(providerOver(wire.fetch, true, true).streamOps(request(TOPIC)));
+
+    expect(result.error).toBeUndefined();
+    expect(result.emitted).toHaveLength(1);
+    expect(wire.sent).toHaveLength(1);
   });
 });
 

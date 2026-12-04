@@ -138,11 +138,18 @@ function options(timeoutMs?: number) {
 
 type Outcome = 'done' | 'aborted' | ProviderErrorCode;
 
-// The single ai.generate entry: exactly seven fields.
-function expectLogged(attempts: number, ops: number, outcome: Outcome, durationMs = 0): void {
+// The single ai.generate entry: exactly eight fields, defaulting to the platform source.
+function expectLogged(
+  attempts: number,
+  ops: number,
+  outcome: Outcome,
+  durationMs = 0,
+  source: 'platform' | 'user' = 'platform',
+): void {
   expect(log.info).toHaveBeenCalledTimes(1);
   expect(log.info.mock.calls[0]?.[0]).toStrictEqual({
     event: 'ai.generate',
+    source,
     provider: PROVIDER_ID,
     model: MODEL,
     attempts,
@@ -180,6 +187,15 @@ describe('generate', () => {
     expect(fake.requests).toHaveLength(1);
     expect(fake.requests[0]).toMatchObject({ topic: TOPIC, rootId: ROOT_ID });
     expectLogged(1, 2, 'done');
+  });
+
+  it('logs an explicit user source', async () => {
+    const fake = fakeProvider(emits(op('a')));
+    const result = await drain(
+      generate(fake.provider, request(), { ...options(), source: 'user' }),
+    );
+    expect(result).toEqual({ ops: [op('a')], error: undefined });
+    expectLogged(1, 1, 'done', 0, 'user');
   });
 
   it('retry succeeds: emits the second attempt ops through the same linked signal', async () => {

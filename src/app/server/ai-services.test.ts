@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TreeOp } from '@/contexts/ai/acl/map';
+import { GenerationError, generate } from '@/contexts/ai/application/generate';
+import { ProviderTransportError } from '@/contexts/ai/domain/errors';
 import type * as MockAdapter from '@/contexts/ai/infrastructure/providers/mock';
 import type { Env } from '@/shared/env';
 
@@ -11,6 +13,9 @@ const mocks = vi.hoisted(() => ({
   createAnthropic: vi.fn(),
   createOpenAI: vi.fn(),
   createMock: vi.fn(),
+  infoLog: vi.fn(),
+  providerSettingsForUser: vi.fn(),
+  resolveProviderCredentials: vi.fn(),
 }));
 vi.mock('@/contexts/ai/infrastructure/providers/anthropic', () => ({
   createAnthropicProvider: mocks.createAnthropic,
@@ -23,6 +28,10 @@ vi.mock('@/contexts/ai/infrastructure/providers/mock', async (importOriginal) =>
   mocks.createMock.mockImplementation(actual.createMockProvider);
   return { ...actual, createMockProvider: mocks.createMock };
 });
+vi.mock('@/app/server/account-services', () => ({
+  providerSettingsForUser: mocks.providerSettingsForUser,
+}));
+vi.mock('@/shared/logger', () => ({ logger: { info: mocks.infoLog } }));
 
 // Distinct sentinels, none credential-shaped, so a misrouted value is identifiable.
 const ANTHROPIC_KEY = 'fixture-anthropic-key';
@@ -30,6 +39,11 @@ const ANTHROPIC_URL = 'https://anthropic-gateway.example.invalid';
 const OPENAI_KEY = 'fixture-openai-key';
 const OPENAI_URL = 'https://openai-gateway.example.invalid/v1';
 const MODEL = 'fixture-model';
+const USER_ID = 'fixture-user-id';
+const USER_KEY = 'fixture-user-key';
+const USER_URL = 'https://user-gateway.example.invalid/v1';
+const USER_MODEL = 'fixture-user-model';
+const USER_TOPIC = 'fixture private user topic';
 const AI_VARIABLES = [
   'AI_PROVIDER',
   'AI_MODEL',
@@ -52,13 +66,28 @@ function fullEnv(provider: string): Record<string, string> {
   };
 }
 
+function stubPlatform(provider: string): void {
+  for (const [name, value] of Object.entries(fullEnv(provider))) vi.stubEnv(name, value);
+}
+
+async function drain(ops: AsyncIterable<TreeOp>): Promise<{ ops: TreeOp[]; error: unknown }> {
+  const out: TreeOp[] = [];
+  try {
+    for await (const op of ops) out.push(op);
+    return { ops: out, error: undefined };
+  } catch (error) {
+    return { ops: out, error };
+  }
+}
+
 // Dynamic imports isolate the lazy module cache after vi.resetModules(); `logger` comes from the
 // same registry so identity is meaningful.
 async function load() {
-  const { aiService, createAiService } = await import('./ai-services');
+  const { aiService, aiServiceFor, createAiService, providerFromConfig } =
+    await import('./ai-services');
   const { logger } = await import('@/shared/logger');
   const { loadEnv } = await import('@/shared/env');
-  return { aiService, createAiService, logger, loadEnv };
+  return { aiService, aiServiceFor, createAiService, providerFromConfig, logger, loadEnv };
 }
 
 function onlyCall(spy: typeof mocks.createAnthropic): Record<string, unknown> {
@@ -72,8 +101,13 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.createAnthropic.mockReturnValue(mocks.anthropicProvider);
   mocks.createOpenAI.mockReturnValue(mocks.openAIProvider);
+  mocks.providerSettingsForUser.mockReturnValue({
+    resolveProviderCredentials: mocks.resolveProviderCredentials,
+  });
+  mocks.resolveProviderCredentials.mockResolvedValue('none');
   // Empty means unset (env.ts), so a host shell's real AI variables never reach the SUT.
   for (const name of AI_VARIABLES) vi.stubEnv(name, '');
+  vi.stubEnv('PROVIDER_KEY_ENCRYPTION_SECRET', '');
   vi.stubEnv('NODE_ENV', 'test');
 });
 afterEach(() => {
@@ -197,6 +231,30 @@ describe('createAiService narrowing of a hand-built Env', () => {
     expect(mocks.createAnthropic).not.toHaveBeenCalled();
   });
 
+  it('names OPENAI_API_KEY, and no env value, for openai-compatible without a key', async () => {
+    const { createAiService } = await load();
+    const env: Env = {
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'info',
+      AI_PROVIDER: 'openai-compatible',
+      AI_MODEL: MODEL,
+      ANTHROPIC_API_KEY: ANTHROPIC_KEY,
+      ANTHROPIC_BASE_URL: ANTHROPIC_URL,
+      OPENAI_BASE_URL: OPENAI_URL,
+    };
+    let message = '';
+    try {
+      createAiService(env);
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toContain('OPENAI_API_KEY');
+    for (const value of [MODEL, ANTHROPIC_KEY, ANTHROPIC_URL, OPENAI_URL]) {
+      expect(message).not.toContain(value);
+    }
+    expect(mocks.createOpenAI).not.toHaveBeenCalled();
+  });
+
   it('names OPENAI_BASE_URL, and no env value, for openai-compatible without a base URL', async () => {
     const { createAiService } = await load();
     const env: Env = {
@@ -277,5 +335,303 @@ describe('mock pacing through the composition', () => {
     await vi.advanceTimersByTimeAsync(150 * 5);
     await drained;
     expect(ops).toHaveLength(5);
+  });
+});
+
+describe('providerFromConfig', () => {
+  it('fails loud for an Anthropic user configuration without a key, without echoing values', async () => {
+    const { providerFromConfig } = await load();
+    let message = '';
+    try {
+      providerFromConfig({ protocol: 'anthropic', baseURL: USER_URL, model: USER_MODEL });
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toContain('ANTHROPIC_API_KEY');
+    expect(message).not.toContain(USER_URL);
+    expect(message).not.toContain(USER_MODEL);
+    expect(mocks.createAnthropic).not.toHaveBeenCalled();
+  });
+  it('enables user transport for an Anthropic user configuration only', async () => {
+    const { providerFromConfig } = await load();
+    providerFromConfig(
+      { protocol: 'anthropic', baseURL: USER_URL, model: USER_MODEL, apiKey: USER_KEY },
+      'user',
+    );
+    expect(onlyCall(mocks.createAnthropic)).toMatchObject({
+      apiKey: USER_KEY,
+      baseURL: USER_URL,
+      model: USER_MODEL,
+      userEndpoint: true,
+    });
+  });
+});
+
+describe('aiServiceFor', () => {
+  it('user configuration wins over a differently configured platform', async () => {
+    stubPlatform('anthropic');
+    mocks.resolveProviderCredentials.mockResolvedValue({
+      protocol: 'openai-compatible',
+      baseUrl: USER_URL,
+      model: USER_MODEL,
+      apiKey: USER_KEY,
+    });
+    const { aiServiceFor, logger } = await load();
+    const result = await aiServiceFor(USER_ID);
+    expect(result).toEqual({
+      kind: 'service',
+      source: 'user',
+      service: {
+        provider: mocks.openAIProvider,
+        providerId: 'openai-compatible',
+        model: USER_MODEL,
+        log: logger,
+      },
+    });
+    const options = onlyCall(mocks.createOpenAI);
+    expect(Object.keys(options).sort()).toEqual([
+      'apiKey',
+      'baseURL',
+      'idFactory',
+      'model',
+      'userEndpoint',
+    ]);
+    const { idFactory, ...rest } = options;
+    expect(idFactory).toBeTypeOf('function');
+    expect(rest).toEqual({
+      apiKey: USER_KEY,
+      baseURL: USER_URL,
+      model: USER_MODEL,
+      userEndpoint: true,
+    });
+    expect(mocks.providerSettingsForUser).toHaveBeenCalledOnce();
+    expect(mocks.providerSettingsForUser).toHaveBeenCalledWith(USER_ID);
+    expect(mocks.resolveProviderCredentials).toHaveBeenCalledOnce();
+    expect(mocks.createAnthropic).not.toHaveBeenCalled();
+    expect(mocks.createMock).not.toHaveBeenCalled();
+  });
+
+  it('omits the adapter apiKey for a keyless OpenAI-compatible user configuration', async () => {
+    stubPlatform('anthropic');
+    mocks.resolveProviderCredentials.mockResolvedValue({
+      protocol: 'openai-compatible',
+      baseUrl: USER_URL,
+      model: USER_MODEL,
+    });
+    const { aiServiceFor } = await load();
+    const result = await aiServiceFor(USER_ID);
+    expect(result).toMatchObject({ kind: 'service', source: 'user' });
+    const options = onlyCall(mocks.createOpenAI);
+    expect(Object.keys(options).sort()).toEqual(['baseURL', 'idFactory', 'model', 'userEndpoint']);
+    expect(options).not.toHaveProperty('apiKey');
+    expect(options).toMatchObject({ baseURL: USER_URL, model: USER_MODEL, userEndpoint: true });
+    expect(mocks.createAnthropic).not.toHaveBeenCalled();
+  });
+
+  it('mock overrides user configuration with the same cached service and no account read', async () => {
+    stubPlatform('mock');
+    mocks.resolveProviderCredentials.mockResolvedValue({
+      protocol: 'openai-compatible',
+      baseUrl: USER_URL,
+      model: USER_MODEL,
+      apiKey: USER_KEY,
+    });
+    const { aiServiceFor } = await load();
+    const first = await aiServiceFor(USER_ID);
+    const second = await aiServiceFor(USER_ID);
+    if (first.kind !== 'service') throw new Error('expected the mock service');
+    expect(first.source).toBe('platform');
+    expect(first.service.providerId).toBe('mock');
+    expect(second).toEqual({ kind: 'service', service: first.service, source: 'platform' });
+    expect(mocks.createMock).toHaveBeenCalledOnce();
+    expect(mocks.providerSettingsForUser).not.toHaveBeenCalled();
+    expect(mocks.resolveProviderCredentials).not.toHaveBeenCalled();
+    expect(mocks.createAnthropic).not.toHaveBeenCalled();
+    expect(mocks.createOpenAI).not.toHaveBeenCalled();
+  });
+
+  it.each(['anthropic', ''] as const)(
+    'mock overrides a warm %s legacy cache without consulting it',
+    async (warm) => {
+      stubPlatform(warm);
+      const { aiService, aiServiceFor, createAiService, loadEnv } = await load();
+      const warmed = aiService();
+      expect(warmed?.providerId).toBe(warm === 'anthropic' ? 'anthropic' : undefined);
+      mocks.createAnthropic.mockClear();
+      mocks.createOpenAI.mockClear();
+
+      stubPlatform('mock');
+      const first = await aiServiceFor(USER_ID);
+      const second = await aiServiceFor(USER_ID);
+      if (first.kind !== 'service') throw new Error('expected the warm-cache mock service');
+      expect(first.source).toBe('platform');
+      expect(first.service.providerId).toBe('mock');
+      expect(second).toEqual({ kind: 'service', service: first.service, source: 'platform' });
+      expect(createAiService(loadEnv(fullEnv('mock')))).toBe(first.service);
+      expect(mocks.createMock).toHaveBeenCalledOnce();
+      expect(mocks.providerSettingsForUser).not.toHaveBeenCalled();
+      expect(mocks.resolveProviderCredentials).not.toHaveBeenCalled();
+      expect(mocks.createAnthropic).not.toHaveBeenCalled();
+      expect(mocks.createOpenAI).not.toHaveBeenCalled();
+    },
+  );
+
+  it('never falls back to the platform when the selected user provider fails', async () => {
+    stubPlatform('anthropic');
+    mocks.resolveProviderCredentials.mockResolvedValue({
+      protocol: 'openai-compatible',
+      baseUrl: USER_URL,
+      model: USER_MODEL,
+      apiKey: USER_KEY,
+    });
+    const provider = {
+      streamOps: vi.fn(() => {
+        throw new ProviderTransportError('fixture user endpoint failure');
+      }),
+    };
+    mocks.createOpenAI.mockReturnValue(provider);
+    const { aiServiceFor } = await load();
+    const result = await aiServiceFor(USER_ID);
+    if (result.kind !== 'service') throw new Error('expected the user service');
+    const output = await drain(
+      generate(
+        result.service.provider,
+        { topic: USER_TOPIC, rootId: 'root', signal: new AbortController().signal },
+        {
+          providerId: result.service.providerId,
+          model: result.service.model,
+          log: result.service.log,
+          source: result.source,
+        },
+      ),
+    );
+    expect(output.error).toBeInstanceOf(GenerationError);
+    expect(output.error).toMatchObject({ code: 'provider-error' });
+    expect(provider.streamOps).toHaveBeenCalledTimes(2);
+    expect(mocks.createOpenAI).toHaveBeenCalledOnce();
+    expect(mocks.createAnthropic).not.toHaveBeenCalled();
+  });
+
+  it.each(['an undecryptable key', 'a secret removed after saving, even for a keyless row'])(
+    'returns provider-settings-unavailable for %s without a platform fallback',
+    async () => {
+      stubPlatform('anthropic');
+      mocks.resolveProviderCredentials.mockResolvedValue('unavailable');
+      const { aiServiceFor } = await load();
+      await expect(aiServiceFor(USER_ID)).resolves.toEqual({
+        kind: 'provider-settings-unavailable',
+      });
+      expect(mocks.resolveProviderCredentials).toHaveBeenCalledOnce();
+      expect(mocks.createAnthropic).not.toHaveBeenCalled();
+      expect(mocks.createOpenAI).not.toHaveBeenCalled();
+      expect(mocks.createMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it('secret unset and nothing stored returns the same cached platform service', async () => {
+    stubPlatform('openai-compatible');
+    const { aiServiceFor } = await load();
+    const first = await aiServiceFor(USER_ID);
+    const second = await aiServiceFor(USER_ID);
+    if (first.kind !== 'service') throw new Error('expected the platform service');
+    expect(first.source).toBe('platform');
+    expect(second).toEqual({ kind: 'service', service: first.service, source: 'platform' });
+    expect(onlyCall(mocks.createOpenAI)).toMatchObject({
+      apiKey: OPENAI_KEY,
+      baseURL: OPENAI_URL,
+      model: MODEL,
+    });
+    expect(mocks.providerSettingsForUser).toHaveBeenCalledTimes(2);
+    expect(mocks.resolveProviderCredentials).toHaveBeenCalledTimes(2);
+    expect(mocks.createAnthropic).not.toHaveBeenCalled();
+    expect(mocks.createMock).not.toHaveBeenCalled();
+  });
+
+  it('no configuration anywhere returns ai-unavailable without any provider factory', async () => {
+    const { aiServiceFor } = await load();
+    await expect(aiServiceFor(USER_ID)).resolves.toEqual({ kind: 'ai-unavailable' });
+    expect(mocks.resolveProviderCredentials).toHaveBeenCalledOnce();
+    expect(mocks.createAnthropic).not.toHaveBeenCalled();
+    expect(mocks.createOpenAI).not.toHaveBeenCalled();
+    expect(mocks.createMock).not.toHaveBeenCalled();
+  });
+
+  it('builds fresh user services per call and never caches their configuration', async () => {
+    mocks.resolveProviderCredentials.mockResolvedValue({
+      protocol: 'openai-compatible',
+      baseUrl: USER_URL,
+      model: USER_MODEL,
+      apiKey: USER_KEY,
+    });
+    mocks.createOpenAI.mockImplementation(() => ({ streamOps: mocks.openAIProvider.streamOps }));
+    const { aiServiceFor } = await load();
+    const first = await aiServiceFor(USER_ID);
+    const second = await aiServiceFor(USER_ID);
+    if (first.kind !== 'service' || second.kind !== 'service') {
+      throw new Error('expected two user services');
+    }
+    expect(first.source).toBe('user');
+    expect(second.source).toBe('user');
+    expect(first.service).not.toBe(second.service);
+    expect(first.service.provider).not.toBe(second.service.provider);
+    expect(mocks.providerSettingsForUser).toHaveBeenCalledTimes(2);
+    expect(mocks.resolveProviderCredentials).toHaveBeenCalledTimes(2);
+    expect(mocks.createOpenAI).toHaveBeenCalledTimes(2);
+    expect(mocks.createAnthropic).not.toHaveBeenCalled();
+    expect(mocks.createMock).not.toHaveBeenCalled();
+  });
+
+  it('logs a user generation by source, protocol and model only', async () => {
+    vi.useFakeTimers({ now: 0 });
+    mocks.resolveProviderCredentials.mockResolvedValue({
+      protocol: 'openai-compatible',
+      baseUrl: USER_URL,
+      model: USER_MODEL,
+      apiKey: USER_KEY,
+    });
+    mocks.createOpenAI.mockReturnValue({
+      streamOps: async function* () {
+        await Promise.resolve();
+        yield {
+          op: 'add_children',
+          parentId: 'root',
+          children: [{ id: 'child', text: 'safe output' }],
+        } satisfies TreeOp;
+      },
+    });
+    const { aiServiceFor } = await load();
+    const result = await aiServiceFor(USER_ID);
+    if (result.kind !== 'service') throw new Error('expected the user service');
+    const output = await drain(
+      generate(
+        result.service.provider,
+        { topic: USER_TOPIC, rootId: 'root', signal: new AbortController().signal },
+        {
+          providerId: result.service.providerId,
+          model: result.service.model,
+          log: result.service.log,
+          source: result.source,
+        },
+      ),
+    );
+    expect(output.error).toBeUndefined();
+    expect(output.ops).toHaveLength(1);
+    expect(mocks.infoLog).toHaveBeenCalledOnce();
+    const fields = mocks.infoLog.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(fields).toStrictEqual({
+      event: 'ai.generate',
+      source: 'user',
+      provider: 'openai-compatible',
+      model: USER_MODEL,
+      attempts: 1,
+      ops: 1,
+      durationMs: 0,
+      outcome: 'done',
+    });
+    expect(Object.keys(fields)).toHaveLength(8);
+    const serialized = JSON.stringify(fields);
+    for (const secret of [USER_KEY, USER_URL, USER_TOPIC]) {
+      expect(serialized).not.toContain(secret);
+    }
   });
 });
