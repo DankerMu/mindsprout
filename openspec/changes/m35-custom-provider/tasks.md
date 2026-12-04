@@ -125,10 +125,11 @@
     - `resolveProviderCredentials` returns `none`, the decrypted config, or `unavailable` in two cases: a row exists but no cipher is available (a keyless row too), or decryption fails.
     - `resolveTestConfig` applies the key rule: a blank key with the stored protocol and base URL uses the decrypted stored key, and a changed endpoint uses none. It returns `unavailable` when the stored key is needed and fails to decrypt.
 - [ ] 1.6 Add `PostgresProviderSettingsStore.forUser(userId)` in `account/infrastructure/provider-settings-store.ts` (design D2).
-  - `get` and idempotent `clear` each run in one transaction that sets `app.user_id` first. `save` accepts the application-owned mutation, locks the current row `FOR UPDATE` in the same transaction, invokes it once, then upserts and returns the actual saved record; saves and clears serialize through row locking.
+  - `get` and idempotent `clear` each run in one transaction that sets `app.user_id` first. `save` and `clear` acquire the same namespaced per-user `pg_advisory_xact_lock` before reading or deleting, including when no row exists. `save` then locks the current row `FOR UPDATE`, invokes the application-owned mutation once, upserts and returns the actual saved record.
   - Verify (integration):
     - Save, read and clear as one user.
     - Concurrent model-only/endpoint-change, blank-save/clear and blank-save/key-replacement interleavings cannot resurrect stale ciphertext and match a valid serial ordering.
+    - On an empty configuration, two same-endpoint OpenAI connections (one keyed/model A, one blank/model B) serialize through the advisory lock; either valid order retains the key with the last model, never keyless model B.
     - The RLS isolation scenarios through the store, as two users.
     - provider-settings "Ciphertext at rest" with the real cipher: the stored column holds no 4-character substring of the key.
     - "Clear twice".

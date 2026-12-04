@@ -35,6 +35,15 @@ describe('Provider settings input validation', () => {
     expect(parseProviderSettingsInput(input)).toStrictEqual(input);
   });
 
+  it('preserves surrounding URL whitespace, tabs, and newlines exactly', () => {
+    const input = {
+      ...VALID,
+      baseUrl: ' \t\nhttps://example.test/v1?x=1#fragment\r\n ',
+    };
+
+    expect(parseProviderSettingsInput(input)).toStrictEqual(input);
+  });
+
   it('accepts both protocols and the exact field bounds in UTF-16 code units', () => {
     const atBounds = {
       ...VALID,

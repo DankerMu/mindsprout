@@ -247,6 +247,14 @@ describe('saveProviderSettings key selection', () => {
     await expectRejectedWithoutMutation({ ...ANTHROPIC, baseUrl: 'https://other.example.test' });
   });
 
+  it('rejects a raw endpoint that differs from the stored URL only by trailing whitespace', async () => {
+    await expectRejectedWithoutMutation({
+      ...ANTHROPIC,
+      baseUrl: 'https://api.example.test ',
+      apiKey: '',
+    });
+  });
+
   it('saves exact UTF-16 bounds without normalising any field', async () => {
     const prefix = 'https://example.test/';
     const input = {
@@ -387,6 +395,47 @@ describe('saveProviderSettings concurrent saves', () => {
     ]);
     expect(cipher.encryptions).toStrictEqual([{ plaintext: PLAINTEXT, userId: OWNER }]);
     expectWithoutSecrets(settings.saves, [PLAINTEXT, STORED_CIPHERTEXT]);
+  });
+
+  it('retains a keyed empty-start save when a blank-key model save was pending', async () => {
+    const settings = new DeferredProviderSettings(undefined);
+    const cipher = new FixtureCipher();
+    const pending = saveProviderSettings(
+      OWNER,
+      { ...OPENAI, model: 'qwen-model-b', apiKey: '' },
+      { settings, cipher },
+    );
+    await settings.saveStarted;
+
+    const replacement = await saveProviderSettings(
+      OWNER,
+      { ...OPENAI, model: 'qwen-model-a', apiKey: PLAINTEXT },
+      { settings, cipher },
+    );
+    settings.releaseSave();
+
+    expect(replacement).toStrictEqual({
+      ...OPENAI,
+      model: 'qwen-model-a',
+      hasKey: true,
+    });
+    await expect(pending).resolves.toStrictEqual({
+      ...OPENAI,
+      model: 'qwen-model-b',
+      hasKey: true,
+    });
+    const replacementCiphertext = 'aes-256-gcm$fixture$1$ciphertext';
+    expect(settings.record).toStrictEqual({
+      ...OPENAI,
+      model: 'qwen-model-b',
+      encryptedKey: replacementCiphertext,
+    });
+    expect(settings.saves).toStrictEqual([
+      { ...OPENAI, model: 'qwen-model-a', encryptedKey: replacementCiphertext },
+      { ...OPENAI, model: 'qwen-model-b', encryptedKey: replacementCiphertext },
+    ]);
+    expect(cipher.encryptions).toStrictEqual([{ plaintext: PLAINTEXT, userId: OWNER }]);
+    expectWithoutSecrets(settings.saves, [PLAINTEXT]);
   });
 });
 

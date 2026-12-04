@@ -10,7 +10,7 @@ const providerSettingsInputSchema = z.strictObject({
   baseUrl: z
     .string()
     .refine((value) => value.length <= 2048)
-    .pipe(httpBaseUrlSchema),
+    .refine((value) => httpBaseUrlSchema.safeParse(value).success),
   model: z
     .string()
     .refine((value) => value.length >= 1 && value.length <= 200 && value.trim().length > 0),
