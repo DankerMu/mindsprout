@@ -6,6 +6,33 @@ HTTP 401
 body == "{\"error\":\"unauthenticated\"}"
 header "Set-Cookie" not exists
 
+# Provider settings require a session; DELETE checks JSON media type first.
+GET {{base_url}}/api/settings/provider
+Content-Type: application/json
+
+HTTP 401
+[Asserts]
+body == "{\"error\":\"unauthenticated\"}"
+header "Set-Cookie" not exists
+
+DELETE {{base_url}}/api/settings/provider
+Content-Type: application/json
+{}
+
+HTTP 401
+[Asserts]
+body == "{\"error\":\"unauthenticated\"}"
+header "Set-Cookie" not exists
+
+DELETE {{base_url}}/api/settings/provider
+[FormParams]
+clear: true
+
+HTTP 415
+[Asserts]
+body == "{\"error\":\"unsupported-media-type\"}"
+header "Set-Cookie" not exists
+
 # Native form submission must stay signed out and return a relative Location.
 POST {{base_url}}/native-auth/login
 [Form]

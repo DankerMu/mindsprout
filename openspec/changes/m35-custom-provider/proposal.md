@@ -216,3 +216,12 @@ Upstream suggested level: expanded (agree: shared AI composition controls the mo
 Blast radius: selecting the wrong probe can contact a real provider during default verification, send credentials to the wrong protocol adapter, or bypass the mock-only guarantee
 Selected risk packs: Public API / shared composition entrypoint; Auth / permissions / secrets; Concurrency / shared state / ordering; Error handling / no-fallback / partial outputs; Legacy compatibility / examples
 Evidence floor: paired `ai-services` tests with probe-factory sentinels prove mock returns without config validation or vendor construction, each non-mock protocol receives exact model/key/baseURL options with optional-field omission even when platform and config protocols differ, and no generation/account/network path runs; missing Anthropic apiKey and OpenAI-compatible baseURL throw synchronously with their field names before any vendor factory or other side effect, while the same incomplete configs under mock short-circuit; existing AI composition and all three probe suites, touched-file coverage, typecheck, boundaries, dead-code, lint/format, docs and OpenSpec checks pass
+
+## Issue #392 slice triage
+
+Issue type: feature
+Fixture level: expanded
+Upstream suggested level: expanded (agree: new authenticated public API and gate-registry Critical Paths)
+Blast radius: incorrect check order or response mapping can expose settings/key material, allow unauthorized read/clear, fail closed without the secret, or publish a route without its contract and verification
+Selected risk packs: Public API / shared route entrypoint; Auth / permissions / secrets; Error handling / rollback / partial outputs; Config / project setup / gate integrity; Legacy compatibility / examples / docs
+Evidence floor: real-handler paired tests prove GET exact available/null/keyless-safe views with and without secret, session and binding denial, DELETE JSON-before-session 415/401 and idempotent clear without secret, no body/cipher/resolver work, no key material, safe logged 500s and ≥90% route coverage; byte-identical OpenAPI snapshot and `pnpm test:contract`, signed-out dev smoke 401/415, `/api/settings/provider` constraints registration, TECH §8, `pnpm test:guardrails`, touched-file/static gates and later full CI pass; no PUT/test/generate/page or paid-provider behavior

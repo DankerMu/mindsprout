@@ -209,7 +209,7 @@ Minimal mergeable slice: 2.1 - the time limit is a one-constant change with its 
 
 ## 3. Routes
 
-- [ ] 3.1 Add `GET` and `DELETE /api/settings/provider` (design D5).
+- [x] 3.1 Add `GET` and `DELETE /api/settings/provider` (design D5).
   - Register them in `schemas/openapi.yaml` (GET 200/401/500; DELETE 204/401/415/500), in `smoke/api.hurl` (401 for both; 415 for DELETE), and in `constraints.yaml` `key_api_routes`.
   - TECH §8 gains the settings routes.
   - Verify (unit, real handlers with `account-services` partly mocked, the `maps/route.test.ts` precedent):

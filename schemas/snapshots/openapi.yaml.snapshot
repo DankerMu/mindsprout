@@ -267,6 +267,71 @@ paths:
                 $ref: "#/components/schemas/Error"
               example:
                 error: ai-unavailable
+  /api/settings/provider:
+    parameters:
+      - $ref: "#/components/parameters/SessionBinding"
+    get:
+      summary: Read the current user's provider settings
+      responses:
+        "200":
+          description: Settings remain readable without the encryption secret; available reports whether that secret is configured
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderSettingsResponse"
+        "401":
+          description: The session is missing or invalid, or a present session binding differs from it
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: unauthenticated
+        "500":
+          description: An unexpected internal failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: internal
+    delete:
+      summary: Clear the current user's provider settings
+      requestBody:
+        description: Canonical empty JSON object; no payload fields are consumed
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+            example: {}
+      responses:
+        "204":
+          description: The configuration was cleared or was already absent, with or without the encryption secret; no response body
+        "401":
+          description: The session is missing or invalid, or a present session binding differs from it; media type is checked first
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: unauthenticated
+        "415":
+          description: Content-Type is not application/json; checked before the session and no configuration is changed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: unsupported-media-type
+        "500":
+          description: An unexpected internal failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: internal
   /api/maps:
     parameters:
       - $ref: "#/components/parameters/SessionBinding"
@@ -631,6 +696,37 @@ components:
       properties:
         error:
           type: string
+    ProviderSettingsResponse:
+      type: object
+      additionalProperties: false
+      required: [available, settings]
+      properties:
+        available:
+          type: boolean
+          description: Whether the provider-key encryption secret is configured
+        settings:
+          anyOf:
+            - $ref: "#/components/schemas/ProviderSettingsView"
+            - type: "null"
+    ProviderSettingsView:
+      type: object
+      additionalProperties: false
+      required: [protocol, baseUrl, model, hasKey]
+      properties:
+        protocol:
+          type: string
+          enum: [anthropic, openai-compatible]
+        baseUrl:
+          type: string
+          format: uri
+          maxLength: 2048
+        model:
+          type: string
+          minLength: 1
+          maxLength: 200
+        hasKey:
+          type: boolean
+          description: Whether a key is stored; key material is never returned
     MapSummary:
       type: object
       additionalProperties: false

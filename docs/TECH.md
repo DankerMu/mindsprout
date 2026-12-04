@@ -289,6 +289,7 @@ docs/                           PRD、技术与工程文档
 - 导图读写全部走 RLS，服务端也不绕过
 - 密码只存 scrypt 哈希；会话为服务端记录，cookie 为 httpOnly；登录限流推迟到首次公网部署前（决策 0023）
 - 用户自定义提供方 Key 仅以 AES-256-GCM 密文存储：每次加密使用新的 12 字节 IV 和 16 字节认证标签，用户 ID 的 UTF-8 字节作为 AAD 绑定所有者；存储格式为 `aes-256-gcm$<iv>$<tag>$<ct>`，IV、标签和密文均为规范填充的标准 Base64；不支持加密密钥轮换
+- 提供方设置读取与清除（`GET` / `DELETE /api/settings/provider`）均要求有效登录会话并校验 Session binding；GET 返回 `{ available, settings }`，其中 `settings` 为 `null` 或仅含 `protocol`、`baseUrl`、`model`、`hasKey` 的视图，Key 永不返回；DELETE 先检查 JSON Content-Type 再校验会话，重复清除仍返回无响应体的 204；未配置加密密钥时 `available` 为 `false`，GET 与 DELETE 仍可用
 - 本地-only 阶段服务端可按用户填写的任意 HTTP(S) base URL 发起请求，不限制内网或元数据地址；首次部署前必须加入 SSRF 防护，并与每日配额同为上线前置条件（决策 0044）
 
 ## 9. 里程碑与技术任务
