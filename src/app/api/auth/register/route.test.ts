@@ -18,12 +18,13 @@ import { POST } from './route';
 
 const credentials = { username: ' Alice ', password: ' body-secret ' };
 const token = 'private-session-token';
-function request(body = JSON.stringify(credentials)): Request {
+function request(body: BodyInit = JSON.stringify(credentials), duplex?: 'half'): Request {
   return new Request('http://localhost/api/auth/register?password=query-secret', {
     method: 'POST',
     headers: { 'content-type': 'application/json', cookie: 'mindsprout_session=cookie-secret' },
     body,
-  });
+    duplex,
+  } as RequestInit);
 }
 
 beforeEach(() => {
@@ -58,6 +59,66 @@ describe('POST /api/auth/register', () => {
       expect(errorLog).not.toHaveBeenCalled();
     },
   );
+
+  it('rejects declared body overflow before reading or creating an account', async () => {
+    registerAccount.mockResolvedValue({ user: { username: ' Alice ', isAdmin: false }, token });
+    const json = JSON.stringify(credentials);
+    const input = request(json + ' '.repeat(16385 - json.length));
+    input.headers.set('content-length', '16385');
+    const bodyRead = vi.spyOn(input, 'body', 'get');
+
+    const response = await POST(input);
+
+    expect(response.status).toBe(413);
+    await expect(response.json()).resolves.toEqual({ error: 'too-large' });
+    expect(bodyRead).not.toHaveBeenCalled();
+    expect(registerAccount).not.toHaveBeenCalled();
+    expect(response.headers.get('set-cookie')).toBeNull();
+    expect(errorLog).not.toHaveBeenCalled();
+  });
+
+  it('rejects streamed body overflow before account or session work', async () => {
+    registerAccount.mockResolvedValue({ user: { username: ' Alice ', isAdmin: false }, token });
+    const json = new TextEncoder().encode(JSON.stringify(credentials));
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(json);
+        controller.enqueue(new TextEncoder().encode(' '.repeat(16385 - json.byteLength)));
+        controller.close();
+      },
+    });
+
+    const response = await POST(request(stream, 'half'));
+
+    expect(response.status).toBe(413);
+    await expect(response.json()).resolves.toEqual({ error: 'too-large' });
+    expect(registerAccount).not.toHaveBeenCalled();
+    expect(response.headers.get('set-cookie')).toBeNull();
+    expect(errorLog).not.toHaveBeenCalled();
+  });
+
+  it('validates an exactly 16384-byte body without creating an account', async () => {
+    const input = request('{}' + ' '.repeat(16382));
+    input.headers.set('content-length', '16384');
+
+    const response = await POST(input);
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({ error: 'invalid-input' });
+    expect(registerAccount).not.toHaveBeenCalled();
+    expect(response.headers.get('set-cookie')).toBeNull();
+    expect(errorLog).not.toHaveBeenCalled();
+  });
+
+  it('rejects malformed UTF-8 without account or session work', async () => {
+    const response = await POST(request(new Uint8Array([0xc3, 0x28])));
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({ error: 'invalid-input' });
+    expect(registerAccount).not.toHaveBeenCalled();
+    expect(response.headers.get('set-cookie')).toBeNull();
+    expect(errorLog).not.toHaveBeenCalled();
+  });
 
   it.each(['APPLICATION/JSON', 'application/json; charset=utf-8'])(
     'registers JSON credentials with media type %s',

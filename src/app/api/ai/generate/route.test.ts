@@ -51,15 +51,21 @@ function useProvider(script?: MockScript, source: 'platform' | 'user' = 'platfor
 }
 
 function post(
-  body: string,
-  init: { contentType?: string; headers?: Record<string, string>; signal?: AbortSignal } = {},
+  body: BodyInit,
+  init: {
+    contentType?: string;
+    headers?: Record<string, string>;
+    signal?: AbortSignal;
+    duplex?: 'half';
+  } = {},
 ): Request {
   return new Request('http://localhost/api/ai/generate', {
     method: 'POST',
     headers: { 'content-type': init.contentType ?? 'application/json', ...init.headers },
     body,
+    duplex: init.duplex,
     ...(init.signal === undefined ? {} : { signal: init.signal }),
-  });
+  } as RequestInit);
 }
 
 interface Frame {
@@ -152,6 +158,65 @@ describe('POST /api/ai/generate checks', () => {
     expect(response).toBe(denied);
     await expect(response.json()).resolves.toEqual({ error: 'unauthenticated' });
     expect(request.bodyUsed).toBe(false);
+    expect(mocks.aiServiceFor).not.toHaveBeenCalled();
+    expectNoProviderWork();
+  });
+
+  it('rejects declared body overflow before reading or resolving a provider', async () => {
+    const json = JSON.stringify(VALID);
+    const input = post(json + ' '.repeat(16385 - json.length), {
+      headers: { 'content-length': '16385' },
+    });
+    const bodyRead = vi.spyOn(input, 'body', 'get');
+
+    const response = await POST(input);
+
+    expect(response.status).toBe(413);
+    await expect(response.json()).resolves.toEqual({ error: 'too-large' });
+    expect(bodyRead).not.toHaveBeenCalled();
+    expect(mocks.aiServiceFor).not.toHaveBeenCalled();
+    expectNoProviderWork();
+    expect(mocks.errorLog).not.toHaveBeenCalled();
+  });
+
+  it('rejects streamed body overflow before resolving or calling a provider', async () => {
+    const json = new TextEncoder().encode(JSON.stringify(VALID));
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(json);
+        controller.enqueue(new TextEncoder().encode(' '.repeat(16385 - json.byteLength)));
+        controller.close();
+      },
+    });
+
+    const response = await POST(post(stream, { duplex: 'half' }));
+
+    expect(response.status).toBe(413);
+    await expect(response.json()).resolves.toEqual({ error: 'too-large' });
+    expect(mocks.aiServiceFor).not.toHaveBeenCalled();
+    expectNoProviderWork();
+    expect(mocks.errorLog).not.toHaveBeenCalled();
+  });
+
+  it('validates an exactly 16384-byte body without resolving a provider', async () => {
+    const json = JSON.stringify({ topic: ' ', rootId: 'r1' });
+    const input = post(json + ' '.repeat(16384 - json.length), {
+      headers: { 'content-length': '16384' },
+    });
+
+    const response = await POST(input);
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({ error: 'invalid-input' });
+    expect(mocks.aiServiceFor).not.toHaveBeenCalled();
+    expectNoProviderWork();
+  });
+
+  it('rejects malformed UTF-8 as invalid input without resolving a provider', async () => {
+    const response = await POST(post(new Uint8Array([0xc3, 0x28])));
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({ error: 'invalid-input' });
     expect(mocks.aiServiceFor).not.toHaveBeenCalled();
     expectNoProviderWork();
   });

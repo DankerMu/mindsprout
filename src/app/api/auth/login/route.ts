@@ -12,7 +12,9 @@ export async function POST(request: Request): Promise<Response> {
   const rejected = requireJson(request);
   if (rejected) return rejected;
   try {
-    const { user, token } = await signInAccount(await readCredentials(request));
+    const credentials = await readCredentials(request);
+    if (credentials instanceof Response) return credentials;
+    const { user, token } = await signInAccount(credentials);
     const response = NextResponse.json({ username: user.username, isAdmin: user.isAdmin });
     setSessionCookie(response, token, user.username);
     return response;

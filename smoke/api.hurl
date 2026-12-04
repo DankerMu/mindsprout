@@ -60,6 +60,17 @@ HTTP 404
 [Asserts]
 header "Set-Cookie" not exists
 
+# While signed out, declared JSON overflow is rejected before the first account is created.
+POST {{base_url}}/api/auth/register
+Content-Type: application/json
+Content-Length: 16385
+{"username":"smoke-overflow-{{newUuid}}","password":"smoke-password"}
+
+HTTP 413
+[Asserts]
+body == "{\"error\":\"too-large\"}"
+header "Set-Cookie" not exists
+
 # Hurl's cookie jar carries the issued session into subsequent requests.
 POST {{base_url}}/api/auth/register
 Content-Type: application/json

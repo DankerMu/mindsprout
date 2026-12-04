@@ -106,6 +106,14 @@ paths:
                 $ref: "#/components/schemas/Error"
               example:
                 error: username-taken
+        "413":
+          description: Declared Content-Length or actual body size exceeds 16384 bytes; no account or session is created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: too-large
         "415":
           description: Content-Type is not application/json
           content:
@@ -157,6 +165,14 @@ paths:
                 $ref: "#/components/schemas/Error"
               example:
                 error: invalid-credentials
+        "413":
+          description: Declared Content-Length or actual body size exceeds 16384 bytes; no account or session is created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: too-large
         "415":
           description: Content-Type is not application/json
           content:
@@ -243,6 +259,14 @@ paths:
                 $ref: "#/components/schemas/Error"
               example:
                 error: unauthenticated
+        "413":
+          description: Declared Content-Length or actual body size exceeds 16384 bytes; no provider is resolved or called
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: too-large
         "415":
           description: Content-Type is not application/json; checked before the session
           content:

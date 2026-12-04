@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { requireJson, requireUser } from '@/app/server/account-services';
 import { type AiServiceForResult, aiServiceFor } from '@/app/server/ai-services';
+import { MAX_JSON_BODY_BYTES, readBoundedBody } from '@/app/server/request-body';
 import { GenerationError, generate } from '@/contexts/ai/application/generate';
 import { logFailure } from '@/shared/failure-log';
 
@@ -68,7 +69,15 @@ export async function POST(request: Request): Promise<Response> {
     const user = await requireUser(request);
     if (user instanceof Response) return user;
     // Swallows a body that cannot be read or parsed as JSON; `undefined` then fails the schema.
-    const body = generateBody.safeParse(await request.json().catch(() => undefined));
+    let input: unknown;
+    try {
+      const text = await readBoundedBody(request, MAX_JSON_BODY_BYTES);
+      if (text instanceof Response) return text;
+      input = JSON.parse(text);
+    } catch {
+      input = undefined;
+    }
+    const body = generateBody.safeParse(input);
     if (!body.success) return Response.json({ error: 'invalid-input' }, { status: 400 });
     const resolved = await aiServiceFor(user.id);
     if (resolved.kind !== 'service') {
