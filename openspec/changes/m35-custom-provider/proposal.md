@@ -171,3 +171,12 @@ Upstream suggested level: expanded (agree: account Critical Path, plaintext decr
 Blast radius: incorrect resolution can expose or cache plaintext, fall back after a user-key failure, send a stored key to a changed endpoint, or treat missing cipher state as a usable configuration
 Selected risk packs: Auth / permissions / secrets; Schema / columns / units / field names; Legacy compatibility / examples; Error handling / rollback / partial outputs
 Evidence floor: existing paired application tests extend over repository/cipher fakes for none/keyless/decrypted/unavailable, exact raw input preservation, same-endpoint decryption, changed-endpoint blank-key no-key and new-key verbatim/no-old-decrypt behavior, malformed-vs-post-selection invalid-input without save/decrypt, and per-call plaintext lifetime. Cipher fakes assert `decrypt(storedCiphertext, requestedUserId)` for both resolvers; selected-ciphertext `SecretCipherError` yields literal unavailable while unexpected cipher/repository errors propagate unchanged. No-resolver-logging inspection or captured-log assertions cover supplied key, decrypted key, ciphertext and raw base URL. Real-Postgres `pnpm test:integration`, application coverage and `pnpm dead-code` pass
+
+## Issue #387 slice triage
+
+Issue type: feature
+Fixture level: expanded
+Upstream suggested level: expanded (agree: account/db Critical Path; issue body's upsert-only wording is superseded by reviewed D2 atomic-mutation and per-user-lock contract)
+Blast radius: incorrect transaction order or locking can expose another user's ciphertext, resurrect cleared/replaced keys, lose concurrent updates, or persist plaintext
+Selected risk packs: Schema / columns / units / field names; Auth / permissions / secrets; Concurrency / shared state / ordering; Error handling / rollback / partial outputs; Legacy compatibility / examples
+Evidence floor: paired mocked-SQL unit tests prove every statement/order/parameter, mutation rollback and ≥90% coverage; real-Postgres integration proves CRUD, two-user/no-identity RLS, real-cipher substrings, idempotent clear and four two-connection race orderings; full `pnpm test:integration`, `pnpm dead-code`, typecheck, boundaries and static gates pass
