@@ -30,6 +30,7 @@ import {
   readCookie,
   sessionBinding,
 } from '@/shared/session-binding';
+import { MAX_JSON_BODY_BYTES, readBoundedBody } from './request-body';
 // Match HTTP tokens and quoted parameter values, not JSON suffixes or a second media type.
 const JSON_MEDIA_TYPE =
   /^[\t ]*application\/json[\t ]*(?:;[\t ]*[!#$%&'*+.^_`|~0-9a-z-]+=(?:[!#$%&'*+.^_`|~0-9a-z-]+|"(?:[\t !#-[\]-~\x80-\xff]|\\[\t !-~\x80-\xff])*")[\t ]*)*$/i;
@@ -91,10 +92,14 @@ export function requireJson(request: Request): Response | undefined {
   return Response.json({ error: 'unsupported-media-type' }, { status: 415 });
 }
 
-export async function readCredentials(request: Request): Promise<Parameters<typeof register>[0]> {
+export async function readCredentials(
+  request: Request,
+): Promise<Parameters<typeof register>[0] | Response> {
   let body: unknown;
   try {
-    body = await request.json();
+    const text = await readBoundedBody(request, MAX_JSON_BODY_BYTES);
+    if (text instanceof Response) return text;
+    body = JSON.parse(text);
   } catch {
     throw new AccountError('invalid-input');
   }

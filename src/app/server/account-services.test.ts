@@ -337,19 +337,18 @@ describe('session response cookies', () => {
 describe('credential composition', () => {
   const credentials = { username: ' Alice ', password: ' exact password ' };
 
-  it('reads JSON once, preserving strings and leaving length policy to the core', async () => {
+  it('reads the JSON body, preserving strings and leaving length policy to the core', async () => {
     const { readCredentials } = await import('./account-services');
     const input = { username: '', password: 'p'.repeat(257), extra: true };
     const request = new Request('http://localhost/api/auth/register', {
       method: 'POST',
       body: JSON.stringify(input),
     });
-    const json = vi.spyOn(request, 'json');
     await expect(readCredentials(request)).resolves.toEqual({
       username: '',
       password: 'p'.repeat(257),
     });
-    expect(json).toHaveBeenCalledOnce();
+    expect(request.bodyUsed).toBe(true);
     expect(mocks.postgres).not.toHaveBeenCalled();
   });
 
