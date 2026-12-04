@@ -46,6 +46,8 @@ interface AnthropicProviderOptions extends AnthropicOptions {
 }
 
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
+// Matches the installed SDK's normal protocol header (client.ts); user ambient aliases cannot erase it.
+const SDK_ANTHROPIC_VERSION = '2026-10-21';
 const MAX_TOKENS_PER_TURN = 8000;
 
 // The shared definition (D6), mapped to `input_schema`, plus the D4 transport flags.
@@ -249,14 +251,14 @@ function attemptTurns(client: Anthropic, model: string, request: GenerateRequest
   };
 }
 
-function suppressedCustomHeaders(): Record<string, null> {
-  const suppressed: Record<string, null> = {};
+function suppressedCustomHeaders(): [string, null][] {
+  const suppressed: [string, null][] = [];
   const custom = process.env.ANTHROPIC_CUSTOM_HEADERS;
   if (custom) {
     // Match the SDK's parsing exactly so every ambient name is nulled before pinned auth headers.
     for (const line of custom.split('\n')) {
       const colon = line.indexOf(':');
-      if (colon >= 0) suppressed[line.substring(0, colon).trim()] = null;
+      if (colon >= 0) suppressed.push([line.substring(0, colon).trim(), null]);
     }
   }
   return suppressed;
@@ -269,11 +271,15 @@ function createClient({ apiKey, baseURL, fetch, userEndpoint }: AnthropicOptions
     apiKey,
     // SDK 1.13 sends `apiKey` as `Authorization: Bearer`; the key travels only as x-api-key.
     // User endpoints additionally null every ambient custom-header name; platform headers remain.
-    defaultHeaders: {
-      ...(userEndpoint === true ? suppressedCustomHeaders() : {}),
-      'x-api-key': apiKey,
-      authorization: null,
-    },
+    defaultHeaders:
+      userEndpoint === true
+        ? [
+            ...suppressedCustomHeaders(),
+            ['x-api-key', apiKey],
+            ['authorization', null],
+            ['anthropic-version', SDK_ANTHROPIC_VERSION],
+          ]
+        : { 'x-api-key': apiKey, authorization: null },
     // null, not undefined: an unset baseURL is the SDK default host, never ANTHROPIC_BASE_URL.
     baseURL: baseURL ?? null,
     // Each SDK retry is another billed request; generate (D5) owns the single retry.

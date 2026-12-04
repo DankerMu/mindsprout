@@ -20,6 +20,22 @@ const SETTINGS = {
   baseURL: 'https://probe.example.test',
 };
 const DETAIL = 'private-probe-response-marker';
+const COLLIDING_HEADERS = [
+  'x-api-key: ambient-key-one',
+  'X-Api-Key: ambient-key-two',
+  'AnThRoPiC-VeRsIoN: 2000-01-01',
+  'X-Duplicate-Alias: ambient-alias-one',
+  'x-DuPlIcAtE-AlIaS: ambient-alias-two',
+  'authorization: Bearer ambient-authorization',
+].join('\n');
+const AMBIENT_VALUES = [
+  'ambient-key-one',
+  'ambient-key-two',
+  '2000-01-01',
+  'ambient-alias-one',
+  'ambient-alias-two',
+  'ambient-authorization',
+];
 const MESSAGE: Message = {
   id: 'msg_probe',
   type: 'message',
@@ -56,6 +72,15 @@ function generationOver(fetch: typeof globalThis.fetch, userEndpoint = false) {
     fetch,
     ...(userEndpoint ? { userEndpoint: true } : {}),
   });
+}
+
+function expectPinnedUserHeaders(headers: Headers): void {
+  expect(headers.get('x-api-key')).toBe(SETTINGS.apiKey);
+  expect(headers.get('anthropic-version')).toBe('2026-10-21');
+  expect(headers.has('authorization')).toBe(false);
+  expect(headers.has('x-duplicate-alias')).toBe(false);
+  const serialized = JSON.stringify([...headers]);
+  for (const value of AMBIENT_VALUES) expect(serialized).not.toContain(value);
 }
 
 describe('Claude connection check: wire and outcomes', () => {
@@ -124,6 +149,17 @@ describe('Claude connection check: wire and outcomes', () => {
     ]);
     expect(text).not.toContain(SETTINGS.apiKey);
     expect(url.href).not.toContain(SETTINGS.apiKey);
+  });
+
+  it('keeps the configured key and normal protocol version after ambient alias collisions', async () => {
+    vi.stubEnv('ANTHROPIC_CUSTOM_HEADERS', COLLIDING_HEADERS);
+    const wire = replies(Response.json(MESSAGE));
+
+    await expectResult(wire.fetch, { result: 'ok' });
+
+    expect(wire.sent).toHaveLength(1);
+    expectPinnedUserHeaders(sentAt(wire.sent, 1).headers);
+    expect(process.env.ANTHROPIC_CUSTOM_HEADERS).toBe(COLLIDING_HEADERS);
   });
 
   it.each<[number, ConnectionResult]>([
@@ -260,6 +296,19 @@ describe('Claude connection check: wire and outcomes', () => {
       expect(userHeaders.has('x-unpinned')).toBe(false);
       expect(sentAt(platformWire.sent, 1).headers.get('x-unpinned')).toBe('platform-sentinel');
       expect(process.env.ANTHROPIC_CUSTOM_HEADERS).toBe(customHeaders);
+    });
+
+    it('keeps the configured key and normal protocol version after exact alias collisions', async () => {
+      vi.stubEnv('ANTHROPIC_CUSTOM_HEADERS', COLLIDING_HEADERS);
+      const wire = replies(failure());
+
+      const result = await attempt(
+        generationOver(wire.fetch, true).streamOps(request('user topic')),
+      );
+
+      expect(result.error).toBeInstanceOf(ProviderTransportError);
+      expectPinnedUserHeaders(sentAt(wire.sent, 1).headers);
+      expect(process.env.ANTHROPIC_CUSTOM_HEADERS).toBe(COLLIDING_HEADERS);
     });
 
     it('prevents a user redirect from forwarding the key or topic to another origin', async () => {
