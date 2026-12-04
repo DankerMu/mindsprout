@@ -126,7 +126,7 @@
     - `resolveTestConfig` applies the key rule: a blank key with the stored protocol and base URL uses the decrypted stored key, and a changed endpoint uses none. It returns `unavailable` when the stored key is needed and fails to decrypt.
     - A changed endpoint with a new non-empty key returns that key verbatim without decrypting the old one. Unknown fields are `invalid-input` without decryption; valid Anthropic input selecting no key is `invalid-input` without saving.
     - Cipher fakes assert the exact stored ciphertext and requested user id. Selected-ciphertext `SecretCipherError` is `unavailable`; unexpected cipher/repository errors propagate. No supplied/decrypted key, ciphertext or raw base URL is logged.
-- [ ] 1.6 Add `PostgresProviderSettingsStore.forUser(userId)` in `account/infrastructure/provider-settings-store.ts` (design D2).
+- [x] 1.6 Add `PostgresProviderSettingsStore.forUser(userId)` in `account/infrastructure/provider-settings-store.ts` (design D2).
   - `get` and idempotent `clear` each run in one transaction that sets `app.user_id` first. `save` and `clear` acquire the same namespaced per-user `pg_advisory_xact_lock` before reading or deleting, including when no row exists. `save` then locks the current row `FOR UPDATE`, invokes the application-owned mutation once, upserts and returns the actual saved record.
   - Verify (integration):
     - Save, read and clear as one user.
