@@ -248,6 +248,55 @@ it('allows an Anthropic test to keep a same-endpoint stored key', async () => {
   });
 });
 
+const ANTHROPIC_STORED = { ...STORED, protocol: 'anthropic' } as const;
+const INVALID_URL_ANTHROPIC_STORED = {
+  ...ANTHROPIC_STORED,
+  baseUrl: 'not a URL',
+} as const;
+
+async function expectAnthropic400(
+  action: 'test' | 'save',
+  stored: StoredSettings,
+  text: string,
+  change?: { label: 'Base URL' | '模型'; value: string },
+) {
+  const { fetch } = await ready(stored);
+  const expected = { ...stored };
+  if (change) {
+    fireEvent.change(input(change.label), { target: { value: change.value } });
+    if (change.label === 'Base URL') expected.baseUrl = change.value;
+    else expected.model = change.value;
+  }
+  mockOutcome(fetch, 400);
+  trigger(action);
+  await waitFor(() => {
+    expect(screen.getByRole('alert').textContent).toBe(text);
+  });
+  await waitFor(() => {
+    expect(button('清除配置').disabled).toBe(false);
+  });
+  expectValues(expected);
+  expect(input('API Key').value).toBe('');
+  expectSource(true);
+  expect(fetch).toHaveBeenCalledTimes(2);
+}
+
+describe.each(['test', 'save'] as const)('%s Anthropic 400 handling', (action) => {
+  it('shows key-required for a stale stored key after a 400', async () => {
+    await expectAnthropic400(action, ANTHROPIC_STORED, 'Anthropic 原生协议需要填写 API Key');
+  });
+
+  it.each([
+    ['blank model', ANTHROPIC_STORED, { label: '模型', value: '' }],
+    ['invalid URL', INVALID_URL_ANTHROPIC_STORED, undefined],
+  ] as const)(
+    'keeps generic input for schema-invalid blank-key %s after a 400',
+    async (_description, stored, change) => {
+      await expectAnthropic400(action, stored, INPUT_ERROR, change);
+    },
+  );
+});
+
 it.each([
   [{ result: 'ok' }, '连接成功'],
   [{ result: 'auth-failed' }, '认证失败，请检查 API Key'],
@@ -271,6 +320,13 @@ it.each([
   expect(input('API Key').value).toBe(EDITED_INPUT.apiKey);
   expectSource(false);
 });
+
+it.each(['__proto__', 'constructor'])(
+  'treats malformed Test 200 result %s as a generic failure',
+  async (result) => {
+    await expectFailure('test', { success: { result } }, GENERIC_ERROR);
+  },
+);
 
 it('saves raw JSON, consumes the safe view, clears the key and never pre-fills it on reload', async () => {
   const saved: StoredSettings = {

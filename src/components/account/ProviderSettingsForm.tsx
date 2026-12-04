@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { parseProviderSettingsInput } from '@/contexts/account/domain/provider-settings';
 
 const SETTINGS_URL = '/api/settings/provider';
 const TEST_URL = '/api/settings/provider/test';
@@ -13,12 +14,6 @@ const FAILURE_TEXTS: Record<number, string> = {
   400: '填写的内容不符合要求，请检查后重试',
   401: '登录已过期，请在新标签页重新登录后继续编辑',
   413: '填写的内容不符合要求，请检查后重试',
-};
-const TEST_RESULT_TEXTS: Record<string, string | undefined> = {
-  ok: '连接成功',
-  'auth-failed': '认证失败，请检查 API Key',
-  unreachable: '无法连接，请检查 Base URL',
-  timeout: '连接超时（15 秒）',
 };
 
 type Protocol = 'openai-compatible' | 'anthropic';
@@ -81,6 +76,15 @@ function readView(value: unknown): SettingsView | undefined {
   return { available, settings };
 }
 
+function isSchemaValidEmptyAnthropicKey(values: FormValues): boolean {
+  try {
+    const input = parseProviderSettingsInput(values);
+    return input.protocol === 'anthropic' && input.apiKey === '';
+  } catch {
+    return false;
+  }
+}
+
 async function responseFailure(response: Response, action: Action): Promise<Failure> {
   if (response.status === 503) {
     const body: unknown = await response.json().catch(() => null);
@@ -93,9 +97,28 @@ async function responseFailure(response: Response, action: Action): Promise<Fail
   return { text: FAILURE_TEXTS[response.status] ?? GENERIC_FAILURE_TEXT, unavailable: false };
 }
 
-async function viewResult(response: Response, action: 'load' | 'save'): Promise<ViewResult> {
-  if (response.status !== 200)
-    return { view: null, failure: await responseFailure(response, action) };
+async function submissionFailure(
+  response: Response,
+  action: 'test' | 'save',
+  submitted: FormValues,
+): Promise<Failure> {
+  if (response.status === 400 && isSchemaValidEmptyAnthropicKey(submitted))
+    return { text: KEY_REQUIRED_TEXT, unavailable: false };
+  return responseFailure(response, action);
+}
+
+async function viewResult(
+  response: Response,
+  action: 'load' | 'save',
+  submitted?: FormValues,
+): Promise<ViewResult> {
+  if (response.status !== 200) {
+    const failure =
+      action === 'save' && submitted
+        ? await submissionFailure(response, 'save', submitted)
+        : await responseFailure(response, action);
+    return { view: null, failure };
+  }
   const view = readView(await response.json());
   return view ? { view, failure: null } : { view: null, failure: GENERIC_FAILURE };
 }
@@ -113,7 +136,18 @@ function testResultText(value: unknown): string | undefined {
   const { result, status } = value as Record<string, unknown>;
   if (result === 'http-error')
     return typeof status === 'number' ? `请求失败（HTTP ${String(status)}）` : undefined;
-  return typeof result === 'string' ? TEST_RESULT_TEXTS[result] : undefined;
+  switch (result) {
+    case 'ok':
+      return '连接成功';
+    case 'auth-failed':
+      return '认证失败，请检查 API Key';
+    case 'unreachable':
+      return '无法连接，请检查 Base URL';
+    case 'timeout':
+      return '连接超时（15 秒）';
+    default:
+      return undefined;
+  }
 }
 
 function canKeepKey(values: FormValues, stored: StoredSettings | null): boolean {
@@ -223,7 +257,7 @@ export function ProviderSettingsForm() {
       body: JSON.stringify(values),
     });
     if (response.status !== 200) {
-      fail(await responseFailure(response, 'test'));
+      fail(await submissionFailure(response, 'test', values));
       return;
     }
     const text = testResultText(await response.json());
@@ -239,6 +273,7 @@ export function ProviderSettingsForm() {
         body: JSON.stringify(values),
       }),
       'save',
+      values,
     );
     if (!active.current) return;
     if (result.failure) fail(result.failure);
