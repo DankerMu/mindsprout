@@ -9,8 +9,109 @@ import {
 import {
   clearProviderSettings,
   getProviderSettings,
+  resolveProviderCredentials,
+  resolveTestConfig,
   saveProviderSettings,
 } from './provider-settings';
+
+function expectNoMutation(
+  settings: InMemoryProviderSettings,
+  before: ProviderSettings | undefined,
+) {
+  expect(settings.record).toStrictEqual(before);
+  expect(settings.saves).toEqual([]);
+  expect(settings.clearCalls).toBe(0);
+}
+
+describe('resolveProviderCredentials', () => {
+  it('returns none without a cipher when no configuration is stored', async () => {
+    const settings = new InMemoryProviderSettings(undefined);
+
+    await expect(resolveProviderCredentials(OWNER, { settings })).resolves.toBe('none');
+    expect(settings.getCalls).toBe(1);
+    expectNoMutation(settings, undefined);
+  });
+
+  it.each([
+    ['keyed', KEYED_OPENAI],
+    ['keyless', { ...OPENAI, encryptedKey: null }],
+  ])('returns unavailable for a %s row without a cipher', async (_kind, stored) => {
+    const settings = new InMemoryProviderSettings({ ...stored });
+
+    await expect(resolveProviderCredentials(OWNER, { settings })).resolves.toBe('unavailable');
+    expectNoMutation(settings, stored);
+  });
+
+  it('returns a keyless configuration without decrypting', async () => {
+    const stored = { ...OPENAI, encryptedKey: null };
+    const settings = new InMemoryProviderSettings(stored);
+    const cipher = new FixtureCipher();
+
+    const resolved = await resolveProviderCredentials(OWNER, { settings, cipher });
+
+    expect(resolved).toStrictEqual(OPENAI);
+    expect(resolved).not.toHaveProperty('apiKey');
+    expect(resolved).not.toHaveProperty('encryptedKey');
+    expectWithoutSecrets(resolved, [STORED_CIPHERTEXT]);
+    expect(cipher.decryptions).toEqual([]);
+    expect(cipher.encryptions).toEqual([]);
+    expectNoMutation(settings, stored);
+  });
+
+  it('decrypts the exact ciphertext and user id afresh on every call', async () => {
+    const settings = new InMemoryProviderSettings({ ...KEYED_OPENAI });
+    const cipher = new FixtureCipher();
+
+    const first = await resolveProviderCredentials(OWNER, { settings, cipher });
+    cipher.decryptResult = 'sk-test-fixture-only-second';
+    const second = await resolveProviderCredentials(OWNER, { settings, cipher });
+
+    expect(first).toStrictEqual({ ...OPENAI, apiKey: PLAINTEXT });
+    expect(second).toStrictEqual({ ...OPENAI, apiKey: 'sk-test-fixture-only-second' });
+    expect(cipher.decryptions).toStrictEqual([
+      { stored: STORED_CIPHERTEXT, userId: OWNER },
+      { stored: STORED_CIPHERTEXT, userId: OWNER },
+    ]);
+    expectWithoutSecrets([first, second], [STORED_CIPHERTEXT]);
+    expect(cipher.encryptions).toEqual([]);
+    expectNoMutation(settings, KEYED_OPENAI);
+  });
+
+  it('returns unavailable only for a selected key SecretCipherError', async () => {
+    const settings = new InMemoryProviderSettings({ ...KEYED_OPENAI });
+    const cipher = new FixtureCipher();
+    cipher.decryptError = new SecretCipherError();
+
+    await expect(resolveProviderCredentials(OWNER, { settings, cipher })).resolves.toBe(
+      'unavailable',
+    );
+    expect(cipher.decryptions).toStrictEqual([{ stored: STORED_CIPHERTEXT, userId: OWNER }]);
+    expectNoMutation(settings, KEYED_OPENAI);
+  });
+
+  it('propagates an unexpected cipher error as the same object', async () => {
+    const settings = new InMemoryProviderSettings({ ...KEYED_OPENAI });
+    const cipher = new FixtureCipher();
+    const failure = new Error('fixture unexpected cipher failure');
+    cipher.decryptError = failure;
+
+    await expect(resolveProviderCredentials(OWNER, { settings, cipher })).rejects.toBe(failure);
+    expect(cipher.decryptions).toStrictEqual([{ stored: STORED_CIPHERTEXT, userId: OWNER }]);
+    expectNoMutation(settings, KEYED_OPENAI);
+  });
+
+  it('propagates an unexpected repository error as the same object without decrypting', async () => {
+    const settings = new InMemoryProviderSettings({ ...KEYED_OPENAI });
+    const cipher = new FixtureCipher();
+    const failure = new Error('fixture unexpected repository failure');
+    settings.getError = failure;
+
+    await expect(resolveProviderCredentials(OWNER, { settings, cipher })).rejects.toBe(failure);
+    expect(settings.getCalls).toBe(1);
+    expect(cipher.decryptions).toEqual([]);
+    expectNoMutation(settings, KEYED_OPENAI);
+  });
+});
 
 const OWNER = 'user-fixture';
 const PLAINTEXT = 'sk-test-fixture-only-密钥-🔐';
@@ -31,10 +132,14 @@ const KEYED_ANTHROPIC: ProviderSettings = { ...ANTHROPIC, encryptedKey: STORED_C
 class InMemoryProviderSettings implements ProviderSettingsRepository {
   readonly saves: ProviderSettings[] = [];
   clearCalls = 0;
+  getCalls = 0;
+  getError: Error | undefined;
 
   constructor(public record: ProviderSettings | undefined) {}
 
   get(): Promise<ProviderSettings | undefined> {
+    this.getCalls += 1;
+    if (this.getError !== undefined) return Promise.reject(this.getError);
     return Promise.resolve(this.record === undefined ? undefined : { ...this.record });
   }
 
@@ -92,14 +197,19 @@ class DeferredProviderSettings extends InMemoryProviderSettings {
 
 class FixtureCipher implements SecretCipher {
   readonly encryptions: { plaintext: string; userId: string }[] = [];
+  readonly decryptions: { stored: string; userId: string }[] = [];
+  decryptResult = PLAINTEXT;
+  decryptError: Error | undefined;
 
   encrypt(plaintext: string, userId: string): string {
     this.encryptions.push({ plaintext, userId });
     return `aes-256-gcm$fixture$${String(this.encryptions.length)}$ciphertext`;
   }
 
-  decrypt(): string {
-    throw new SecretCipherError();
+  decrypt(stored: string, userId: string): string {
+    this.decryptions.push({ stored, userId });
+    if (this.decryptError !== undefined) throw this.decryptError;
+    return this.decryptResult;
   }
 }
 
@@ -506,4 +616,175 @@ describe('Provider settings public views', () => {
     expect(settings.record).toBeUndefined();
     expect(await getProviderSettings(settings)).toBeNull();
   });
+});
+
+describe('resolveTestConfig', () => {
+  it.each([{ apiKey: '' }, {}])(
+    'decrypts the stored key for the same endpoint with key $apiKey',
+    async (key) => {
+      const settings = new InMemoryProviderSettings({ ...KEYED_OPENAI });
+      const cipher = new FixtureCipher();
+      const input = { ...OPENAI, model: '  qwen test fixture  ', ...key };
+
+      const resolved = await resolveTestConfig(OWNER, input, { settings, cipher });
+
+      expect(resolved).toStrictEqual({
+        ...OPENAI,
+        model: '  qwen test fixture  ',
+        apiKey: PLAINTEXT,
+      });
+      expect(cipher.decryptions).toStrictEqual([{ stored: STORED_CIPHERTEXT, userId: OWNER }]);
+      expectWithoutSecrets(resolved, [STORED_CIPHERTEXT]);
+      expect(cipher.encryptions).toEqual([]);
+      expectNoMutation(settings, KEYED_OPENAI);
+    },
+  );
+
+  it.each([{ apiKey: '' }, {}])(
+    'omits the key for a changed endpoint with key $apiKey without decrypting',
+    async (key) => {
+      const settings = new InMemoryProviderSettings({ ...KEYED_OPENAI });
+      const cipher = new FixtureCipher();
+      const input = { ...OPENAI, baseUrl: 'http://localhost:11435/v1', ...key };
+
+      const resolved = await resolveTestConfig(OWNER, input, { settings, cipher });
+
+      expect(resolved).toStrictEqual({
+        protocol: OPENAI.protocol,
+        baseUrl: 'http://localhost:11435/v1',
+        model: OPENAI.model,
+      });
+      expect(resolved).not.toHaveProperty('apiKey');
+      expectWithoutSecrets(resolved, [STORED_CIPHERTEXT]);
+      expect(cipher.decryptions).toEqual([]);
+      expectNoMutation(settings, KEYED_OPENAI);
+    },
+  );
+
+  it('returns a changed-endpoint replacement key verbatim without decrypting a failing old key', async () => {
+    const settings = new InMemoryProviderSettings({ ...KEYED_OPENAI });
+    const cipher = new FixtureCipher();
+    cipher.decryptError = new SecretCipherError();
+    const apiKey = ' sk-test-fixture-only-replacement-e\u0301 ';
+    const input = { ...OPENAI, baseUrl: 'https://other.example.test/v1', apiKey };
+
+    const resolved = await resolveTestConfig(OWNER, input, { settings, cipher });
+
+    expect(resolved).toStrictEqual({
+      protocol: OPENAI.protocol,
+      baseUrl: 'https://other.example.test/v1',
+      model: OPENAI.model,
+      apiKey,
+    });
+    expect(input.apiKey).toBe(apiKey);
+    expect(cipher.decryptions).toEqual([]);
+    expectWithoutSecrets(resolved, [STORED_CIPHERTEXT]);
+    expectNoMutation(settings, KEYED_OPENAI);
+  });
+
+  it('returns unavailable without a cipher only when the same-endpoint stored key is needed', async () => {
+    const settings = new InMemoryProviderSettings({ ...KEYED_OPENAI });
+
+    await expect(resolveTestConfig(OWNER, OPENAI, { settings })).resolves.toBe('unavailable');
+    expectNoMutation(settings, KEYED_OPENAI);
+  });
+
+  it('resolves a changed OpenAI endpoint without a cipher and omits apiKey', async () => {
+    const settings = new InMemoryProviderSettings({ ...KEYED_OPENAI });
+    const input = { ...OPENAI, baseUrl: 'http://localhost:11435/v1', apiKey: '' };
+
+    const resolved = await resolveTestConfig(OWNER, input, { settings });
+
+    expect(resolved).toStrictEqual({
+      protocol: OPENAI.protocol,
+      baseUrl: 'http://localhost:11435/v1',
+      model: OPENAI.model,
+    });
+    expect(resolved).not.toHaveProperty('apiKey');
+    expectNoMutation(settings, KEYED_OPENAI);
+  });
+
+  it('returns a supplied plaintext key without requiring a cipher', async () => {
+    const settings = new InMemoryProviderSettings(undefined);
+    const input = { ...ANTHROPIC, apiKey: PLAINTEXT };
+
+    const resolved = await resolveTestConfig(OWNER, input, { settings });
+
+    expect(resolved).toStrictEqual(input);
+    expectNoMutation(settings, undefined);
+  });
+
+  it('returns unavailable when the selected stored key has a SecretCipherError', async () => {
+    const settings = new InMemoryProviderSettings({ ...KEYED_OPENAI });
+    const cipher = new FixtureCipher();
+    cipher.decryptError = new SecretCipherError();
+
+    await expect(resolveTestConfig(OWNER, OPENAI, { settings, cipher })).resolves.toBe(
+      'unavailable',
+    );
+    expect(cipher.decryptions).toStrictEqual([{ stored: STORED_CIPHERTEXT, userId: OWNER }]);
+    expectNoMutation(settings, KEYED_OPENAI);
+  });
+
+  it('propagates an unexpected cipher error as the same object', async () => {
+    const settings = new InMemoryProviderSettings({ ...KEYED_OPENAI });
+    const cipher = new FixtureCipher();
+    const failure = new Error('fixture unexpected test cipher failure');
+    cipher.decryptError = failure;
+
+    await expect(resolveTestConfig(OWNER, OPENAI, { settings, cipher })).rejects.toBe(failure);
+    expect(cipher.decryptions).toStrictEqual([{ stored: STORED_CIPHERTEXT, userId: OWNER }]);
+    expectNoMutation(settings, KEYED_OPENAI);
+  });
+
+  it('propagates an unexpected repository error as the same object without decrypting', async () => {
+    const settings = new InMemoryProviderSettings({ ...KEYED_OPENAI });
+    const cipher = new FixtureCipher();
+    const failure = new Error('fixture unexpected test repository failure');
+    settings.getError = failure;
+
+    await expect(resolveTestConfig(OWNER, OPENAI, { settings, cipher })).rejects.toBe(failure);
+    expect(cipher.decryptions).toEqual([]);
+    expectNoMutation(settings, KEYED_OPENAI);
+  });
+
+  it('rejects an unknown field before repository access, decryption or saving', async () => {
+    const settings = new InMemoryProviderSettings({ ...KEYED_OPENAI });
+    const cipher = new FixtureCipher();
+
+    const error: unknown = await resolveTestConfig(
+      OWNER,
+      { ...OPENAI, apiKey: PLAINTEXT, unknown: STORED_CIPHERTEXT },
+      { settings, cipher },
+    ).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(AccountError);
+    expect(error).toMatchObject({ code: 'invalid-input', message: 'invalid-input' });
+    expectWithoutSecrets(error, [PLAINTEXT, STORED_CIPHERTEXT]);
+    expect(settings.getCalls).toBe(0);
+    expect(cipher.decryptions).toEqual([]);
+    expectNoMutation(settings, KEYED_OPENAI);
+  });
+
+  it.each([
+    ['changed endpoint', { ...ANTHROPIC, baseUrl: 'https://other.example.test', apiKey: '' }],
+    ['raw trailing-space endpoint', { ...ANTHROPIC, baseUrl: `${ANTHROPIC.baseUrl} ` }],
+  ])(
+    'rejects Anthropic selecting no key for a %s without decrypting or saving',
+    async (_name, input) => {
+      const settings = new InMemoryProviderSettings({ ...KEYED_ANTHROPIC });
+      const cipher = new FixtureCipher();
+
+      const error: unknown = await resolveTestConfig(OWNER, input, { settings, cipher }).catch(
+        (caught: unknown) => caught,
+      );
+
+      expect(error).toBeInstanceOf(AccountError);
+      expect(error).toMatchObject({ code: 'invalid-input', message: 'invalid-input' });
+      expectWithoutSecrets(error, [STORED_CIPHERTEXT]);
+      expect(cipher.decryptions).toEqual([]);
+      expect(cipher.encryptions).toEqual([]);
+      expectNoMutation(settings, KEYED_ANTHROPIC);
+    },
+  );
 });

@@ -1,6 +1,7 @@
 import { AccountError } from '../domain/account';
 import {
   parseProviderSettingsInput,
+  SecretCipherError,
   type ProviderSettings,
   type ProviderSettingsInput,
   type ProviderSettingsRepository,
@@ -11,6 +12,68 @@ import {
 interface SaveProviderSettingsPorts {
   settings: ProviderSettingsRepository;
   cipher: SecretCipher;
+}
+
+interface ResolveProviderSettingsPorts {
+  settings: ProviderSettingsRepository;
+  cipher?: SecretCipher;
+}
+
+function decryptProviderKey(
+  ciphertext: string,
+  userId: string,
+  cipher: SecretCipher | undefined,
+): string | undefined {
+  if (cipher === undefined) return undefined;
+  try {
+    return cipher.decrypt(ciphertext, userId);
+  } catch (error) {
+    if (error instanceof SecretCipherError) return undefined;
+    throw error;
+  }
+}
+
+export async function resolveProviderCredentials(
+  userId: string,
+  { settings, cipher }: ResolveProviderSettingsPorts,
+): Promise<ProviderSettingsInput | 'none' | 'unavailable'> {
+  const stored = await settings.get();
+  if (stored === undefined) return 'none';
+  if (cipher === undefined) return 'unavailable';
+
+  const config = {
+    protocol: stored.protocol,
+    baseUrl: stored.baseUrl,
+    model: stored.model,
+  };
+  if (stored.encryptedKey === null) return config;
+
+  const apiKey = decryptProviderKey(stored.encryptedKey, userId, cipher);
+  return apiKey === undefined ? 'unavailable' : { ...config, apiKey };
+}
+
+export async function resolveTestConfig(
+  userId: string,
+  input: unknown,
+  { settings, cipher }: ResolveProviderSettingsPorts,
+): Promise<ProviderSettingsInput | 'unavailable'> {
+  const parsed = parseProviderSettingsInput(input);
+  const stored = await settings.get();
+  const selectedKey = selectProviderKey(parsed, stored);
+  if (parsed.protocol === 'anthropic' && selectedKey.kind === 'none') {
+    throw new AccountError('invalid-input');
+  }
+
+  const config = {
+    protocol: parsed.protocol,
+    baseUrl: parsed.baseUrl,
+    model: parsed.model,
+  };
+  if (selectedKey.kind === 'plaintext') return { ...config, apiKey: selectedKey.value };
+  if (selectedKey.kind === 'none') return config;
+
+  const apiKey = decryptProviderKey(selectedKey.value, userId, cipher);
+  return apiKey === undefined ? 'unavailable' : { ...config, apiKey };
 }
 
 type ProviderKeySelection =

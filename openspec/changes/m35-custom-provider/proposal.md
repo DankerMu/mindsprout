@@ -162,3 +162,12 @@ Upstream suggested level: expanded (agree: account Critical Path, secret handlin
 Blast radius: a validation or save-rule error can retain a key for the wrong endpoint, drop a key unexpectedly, expose plaintext/ciphertext, or mutate settings after rejection
 Selected risk packs: Schema / columns / units / field names; Auth / permissions / secrets; Concurrency / shared state / ordering; Resource limits / large input / discovery; Legacy compatibility / examples; Error handling / rollback / partial outputs
 Evidence floor: paired domain/application unit tests with in-memory repository/cipher fakes cover strict bounds, every key-retention/drop/replacement branch, untouched storage on rejection and key/ciphertext-free results; real-Postgres `pnpm test:integration` is attached as Critical-Path evidence; every touched production file is in coverage
+
+## Issue #386 slice triage
+
+Issue type: feature
+Fixture level: expanded
+Upstream suggested level: expanded (agree: account Critical Path, plaintext decryption and fail-closed provider resolution)
+Blast radius: incorrect resolution can expose or cache plaintext, fall back after a user-key failure, send a stored key to a changed endpoint, or treat missing cipher state as a usable configuration
+Selected risk packs: Auth / permissions / secrets; Schema / columns / units / field names; Legacy compatibility / examples; Error handling / rollback / partial outputs
+Evidence floor: existing paired application tests extend over repository/cipher fakes for none/keyless/decrypted/unavailable, exact raw input preservation, same-endpoint decryption, changed-endpoint blank-key no-key and new-key verbatim/no-old-decrypt behavior, malformed-vs-post-selection invalid-input without save/decrypt, and per-call plaintext lifetime. Cipher fakes assert `decrypt(storedCiphertext, requestedUserId)` for both resolvers; selected-ciphertext `SecretCipherError` yields literal unavailable while unexpected cipher/repository errors propagate unchanged. No-resolver-logging inspection or captured-log assertions cover supplied key, decrypted key, ciphertext and raw base URL. Real-Postgres `pnpm test:integration`, application coverage and `pnpm dead-code` pass
