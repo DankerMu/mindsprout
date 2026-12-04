@@ -7,7 +7,7 @@ import { createMockProvider, type MockScript } from '@/contexts/ai/infrastructur
 const mocks = vi.hoisted(() => ({
   requireUser: vi.fn(),
   mapsForUser: vi.fn(),
-  aiService: vi.fn(),
+  aiServiceFor: vi.fn(),
   generate: vi.fn(),
   info: vi.fn(),
   errorLog: vi.fn(),
@@ -17,7 +17,7 @@ vi.mock('@/app/server/account-services', async (importOriginal) => ({
   requireUser: mocks.requireUser,
   mapsForUser: mocks.mapsForUser,
 }));
-vi.mock('@/app/server/ai-services', () => ({ aiService: mocks.aiService }));
+vi.mock('@/app/server/ai-services', () => ({ aiServiceFor: mocks.aiServiceFor }));
 // `generate` stays the real one (restored before each test); one test replaces it.
 vi.mock('@/contexts/ai/application/generate', async (importOriginal) => ({
   ...(await importOriginal<typeof Generate>()),
@@ -32,7 +32,7 @@ const VALID = { topic: 'Learning plan', rootId: 'r1' };
 let streamOps: ReturnType<typeof vi.fn>;
 
 // The real mock adapter, paced at 0 ms, with counter ids; `streamOps` is spied, not replaced.
-function useProvider(script?: MockScript): void {
+function useProvider(script?: MockScript, source: 'platform' | 'user' = 'platform') {
   let next = 0;
   const provider = createMockProvider({
     idFactory: () => `n${String((next += 1))}`,
@@ -40,12 +40,14 @@ function useProvider(script?: MockScript): void {
     ...(script === undefined ? {} : { script }),
   });
   streamOps = vi.fn(provider.streamOps.bind(provider));
-  mocks.aiService.mockReturnValue({
+  const service = {
     provider: { streamOps },
-    providerId: 'mock',
+    providerId: 'mock' as const,
     model: 'mock',
     log: { info: mocks.info },
-  });
+  };
+  mocks.aiServiceFor.mockReturnValue({ kind: 'service', service, source });
+  return service;
 }
 
 function post(
@@ -129,7 +131,7 @@ describe('POST /api/ai/generate checks', () => {
     expect(response.status).toBe(415);
     await expect(response.json()).resolves.toEqual({ error: 'unsupported-media-type' });
     expect(mocks.requireUser).not.toHaveBeenCalled();
-    expect(mocks.aiService).not.toHaveBeenCalled();
+    expect(mocks.aiServiceFor).not.toHaveBeenCalled();
     expect(request.bodyUsed).toBe(false);
     expectNoProviderWork();
   });
@@ -150,7 +152,7 @@ describe('POST /api/ai/generate checks', () => {
     expect(response).toBe(denied);
     await expect(response.json()).resolves.toEqual({ error: 'unauthenticated' });
     expect(request.bodyUsed).toBe(false);
-    expect(mocks.aiService).not.toHaveBeenCalled();
+    expect(mocks.aiServiceFor).not.toHaveBeenCalled();
     expectNoProviderWork();
   });
 
@@ -173,6 +175,7 @@ describe('POST /api/ai/generate checks', () => {
     const response = await POST(post(body));
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toEqual({ error: 'invalid-input' });
+    expect(mocks.aiServiceFor).not.toHaveBeenCalled();
     expectNoProviderWork();
     expect(mocks.errorLog).not.toHaveBeenCalled();
   });
@@ -190,28 +193,46 @@ describe('POST /api/ai/generate checks', () => {
     );
   });
 
-  it('AI disabled: 503 ai-unavailable', async () => {
-    mocks.aiService.mockReturnValue(undefined);
+  it('AI disabled with no user configuration: 503 ai-unavailable', async () => {
+    mocks.aiServiceFor.mockReturnValue({ kind: 'ai-unavailable' });
     const response = await POST(post(JSON.stringify(VALID)));
     expect(response.status).toBe(503);
     await expect(response.json()).resolves.toEqual({ error: 'ai-unavailable' });
+    expect(mocks.aiServiceFor).toHaveBeenCalledExactlyOnceWith('user-id');
     expect(mocks.errorLog).not.toHaveBeenCalled();
+    expectNoProviderWork();
   });
 
-  it('validates the body before asking for the AI service', async () => {
-    mocks.aiService.mockReturnValue(undefined);
+  it.each(['Key cannot be decrypted', 'Secret removed after saving'])(
+    '%s: 503 provider-settings-unavailable without provider work',
+    async () => {
+      mocks.aiServiceFor.mockReturnValue({ kind: 'provider-settings-unavailable' });
+      const response = await POST(post(JSON.stringify(VALID)));
+      expect(response.status).toBe(503);
+      await expect(response.json()).resolves.toEqual({
+        error: 'provider-settings-unavailable',
+      });
+      expect(mocks.aiServiceFor).toHaveBeenCalledExactlyOnceWith('user-id');
+      expect(mocks.errorLog).not.toHaveBeenCalled();
+      expectNoProviderWork();
+    },
+  );
+
+  it('Invalid body first: 400 before resolving unusable user settings', async () => {
+    mocks.aiServiceFor.mockReturnValue({ kind: 'provider-settings-unavailable' });
     const response = await POST(post(JSON.stringify({ topic: '   ', rootId: 'r1' })));
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toEqual({ error: 'invalid-input' });
-    expect(mocks.aiService).not.toHaveBeenCalled();
+    expect(mocks.aiServiceFor).not.toHaveBeenCalled();
+    expectNoProviderWork();
   });
 
-  it.each(['service', 'session'])(
+  it.each(['resolver', 'session'])(
     'returns a safe internal failure when the %s throws',
     async (source) => {
       const message = 'ANTHROPIC_API_KEY is required for the configured AI provider';
-      if (source === 'service')
-        mocks.aiService.mockImplementation(() => {
+      if (source === 'resolver')
+        mocks.aiServiceFor.mockImplementation(() => {
           throw new Error(message);
         });
       else mocks.requireUser.mockRejectedValue(new Error(message));
@@ -244,6 +265,28 @@ describe('POST /api/ai/generate stream', () => {
     expect(mocks.info).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ event: 'ai.generate', outcome: 'done', ops: 5 }),
     );
+    expect(mocks.aiServiceFor).toHaveBeenCalledExactlyOnceWith('user-id');
+  });
+
+  it('User configuration without a platform provider streams with its exact source and log', async () => {
+    const service = useProvider(undefined, 'user');
+    const request = post(JSON.stringify(VALID));
+    const response = await POST(request);
+    expect(response.status).toBe(200);
+    const frames = await readFrames(response);
+    expect(frames.map((frame) => frame.event)).toEqual(['op', 'op', 'op', 'op', 'op', 'done']);
+    expect(frames[5]?.data).toBe('{}');
+    expect(mocks.aiServiceFor).toHaveBeenCalledExactlyOnceWith('user-id');
+    expect(mocks.generate).toHaveBeenCalledExactlyOnceWith(
+      service.provider,
+      { ...VALID, signal: request.signal },
+      {
+        providerId: service.providerId,
+        model: service.model,
+        log: service.log,
+        source: 'user',
+      },
+    );
   });
 
   it('Error after partial output', async () => {
@@ -254,7 +297,22 @@ describe('POST /api/ai/generate stream', () => {
     const frames = parseFrames(text);
     expect(frames.map((frame) => frame.event)).toEqual(['op', 'op', 'error']);
     expect(frames[2]?.data).toBe(
-      '{"code":"provider-error","message":"The AI provider request failed"}',
+      '{"code":"provider-error","message":"The AI provider request failed","source":"platform"}',
+    );
+    expect(text).not.toContain('mock transport failed');
+    expect(text).not.toContain('mock:error-after-2');
+  });
+
+  it('Error from a user configuration after partial output', async () => {
+    useProvider(undefined, 'user');
+    const response = await POST(
+      post(JSON.stringify({ topic: 'mock:error-after-2', rootId: 'r1' })),
+    );
+    const text = await response.text();
+    const frames = parseFrames(text);
+    expect(frames.map((frame) => frame.event)).toEqual(['op', 'op', 'error']);
+    expect(frames[2]?.data).toBe(
+      '{"code":"provider-error","message":"The AI provider request failed","source":"user"}',
     );
     expect(text).not.toContain('mock transport failed');
     expect(text).not.toContain('mock:error-after-2');

@@ -234,9 +234,10 @@ Minimal mergeable slice: 2.1 - the time limit is a one-constant change with its 
     - 503 `settings-unavailable` without the secret on a non-mock platform.
     - The `settings.provider.test` log carries only protocol, result and status.
   - Verify (contract, smoke and gates) as in 3.1.
-- [ ] 3.4 Switch `POST /api/ai/generate` to `aiServiceFor(user.id)` (design D8).
+- [x] 3.4 Switch `POST /api/ai/generate` to `aiServiceFor(user.id)` (design D8).
   - Add 503 `provider-settings-unavailable` and `source` in `error` events, and update OpenAPI.
-  - Delete the env-only `aiService()` / `createAiService` entry points and their tests once the route no longer uses them (no parallel implementation).
+  - Delete the env-only `aiService()` / `createAiService` exports and every source reference once the route no longer uses them; keep one private platform cache for `aiServiceFor` and migrate its env mapping/validation/idFactory/pacing/cache scenarios to `aiServiceFor` rather than dropping behavior coverage.
+  - Update the OpenAPI byte snapshot and add a patch changeset for per-user generation, the new 503 code and source-tagged stream errors.
   - Verify (unit, real handler, real generate, real mock provider):
     - ai-generate-api "Key cannot be decrypted", "Secret removed after saving" and "Invalid body first".
     - "AI disabled", with the precondition that the user has no configuration.

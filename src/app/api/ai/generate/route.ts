@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { requireJson, requireUser } from '@/app/server/account-services';
-import { type AiService, aiService } from '@/app/server/ai-services';
+import { type AiServiceForResult, aiServiceFor } from '@/app/server/ai-services';
 import { GenerationError, generate } from '@/contexts/ai/application/generate';
 import { logFailure } from '@/shared/failure-log';
 
@@ -25,7 +25,7 @@ function frame(event: 'op' | 'error' | 'done', data: object): Uint8Array {
 // `next()`. Disconnect reaches the provider through `signal` alone (Next aborts it when the
 // response closes); `cancel` only stops writes, because `return()` would queue behind `next()`.
 function eventStream(
-  service: AiService,
+  resolved: Extract<AiServiceForResult, { kind: 'service' }>,
   body: GenerateBody,
   signal: AbortSignal,
 ): ReadableStream<Uint8Array> {
@@ -38,19 +38,20 @@ function eventStream(
         if (chunk === undefined) controller.close();
         else controller.enqueue(chunk);
       };
+      const { service, source } = resolved;
       const { provider, providerId, model, log } = service;
       try {
         for await (const op of generate(
           provider,
           { ...body, signal },
-          { providerId, model, log },
+          { providerId, model, log, source },
         )) {
           write(frame('op', op));
         }
         if (!signal.aborted) write(frame('done', {}));
       } catch (error) {
         if (!(error instanceof GenerationError)) throw error;
-        write(frame('error', { code: error.code, message: error.message }));
+        write(frame('error', { code: error.code, message: error.message, source }));
       }
       write();
     },
@@ -69,9 +70,11 @@ export async function POST(request: Request): Promise<Response> {
     // Swallows a body that cannot be read or parsed as JSON; `undefined` then fails the schema.
     const body = generateBody.safeParse(await request.json().catch(() => undefined));
     if (!body.success) return Response.json({ error: 'invalid-input' }, { status: 400 });
-    const service = aiService();
-    if (service === undefined) return Response.json({ error: 'ai-unavailable' }, { status: 503 });
-    return new Response(eventStream(service, body.data, request.signal), {
+    const resolved = await aiServiceFor(user.id);
+    if (resolved.kind !== 'service') {
+      return Response.json({ error: resolved.kind }, { status: 503 });
+    }
+    return new Response(eventStream(resolved, body.data, request.signal), {
       headers: STREAM_HEADERS,
     });
   } catch (error) {
