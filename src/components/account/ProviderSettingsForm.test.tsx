@@ -1,0 +1,531 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { Mock } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { failOnConsoleNoise } from '../../../tests/support/canvas';
+import { heldResult } from '../../../tests/support/map-library';
+import { ProviderSettingsForm } from './ProviderSettingsForm';
+
+failOnConsoleNoise();
+afterEach(() => vi.unstubAllGlobals());
+
+const SETTINGS_URL = '/api/settings/provider';
+const TEST_URL = '/api/settings/provider/test';
+const INPUT_ERROR = '填写的内容不符合要求，请检查后重试';
+const SESSION_ERROR = '登录已过期，请在新标签页重新登录后继续编辑';
+const GENERIC_ERROR = '操作失败，请稍后重试';
+const UNAVAILABLE_ERROR = '服务器未配置加密密钥，暂时无法使用自定义模型';
+const KEEP_KEY = '已设置，留空保持不变';
+const RAW_INPUT = {
+  protocol: 'anthropic',
+  baseUrl: ' https://raw.example.test/v1 ',
+  model: ' raw-model ',
+  apiKey: ' raw-key ',
+} as const;
+const EDITED_INPUT = {
+  protocol: 'openai-compatible',
+  baseUrl: ' https://edited.example.test/v1 ',
+  model: ' edited-model ',
+  apiKey: ' edited-key ',
+} as const;
+
+interface StoredSettings {
+  protocol: 'openai-compatible' | 'anthropic';
+  baseUrl: string;
+  model: string;
+  hasKey: boolean;
+}
+
+const STORED: StoredSettings = {
+  protocol: 'openai-compatible',
+  baseUrl: 'https://stored.example.test/v1',
+  model: 'stored-model',
+  hasKey: true,
+};
+
+type FetchMock = Mock<typeof globalThis.fetch>;
+type Action = 'load' | 'test' | 'save' | 'clear';
+type Outcome =
+  | number
+  | 'network'
+  | 'malformed'
+  | 'malformed503'
+  | { status: number; error: string }
+  | { success: unknown };
+
+function button(name: string) {
+  return screen.getByRole<HTMLButtonElement>('button', { name });
+}
+
+function input(label: string) {
+  return screen.getByLabelText<HTMLInputElement>(label);
+}
+
+function setup(configure: (fetch: FetchMock) => void, reactStrictMode = false) {
+  const fetch = vi.fn<typeof globalThis.fetch>();
+  vi.stubGlobal('fetch', fetch);
+  configure(fetch);
+  return { fetch, ...render(<ProviderSettingsForm />, { reactStrictMode }) };
+}
+
+async function ready(settings: StoredSettings | null = null, available = true) {
+  const result = setup((fetch) => {
+    fetch.mockResolvedValueOnce(Response.json({ available, settings }));
+  });
+  await waitFor(() => {
+    expect(button('清除配置').disabled).toBe(false);
+  });
+  return result;
+}
+
+function edit(values: typeof RAW_INPUT | typeof EDITED_INPUT) {
+  if (values.protocol === 'anthropic')
+    fireEvent.click(screen.getByRole('radio', { name: 'Anthropic 原生' }));
+  fireEvent.change(input('Base URL'), { target: { value: values.baseUrl } });
+  fireEvent.change(input('API Key'), { target: { value: values.apiKey } });
+  fireEvent.change(input('模型'), { target: { value: values.model } });
+}
+
+function expectValues(values: typeof RAW_INPUT | typeof EDITED_INPUT | StoredSettings | null) {
+  expect(input('Base URL').value).toBe(values?.baseUrl ?? '');
+  expect(input('模型').value).toBe(values?.model ?? '');
+  expect(screen.getByRole<HTMLInputElement>('radio', { name: 'OpenAI 兼容' }).checked).toBe(
+    values?.protocol !== 'anthropic',
+  );
+}
+
+function expectSource(custom: boolean) {
+  expect(screen.getByText(custom ? '当前使用：自定义模型' : '当前使用：平台默认模型')).toBeTruthy();
+}
+
+function mockOutcome(fetch: FetchMock, outcome: Outcome) {
+  if (outcome === 'network') fetch.mockRejectedValueOnce(new TypeError('offline'));
+  else if (outcome === 'malformed' || outcome === 'malformed503')
+    fetch.mockResolvedValueOnce(
+      new Response('not JSON', { status: outcome === 'malformed503' ? 503 : 200 }),
+    );
+  else if (typeof outcome === 'number')
+    fetch.mockResolvedValueOnce(new Response(null, { status: outcome }));
+  else if ('success' in outcome) fetch.mockResolvedValueOnce(Response.json(outcome.success));
+  else
+    fetch.mockResolvedValueOnce(
+      Response.json({ error: outcome.error }, { status: outcome.status }),
+    );
+}
+
+function trigger(action: Exclude<Action, 'load'>) {
+  fireEvent.click(button({ test: '测试连接', save: '保存', clear: '清除配置' }[action]));
+}
+
+async function expectFailure(action: Action, outcome: Outcome, text: string) {
+  const href = window.location.href;
+  let fetch: FetchMock;
+  if (action === 'load')
+    ({ fetch } = setup((mock) => {
+      mockOutcome(mock, outcome);
+    }));
+  else {
+    ({ fetch } = await ready(STORED));
+    edit(EDITED_INPUT);
+    mockOutcome(fetch, outcome);
+    trigger(action);
+  }
+  await waitFor(() => {
+    expect(screen.getByRole('alert').textContent).toBe(text);
+  });
+  await waitFor(() => {
+    expect(button('清除配置').disabled).toBe(false);
+  });
+  expect(window.location.href).toBe(href);
+  expect(fetch).toHaveBeenCalledTimes(action === 'load' ? 1 : 2);
+  if (action === 'load') {
+    expectValues(null);
+    expect(input('API Key').value).toBe('');
+    expectSource(false);
+  } else {
+    expectValues(EDITED_INPUT);
+    expect(input('API Key').value).toBe(EDITED_INPUT.apiKey);
+    expectSource(true);
+  }
+}
+
+it('defaults to the OpenAI-compatible protocol', () => {
+  const pending = heldResult<Response>();
+  const { fetch } = setup((mock) => mock.mockReturnValue(pending.promise));
+  expect(screen.getByRole<HTMLInputElement>('radio', { name: 'OpenAI 兼容' }).checked).toBe(true);
+  expect(fetch).toHaveBeenCalledExactlyOnceWith(SETTINGS_URL);
+});
+
+it('shows empty defaults, all labels, the Ollama hint and platform source', async () => {
+  await ready();
+  expectValues(null);
+  expect(input('API Key').value).toBe('');
+  expect(input('API Key').type).toBe('password');
+  expectSource(false);
+  expect(
+    screen.getByText('本地 Ollama：http://localhost:11434/v1，Key 可留空；需要支持工具调用的模型'),
+  ).toBeTruthy();
+  expect(screen.getByRole('radio', { name: 'Anthropic 原生' })).toBeTruthy();
+  expect(screen.getByRole('form', { name: '模型设置' })).toBeTruthy();
+});
+
+it('loads once in StrictMode and parses the shared response once', async () => {
+  const pending = heldResult<Response>();
+  const { fetch } = setup((mock) => mock.mockReturnValueOnce(pending.promise), true);
+  const response = Response.json({ available: true, settings: STORED });
+  const json = vi.spyOn(response, 'json');
+  expect(fetch).toHaveBeenCalledExactlyOnceWith(SETTINGS_URL);
+  await act(async () => {
+    pending.resolve(response);
+    await pending.promise;
+  });
+  await waitFor(() => {
+    expect(input('Base URL').value).toBe(STORED.baseUrl);
+  });
+  expect(json).toHaveBeenCalledOnce();
+  expect(fetch).toHaveBeenCalledOnce();
+  expectSource(true);
+});
+
+it('cancels the initial load state commit on unmount', async () => {
+  const pending = heldResult<Response>();
+  const { fetch, unmount } = setup((mock) => mock.mockReturnValueOnce(pending.promise));
+  unmount();
+  await act(async () => {
+    pending.resolve(Response.json({ available: true, settings: STORED }));
+    await pending.promise;
+  });
+  expect(document.body.textContent).toBe('');
+  expect(fetch).toHaveBeenCalledOnce();
+});
+
+it('derives the stored-key placeholder from exact protocol and base URL equality', async () => {
+  await ready(STORED);
+  expect(input('API Key').value).toBe('');
+  expect(input('API Key').placeholder).toBe(KEEP_KEY);
+  fireEvent.change(input('模型'), { target: { value: 'another-model' } });
+  expect(input('API Key').placeholder).toBe(KEEP_KEY);
+  fireEvent.change(input('Base URL'), { target: { value: `${STORED.baseUrl} ` } });
+  expect(input('API Key').placeholder).toBe('');
+  fireEvent.change(input('Base URL'), { target: { value: STORED.baseUrl } });
+  expect(input('API Key').placeholder).toBe(KEEP_KEY);
+  fireEvent.click(screen.getByRole('radio', { name: 'Anthropic 原生' }));
+  expect(input('API Key').placeholder).toBe('');
+  fireEvent.click(screen.getByRole('radio', { name: 'OpenAI 兼容' }));
+  expect(input('API Key').placeholder).toBe(KEEP_KEY);
+});
+
+it('does not offer to keep a key when the stored view has no key', async () => {
+  await ready({ ...STORED, hasKey: false });
+  expect(input('API Key').value).toBe('');
+  expect(input('API Key').placeholder).toBe('');
+});
+
+it.each(['test', 'save'] as const)(
+  'rejects an Anthropic endpoint change with an empty key before %s',
+  async (action) => {
+    const anthropic = { ...STORED, protocol: 'anthropic' } as const;
+    const { fetch } = await ready(anthropic);
+    fireEvent.change(input('Base URL'), { target: { value: 'https://changed.example.test' } });
+    trigger(action);
+    expect(screen.getByRole('alert').textContent).toBe('Anthropic 原生协议需要填写 API Key');
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(SETTINGS_URL);
+    expect(input('Base URL').value).toBe('https://changed.example.test');
+    expect(input('API Key').value).toBe('');
+    expectSource(true);
+  },
+);
+
+it('allows an Anthropic test to keep a same-endpoint stored key', async () => {
+  const anthropic = { ...STORED, protocol: 'anthropic' } as const;
+  const { fetch } = await ready(anthropic);
+  fetch.mockResolvedValueOnce(Response.json({ result: 'ok' }));
+  trigger('test');
+  await screen.findByText('连接成功');
+  expect(fetch).toHaveBeenNthCalledWith(2, TEST_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{"protocol":"anthropic","baseUrl":"https://stored.example.test/v1","model":"stored-model","apiKey":""}',
+  });
+});
+
+const ANTHROPIC_STORED = { ...STORED, protocol: 'anthropic' } as const;
+const INVALID_URL_ANTHROPIC_STORED = {
+  ...ANTHROPIC_STORED,
+  baseUrl: 'not a URL',
+} as const;
+
+async function expectAnthropic400(
+  action: 'test' | 'save',
+  stored: StoredSettings,
+  text: string,
+  change?: { label: 'Base URL' | '模型'; value: string },
+) {
+  const { fetch } = await ready(stored);
+  const expected = { ...stored };
+  if (change) {
+    fireEvent.change(input(change.label), { target: { value: change.value } });
+    if (change.label === 'Base URL') expected.baseUrl = change.value;
+    else expected.model = change.value;
+  }
+  mockOutcome(fetch, 400);
+  trigger(action);
+  await waitFor(() => {
+    expect(screen.getByRole('alert').textContent).toBe(text);
+  });
+  await waitFor(() => {
+    expect(button('清除配置').disabled).toBe(false);
+  });
+  expectValues(expected);
+  expect(input('API Key').value).toBe('');
+  expectSource(true);
+  expect(fetch).toHaveBeenCalledTimes(2);
+}
+
+describe.each(['test', 'save'] as const)('%s Anthropic 400 handling', (action) => {
+  it('shows key-required for a stale stored key after a 400', async () => {
+    await expectAnthropic400(action, ANTHROPIC_STORED, 'Anthropic 原生协议需要填写 API Key');
+  });
+
+  it.each([
+    ['blank model', ANTHROPIC_STORED, { label: '模型', value: '' }],
+    ['invalid URL', INVALID_URL_ANTHROPIC_STORED, undefined],
+  ] as const)(
+    'keeps generic input for schema-invalid blank-key %s after a 400',
+    async (_description, stored, change) => {
+      await expectAnthropic400(action, stored, INPUT_ERROR, change);
+    },
+  );
+});
+
+it.each([
+  [{ result: 'ok' }, '连接成功'],
+  [{ result: 'auth-failed' }, '认证失败，请检查 API Key'],
+  [{ result: 'unreachable' }, '无法连接，请检查 Base URL'],
+  [{ result: 'timeout' }, '连接超时（15 秒）'],
+  [{ result: 'http-error', status: 418 }, '请求失败（HTTP 418）'],
+])('maps Test result %j without changing values or source', async (result, text) => {
+  const { fetch } = await ready();
+  edit(EDITED_INPUT);
+  fetch.mockResolvedValueOnce(Response.json(result));
+  trigger('test');
+  await waitFor(() => {
+    expect(screen.getByRole('status').textContent).toBe(text);
+  });
+  expect(fetch).toHaveBeenNthCalledWith(2, TEST_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(EDITED_INPUT),
+  });
+  expectValues(EDITED_INPUT);
+  expect(input('API Key').value).toBe(EDITED_INPUT.apiKey);
+  expectSource(false);
+});
+
+it.each(['__proto__', 'constructor'])(
+  'treats malformed Test 200 result %s as a generic failure',
+  async (result) => {
+    await expectFailure('test', { success: { result } }, GENERIC_ERROR);
+  },
+);
+
+it('saves raw JSON, consumes the safe view, clears the key and never pre-fills it on reload', async () => {
+  const saved: StoredSettings = {
+    protocol: RAW_INPUT.protocol,
+    baseUrl: RAW_INPUT.baseUrl,
+    model: RAW_INPUT.model,
+    hasKey: true,
+  };
+  const first = await ready();
+  edit(RAW_INPUT);
+  first.fetch.mockResolvedValueOnce(Response.json({ available: true, settings: saved }));
+  trigger('save');
+  await waitFor(() => {
+    expect(screen.getByRole('status').textContent).toBe('已保存');
+  });
+  expect(first.fetch).toHaveBeenNthCalledWith(2, SETTINGS_URL, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(RAW_INPUT),
+  });
+  expectValues(saved);
+  expect(input('API Key').value).toBe('');
+  expect(input('API Key').placeholder).toBe(KEEP_KEY);
+  expectSource(true);
+  first.unmount();
+
+  await ready(saved);
+  expectValues(saved);
+  expect(input('API Key').value).toBe('');
+  expect(input('API Key').placeholder).toBe(KEEP_KEY);
+  expectSource(true);
+});
+
+it('clears to defaults with JSON and confirms the platform source', async () => {
+  const { fetch } = await ready(STORED);
+  fetch.mockResolvedValueOnce(new Response(null, { status: 204 }));
+  trigger('clear');
+  await waitFor(() => {
+    expect(screen.getByRole('status').textContent).toBe('已清除，将使用平台默认模型');
+  });
+  expect(fetch).toHaveBeenNthCalledWith(2, SETTINGS_URL, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}',
+  });
+  expectValues(null);
+  expect(input('API Key').value).toBe('');
+  expect(input('API Key').placeholder).toBe('');
+  expectSource(false);
+  expect(button('保存').disabled).toBe(false);
+});
+
+it('leaves only Clear enabled when unavailable and preserves availability after Clear', async () => {
+  const { fetch } = await ready(STORED, false);
+  expect(screen.getByRole('alert').textContent).toBe(UNAVAILABLE_ERROR);
+  for (const label of ['Base URL', 'API Key', '模型']) expect(input(label).disabled).toBe(true);
+  expect(screen.getByRole<HTMLInputElement>('radio', { name: 'OpenAI 兼容' }).disabled).toBe(true);
+  expect(screen.getByRole<HTMLInputElement>('radio', { name: 'Anthropic 原生' }).disabled).toBe(
+    true,
+  );
+  expect(button('测试连接').disabled).toBe(true);
+  expect(button('保存').disabled).toBe(true);
+  expect(button('清除配置').disabled).toBe(false);
+  fetch.mockResolvedValueOnce(new Response(null, { status: 204 }));
+  trigger('clear');
+  await screen.findByText('已清除，将使用平台默认模型');
+  expect(screen.getByRole('alert').textContent).toBe(UNAVAILABLE_ERROR);
+  expectValues(null);
+  expectSource(false);
+  expect(button('清除配置').disabled).toBe(false);
+  expect(button('保存').disabled).toBe(true);
+});
+
+describe.each(['load', 'test', 'save', 'clear'] as const)('%s failure mapping', (action) => {
+  it.each([
+    [400, INPUT_ERROR],
+    [413, INPUT_ERROR],
+    [401, SESSION_ERROR],
+    [500, GENERIC_ERROR],
+    ['network', GENERIC_ERROR],
+    ['malformed', GENERIC_ERROR],
+    [{ status: 503, error: 'provider-settings-unavailable' }, GENERIC_ERROR],
+  ] as const)('%s keeps values and source', async (outcome, text) => {
+    await expectFailure(
+      action,
+      outcome,
+      action === 'test' && typeof outcome === 'object'
+        ? '已保存的 Key 无法使用，请重新填写 API Key'
+        : text,
+    );
+  });
+
+  it('503 settings-unavailable shows the banner and leaves only Clear enabled', async () => {
+    await expectFailure(action, { status: 503, error: 'settings-unavailable' }, UNAVAILABLE_ERROR);
+    expect(button('测试连接').disabled).toBe(true);
+    expect(button('保存').disabled).toBe(true);
+    expect(button('清除配置').disabled).toBe(false);
+    expect(input('Base URL').disabled).toBe(true);
+    expect(input('API Key').disabled).toBe(true);
+    expect(input('模型').disabled).toBe(true);
+  });
+});
+
+it.each([
+  ['load', { success: null }],
+  ['load', { success: { available: true, settings: 'invalid' } }],
+  ['load', { success: { available: true, settings: { ...STORED, protocol: 'invalid' } } }],
+  ['load', { success: { available: 'true', settings: null } }],
+  ['save', { success: { available: true, settings: null } }],
+  ['test', { success: null }],
+  ['test', { success: { result: 'http-error' } }],
+  ['test', { success: { result: 42 } }],
+  ['test', { success: { result: 'not-a-result' } }],
+] as const)(
+  'treats a malformed %s success payload as a generic failure',
+  async (action, outcome) => {
+    await expectFailure(action, outcome, GENERIC_ERROR);
+  },
+);
+
+it('treats malformed 503 JSON as a generic failure', async () => {
+  await expectFailure('test', 'malformed503', GENERIC_ERROR);
+});
+
+it('blocks mutations before the initial load finishes', async () => {
+  const pending = heldResult<Response>();
+  const { fetch } = setup((mock) => mock.mockReturnValueOnce(pending.promise));
+  expect(button('测试连接').disabled).toBe(true);
+  expect(button('保存').disabled).toBe(true);
+  expect(button('清除配置').disabled).toBe(true);
+  fireEvent.submit(screen.getByRole('form'));
+  expect(fetch).toHaveBeenCalledOnce();
+  await act(async () => {
+    pending.resolve(Response.json({ available: true, settings: null }));
+    await pending.promise;
+  });
+  await waitFor(() => {
+    expect(button('保存').disabled).toBe(false);
+  });
+});
+
+it.each([
+  ['test', '测试连接', Response.json({ result: 'ok' }), '连接成功'],
+  ['save', '保存', Response.json({ available: true, settings: STORED }), '已保存'],
+  ['clear', '清除配置', new Response(null, { status: 204 }), '已清除，将使用平台默认模型'],
+] as const)(
+  'prevents duplicate %s mutations while pending',
+  async (action, name, response, text) => {
+    const { fetch } = await ready(action === 'clear' ? STORED : null);
+    const pending = heldResult<Response>();
+    fetch.mockReturnValueOnce(pending.promise);
+    act(() => {
+      button(name).click();
+      button(name).click();
+    });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(button('测试连接').disabled).toBe(true);
+    expect(button('保存').disabled).toBe(true);
+    expect(button('清除配置').disabled).toBe(true);
+    await act(async () => {
+      pending.resolve(response);
+      await pending.promise;
+    });
+    await screen.findByText(text);
+    await waitFor(() => {
+      expect(button('清除配置').disabled).toBe(false);
+    });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  },
+);
+
+it.each([
+  ['test', Response.json({ result: 'ok' })],
+  ['save', Response.json({ available: true, settings: STORED })],
+  ['clear', new Response(null, { status: 204 })],
+] as const)('discards a pending %s success after unmount', async (action, response) => {
+  const { fetch, unmount } = await ready(action === 'clear' ? STORED : null);
+  const pending = heldResult<Response>();
+  fetch.mockReturnValueOnce(pending.promise);
+  trigger(action);
+  unmount();
+  await act(async () => {
+    pending.resolve(response);
+    await pending.promise;
+  });
+  expect(document.body.textContent).toBe('');
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it('discards a pending mutation rejection after unmount', async () => {
+  const { fetch, unmount } = await ready();
+  const pending = heldResult<Response>();
+  fetch.mockReturnValueOnce(pending.promise);
+  trigger('save');
+  unmount();
+  await act(async () => {
+    pending.reject(new TypeError('offline'));
+    await Promise.allSettled([pending.promise]);
+  });
+  expect(document.body.textContent).toBe('');
+  expect(fetch).toHaveBeenCalledTimes(2);
+});

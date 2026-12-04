@@ -261,7 +261,7 @@ Minimal mergeable slice: 3.4 - the generate switch needs only 2.5 and is indepen
     - topic-generation "User configuration unavailable" (the form can still submit) and "User provider error".
     - "AI unavailable" is unchanged.
     - A frame without `source` keeps today's text.
-- [ ] 4.2 Add the client component `ProviderSettingsForm` in `src/components/account/` (design D9).
+- [x] 4.2 Add the client component `ProviderSettingsForm` in `src/components/account/` (design D9).
   - Verify (unit, jsdom, fetch faked):
     - provider-settings "Reload after saving a key", "Unavailable", "Anthropic endpoint change without a key in the form", "Save fails" and "Session expired while saving".
     - Every test-result text and every failure text.
