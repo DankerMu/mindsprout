@@ -1,0 +1,509 @@
+import { describe, expect, it } from 'vitest';
+import { AccountError } from '../domain/account';
+import {
+  SecretCipherError,
+  type ProviderSettings,
+  type ProviderSettingsRepository,
+  type SecretCipher,
+} from '../domain/provider-settings';
+import {
+  clearProviderSettings,
+  getProviderSettings,
+  saveProviderSettings,
+} from './provider-settings';
+
+const OWNER = 'user-fixture';
+const PLAINTEXT = 'sk-test-fixture-only-密钥-🔐';
+const STORED_CIPHERTEXT = 'aes-256-gcm$fixture$stored$ciphertext';
+const OPENAI = {
+  protocol: 'openai-compatible',
+  baseUrl: 'http://localhost:11434/v1',
+  model: 'qwen2.5',
+} as const;
+const ANTHROPIC = {
+  protocol: 'anthropic',
+  baseUrl: 'https://api.example.test',
+  model: 'claude-fixture',
+} as const;
+const KEYED_OPENAI: ProviderSettings = { ...OPENAI, encryptedKey: STORED_CIPHERTEXT };
+const KEYED_ANTHROPIC: ProviderSettings = { ...ANTHROPIC, encryptedKey: STORED_CIPHERTEXT };
+
+class InMemoryProviderSettings implements ProviderSettingsRepository {
+  readonly saves: ProviderSettings[] = [];
+  clearCalls = 0;
+
+  constructor(public record: ProviderSettings | undefined) {}
+
+  get(): Promise<ProviderSettings | undefined> {
+    return Promise.resolve(this.record === undefined ? undefined : { ...this.record });
+  }
+
+  save(
+    mutation: (current: ProviderSettings | undefined) => ProviderSettings,
+  ): Promise<ProviderSettings> {
+    const settings = mutation(this.record === undefined ? undefined : { ...this.record });
+    const saved = { ...settings };
+    this.saves.push({ ...saved });
+    this.record = saved;
+    return Promise.resolve({ ...saved });
+  }
+
+  clear(): Promise<void> {
+    this.clearCalls += 1;
+    this.record = undefined;
+    return Promise.resolve();
+  }
+}
+
+// ES2022 lacks Promise.withResolvers.
+function deferred() {
+  const box: { resolve?: () => void } = {};
+  const promise = new Promise<void>((resolve) => {
+    box.resolve = resolve;
+  });
+  return { promise, release: () => box.resolve?.() };
+}
+
+class DeferredProviderSettings extends InMemoryProviderSettings {
+  private readonly entered = deferred();
+  private readonly released = deferred();
+  private saveCalls = 0;
+
+  get saveStarted(): Promise<void> {
+    return this.entered.promise;
+  }
+
+  releaseSave(): void {
+    this.released.release();
+  }
+
+  override async save(
+    mutation: (current: ProviderSettings | undefined) => ProviderSettings,
+  ): Promise<ProviderSettings> {
+    const defer = this.saveCalls === 0;
+    this.saveCalls += 1;
+    if (defer) {
+      this.entered.release();
+      await this.released.promise;
+    }
+    return super.save(mutation);
+  }
+}
+
+class FixtureCipher implements SecretCipher {
+  readonly encryptions: { plaintext: string; userId: string }[] = [];
+
+  encrypt(plaintext: string, userId: string): string {
+    this.encryptions.push({ plaintext, userId });
+    return `aes-256-gcm$fixture$${String(this.encryptions.length)}$ciphertext`;
+  }
+
+  decrypt(): string {
+    throw new SecretCipherError();
+  }
+}
+
+function expectWithoutSecrets(
+  value: unknown,
+  secrets: readonly string[],
+  seen = new Set<object>(),
+): void {
+  if (typeof value === 'string') {
+    for (const secret of secrets) expect(value.includes(secret)).toBe(false);
+    return;
+  }
+  if (typeof value !== 'object' || value === null || seen.has(value)) return;
+  seen.add(value);
+  for (const key of Reflect.ownKeys(value)) {
+    expectWithoutSecrets(key, secrets, seen);
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (descriptor && 'value' in descriptor) {
+      expectWithoutSecrets(descriptor.value, secrets, seen);
+    }
+  }
+}
+
+async function expectRejectedWithoutMutation(
+  input: unknown,
+  stored: ProviderSettings | null = KEYED_ANTHROPIC,
+) {
+  const settings = new InMemoryProviderSettings(stored === null ? undefined : { ...stored });
+  const cipher = new FixtureCipher();
+  const before = structuredClone(settings.record);
+
+  const error: unknown = await saveProviderSettings(OWNER, input, { settings, cipher }).catch(
+    (caught: unknown) => caught,
+  );
+
+  expect(error).toBeInstanceOf(AccountError);
+  expect(error).toMatchObject({ code: 'invalid-input', message: 'invalid-input' });
+  expectWithoutSecrets(error, [PLAINTEXT, STORED_CIPHERTEXT]);
+  expect(settings.record).toStrictEqual(before);
+  expect(settings.saves).toEqual([]);
+  expect(settings.clearCalls).toBe(0);
+  expect(cipher.encryptions).toEqual([]);
+}
+
+describe('saveProviderSettings key selection', () => {
+  it.each([{ apiKey: '' }, {}])(
+    'saves an Ollama-style configuration when the key is $apiKey',
+    async (key) => {
+      const settings = new InMemoryProviderSettings(undefined);
+      const cipher = new FixtureCipher();
+
+      await saveProviderSettings(OWNER, { ...OPENAI, ...key }, { settings, cipher });
+
+      expect(settings.record).toStrictEqual({ ...OPENAI, encryptedKey: null });
+      expect(cipher.encryptions).toEqual([]);
+    },
+  );
+
+  it.each([{ apiKey: '' }, {}])('rejects Anthropic without a key: $apiKey', async (key) => {
+    await expectRejectedWithoutMutation({ ...ANTHROPIC, ...key }, null);
+  });
+
+  it('keeps a stored Anthropic key for the same endpoint with a blank key', async () => {
+    const settings = new InMemoryProviderSettings({ ...KEYED_ANTHROPIC });
+    const cipher = new FixtureCipher();
+
+    await saveProviderSettings(
+      OWNER,
+      { ...ANTHROPIC, model: 'claude-next', apiKey: '' },
+      { settings, cipher },
+    );
+
+    expect(settings.record).toStrictEqual({ ...KEYED_ANTHROPIC, model: 'claude-next' });
+    expect(cipher.encryptions).toEqual([]);
+  });
+
+  it('encrypts a non-empty replacement key and persists only ciphertext', async () => {
+    const settings = new InMemoryProviderSettings({ ...KEYED_OPENAI });
+    const cipher = new FixtureCipher();
+
+    await saveProviderSettings(OWNER, { ...OPENAI, apiKey: PLAINTEXT }, { settings, cipher });
+
+    expect(cipher.encryptions).toStrictEqual([{ plaintext: PLAINTEXT, userId: OWNER }]);
+    expect(settings.record).toStrictEqual({
+      ...OPENAI,
+      encryptedKey: 'aes-256-gcm$fixture$1$ciphertext',
+    });
+    expectWithoutSecrets(settings.saves, [PLAINTEXT]);
+  });
+
+  it.each([{ apiKey: '' }, {}])(
+    'keeps the stored ciphertext for a model-only change: $apiKey',
+    async (key) => {
+      const settings = new InMemoryProviderSettings({ ...KEYED_OPENAI });
+      const cipher = new FixtureCipher();
+
+      await saveProviderSettings(
+        OWNER,
+        { ...OPENAI, model: 'qwen3', ...key },
+        { settings, cipher },
+      );
+
+      expect(settings.record).toStrictEqual({ ...KEYED_OPENAI, model: 'qwen3' });
+      expect(cipher.encryptions).toEqual([]);
+    },
+  );
+
+  it('drops the old key when the base URL changes without a key', async () => {
+    const settings = new InMemoryProviderSettings({ ...KEYED_OPENAI });
+    const cipher = new FixtureCipher();
+
+    await saveProviderSettings(
+      OWNER,
+      { ...OPENAI, baseUrl: 'http://localhost:11435/v1' },
+      { settings, cipher },
+    );
+
+    expect(settings.record).toStrictEqual({
+      ...OPENAI,
+      baseUrl: 'http://localhost:11435/v1',
+      encryptedKey: null,
+    });
+    expect(cipher.encryptions).toEqual([]);
+  });
+
+  it('drops the old key when only the protocol changes without a key', async () => {
+    const settings = new InMemoryProviderSettings({ ...KEYED_ANTHROPIC });
+    const cipher = new FixtureCipher();
+
+    await saveProviderSettings(
+      OWNER,
+      { ...ANTHROPIC, protocol: 'openai-compatible' },
+      { settings, cipher },
+    );
+
+    expect(settings.record).toStrictEqual({
+      ...ANTHROPIC,
+      protocol: 'openai-compatible',
+      encryptedKey: null,
+    });
+    expect(cipher.encryptions).toEqual([]);
+  });
+
+  it('leaves an Anthropic record and save calls untouched after a keyless endpoint change', async () => {
+    await expectRejectedWithoutMutation({ ...ANTHROPIC, baseUrl: 'https://other.example.test' });
+  });
+
+  it('rejects a raw endpoint that differs from the stored URL only by trailing whitespace', async () => {
+    await expectRejectedWithoutMutation({
+      ...ANTHROPIC,
+      baseUrl: 'https://api.example.test ',
+      apiKey: '',
+    });
+  });
+
+  it('saves exact UTF-16 bounds without normalising any field', async () => {
+    const prefix = 'https://example.test/';
+    const input = {
+      ...OPENAI,
+      baseUrl: `${prefix}${'😀'.repeat((2048 - prefix.length - 1) / 2)}a`,
+      model: '😀'.repeat(100),
+      apiKey: '🔑'.repeat(512),
+    };
+    const settings = new InMemoryProviderSettings(undefined);
+    const cipher = new FixtureCipher();
+
+    await saveProviderSettings(OWNER, input, { settings, cipher });
+
+    expect(input.baseUrl).toHaveLength(2048);
+    expect(settings.record).toStrictEqual({
+      protocol: input.protocol,
+      baseUrl: input.baseUrl,
+      model: input.model,
+      encryptedKey: 'aes-256-gcm$fixture$1$ciphertext',
+    });
+    expect(settings.record).not.toHaveProperty('apiKey');
+    expectWithoutSecrets(settings.saves, [input.apiKey]);
+  });
+});
+
+describe('saveProviderSettings concurrent saves', () => {
+  it('recomputes a model-only save after an endpoint change completes first', async () => {
+    const settings = new DeferredProviderSettings({ ...KEYED_OPENAI });
+    const cipher = new FixtureCipher();
+    const pending = saveProviderSettings(
+      OWNER,
+      { ...OPENAI, model: 'qwen-model-only', apiKey: '' },
+      { settings, cipher },
+    );
+    await settings.saveStarted;
+
+    const endpointDrop = await saveProviderSettings(
+      OWNER,
+      {
+        ...OPENAI,
+        baseUrl: 'http://localhost:11435/v1',
+        model: 'qwen-endpoint-drop',
+        apiKey: '',
+      },
+      { settings, cipher },
+    );
+    settings.releaseSave();
+
+    expect(endpointDrop).toStrictEqual({
+      ...OPENAI,
+      baseUrl: 'http://localhost:11435/v1',
+      model: 'qwen-endpoint-drop',
+      hasKey: false,
+    });
+    await expect(pending).resolves.toStrictEqual({
+      ...OPENAI,
+      model: 'qwen-model-only',
+      hasKey: false,
+    });
+    expect(settings.record).toStrictEqual({
+      ...OPENAI,
+      model: 'qwen-model-only',
+      encryptedKey: null,
+    });
+    expect(settings.saves).toStrictEqual([
+      {
+        ...OPENAI,
+        baseUrl: 'http://localhost:11435/v1',
+        model: 'qwen-endpoint-drop',
+        encryptedKey: null,
+      },
+      { ...OPENAI, model: 'qwen-model-only', encryptedKey: null },
+    ]);
+    expect(cipher.encryptions).toEqual([]);
+    expectWithoutSecrets([endpointDrop, settings.record, settings.saves], [STORED_CIPHERTEXT]);
+  });
+
+  it('rejects a pending keyless Anthropic save after a clear completes first', async () => {
+    const settings = new DeferredProviderSettings({ ...KEYED_ANTHROPIC });
+    const cipher = new FixtureCipher();
+    const pending = saveProviderSettings(
+      OWNER,
+      { ...ANTHROPIC, model: 'claude-next', apiKey: '' },
+      { settings, cipher },
+    );
+    const outcome = pending.catch((caught: unknown) => caught);
+    await settings.saveStarted;
+
+    await clearProviderSettings(settings);
+    settings.releaseSave();
+
+    const error = await outcome;
+    expect(error).toBeInstanceOf(AccountError);
+    expect(error).toMatchObject({ code: 'invalid-input', message: 'invalid-input' });
+    expect(settings.record).toBeUndefined();
+    expect(settings.saves).toEqual([]);
+    expect(settings.clearCalls).toBe(1);
+    expect(cipher.encryptions).toEqual([]);
+    expect(await getProviderSettings(settings)).toBeNull();
+  });
+
+  it('retains a replacement ciphertext written while a blank-key save is pending', async () => {
+    const settings = new DeferredProviderSettings({ ...KEYED_OPENAI });
+    const cipher = new FixtureCipher();
+    const pending = saveProviderSettings(
+      OWNER,
+      { ...OPENAI, model: 'qwen-retain', apiKey: '' },
+      { settings, cipher },
+    );
+    await settings.saveStarted;
+
+    const replacement = await saveProviderSettings(
+      OWNER,
+      { ...OPENAI, model: 'qwen-replacement', apiKey: PLAINTEXT },
+      { settings, cipher },
+    );
+    settings.releaseSave();
+
+    expect(replacement).toStrictEqual({
+      ...OPENAI,
+      model: 'qwen-replacement',
+      hasKey: true,
+    });
+    await expect(pending).resolves.toStrictEqual({
+      ...OPENAI,
+      model: 'qwen-retain',
+      hasKey: true,
+    });
+    const replacementCiphertext = 'aes-256-gcm$fixture$1$ciphertext';
+    expect(settings.record).toStrictEqual({
+      ...OPENAI,
+      model: 'qwen-retain',
+      encryptedKey: replacementCiphertext,
+    });
+    expect(settings.saves).toStrictEqual([
+      { ...OPENAI, model: 'qwen-replacement', encryptedKey: replacementCiphertext },
+      { ...OPENAI, model: 'qwen-retain', encryptedKey: replacementCiphertext },
+    ]);
+    expect(cipher.encryptions).toStrictEqual([{ plaintext: PLAINTEXT, userId: OWNER }]);
+    expectWithoutSecrets(settings.saves, [PLAINTEXT, STORED_CIPHERTEXT]);
+  });
+
+  it('retains a keyed empty-start save when a blank-key model save was pending', async () => {
+    const settings = new DeferredProviderSettings(undefined);
+    const cipher = new FixtureCipher();
+    const pending = saveProviderSettings(
+      OWNER,
+      { ...OPENAI, model: 'qwen-model-b', apiKey: '' },
+      { settings, cipher },
+    );
+    await settings.saveStarted;
+
+    const replacement = await saveProviderSettings(
+      OWNER,
+      { ...OPENAI, model: 'qwen-model-a', apiKey: PLAINTEXT },
+      { settings, cipher },
+    );
+    settings.releaseSave();
+
+    expect(replacement).toStrictEqual({
+      ...OPENAI,
+      model: 'qwen-model-a',
+      hasKey: true,
+    });
+    await expect(pending).resolves.toStrictEqual({
+      ...OPENAI,
+      model: 'qwen-model-b',
+      hasKey: true,
+    });
+    const replacementCiphertext = 'aes-256-gcm$fixture$1$ciphertext';
+    expect(settings.record).toStrictEqual({
+      ...OPENAI,
+      model: 'qwen-model-b',
+      encryptedKey: replacementCiphertext,
+    });
+    expect(settings.saves).toStrictEqual([
+      { ...OPENAI, model: 'qwen-model-a', encryptedKey: replacementCiphertext },
+      { ...OPENAI, model: 'qwen-model-b', encryptedKey: replacementCiphertext },
+    ]);
+    expect(cipher.encryptions).toStrictEqual([{ plaintext: PLAINTEXT, userId: OWNER }]);
+    expectWithoutSecrets(settings.saves, [PLAINTEXT]);
+  });
+});
+
+describe('saveProviderSettings validation rollback', () => {
+  it.each([
+    ['scheme-less base URL', { ...OPENAI, baseUrl: 'localhost:11434/v1' }],
+    ['non-http scheme', { ...OPENAI, baseUrl: 'ftp://llm.example.test/v1' }],
+    ['blank model', { ...OPENAI, model: '   ' }],
+    ['base URL over 2048', { ...OPENAI, baseUrl: `https://example.test/${'a'.repeat(2048)}` }],
+    ['model over 200', { ...OPENAI, model: 'm'.repeat(201) }],
+    ['key over 1024', { ...OPENAI, apiKey: 'k'.repeat(1025) }],
+    ['unknown protocol', { ...OPENAI, protocol: 'ollama' }],
+    ['unknown field', { ...OPENAI, apiKey: PLAINTEXT, extra: STORED_CIPHERTEXT }],
+    ['missing protocol', { baseUrl: OPENAI.baseUrl, model: OPENAI.model }],
+    ['missing base URL', { protocol: OPENAI.protocol, model: OPENAI.model }],
+    ['missing model', { protocol: OPENAI.protocol, baseUrl: OPENAI.baseUrl }],
+  ])('rejects %s without any mutation', async (_name, input) => {
+    await expectRejectedWithoutMutation(input);
+  });
+});
+
+describe('Provider settings public views', () => {
+  it('returns null when no configuration is stored', async () => {
+    const settings = new InMemoryProviderSettings(undefined);
+
+    expect(await getProviderSettings(settings)).toBeNull();
+  });
+
+  it('returns only hasKey after saving and reading a keyed configuration', async () => {
+    const settings = new InMemoryProviderSettings(undefined);
+    const cipher = new FixtureCipher();
+
+    const saved = await saveProviderSettings(
+      OWNER,
+      { ...OPENAI, apiKey: PLAINTEXT },
+      { settings, cipher },
+    );
+    const read = await getProviderSettings(settings);
+    const expected = { ...OPENAI, hasKey: true };
+
+    expect(saved).toStrictEqual(expected);
+    expect(read).toStrictEqual(expected);
+    expectWithoutSecrets(
+      [saved, read],
+      [PLAINTEXT, STORED_CIPHERTEXT, 'aes-256-gcm$fixture$1$ciphertext'],
+    );
+    expect(saved).not.toHaveProperty('apiKey');
+    expect(saved).not.toHaveProperty('encryptedKey');
+  });
+
+  it('returns only hasKey false after saving a keyless configuration', async () => {
+    const settings = new InMemoryProviderSettings(undefined);
+    const cipher = new FixtureCipher();
+
+    const saved = await saveProviderSettings(OWNER, OPENAI, { settings, cipher });
+
+    expect(saved).toStrictEqual({ ...OPENAI, hasKey: false });
+    expectWithoutSecrets(saved, [PLAINTEXT, STORED_CIPHERTEXT]);
+  });
+
+  it('clears twice idempotently and reads null afterwards', async () => {
+    const settings = new InMemoryProviderSettings({ ...KEYED_OPENAI });
+
+    await clearProviderSettings(settings);
+    await clearProviderSettings(settings);
+
+    expect(settings.clearCalls).toBe(2);
+    expect(settings.record).toBeUndefined();
+    expect(await getProviderSettings(settings)).toBeNull();
+  });
+});

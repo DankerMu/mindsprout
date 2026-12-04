@@ -114,7 +114,7 @@
     - Legacy compatibility / examples: deleting user A cascades A's provider, session and map rows while B's rows remain; migration 0001, `accounts-schema.test.ts` and every other integration test remain green under `pnpm test:integration`.
     - Documentation / migration notes: TECH §3 lists the D2 columns and the RLS/grants contract beside the existing maps paragraph; `pnpm docs:check` passes.
   - Not selected: Public API / CLI / script entry (the existing migration runner interface is unchanged); Config / project setup and File IO / path safety / overwrite (no config or path handling added); Resource limits / large input / discovery (fixed DDL); Release / packaging / dependency compatibility (no dependency/package change).
-- [ ] 1.4 Add the `ProviderSettings` entity, validation, the `ProviderSettingsRepository` port, and the use cases `getProviderSettings`, `saveProviderSettings` and `clearProviderSettings` (design D4). Use in-memory fakes for the repository and the cipher.
+- [x] 1.4 Add the `ProviderSettings` entity, validation, the `ProviderSettingsRepository` port, and the use cases `getProviderSettings`, `saveProviderSettings` and `clearProviderSettings` (design D4). Use in-memory fakes for the repository and the cipher.
   - Verify (unit):
     - provider-settings "Ollama-style configuration without a key", "Anthropic without a key", "Scheme-less base URL", "Non-http scheme", "Blank model", "Bounds" and "Missing and empty key are the same".
     - "Change the model only", "Change the base URL without a key", "Change only the protocol without a key", and "Anthropic endpoint change without a key" (the store is untouched).
@@ -125,9 +125,11 @@
     - `resolveProviderCredentials` returns `none`, the decrypted config, or `unavailable` in two cases: a row exists but no cipher is available (a keyless row too), or decryption fails.
     - `resolveTestConfig` applies the key rule: a blank key with the stored protocol and base URL uses the decrypted stored key, and a changed endpoint uses none. It returns `unavailable` when the stored key is needed and fails to decrypt.
 - [ ] 1.6 Add `PostgresProviderSettingsStore.forUser(userId)` in `account/infrastructure/provider-settings-store.ts` (design D2).
-  - It has `get`, an upsert `save` and an idempotent `clear`, each in one transaction that sets `app.user_id` first.
+  - `get` and idempotent `clear` each run in one transaction that sets `app.user_id` first. `save` and `clear` acquire the same namespaced per-user `pg_advisory_xact_lock` before reading or deleting, including when no row exists. `save` then locks the current row `FOR UPDATE`, invokes the application-owned mutation once, upserts and returns the actual saved record.
   - Verify (integration):
     - Save, read and clear as one user.
+    - Concurrent model-only/endpoint-change, blank-save/clear and blank-save/key-replacement interleavings cannot resurrect stale ciphertext and match a valid serial ordering.
+    - On an empty configuration, two same-endpoint OpenAI connections (one keyed/model A, one blank/model B) serialize through the advisory lock; either valid order retains the key with the last model, never keyless model B.
     - The RLS isolation scenarios through the store, as two users.
     - provider-settings "Ciphertext at rest" with the real cipher: the stored column holds no 4-character substring of the key.
     - "Clear twice".

@@ -1,3 +1,60 @@
+import { z } from 'zod';
+import { httpBaseUrlSchema } from '@/shared/env';
+import { AccountError } from './account';
+
+const providerProtocolSchema = z.enum(['anthropic', 'openai-compatible']);
+type ProviderProtocol = z.infer<typeof providerProtocolSchema>;
+
+const providerSettingsInputSchema = z.strictObject({
+  protocol: providerProtocolSchema,
+  baseUrl: z
+    .string()
+    .refine((value) => value.length <= 2048)
+    .refine((value) => httpBaseUrlSchema.safeParse(value).success),
+  model: z
+    .string()
+    .refine((value) => value.length >= 1 && value.length <= 200 && value.trim().length > 0),
+  apiKey: z
+    .string()
+    .refine((value) => value.length <= 1024)
+    .optional(),
+});
+export type ProviderSettingsInput = z.infer<typeof providerSettingsInputSchema>;
+
+export interface ProviderSettings {
+  protocol: ProviderProtocol;
+  baseUrl: string;
+  model: string;
+  encryptedKey: string | null;
+}
+
+export interface ProviderSettingsView {
+  protocol: ProviderProtocol;
+  baseUrl: string;
+  model: string;
+  hasKey: boolean;
+}
+
+export interface ProviderSettingsRepository {
+  get(): Promise<ProviderSettings | undefined>;
+  /**
+   * Atomically reads, synchronously mutates, and upserts the current record.
+   * Saves and clears for one user are serialized; a Postgres implementation locks
+   * the current row in the same transaction. Throwing aborts without a write.
+   * Resolves with the actual saved record.
+   */
+  save(
+    mutation: (current: ProviderSettings | undefined) => ProviderSettings,
+  ): Promise<ProviderSettings>;
+  clear(): Promise<void>;
+}
+
+export function parseProviderSettingsInput(input: unknown): ProviderSettingsInput {
+  const result = providerSettingsInputSchema.safeParse(input);
+  if (!result.success) throw new AccountError('invalid-input');
+  return result.data;
+}
+
 export class SecretCipherError extends Error {
   override readonly name = 'SecretCipherError';
   readonly code = 'secret-cipher-failed';
