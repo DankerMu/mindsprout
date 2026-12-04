@@ -424,6 +424,77 @@ paths:
                 $ref: "#/components/schemas/Error"
               example:
                 error: internal
+  /api/settings/provider/test:
+    parameters:
+      - $ref: "#/components/parameters/SessionBinding"
+    post:
+      summary: Test a provider connection without saving the configuration
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProviderSettingsInput"
+      responses:
+        "200":
+          description: One minimal connection check completed; only the fixed result and an http-error status are returned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConnectionResult"
+        "400":
+          description: Malformed UTF-8 or JSON, invalid provider settings input, or the Anthropic key rule rejected the resolved configuration
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: invalid-input
+        "401":
+          description: The session is missing or invalid, or a present session binding differs from it; media type is checked first
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: unauthenticated
+        "413":
+          description: Declared Content-Length or actual body size exceeds 8192 bytes; checked before parsing or provider work
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: too-large
+        "415":
+          description: Content-Type is not application/json; checked before the session and no connection is attempted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: unsupported-media-type
+        "503":
+          description: The encryption secret is not configured, or a selected stored key cannot be decrypted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                settings-unavailable:
+                  value:
+                    error: settings-unavailable
+                provider-settings-unavailable:
+                  value:
+                    error: provider-settings-unavailable
+        "500":
+          description: An unexpected internal failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: internal
   /api/maps:
     parameters:
       - $ref: "#/components/parameters/SessionBinding"
@@ -810,6 +881,24 @@ components:
           type: string
           maxLength: 1024
           description: Optional key of at most 1024 UTF-16 code units; empty or omitted applies the stored-key rule
+    ConnectionResult:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [result]
+          properties:
+            result:
+              type: string
+              enum: [ok, auth-failed, unreachable, timeout]
+        - type: object
+          additionalProperties: false
+          required: [result, status]
+          properties:
+            result:
+              type: string
+              enum: [http-error]
+            status:
+              type: number
     ProviderSettingsResponse:
       type: object
       additionalProperties: false

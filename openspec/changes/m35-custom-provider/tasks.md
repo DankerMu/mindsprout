@@ -225,15 +225,17 @@ Minimal mergeable slice: 2.1 - the time limit is a one-constant change with its 
     - "Key never returned" for PUT.
     - The check order 415 → 401 → 413 → 400 → 503.
   - Verify (contract, smoke and gates) as in 3.1.
-- [ ] 3.3 Add `POST /api/settings/provider/test` (design D5, D6).
+- [x] 3.3 Add `POST /api/settings/provider/test` (design D5, D6).
   - It uses `resolveTestConfig` and `connectionCheckFor`.
-  - Register it in OpenAPI, smoke (401 and 415) and `key_api_routes`. TECH §8 gains the test route.
+  - Register it in OpenAPI (200/400/401/413/415/both 503/500), smoke (401 and 415) and `key_api_routes`. TECH §8 gains the test route; add a patch changeset.
   - Verify (unit):
     - provider-settings "Wrong key", "Endpoint rejects the request", "Nothing listening" and "Slow endpoint", with checks faked per result.
     - "Mock platform": the real mock probe is used, with and without the secret.
     - "Stored key cannot be decrypted", "Test uses the stored key only for the same endpoint" and "Test never returns the key".
-    - 503 `settings-unavailable` without the secret on a non-mock platform.
-    - The `settings.provider.test` log carries only protocol, result and status.
+    - 503 `settings-unavailable` without the secret on a non-mock platform: schema-invalid input is 400 before composition, resolver-only Anthropic key-rule rejection is 400 before the no-secret mapping, and otherwise-valid input is 503.
+    - provider-settings "Signed out" (including Session binding mismatch), "Content type checked first" and "Body cap": declared/streamed 8192 bytes reaches ordinary validation (otherwise-invalid input is 400), 8193 is 413 before composition/resolution/probe work, with full 415 → 401 → 413 → 400 precedence.
+    - Safe unexpected 500s for session, body-read, env, composition, resolver, factory and check failures, with allow-listed `settings.provider.test.failed` diagnostics and no secret/endpoint/detail disclosure.
+    - The `settings.provider.test` log carries exactly event, protocol, result, and status only for `http-error`; every 200 body is the exact closed result.
   - Verify (contract, smoke and gates) as in 3.1.
 - [x] 3.4 Switch `POST /api/ai/generate` to `aiServiceFor(user.id)` (design D8).
   - Add 503 `provider-settings-unavailable` and `source` in `error` events, and update OpenAPI.
