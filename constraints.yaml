@@ -284,6 +284,8 @@ verification:
       status: "covered by smoke/api.hurl"
     - path: "/api/settings/provider"
       status: "covered by smoke/api.hurl"
+    - path: "/api/settings/provider/test"
+      status: "covered by smoke/api.hurl"
     - path: "/api/maps"
       status: "covered by smoke/api.hurl"
     - path: "/api/maps/{id}"
