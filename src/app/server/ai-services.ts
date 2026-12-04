@@ -41,7 +41,10 @@ function required(value: string | undefined, name: string): string {
   return value;
 }
 
-export function providerFromConfig(config: ProviderConfig): AiService {
+export function providerFromConfig(
+  config: ProviderConfig,
+  source: 'platform' | 'user' = 'platform',
+): AiService {
   const { model } = config;
   if (config.protocol === 'anthropic') {
     const provider = createAnthropicProvider({
@@ -50,6 +53,7 @@ export function providerFromConfig(config: ProviderConfig): AiService {
       idFactory,
       // Unset means the SDK default host; exact optional properties forbid passing `undefined`.
       ...(config.baseURL === undefined ? {} : { baseURL: config.baseURL }),
+      ...(source === 'user' ? { userEndpoint: true } : {}),
     });
     return { provider, providerId: 'anthropic', model, log: logger };
   }
@@ -58,14 +62,19 @@ export function providerFromConfig(config: ProviderConfig): AiService {
     model,
     idFactory,
     ...(config.apiKey === undefined ? {} : { apiKey: config.apiKey }),
+    ...(source === 'user' ? { userEndpoint: true } : {}),
   });
   return { provider, providerId: 'openai-compatible', model, log: logger };
 }
 
 // No vendor model is called, so `model` is a constant even when the owner's `.env` sets AI_MODEL.
+// This cache is independent of the legacy platform cache, which may already hold another provider.
+let cachedMock: AiService | undefined;
 function mockService(): AiService {
+  if (cachedMock) return cachedMock;
   const provider = createMockProvider({ idFactory, delayMs: MOCK_DELAY_MS });
-  return { provider, providerId: 'mock', model: 'mock', log: logger };
+  cachedMock = { provider, providerId: 'mock', model: 'mock', log: logger };
+  return cachedMock;
 }
 
 export function createAiService(env: Env): AiService | undefined {
@@ -107,21 +116,21 @@ export async function aiServiceFor(userId: string): Promise<AiServiceForResult> 
   // account resources, while non-mock user resolution precedes every platform factory call.
   const env = loadEnv(process.env);
   if (env.AI_PROVIDER === 'mock') {
-    const service = aiService();
-    return service === undefined
-      ? { kind: 'ai-unavailable' }
-      : { kind: 'service', service, source: 'platform' };
+    return { kind: 'service', service: mockService(), source: 'platform' };
   }
 
   const credentials = await providerSettingsForUser(userId).resolveProviderCredentials();
   if (credentials === 'unavailable') return { kind: 'provider-settings-unavailable' };
   if (credentials !== 'none') {
-    const service = providerFromConfig({
-      protocol: credentials.protocol,
-      baseURL: credentials.baseUrl,
-      model: credentials.model,
-      ...(credentials.apiKey === undefined ? {} : { apiKey: credentials.apiKey }),
-    });
+    const service = providerFromConfig(
+      {
+        protocol: credentials.protocol,
+        baseURL: credentials.baseUrl,
+        model: credentials.model,
+        ...(credentials.apiKey === undefined ? {} : { apiKey: credentials.apiKey }),
+      },
+      'user',
+    );
     // User services and their plaintext configuration are deliberately not cached.
     return { kind: 'service', service, source: 'user' };
   }

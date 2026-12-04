@@ -352,6 +352,19 @@ describe('providerFromConfig', () => {
     expect(message).not.toContain(USER_MODEL);
     expect(mocks.createAnthropic).not.toHaveBeenCalled();
   });
+  it('enables user transport for an Anthropic user configuration only', async () => {
+    const { providerFromConfig } = await load();
+    providerFromConfig(
+      { protocol: 'anthropic', baseURL: USER_URL, model: USER_MODEL, apiKey: USER_KEY },
+      'user',
+    );
+    expect(onlyCall(mocks.createAnthropic)).toMatchObject({
+      apiKey: USER_KEY,
+      baseURL: USER_URL,
+      model: USER_MODEL,
+      userEndpoint: true,
+    });
+  });
 });
 
 describe('aiServiceFor', () => {
@@ -376,10 +389,21 @@ describe('aiServiceFor', () => {
       },
     });
     const options = onlyCall(mocks.createOpenAI);
-    expect(Object.keys(options).sort()).toEqual(['apiKey', 'baseURL', 'idFactory', 'model']);
+    expect(Object.keys(options).sort()).toEqual([
+      'apiKey',
+      'baseURL',
+      'idFactory',
+      'model',
+      'userEndpoint',
+    ]);
     const { idFactory, ...rest } = options;
     expect(idFactory).toBeTypeOf('function');
-    expect(rest).toEqual({ apiKey: USER_KEY, baseURL: USER_URL, model: USER_MODEL });
+    expect(rest).toEqual({
+      apiKey: USER_KEY,
+      baseURL: USER_URL,
+      model: USER_MODEL,
+      userEndpoint: true,
+    });
     expect(mocks.providerSettingsForUser).toHaveBeenCalledOnce();
     expect(mocks.providerSettingsForUser).toHaveBeenCalledWith(USER_ID);
     expect(mocks.resolveProviderCredentials).toHaveBeenCalledOnce();
@@ -398,9 +422,9 @@ describe('aiServiceFor', () => {
     const result = await aiServiceFor(USER_ID);
     expect(result).toMatchObject({ kind: 'service', source: 'user' });
     const options = onlyCall(mocks.createOpenAI);
-    expect(Object.keys(options).sort()).toEqual(['baseURL', 'idFactory', 'model']);
+    expect(Object.keys(options).sort()).toEqual(['baseURL', 'idFactory', 'model', 'userEndpoint']);
     expect(options).not.toHaveProperty('apiKey');
-    expect(options).toMatchObject({ baseURL: USER_URL, model: USER_MODEL });
+    expect(options).toMatchObject({ baseURL: USER_URL, model: USER_MODEL, userEndpoint: true });
     expect(mocks.createAnthropic).not.toHaveBeenCalled();
   });
 
@@ -425,6 +449,32 @@ describe('aiServiceFor', () => {
     expect(mocks.createAnthropic).not.toHaveBeenCalled();
     expect(mocks.createOpenAI).not.toHaveBeenCalled();
   });
+
+  it.each(['anthropic', ''] as const)(
+    'mock overrides a warm %s legacy cache without consulting it',
+    async (warm) => {
+      stubPlatform(warm);
+      const { aiService, aiServiceFor, createAiService, loadEnv } = await load();
+      const warmed = aiService();
+      expect(warmed?.providerId).toBe(warm === 'anthropic' ? 'anthropic' : undefined);
+      mocks.createAnthropic.mockClear();
+      mocks.createOpenAI.mockClear();
+
+      stubPlatform('mock');
+      const first = await aiServiceFor(USER_ID);
+      const second = await aiServiceFor(USER_ID);
+      if (first.kind !== 'service') throw new Error('expected the warm-cache mock service');
+      expect(first.source).toBe('platform');
+      expect(first.service.providerId).toBe('mock');
+      expect(second).toEqual({ kind: 'service', service: first.service, source: 'platform' });
+      expect(createAiService(loadEnv(fullEnv('mock')))).toBe(first.service);
+      expect(mocks.createMock).toHaveBeenCalledOnce();
+      expect(mocks.providerSettingsForUser).not.toHaveBeenCalled();
+      expect(mocks.resolveProviderCredentials).not.toHaveBeenCalled();
+      expect(mocks.createAnthropic).not.toHaveBeenCalled();
+      expect(mocks.createOpenAI).not.toHaveBeenCalled();
+    },
+  );
 
   it('never falls back to the platform when the selected user provider fails', async () => {
     stubPlatform('anthropic');

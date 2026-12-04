@@ -223,6 +223,20 @@ describe('OpenAI-compatible connection failures', () => {
     expect(wire.sent).toHaveLength(1);
   });
 
+  it('disables automatic URL spans and redirect following on the probe fetch', async () => {
+    const wire = replies(Response.json(completion()));
+    let captured: RequestInit | undefined;
+    const fetch: typeof globalThis.fetch = (input, init) => {
+      captured = init;
+      return wire.fetch(input, init);
+    };
+
+    await expectResult(checkOver(fetch), { result: 'ok' });
+
+    expect(captured).toMatchObject({ redirect: 'manual', opentelemetry: { ignore: true } });
+    expectPing(wire.sent, true);
+  });
+
   it('reports unreachable when fetch rejects', async () => {
     const wire = transport(
       () => {

@@ -25,6 +25,7 @@ import {
 } from '../../domain/errors';
 import { PRODUCTION_CAPS } from '../../domain/generate-tool';
 import { connectionResult } from './connection-result';
+import { createUserFetch } from './user-transport';
 
 // The Claude adapter (design D3, D4): one `client.beta.messages.stream` per turn, driven by the
 // shared turn loop. Every failure becomes a provider error with a fixed message and no cause
@@ -37,6 +38,7 @@ interface AnthropicOptions {
   baseURL?: string;
   // Tests inject responses under the real SDK client; composition leaves the transport unset.
   fetch?: ClientOptions['fetch'];
+  userEndpoint?: boolean;
 }
 
 interface AnthropicProviderOptions extends AnthropicOptions {
@@ -247,15 +249,31 @@ function attemptTurns(client: Anthropic, model: string, request: GenerateRequest
   };
 }
 
-function createClient({ apiKey, baseURL, fetch }: AnthropicOptions) {
+function suppressedCustomHeaders(): Record<string, null> {
+  const suppressed: Record<string, null> = {};
+  const custom = process.env.ANTHROPIC_CUSTOM_HEADERS;
+  if (custom) {
+    // Match the SDK's parsing exactly so every ambient name is nulled before pinned auth headers.
+    for (const line of custom.split('\n')) {
+      const colon = line.indexOf(':');
+      if (colon >= 0) suppressed[line.substring(0, colon).trim()] = null;
+    }
+  }
+  return suppressed;
+}
+
+function createClient({ apiKey, baseURL, fetch, userEndpoint }: AnthropicOptions) {
   return new Anthropic({
     // Passed so the SDK never reads ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN or the on-disk
     // credential chain for a key.
     apiKey,
-    // SDK 1.13 sends `apiKey` as `Authorization: Bearer`; the key travels only as x-api-key
-    // (defaultHeaders merge after the SDK's auth headers and ANTHROPIC_CUSTOM_HEADERS, and null
-    // removes one). Other names in ANTHROPIC_CUSTOM_HEADERS are still sent.
-    defaultHeaders: { 'x-api-key': apiKey, authorization: null },
+    // SDK 1.13 sends `apiKey` as `Authorization: Bearer`; the key travels only as x-api-key.
+    // User endpoints additionally null every ambient custom-header name; platform headers remain.
+    defaultHeaders: {
+      ...(userEndpoint === true ? suppressedCustomHeaders() : {}),
+      'x-api-key': apiKey,
+      authorization: null,
+    },
     // null, not undefined: an unset baseURL is the SDK default host, never ANTHROPIC_BASE_URL.
     baseURL: baseURL ?? null,
     // Each SDK retry is another billed request; generate (D5) owns the single retry.
@@ -272,11 +290,29 @@ function createClient({ apiKey, baseURL, fetch }: AnthropicOptions) {
 const CONNECTION_TIMEOUT_MS = 15_000;
 
 export function createAnthropicConnectionCheck(options: AnthropicOptions): ConnectionCheck {
-  const client = createClient(options);
   const { model } = options;
   return async (signal) => {
     if (signal.aborted) return { result: 'unreachable' };
 
+    // Every probe is a user-endpoint operation, with invocation-local SDK and transport state.
+    const received: { status?: number; oversized: boolean } = { oversized: false };
+    const receivedResult = () =>
+      connectionResult(received.oversized && received.status === 200 ? undefined : received.status);
+    const transport = createUserFetch(
+      async (input, init) => {
+        const response = await (options.fetch ?? globalThis.fetch)(input, init);
+        received.status = response.status;
+        return response;
+      },
+      {
+        mode: 'all',
+        onOverflow: () => {
+          received.oversized = true;
+          return new Error('Probe response exceeds the size limit');
+        },
+      },
+    );
+    const client = createClient({ ...options, userEndpoint: true, fetch: transport });
     const controller = new AbortController();
     const abort = () => {
       controller.abort();
@@ -296,11 +332,14 @@ export function createAnthropicConnectionCheck(options: AnthropicOptions): Conne
           { signal: controller.signal, fetchOptions: { redirect: 'manual' } },
         )
         .withResponse()
-        .then(({ response }) => connectionResult(response.status));
+        .then(() => receivedResult());
       return await Promise.race([stopped, answer]);
     } catch (error) {
+      if (received.oversized) return receivedResult();
       return connectionResult(
-        error instanceof APIError && typeof error.status === 'number' ? error.status : undefined,
+        error instanceof APIError && typeof error.status === 'number' && error.status !== 200
+          ? error.status
+          : undefined,
       );
     } finally {
       clearTimeout(timer);
@@ -312,7 +351,17 @@ export function createAnthropicConnectionCheck(options: AnthropicOptions): Conne
 
 export function createAnthropicProvider(options: AnthropicProviderOptions): Provider {
   const { model, idFactory } = options;
-  const client = createClient(options);
+  const client = createClient({
+    ...options,
+    ...(options.userEndpoint === true
+      ? {
+          fetch: createUserFetch(options.fetch ?? globalThis.fetch, {
+            mode: 'errors',
+            onOverflow: () => new Error('Generation response exceeds the size limit'),
+          }),
+        }
+      : {}),
+  });
   return {
     streamOps(request: GenerateRequest) {
       return runTurnLoop({
