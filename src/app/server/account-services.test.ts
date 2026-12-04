@@ -1,6 +1,11 @@
 import { NextResponse } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { User } from '@/contexts/account/domain/account';
+import type {
+  ProviderSettings,
+  ProviderSettingsRepository,
+  SecretCipher,
+} from '@/contexts/account/domain/provider-settings';
 
 const mocks = vi.hoisted(() => ({
   sql: {},
@@ -9,6 +14,9 @@ const mocks = vi.hoisted(() => ({
   sessions: vi.fn(),
   maps: vi.fn(),
   forUser: vi.fn(),
+  providerStore: vi.fn(),
+  providerForUser: vi.fn(),
+  secretCipher: vi.fn(),
   hasher: vi.fn(),
   tokens: vi.fn(),
   resolve: vi.fn(),
@@ -30,6 +38,12 @@ vi.mock('@/contexts/account/infrastructure/postgres', () => ({
 }));
 vi.mock('@/contexts/account/infrastructure/map-store', () => ({
   PostgresMapStore: mocks.maps,
+}));
+vi.mock('@/contexts/account/infrastructure/provider-settings-store', () => ({
+  PostgresProviderSettingsStore: mocks.providerStore,
+}));
+vi.mock('@/contexts/account/infrastructure/secret-cipher', () => ({
+  AesGcmSecretCipher: mocks.secretCipher,
 }));
 vi.mock('@/contexts/account/infrastructure/crypto', () => ({
   ScryptPasswordHasher: mocks.hasher,
@@ -57,6 +71,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.stubEnv('DATABASE_URL', 'postgres://app:local@localhost/accounts');
   vi.stubEnv('NODE_ENV', 'development');
+  vi.stubEnv('PROVIDER_KEY_ENCRYPTION_SECRET', undefined);
   vi.useFakeTimers();
   vi.setSystemTime(now);
   mocks.postgres.mockReturnValue(mocks.sql);
@@ -77,6 +92,9 @@ beforeEach(() => {
   });
   mocks.maps.mockImplementation(function () {
     return { forUser: mocks.forUser };
+  });
+  mocks.providerStore.mockImplementation(function () {
+    return { forUser: mocks.providerForUser };
   });
   mocks.hasher.mockImplementation(function () {
     return { hash: mocks.hash, verify: mocks.verify };
@@ -538,5 +556,167 @@ describe('request sign-out composition', () => {
     );
     expect(mocks.postgres).not.toHaveBeenCalled();
     expect(mocks.delete).not.toHaveBeenCalled();
+  });
+});
+
+class InMemoryProviderSettings implements ProviderSettingsRepository {
+  saveCalls = 0;
+  clearCalls = 0;
+
+  constructor(public record: ProviderSettings | undefined) {}
+
+  get(): Promise<ProviderSettings | undefined> {
+    return Promise.resolve(this.record && { ...this.record });
+  }
+
+  save(mutation: Parameters<ProviderSettingsRepository['save']>[0]): Promise<ProviderSettings> {
+    this.saveCalls += 1;
+    this.record = mutation(this.record);
+    return Promise.resolve({ ...this.record });
+  }
+
+  clear(): Promise<void> {
+    this.clearCalls += 1;
+    this.record = undefined;
+    return Promise.resolve();
+  }
+}
+
+describe('provider settings composition', () => {
+  const openAIInput = {
+    protocol: 'openai-compatible',
+    baseUrl: 'http://localhost:11434/v1',
+    model: 'qwen2.5',
+  } as const;
+  const anthropicInput = {
+    protocol: 'anthropic',
+    baseUrl: 'https://api.example.test',
+    model: 'claude-fixture',
+  } as const;
+  const providerRecord = (
+    input: Omit<ProviderSettings, 'encryptedKey'>,
+    encryptedKey: string | null = 'stored-ciphertext',
+  ): ProviderSettings => ({ ...input, encryptedKey });
+  const openAIRecord = (model: string, encryptedKey: string): ProviderSettings =>
+    providerRecord({ ...openAIInput, model }, encryptedKey);
+
+  async function compose(record: ProviderSettings | undefined) {
+    const repository = new InMemoryProviderSettings(record);
+    mocks.providerForUser.mockReturnValue(repository);
+    const { providerSettingsForUser } = await import('./account-services');
+    return { repository, services: providerSettingsForUser('provider-user') };
+  }
+
+  it.each([undefined, ''])(
+    'keeps reads, clears and test resolution working for secret %j',
+    async (secret) => {
+      vi.stubEnv('PROVIDER_KEY_ENCRYPTION_SECRET', secret);
+      const stored = providerRecord(openAIInput);
+      const { repository, services } = await compose({ ...stored });
+      expect(services.available).toBe(false);
+      await expect(services.get()).resolves.toEqual({ ...openAIInput, hasKey: true });
+      const supplied = { ...openAIInput, apiKey: 'plaintext-fixture-key' };
+      await expect(services.save(supplied)).resolves.toBe('unavailable');
+      await expect(services.resolveTestConfig(openAIInput)).resolves.toBe('unavailable');
+      await expect(services.resolveTestConfig(supplied)).resolves.toEqual(supplied);
+      expect(repository).toMatchObject({ record: stored, saveCalls: 0, clearCalls: 0 });
+      expect(mocks.secretCipher).not.toHaveBeenCalled();
+      await services.clear();
+      expect(repository).toMatchObject({ record: undefined, clearCalls: 1 });
+      await expect(services.get()).resolves.toBeNull();
+    },
+  );
+
+  it.each([
+    ['no row', undefined, 'none'],
+    ['keyed row', providerRecord(openAIInput), 'unavailable'],
+    ['keyless row', providerRecord(openAIInput, null), 'unavailable'],
+  ] satisfies [string, ProviderSettings | undefined, 'none' | 'unavailable'][])(
+    'resolves credentials without a cipher for a %s',
+    async (_kind, stored, expected) => {
+      const { services } = await compose(stored);
+      await expect(services.resolveProviderCredentials()).resolves.toBe(expected);
+    },
+  );
+
+  it.each([
+    ['malformed input', { ...openAIInput, extra: true }, undefined],
+    ['no-row keyless Anthropic', { ...anthropicInput, apiKey: '' }, undefined],
+    [
+      'changed-endpoint keyless Anthropic',
+      { ...anthropicInput, baseUrl: 'https://changed.example.test', apiKey: '' },
+      providerRecord(anthropicInput),
+    ],
+  ] satisfies [string, unknown, ProviderSettings | undefined][])(
+    'rejects %s without mutation before reporting unavailability',
+    async (_kind, input, stored) => {
+      const { repository, services } = await compose(stored);
+      await expect(services.save(input)).rejects.toMatchObject({
+        name: 'AccountError',
+        code: 'invalid-input',
+      });
+      expect(repository).toMatchObject({ record: stored, saveCalls: 0, clearCalls: 0 });
+    },
+  );
+
+  it('accepts same-endpoint stored-key Anthropic as valid but unavailable without a cipher', async () => {
+    const stored = providerRecord(anthropicInput);
+    const { repository, services } = await compose(stored);
+    await expect(services.save({ ...anthropicInput, apiKey: '' })).resolves.toBe('unavailable');
+    expect(repository).toMatchObject({ record: stored, saveCalls: 0, clearCalls: 0 });
+  });
+
+  it('shares resources but reads each user’s current settings and decrypts on every call', async () => {
+    const secret = Buffer.from(Array.from({ length: 32 }, (_, index) => index));
+    vi.stubEnv('PROVIDER_KEY_ENCRYPTION_SECRET', secret.toString('base64'));
+    const encrypt = vi.fn<SecretCipher['encrypt']>().mockReturnValue('alice-ciphertext');
+    const decrypt = vi.fn<SecretCipher['decrypt']>();
+    mocks.secretCipher.mockImplementation(function () {
+      return { encrypt, decrypt };
+    });
+    const aliceRepo = new InMemoryProviderSettings(undefined);
+    const bobRepo = new InMemoryProviderSettings(openAIRecord('bob-before', 'bob-ciphertext'));
+    const repositories: Record<string, InMemoryProviderSettings> = {
+      alice: aliceRepo,
+      bob: bobRepo,
+    };
+    mocks.providerForUser.mockImplementation((id: string) => repositories[id]);
+    const { providerSettingsForUser } = await import('./account-services');
+    const alice = providerSettingsForUser('alice');
+    const bob = providerSettingsForUser('bob');
+
+    expect(alice.available).toBe(true);
+    await expect(alice.get()).resolves.toBeNull();
+    await expect(bob.get()).resolves.toMatchObject({ model: 'bob-before' });
+    const saved = await alice.save({ ...openAIInput, apiKey: 'replacement-fixture-key' });
+    if (saved === 'unavailable') throw new Error('Expected configured settings to save');
+    expect(saved.hasKey).toBe(true);
+    expect(aliceRepo.record).toEqual(providerRecord(openAIInput, 'alice-ciphertext'));
+    bobRepo.record = openAIRecord('bob-after', 'bob-ciphertext');
+    await expect(alice.get()).resolves.toEqual({ ...openAIInput, hasKey: true });
+    await expect(bob.get()).resolves.toMatchObject({ model: 'bob-after' });
+
+    for (const apiKey of ['first-plaintext', 'second-plaintext']) {
+      decrypt.mockReturnValue(apiKey);
+      await expect(alice.resolveProviderCredentials()).resolves.toEqual({ ...openAIInput, apiKey });
+    }
+    decrypt.mockReturnValue('probe-key');
+    await expect(bob.resolveTestConfig(openAIInput)).resolves.toEqual({
+      ...openAIInput,
+      apiKey: 'probe-key',
+    });
+    await bob.clear();
+    await expect(bob.get()).resolves.toBeNull();
+    await expect(alice.get()).resolves.toEqual({ ...openAIInput, hasKey: true });
+    expect(mocks.postgres).toHaveBeenCalledOnce();
+    expect(mocks.providerStore).toHaveBeenCalledExactlyOnceWith(mocks.sql);
+    expect(mocks.secretCipher).toHaveBeenCalledExactlyOnceWith(secret);
+    expect(mocks.providerForUser.mock.calls).toEqual([['alice'], ['bob']]);
+    expect(encrypt).toHaveBeenCalledExactlyOnceWith('replacement-fixture-key', 'alice');
+    expect(decrypt.mock.calls).toEqual([
+      ['alice-ciphertext', 'alice'],
+      ['alice-ciphertext', 'alice'],
+      ['bob-ciphertext', 'bob'],
+    ]);
   });
 });
