@@ -3,7 +3,7 @@ import { httpBaseUrlSchema } from '@/shared/env';
 import { AccountError } from './account';
 
 const providerProtocolSchema = z.enum(['anthropic', 'openai-compatible']);
-export type ProviderProtocol = z.infer<typeof providerProtocolSchema>;
+type ProviderProtocol = z.infer<typeof providerProtocolSchema>;
 
 const providerSettingsInputSchema = z.strictObject({
   protocol: providerProtocolSchema,
@@ -37,7 +37,15 @@ export interface ProviderSettingsView {
 
 export interface ProviderSettingsRepository {
   get(): Promise<ProviderSettings | undefined>;
-  save(settings: ProviderSettings): Promise<void>;
+  /**
+   * Atomically reads, synchronously mutates, and upserts the current record.
+   * Saves and clears for one user are serialized; a Postgres implementation locks
+   * the current row in the same transaction. Throwing aborts without a write.
+   * Resolves with the actual saved record.
+   */
+  save(
+    mutation: (current: ProviderSettings | undefined) => ProviderSettings,
+  ): Promise<ProviderSettings>;
   clear(): Promise<void>;
 }
 

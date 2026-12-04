@@ -125,9 +125,10 @@
     - `resolveProviderCredentials` returns `none`, the decrypted config, or `unavailable` in two cases: a row exists but no cipher is available (a keyless row too), or decryption fails.
     - `resolveTestConfig` applies the key rule: a blank key with the stored protocol and base URL uses the decrypted stored key, and a changed endpoint uses none. It returns `unavailable` when the stored key is needed and fails to decrypt.
 - [ ] 1.6 Add `PostgresProviderSettingsStore.forUser(userId)` in `account/infrastructure/provider-settings-store.ts` (design D2).
-  - It has `get`, an upsert `save` and an idempotent `clear`, each in one transaction that sets `app.user_id` first.
+  - `get` and idempotent `clear` each run in one transaction that sets `app.user_id` first. `save` accepts the application-owned mutation, locks the current row `FOR UPDATE` in the same transaction, invokes it once, then upserts and returns the actual saved record; saves and clears serialize through row locking.
   - Verify (integration):
     - Save, read and clear as one user.
+    - Concurrent model-only/endpoint-change, blank-save/clear and blank-save/key-replacement interleavings cannot resurrect stale ciphertext and match a valid serial ordering.
     - The RLS isolation scenarios through the store, as two users.
     - provider-settings "Ciphertext at rest" with the real cipher: the stored column holds no 4-character substring of the key.
     - "Clear twice".

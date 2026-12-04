@@ -59,23 +59,24 @@ export async function saveProviderSettings(
   { settings, cipher }: SaveProviderSettingsPorts,
 ): Promise<ProviderSettingsView> {
   const parsed = parseProviderSettingsInput(input);
-  const selectedKey = selectProviderKey(parsed, await settings.get());
-  if (parsed.protocol === 'anthropic' && selectedKey.kind === 'none') {
-    throw new AccountError('invalid-input');
-  }
+  const saved = await settings.save((current) => {
+    const selectedKey = selectProviderKey(parsed, current);
+    if (parsed.protocol === 'anthropic' && selectedKey.kind === 'none') {
+      throw new AccountError('invalid-input');
+    }
 
-  const encryptedKey =
-    selectedKey.kind === 'plaintext'
-      ? cipher.encrypt(selectedKey.value, userId)
-      : selectedKey.kind === 'ciphertext'
-        ? selectedKey.value
-        : null;
-  const saved = {
-    protocol: parsed.protocol,
-    baseUrl: parsed.baseUrl,
-    model: parsed.model,
-    encryptedKey,
-  };
-  await settings.save(saved);
+    const encryptedKey =
+      selectedKey.kind === 'plaintext'
+        ? cipher.encrypt(selectedKey.value, userId)
+        : selectedKey.kind === 'ciphertext'
+          ? selectedKey.value
+          : null;
+    return {
+      protocol: parsed.protocol,
+      baseUrl: parsed.baseUrl,
+      model: parsed.model,
+      encryptedKey,
+    };
+  });
   return providerSettingsView(saved);
 }
