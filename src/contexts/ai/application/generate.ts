@@ -16,6 +16,7 @@ interface GenerateOptions {
   providerId: string;
   model: string;
   log: GenerationLog;
+  source?: 'platform' | 'user';
   timeoutMs?: number;
 }
 
@@ -150,6 +151,7 @@ export async function* generate(
     link?.release();
     options.log.info({
       event: 'ai.generate',
+      source: options.source ?? 'platform',
       provider: options.providerId,
       model: options.model,
       attempts: tally.attempts,

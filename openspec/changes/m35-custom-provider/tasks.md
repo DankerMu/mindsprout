@@ -192,7 +192,7 @@ Minimal mergeable slice: 1.1 - the env field is self-contained. 1.2 and 1.3 are 
     - The same result mapping as 2.3, with and without a key.
     - The request carries `max_tokens: 1`.
     - The mock probe resolves `ok`, and its fetch spy is never called.
-- [ ] 2.5 Recompose `src/app/server/ai-services.ts` around `providerFromConfig(config)` and `aiServiceFor(userId)` (design D1, D7).
+- [x] 2.5 Recompose `src/app/server/ai-services.ts` around `providerFromConfig(config)` and `aiServiceFor(userId)` (design D1, D7).
   - Add `source` to `GenerateOptions` and to the `ai.generate` log event in `ai/application/generate.ts`.
   - TECH §5.1: configuration sources. Move the "M3.5" promises (JSON channel, router, per-task models) to "deferred beyond M3.5", with their revival triggers.
   - Verify (unit, settings resolver and adapters faked):

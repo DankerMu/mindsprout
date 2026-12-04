@@ -150,11 +150,11 @@ type TreeOp =
 
 AI 层对上只暴露一个端口：给定主题和主根 id，流式返回已校验的 `TreeOp`。M3 交付两个真实提供方和一个 mock，服务端配置其中一个：
 
-| 提供方                  | 接入方式                                         | 典型模型                                      | 说明                                                              |
-| ----------------------- | ------------------------------------------------ | --------------------------------------------- | ----------------------------------------------------------------- |
-| Claude                  | `@anthropic-ai/sdk` 直连                         | `claude-opus-5-5`（默认）、`claude-haiku-5-5` | 用工具调用 + `strict: true`，`eager_input_streaming` 边生成边到达 |
-| OpenAI 兼容接口         | Vercel AI SDK `ai` + `@ai-sdk/openai-compatible` | DeepSeek、Qwen、Moonshot、GPT 系列等          | 只要是 `/chat/completions` 协议都能接，base URL 必填              |
-| 本地开源模型（M3.5 后） | Ollama / vLLM / LM Studio 的 OpenAI 兼容端点     | Llama、Qwen、Gemma 等                         | 计划走同一个 openai-compatible 适配器，base URL 指向本地或自托管  |
+| 提供方          | 接入方式                                         | 典型模型                                      | 说明                                                              |
+| --------------- | ------------------------------------------------ | --------------------------------------------- | ----------------------------------------------------------------- |
+| Claude          | `@anthropic-ai/sdk` 直连                         | `claude-opus-5-5`（默认）、`claude-haiku-5-5` | 用工具调用 + `strict: true`，`eager_input_streaming` 边生成边到达 |
+| OpenAI 兼容接口 | Vercel AI SDK `ai` + `@ai-sdk/openai-compatible` | DeepSeek、Qwen、Moonshot、GPT 系列等          | 只要是 `/chat/completions` 协议都能接，base URL 必填              |
+| 本地开源模型    | Ollama / vLLM / LM Studio 的 OpenAI 兼容端点     | Llama、Qwen、Gemma 等                         | 复用同一个 openai-compatible 适配器，base URL 指向本地或自托管    |
 
 ```ts
 // src/contexts/ai/application/provider.ts（决策 0002）
@@ -175,9 +175,10 @@ interface Provider {
 - **扁平的按父调用**：模型只看到一个工具 `add_children`，每次调用给一个父节点挂一组扁平的子节点，不嵌套；先为 `root` 调用，再在同一轮里为每个一级节点各调用一次
 - **临时 id 重映射**：模型给每个子节点起临时 id，`root` 指主根。装配器按 Zod 严格校验每个输入（失败为 `ProviderOutputError`，从不修复），把父节点解析为主根或已产出节点的服务端 id，再给子节点换上服务端新生成的 id；未知父节点、重复临时 id 同样拒绝。超出层数 2、每父 7 个或总数 60 的子节点截断丢弃，挂在被丢弃节点下的调用静默丢弃
 - **确认循环**：轮次以工具调用结束时，适配器回放本轮 assistant 消息，并对每次调用回一个内容为 `ok` 的工具结果，再请求下一轮。每次尝试最多 4 轮；模型自然结束，或装配器在轮末报告 `complete`（每个一级节点都已有子节点）时停止。轮次计数和停止判断只在共享的 `runTurnLoop` 里实现，适配器只提供每轮的 `runTurn`
-- **配置来源**：平台提供方由服务端配置，Key 和 base URL 只在服务端使用；用户自带 Key（加密存库）留到 M3.5
-- **M3.5 前不做**：`listModels`、能力标记（`supportsToolCalling` 等）、不支持工具调用时的 JSON 模式通道，以及按能力选通道的路由
-- **按任务选模型（留到 M3.5）**：M3 只配置一个 `AI_MODEL`，所有任务共用；骨架生成、节点展开、文本提炼各自指定不同模型，以及默认配置给出推荐组合，都留到 M3.5
+- **配置来源**：按平台 mock → 用户配置 → 平台提供方 → 不可用的顺序解析。平台 mock 复用缓存服务且不读取用户配置；用户配置每次生成重新构建，不可用时返回 `provider-settings-unavailable`，绝不回退平台；仅在用户无配置时复用缓存的平台服务，平台也未配置则返回 `ai-unavailable`。Key 和 base URL 只在服务端使用；用户 Key 加密存库，解密后的明文不缓存
+- **模型列表与选择器（M3.5 后暂缓）**：`Provider.listModels()` 和模型选择器仅在单个用户需要配置多个模型时恢复
+- **JSON 模式与能力路由（M3.5 后暂缓）**：JSON 模式通道、能力标记（`supportsToolCalling` 等）和按能力选通道的路由，仅在真实用户所需的模型无法调用工具时恢复
+- **按任务选模型（M3.5 后暂缓）**：当前所有任务共用同一配置中的模型；仅在 M4 Grow 已存在且某个任务需要不同模型时，才恢复按任务选模型及推荐组合
 
 ### 5.2 Claude 直连要点
 
