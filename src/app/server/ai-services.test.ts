@@ -3,7 +3,7 @@ import type { TreeOp } from '@/contexts/ai/acl/map';
 import { GenerationError, generate } from '@/contexts/ai/application/generate';
 import { ProviderTransportError } from '@/contexts/ai/domain/errors';
 import type * as MockAdapter from '@/contexts/ai/infrastructure/providers/mock';
-import type { Env } from '@/shared/env';
+import type { AiServiceForResult } from './ai-services';
 
 // Collaborators, never the SUT: generation and probe factories return opaque sentinels; the mock
 // generation factory is a passthrough spy so the mapping rows and the real pacing row share one file.
@@ -96,19 +96,27 @@ async function drain(ops: AsyncIterable<TreeOp>): Promise<{ ops: TreeOp[]; error
 // Dynamic imports isolate the lazy module cache after vi.resetModules(); `logger` comes from the
 // same registry so identity is meaningful.
 async function load() {
-  const { aiService, aiServiceFor, connectionCheckFor, createAiService, providerFromConfig } =
-    await import('./ai-services');
+  const { aiServiceFor, connectionCheckFor, providerFromConfig } = await import('./ai-services');
   const { logger } = await import('@/shared/logger');
-  const { loadEnv } = await import('@/shared/env');
-  return {
-    aiService,
-    aiServiceFor,
-    connectionCheckFor,
-    createAiService,
-    providerFromConfig,
-    logger,
-    loadEnv,
-  };
+  return { aiServiceFor, connectionCheckFor, providerFromConfig, logger };
+}
+
+describe('composition exports', () => {
+  it('exposes only per-user resolution, provider construction and connection checks', async () => {
+    // Dynamic loading is intentional: this checks the isolated module's public runtime surface.
+    const composition = await import('./ai-services');
+    expect(Object.keys(composition).sort()).toEqual([
+      'aiServiceFor',
+      'connectionCheckFor',
+      'providerFromConfig',
+    ]);
+  });
+});
+
+function expectService(result: AiServiceForResult, source: 'platform' | 'user' = 'platform') {
+  if (result.kind !== 'service') throw new Error(`expected a service, got ${result.kind}`);
+  expect(result.source).toBe(source);
+  return result.service;
 }
 
 function onlyCall(spy: typeof mocks.createAnthropic): Record<string, unknown> {
@@ -151,10 +159,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('createAiService mapping', () => {
+describe('aiServiceFor platform mapping', () => {
   it('maps anthropic with a base URL to the Claude adapter and the shared logger', async () => {
-    const { createAiService, logger, loadEnv } = await load();
-    const service = createAiService(loadEnv(fullEnv('anthropic')));
+    stubPlatform('anthropic');
+    const { aiServiceFor, logger } = await load();
+    const service = expectService(await aiServiceFor(USER_ID));
     const options = onlyCall(mocks.createAnthropic);
     expect(Object.keys(options).sort()).toEqual(['apiKey', 'baseURL', 'idFactory', 'model']);
     const { idFactory, ...rest } = options;
@@ -162,25 +171,28 @@ describe('createAiService mapping', () => {
     expect(rest).toEqual({ apiKey: ANTHROPIC_KEY, model: MODEL, baseURL: ANTHROPIC_URL });
     expect(mocks.createOpenAI).not.toHaveBeenCalled();
     expect(mocks.createMock).not.toHaveBeenCalled();
-    expect(service?.provider).toBe(mocks.anthropicProvider);
-    expect(service?.providerId).toBe('anthropic');
-    expect(service?.model).toBe(MODEL);
-    expect(service?.log).toBe(logger);
+    expect(service.provider).toBe(mocks.anthropicProvider);
+    expect(service.providerId).toBe('anthropic');
+    expect(service.model).toBe(MODEL);
+    expect(service.log).toBe(logger);
   });
 
   it('omits the baseURL key for anthropic without a base URL, keeping the SDK default host', async () => {
-    const { createAiService, loadEnv } = await load();
-    const service = createAiService(loadEnv({ ...fullEnv('anthropic'), ANTHROPIC_BASE_URL: '' }));
+    stubPlatform('anthropic');
+    vi.stubEnv('ANTHROPIC_BASE_URL', '');
+    const { aiServiceFor } = await load();
+    const service = expectService(await aiServiceFor(USER_ID));
     const options = onlyCall(mocks.createAnthropic);
     expect(Object.keys(options).sort()).toEqual(['apiKey', 'idFactory', 'model']);
     expect(options).not.toHaveProperty('baseURL');
     expect(options).toMatchObject({ apiKey: ANTHROPIC_KEY, model: MODEL });
-    expect(service?.provider).toBe(mocks.anthropicProvider);
+    expect(service.provider).toBe(mocks.anthropicProvider);
   });
 
   it('maps openai-compatible to its adapter with only its own key, never the Claude key', async () => {
-    const { createAiService, logger, loadEnv } = await load();
-    const service = createAiService(loadEnv(fullEnv('openai-compatible')));
+    stubPlatform('openai-compatible');
+    const { aiServiceFor, logger } = await load();
+    const service = expectService(await aiServiceFor(USER_ID));
     const options = onlyCall(mocks.createOpenAI);
     expect(Object.keys(options).sort()).toEqual(['apiKey', 'baseURL', 'idFactory', 'model']);
     const { idFactory, ...rest } = options;
@@ -196,12 +208,12 @@ describe('createAiService mapping', () => {
       model: MODEL,
       log: logger,
     });
-    expect(service?.log).toBe(logger);
   });
 
   it('maps mock to the 150 ms paced mock with the constant mock model', async () => {
-    const { createAiService, logger, loadEnv } = await load();
-    const service = createAiService(loadEnv(fullEnv('mock')));
+    stubPlatform('mock');
+    const { aiServiceFor, logger } = await load();
+    const service = expectService(await aiServiceFor(USER_ID));
     const options = onlyCall(mocks.createMock);
     expect(Object.keys(options).sort()).toEqual(['delayMs', 'idFactory']);
     const { idFactory, ...rest } = options;
@@ -209,15 +221,17 @@ describe('createAiService mapping', () => {
     expect(rest).toEqual({ delayMs: 150 });
     expect(mocks.createAnthropic).not.toHaveBeenCalled();
     expect(mocks.createOpenAI).not.toHaveBeenCalled();
-    expect(service?.provider).toBe(mocks.createMock.mock.results[0]?.value);
-    expect(service?.providerId).toBe('mock');
-    expect(service?.model).toBe('mock');
-    expect(service?.log).toBe(logger);
+    expect(service.provider).toBe(mocks.createMock.mock.results[0]?.value);
+    expect(service.providerId).toBe('mock');
+    expect(service.model).toBe('mock');
+    expect(service.log).toBe(logger);
+    expect(mocks.providerSettingsForUser).not.toHaveBeenCalled();
   });
 
-  it('returns undefined for an unset provider without calling any factory', async () => {
-    const { createAiService, loadEnv } = await load();
-    expect(createAiService(loadEnv({ ...fullEnv(''), AI_PROVIDER: '' }))).toBeUndefined();
+  it('reports an unset provider without calling any factory', async () => {
+    stubPlatform('');
+    const { aiServiceFor } = await load();
+    await expect(aiServiceFor(USER_ID)).resolves.toEqual({ kind: 'ai-unavailable' });
     expect(mocks.createAnthropic).not.toHaveBeenCalled();
     expect(mocks.createOpenAI).not.toHaveBeenCalled();
     expect(mocks.createMock).not.toHaveBeenCalled();
@@ -226,8 +240,9 @@ describe('createAiService mapping', () => {
   it.each(['anthropic', 'openai-compatible', 'mock'])(
     'gives the %s adapter an idFactory issuing distinct non-empty ids',
     async (provider) => {
-      const { createAiService, loadEnv } = await load();
-      createAiService(loadEnv(fullEnv(provider)));
+      stubPlatform(provider);
+      const { aiServiceFor } = await load();
+      expectService(await aiServiceFor(USER_ID));
       const spies = [mocks.createAnthropic, mocks.createOpenAI, mocks.createMock];
       const spy = spies.find((candidate) => candidate.mock.calls.length > 0);
       const { idFactory } = onlyCall(spy ?? mocks.createAnthropic) as { idFactory: () => string };
@@ -241,46 +256,29 @@ describe('createAiService mapping', () => {
   );
 });
 
-describe('createAiService narrowing of a hand-built Env', () => {
-  const base: Env = {
-    NODE_ENV: 'test',
-    LOG_LEVEL: 'info',
-    AI_MODEL: MODEL,
-    ANTHROPIC_BASE_URL: ANTHROPIC_URL,
-    OPENAI_API_KEY: OPENAI_KEY,
-  };
-
+describe('aiServiceFor environment validation', () => {
   it('names ANTHROPIC_API_KEY, and no env value, for anthropic without a key', async () => {
-    const { createAiService } = await load();
-    const env: Env = { ...base, AI_PROVIDER: 'anthropic' };
-    expect(() => createAiService(env)).toThrow(Error);
-    expect(() => createAiService(env)).toThrow('ANTHROPIC_API_KEY');
-    const message = (() => {
-      try {
-        createAiService(env);
-      } catch (error) {
-        return (error as Error).message;
-      }
-      return '';
-    })();
+    stubPlatform('anthropic');
+    vi.stubEnv('ANTHROPIC_API_KEY', '');
+    const { aiServiceFor } = await load();
+    let message = '';
+    try {
+      await aiServiceFor(USER_ID);
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toContain('ANTHROPIC_API_KEY');
     for (const value of [MODEL, ANTHROPIC_URL, OPENAI_KEY]) expect(message).not.toContain(value);
     expect(mocks.createAnthropic).not.toHaveBeenCalled();
   });
 
   it('names OPENAI_API_KEY, and no env value, for openai-compatible without a key', async () => {
-    const { createAiService } = await load();
-    const env: Env = {
-      NODE_ENV: 'test',
-      LOG_LEVEL: 'info',
-      AI_PROVIDER: 'openai-compatible',
-      AI_MODEL: MODEL,
-      ANTHROPIC_API_KEY: ANTHROPIC_KEY,
-      ANTHROPIC_BASE_URL: ANTHROPIC_URL,
-      OPENAI_BASE_URL: OPENAI_URL,
-    };
+    stubPlatform('openai-compatible');
+    vi.stubEnv('OPENAI_API_KEY', '');
+    const { aiServiceFor } = await load();
     let message = '';
     try {
-      createAiService(env);
+      await aiServiceFor(USER_ID);
     } catch (error) {
       message = (error as Error).message;
     }
@@ -292,15 +290,12 @@ describe('createAiService narrowing of a hand-built Env', () => {
   });
 
   it('names OPENAI_BASE_URL, and no env value, for openai-compatible without a base URL', async () => {
-    const { createAiService } = await load();
-    const env: Env = {
-      ...base,
-      AI_PROVIDER: 'openai-compatible',
-      ANTHROPIC_API_KEY: ANTHROPIC_KEY,
-    };
+    stubPlatform('openai-compatible');
+    vi.stubEnv('OPENAI_BASE_URL', '');
+    const { aiServiceFor } = await load();
     let message = '';
     try {
-      createAiService(env);
+      await aiServiceFor(USER_ID);
     } catch (error) {
       message = (error as Error).message;
     }
@@ -312,38 +307,42 @@ describe('createAiService narrowing of a hand-built Env', () => {
   });
 });
 
-describe('aiService lazy composition', () => {
+describe('aiServiceFor platform caching', () => {
   it('composes the mock once and returns the same service on later calls', async () => {
-    vi.stubEnv('AI_PROVIDER', 'mock');
-    const { aiService } = await load();
+    stubPlatform('mock');
+    const { aiServiceFor } = await load();
     expect(mocks.createMock).not.toHaveBeenCalled();
-    const first = aiService();
-    expect(first?.providerId).toBe('mock');
-    expect(aiService()).toBe(first);
+    const first = expectService(await aiServiceFor(USER_ID));
+    expect(first.providerId).toBe('mock');
+    expect(expectService(await aiServiceFor(USER_ID))).toBe(first);
     expect(mocks.createMock).toHaveBeenCalledOnce();
     expect(mocks.createAnthropic).not.toHaveBeenCalled();
     expect(mocks.createOpenAI).not.toHaveBeenCalled();
+    expect(mocks.providerSettingsForUser).not.toHaveBeenCalled();
   });
 
-  it('caches an unset provider as undefined until the module reloads', async () => {
-    const { aiService } = await load();
-    expect(aiService()).toBeUndefined();
-    vi.stubEnv('AI_PROVIDER', 'mock');
-    expect(aiService()).toBeUndefined();
+  it('caches an unset platform until the module reloads', async () => {
+    const { aiServiceFor } = await load();
+    await expect(aiServiceFor(USER_ID)).resolves.toEqual({ kind: 'ai-unavailable' });
+    stubPlatform('anthropic');
+    await expect(aiServiceFor(USER_ID)).resolves.toEqual({ kind: 'ai-unavailable' });
     expect(mocks.createMock).not.toHaveBeenCalled();
     expect(mocks.createAnthropic).not.toHaveBeenCalled();
     expect(mocks.createOpenAI).not.toHaveBeenCalled();
+    expect(mocks.resolveProviderCredentials).toHaveBeenCalledTimes(2);
   });
 
   it('never caches an invalid env, so a fixed env composes on the next call', async () => {
     vi.stubEnv('AI_PROVIDER', 'anthropic');
     vi.stubEnv('AI_MODEL', MODEL);
-    const { aiService } = await load();
-    expect(() => aiService()).toThrow(/^Invalid environment configuration — ANTHROPIC_API_KEY/);
+    const { aiServiceFor } = await load();
+    await expect(aiServiceFor(USER_ID)).rejects.toThrow(
+      /^Invalid environment configuration — ANTHROPIC_API_KEY/,
+    );
     expect(mocks.createAnthropic).not.toHaveBeenCalled();
     vi.stubEnv('ANTHROPIC_API_KEY', ANTHROPIC_KEY);
-    const service = aiService();
-    expect(service?.providerId).toBe('anthropic');
+    const service = expectService(await aiServiceFor(USER_ID));
+    expect(service.providerId).toBe('anthropic');
     expect(onlyCall(mocks.createAnthropic)).toMatchObject({ apiKey: ANTHROPIC_KEY, model: MODEL });
   });
 });
@@ -351,9 +350,9 @@ describe('aiService lazy composition', () => {
 describe('mock pacing through the composition', () => {
   it('settles no op at 149 ms and the first op at 150 ms', async () => {
     vi.useFakeTimers();
-    const { createAiService, loadEnv } = await load();
-    const service = createAiService(loadEnv(fullEnv('mock')));
-    if (!service) throw new Error('expected a mock service');
+    stubPlatform('mock');
+    const { aiServiceFor } = await load();
+    const service = expectService(await aiServiceFor(USER_ID));
     const ops: TreeOp[] = [];
     const drained = (async () => {
       const request = {
@@ -556,23 +555,23 @@ describe('aiServiceFor', () => {
   });
 
   it.each(['anthropic', ''] as const)(
-    'mock overrides a warm %s legacy cache without consulting it',
+    'mock overrides a warm %s platform cache without consulting it',
     async (warm) => {
       stubPlatform(warm);
-      const { aiService, aiServiceFor, createAiService, loadEnv } = await load();
-      const warmed = aiService();
-      expect(warmed?.providerId).toBe(warm === 'anthropic' ? 'anthropic' : undefined);
+      const { aiServiceFor } = await load();
+      const warmed = await aiServiceFor(USER_ID);
+      if (warm === 'anthropic') expect(expectService(warmed).providerId).toBe('anthropic');
+      else expect(warmed).toEqual({ kind: 'ai-unavailable' });
       mocks.createAnthropic.mockClear();
       mocks.createOpenAI.mockClear();
+      mocks.providerSettingsForUser.mockClear();
+      mocks.resolveProviderCredentials.mockClear();
 
       stubPlatform('mock');
-      const first = await aiServiceFor(USER_ID);
-      const second = await aiServiceFor(USER_ID);
-      if (first.kind !== 'service') throw new Error('expected the warm-cache mock service');
-      expect(first.source).toBe('platform');
-      expect(first.service.providerId).toBe('mock');
-      expect(second).toEqual({ kind: 'service', service: first.service, source: 'platform' });
-      expect(createAiService(loadEnv(fullEnv('mock')))).toBe(first.service);
+      const first = expectService(await aiServiceFor(USER_ID));
+      const second = expectService(await aiServiceFor(USER_ID));
+      expect(first.providerId).toBe('mock');
+      expect(second).toBe(first);
       expect(mocks.createMock).toHaveBeenCalledOnce();
       expect(mocks.providerSettingsForUser).not.toHaveBeenCalled();
       expect(mocks.resolveProviderCredentials).not.toHaveBeenCalled();

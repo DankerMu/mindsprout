@@ -96,7 +96,7 @@ export function connectionCheckFor(config: ProviderConfig): ConnectionCheck {
 }
 
 // No vendor model is called, so `model` is a constant even when the owner's `.env` sets AI_MODEL.
-// This cache is independent of the legacy platform cache, which may already hold another provider.
+// This cache is independent of the platform cache, which may already hold another provider.
 let cachedMock: AiService | undefined;
 function mockService(): AiService {
   if (cachedMock) return cachedMock;
@@ -105,37 +105,37 @@ function mockService(): AiService {
   return cachedMock;
 }
 
-export function createAiService(env: Env): AiService | undefined {
-  switch (env.AI_PROVIDER) {
+// Boxed so an unset provider (`undefined`) is cached too. Only the no-user-configuration branch
+// calls this helper, with the env already parsed by `aiServiceFor`. A throw is never cached.
+let cachedPlatform: { service: AiService | undefined } | undefined;
+function platformService(
+  env: Env,
+  provider: Exclude<Env['AI_PROVIDER'], 'mock'>,
+): AiService | undefined {
+  if (cachedPlatform) return cachedPlatform.service;
+  let service: AiService | undefined;
+  switch (provider) {
     case undefined:
-      return undefined;
+      service = undefined;
+      break;
     case 'anthropic':
-      return providerFromConfig({
+      service = providerFromConfig({
         protocol: 'anthropic',
         model: required(env.AI_MODEL, 'AI_MODEL'),
         ...(env.ANTHROPIC_API_KEY === undefined ? {} : { apiKey: env.ANTHROPIC_API_KEY }),
         ...(env.ANTHROPIC_BASE_URL === undefined ? {} : { baseURL: env.ANTHROPIC_BASE_URL }),
       });
+      break;
     case 'openai-compatible':
-      return providerFromConfig({
+      service = providerFromConfig({
         protocol: 'openai-compatible',
         model: required(env.AI_MODEL, 'AI_MODEL'),
         apiKey: required(env.OPENAI_API_KEY, 'OPENAI_API_KEY'),
         ...(env.OPENAI_BASE_URL === undefined ? {} : { baseURL: env.OPENAI_BASE_URL }),
       });
-    case 'mock':
-      return mockService();
+      break;
   }
-}
-
-// Boxed so an unset provider (`undefined`) is cached too. A throw is never cached, the same as
-// `accountResources()`, so a fixed env composes on the next call.
-let cached: { service: AiService | undefined } | undefined;
-
-export function aiService(): AiService | undefined {
-  if (cached) return cached.service;
-  const service = createAiService(loadEnv(process.env));
-  cached = { service };
+  cachedPlatform = { service };
   return service;
 }
 
@@ -163,7 +163,7 @@ export async function aiServiceFor(userId: string): Promise<AiServiceForResult> 
     return { kind: 'service', service, source: 'user' };
   }
 
-  const service = aiService();
+  const service = platformService(env, env.AI_PROVIDER);
   return service === undefined
     ? { kind: 'ai-unavailable' }
     : { kind: 'service', service, source: 'platform' };

@@ -260,13 +260,18 @@ paths:
               example:
                 error: internal
         "503":
-          description: No AI provider is configured
+          description: No provider is configured, or the signed-in user's provider settings are unavailable
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
-              example:
-                error: ai-unavailable
+              examples:
+                ai-unavailable:
+                  value:
+                    error: ai-unavailable
+                provider-settings-unavailable:
+                  value:
+                    error: provider-settings-unavailable
   /api/settings/provider:
     parameters:
       - $ref: "#/components/parameters/SessionBinding"
@@ -875,7 +880,7 @@ components:
     GenerateError:
       type: object
       additionalProperties: false
-      required: [code, message]
+      required: [code, message, source]
       properties:
         code:
           type: string
@@ -883,6 +888,9 @@ components:
         message:
           type: string
           description: A fixed diagnostic text for the code; never provider text, a key or the topic
+        source:
+          type: string
+          enum: [platform, user]
     GenerateDone:
       type: object
       additionalProperties: false
