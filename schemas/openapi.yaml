@@ -324,6 +324,69 @@ paths:
                 $ref: "#/components/schemas/Error"
               example:
                 error: internal
+    put:
+      summary: Save the current user's provider settings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProviderSettingsInput"
+      responses:
+        "200":
+          description: The configuration was saved; the response has the same key-safe shape as GET
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderSettingsResponse"
+        "400":
+          description: Malformed UTF-8 or JSON, or invalid provider settings input; validation precedes availability
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: invalid-input
+        "401":
+          description: The session is missing or invalid, or a present session binding differs from it; media type is checked first
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: unauthenticated
+        "413":
+          description: Declared Content-Length or actual body size exceeds 8192 bytes; checked before parsing or saving
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: too-large
+        "415":
+          description: Content-Type is not application/json; checked before the session and no configuration is changed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: unsupported-media-type
+        "503":
+          description: Valid settings cannot be saved because the provider-key encryption secret is not configured
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: settings-unavailable
+        "500":
+          description: An unexpected internal failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: internal
     delete:
       summary: Clear the current user's provider settings
       requestBody:
@@ -725,6 +788,28 @@ components:
       properties:
         error:
           type: string
+    ProviderSettingsInput:
+      type: object
+      additionalProperties: false
+      required: [protocol, baseUrl, model]
+      properties:
+        protocol:
+          type: string
+          enum: [anthropic, openai-compatible]
+        baseUrl:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: An http or https URL of at most 2048 UTF-16 code units; passed untrimmed and unnormalised
+        model:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: One to 200 UTF-16 code units and not blank after trimming; passed untrimmed
+        apiKey:
+          type: string
+          maxLength: 1024
+          description: Optional key of at most 1024 UTF-16 code units; empty or omitted applies the stored-key rule
     ProviderSettingsResponse:
       type: object
       additionalProperties: false

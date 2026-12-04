@@ -6,13 +6,31 @@ HTTP 401
 body == "{\"error\":\"unauthenticated\"}"
 header "Set-Cookie" not exists
 
-# Provider settings require a session; DELETE checks JSON media type first.
+# Provider settings require a session; PUT and DELETE check JSON media type first.
 GET {{base_url}}/api/settings/provider
 Content-Type: application/json
 
 HTTP 401
 [Asserts]
 body == "{\"error\":\"unauthenticated\"}"
+header "Set-Cookie" not exists
+
+PUT {{base_url}}/api/settings/provider
+Content-Type: application/json
+{"protocol":"openai-compatible","baseUrl":"http://localhost:11434/v1","model":"smoke-model","apiKey":""}
+
+HTTP 401
+[Asserts]
+body == "{\"error\":\"unauthenticated\"}"
+header "Set-Cookie" not exists
+
+PUT {{base_url}}/api/settings/provider
+[FormParams]
+protocol: openai-compatible
+
+HTTP 415
+[Asserts]
+body == "{\"error\":\"unsupported-media-type\"}"
 header "Set-Cookie" not exists
 
 DELETE {{base_url}}/api/settings/provider

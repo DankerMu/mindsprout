@@ -217,8 +217,9 @@ Minimal mergeable slice: 2.1 - the time limit is a one-constant change with its 
     - GET with and without the secret, and with and without a row.
     - "Key never returned" for GET.
   - Verify (contract, smoke and gates): `pnpm test:contract`, `pnpm dev:bg && pnpm smoke`, `pnpm test:guardrails`.
-- [ ] 3.2 Add `PUT /api/settings/provider` (design D4, D5).
-  - Register it in OpenAPI (200/400/401/413/415/503/500), in smoke (401 and 415), and in `key_api_routes`.
+- [x] 3.2 Add `PUT /api/settings/provider` (design D4, D5).
+  - Register it in OpenAPI (200/400/401/413/415/503/500) and smoke (401 and 415); reuse the existing `/api/settings/provider` `key_api_routes` entry without duplication.
+  - Update TECH §8 and add a patch changeset for the save route.
   - Verify (unit):
     - provider-settings "Save and read back", "Secret not configured", "Body cap" (8192 and 8193 bytes, by `content-length` and by a streamed body without one) and "Content type checked first".
     - "Key never returned" for PUT.

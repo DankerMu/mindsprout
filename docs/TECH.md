@@ -285,11 +285,12 @@ docs/                           PRD、技术与工程文档
 - Key 只在服务端环境变量里，`.env.example` 已给占位
 - 主题生成（`POST /api/ai/generate`）要求登录会话，携带的会话绑定须与会话用户一致；请求体用 Zod 严格校验（topic ≤ 200 个 UTF-16 码元且非空白，rootId 非空）；客户端断开即中止提供方调用；SSE 帧只携带固定的错误信息，不含提供方原文、Key 或主题
 - 每用户每日配额写在 `ai_usage` 表，超过返回 429 并在前端提示
-- JSON 请求体按 Content-Length 和实际读取字节数限长：主题生成、注册和登录为 16 KiB，导图写入为 1 MiB；超限返回 413 `too-large`
+- JSON 请求体按 Content-Length 和实际读取字节数限长：提供方设置保存为 8 KiB，主题生成、注册和登录为 16 KiB，导图写入为 1 MiB；超限返回 413 `too-large`
 - 导图读写全部走 RLS，服务端也不绕过
 - 密码只存 scrypt 哈希；会话为服务端记录，cookie 为 httpOnly；登录限流推迟到首次公网部署前（决策 0023）
 - 用户自定义提供方 Key 仅以 AES-256-GCM 密文存储：每次加密使用新的 12 字节 IV 和 16 字节认证标签，用户 ID 的 UTF-8 字节作为 AAD 绑定所有者；存储格式为 `aes-256-gcm$<iv>$<tag>$<ct>`，IV、标签和密文均为规范填充的标准 Base64；不支持加密密钥轮换
-- 提供方设置读取与清除（`GET` / `DELETE /api/settings/provider`）均要求有效登录会话并校验 Session binding；GET 返回 `{ available, settings }`，其中 `settings` 为 `null` 或仅含 `protocol`、`baseUrl`、`model`、`hasKey` 的视图，Key 永不返回；DELETE 先检查 JSON Content-Type 再校验会话，重复清除仍返回无响应体的 204；未配置加密密钥时 `available` 为 `false`，GET 与 DELETE 仍可用
+- 提供方设置读取、保存与清除（`GET` / `PUT` / `DELETE /api/settings/provider`）均要求有效登录会话并校验 Session binding；GET 与成功 PUT 返回 `{ available, settings }`，其中 `settings` 为 `null` 或仅含 `protocol`、`baseUrl`、`model`、`hasKey` 的视图，Key 永不返回；DELETE 先检查 JSON Content-Type 再校验会话，重复清除仍返回无响应体的 204
+- PUT 按 JSON Content-Type、会话、请求体限长、输入校验、加密可用性的顺序执行检查，依次以 415、401、413、400、503 拒绝；未配置加密密钥时 `available` 为 `false`，有效保存返回 503 `settings-unavailable`，无效输入仍返回 400 `invalid-input`，GET 与 DELETE 仍可用
 - 本地-only 阶段服务端可按用户填写的任意 HTTP(S) base URL 发起请求，不限制内网或元数据地址；首次部署前必须加入 SSRF 防护，并与每日配额同为上线前置条件（决策 0044）
 
 ## 9. 里程碑与技术任务
