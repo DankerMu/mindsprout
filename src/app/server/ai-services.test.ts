@@ -5,28 +5,41 @@ import { ProviderTransportError } from '@/contexts/ai/domain/errors';
 import type * as MockAdapter from '@/contexts/ai/infrastructure/providers/mock';
 import type { Env } from '@/shared/env';
 
-// Collaborators, never the SUT: the vendor factories return opaque sentinels; the mock factory is
-// a passthrough spy so the mapping rows and the real pacing row share one file.
+// Collaborators, never the SUT: generation and probe factories return opaque sentinels; the mock
+// generation factory is a passthrough spy so the mapping rows and the real pacing row share one file.
 const mocks = vi.hoisted(() => ({
   anthropicProvider: { streamOps: () => [] },
   openAIProvider: { streamOps: () => [] },
+  anthropicCheck: vi.fn(),
+  openAICheck: vi.fn(),
+  mockCheck: vi.fn(),
   createAnthropic: vi.fn(),
   createOpenAI: vi.fn(),
   createMock: vi.fn(),
+  createAnthropicCheck: vi.fn(),
+  createOpenAICheck: vi.fn(),
+  createMockCheck: vi.fn(),
+  fetch: vi.fn(),
   infoLog: vi.fn(),
   providerSettingsForUser: vi.fn(),
   resolveProviderCredentials: vi.fn(),
 }));
 vi.mock('@/contexts/ai/infrastructure/providers/anthropic', () => ({
   createAnthropicProvider: mocks.createAnthropic,
+  createAnthropicConnectionCheck: mocks.createAnthropicCheck,
 }));
 vi.mock('@/contexts/ai/infrastructure/providers/openai-compatible', () => ({
   createOpenAICompatibleProvider: mocks.createOpenAI,
+  createOpenAICompatibleConnectionCheck: mocks.createOpenAICheck,
 }));
 vi.mock('@/contexts/ai/infrastructure/providers/mock', async (importOriginal) => {
   const actual = await importOriginal<typeof MockAdapter>();
   mocks.createMock.mockImplementation(actual.createMockProvider);
-  return { ...actual, createMockProvider: mocks.createMock };
+  return {
+    ...actual,
+    createMockProvider: mocks.createMock,
+    createMockConnectionCheck: mocks.createMockCheck,
+  };
 });
 vi.mock('@/app/server/account-services', () => ({
   providerSettingsForUser: mocks.providerSettingsForUser,
@@ -83,11 +96,19 @@ async function drain(ops: AsyncIterable<TreeOp>): Promise<{ ops: TreeOp[]; error
 // Dynamic imports isolate the lazy module cache after vi.resetModules(); `logger` comes from the
 // same registry so identity is meaningful.
 async function load() {
-  const { aiService, aiServiceFor, createAiService, providerFromConfig } =
+  const { aiService, aiServiceFor, connectionCheckFor, createAiService, providerFromConfig } =
     await import('./ai-services');
   const { logger } = await import('@/shared/logger');
   const { loadEnv } = await import('@/shared/env');
-  return { aiService, aiServiceFor, createAiService, providerFromConfig, logger, loadEnv };
+  return {
+    aiService,
+    aiServiceFor,
+    connectionCheckFor,
+    createAiService,
+    providerFromConfig,
+    logger,
+    loadEnv,
+  };
 }
 
 function onlyCall(spy: typeof mocks.createAnthropic): Record<string, unknown> {
@@ -96,11 +117,24 @@ function onlyCall(spy: typeof mocks.createAnthropic): Record<string, unknown> {
   return options;
 }
 
+function expectNoSelectionSideEffects(): void {
+  expect(mocks.createAnthropic).not.toHaveBeenCalled();
+  expect(mocks.createOpenAI).not.toHaveBeenCalled();
+  expect(mocks.createMock).not.toHaveBeenCalled();
+  expect(mocks.providerSettingsForUser).not.toHaveBeenCalled();
+  expect(mocks.resolveProviderCredentials).not.toHaveBeenCalled();
+  expect(mocks.infoLog).not.toHaveBeenCalled();
+  expect(mocks.fetch).not.toHaveBeenCalled();
+}
+
 beforeEach(() => {
   vi.resetModules();
   vi.clearAllMocks();
   mocks.createAnthropic.mockReturnValue(mocks.anthropicProvider);
   mocks.createOpenAI.mockReturnValue(mocks.openAIProvider);
+  mocks.createAnthropicCheck.mockReturnValue(mocks.anthropicCheck);
+  mocks.createOpenAICheck.mockReturnValue(mocks.openAICheck);
+  mocks.createMockCheck.mockReturnValue(mocks.mockCheck);
   mocks.providerSettingsForUser.mockReturnValue({
     resolveProviderCredentials: mocks.resolveProviderCredentials,
   });
@@ -109,10 +143,12 @@ beforeEach(() => {
   for (const name of AI_VARIABLES) vi.stubEnv(name, '');
   vi.stubEnv('PROVIDER_KEY_ENCRYPTION_SECRET', '');
   vi.stubEnv('NODE_ENV', 'test');
+  vi.stubGlobal('fetch', mocks.fetch);
 });
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });
 
 describe('createAiService mapping', () => {
@@ -336,6 +372,75 @@ describe('mock pacing through the composition', () => {
     await drained;
     expect(ops).toHaveLength(5);
   });
+});
+
+describe('connectionCheckFor', () => {
+  it.each([
+    { protocol: 'anthropic', model: USER_MODEL },
+    { protocol: 'openai-compatible', model: USER_MODEL },
+  ] as const)('mock returns the mock probe for an incomplete $protocol config', async (config) => {
+    stubPlatform('mock');
+    const { connectionCheckFor } = await load();
+    expect(connectionCheckFor(config)).toBe(mocks.mockCheck);
+    expect(mocks.createMockCheck.mock.calls).toStrictEqual([[]]);
+    expect(mocks.createAnthropicCheck).not.toHaveBeenCalled();
+    expect(mocks.createOpenAICheck).not.toHaveBeenCalled();
+    expectNoSelectionSideEffects();
+  });
+
+  it.each([
+    {
+      platform: 'openai-compatible',
+      config: { protocol: 'anthropic', apiKey: USER_KEY, baseURL: USER_URL, model: USER_MODEL },
+      expected: { apiKey: USER_KEY, baseURL: USER_URL, model: USER_MODEL },
+    },
+    {
+      platform: 'anthropic',
+      config: { protocol: 'anthropic', apiKey: USER_KEY, model: USER_MODEL },
+      expected: { apiKey: USER_KEY, model: USER_MODEL },
+    },
+    {
+      platform: 'anthropic',
+      config: { protocol: 'openai-compatible', apiKey: USER_KEY, baseURL: USER_URL, model: MODEL },
+      expected: { apiKey: USER_KEY, baseURL: USER_URL, model: MODEL },
+    },
+    {
+      platform: 'openai-compatible',
+      config: { protocol: 'openai-compatible', baseURL: USER_URL, model: USER_MODEL },
+      expected: { baseURL: USER_URL, model: USER_MODEL },
+    },
+  ] as const)(
+    'selects $config.protocol with exact options on the $platform platform',
+    async ({ platform, config, expected }) => {
+      stubPlatform(platform);
+      const { connectionCheckFor } = await load();
+      const anthropic = config.protocol === 'anthropic';
+      const factory = anthropic ? mocks.createAnthropicCheck : mocks.createOpenAICheck;
+      const otherFactory = anthropic ? mocks.createOpenAICheck : mocks.createAnthropicCheck;
+      const expectedCheck = anthropic ? mocks.anthropicCheck : mocks.openAICheck;
+      expect(connectionCheckFor(config)).toBe(expectedCheck);
+      expect(onlyCall(factory)).toStrictEqual(expected);
+      expect(otherFactory).not.toHaveBeenCalled();
+      expect(mocks.createMockCheck).not.toHaveBeenCalled();
+      expectNoSelectionSideEffects();
+    },
+  );
+
+  it.each([
+    { config: { protocol: 'anthropic', model: USER_MODEL }, field: 'ANTHROPIC_API_KEY' },
+    { config: { protocol: 'openai-compatible', model: USER_MODEL }, field: 'OPENAI_BASE_URL' },
+  ] as const)(
+    'throws $field synchronously before any factory or side effect',
+    async ({ config, field }) => {
+      stubPlatform(config.protocol);
+      const { connectionCheckFor } = await load();
+      expect(() => connectionCheckFor(config)).toThrow(field);
+      expect(mocks.createAnthropicCheck).not.toHaveBeenCalled();
+      expect(mocks.createOpenAICheck).not.toHaveBeenCalled();
+      expect(mocks.createMockCheck).not.toHaveBeenCalled();
+      expectNoSelectionSideEffects();
+    },
+  );
 });
 
 describe('providerFromConfig', () => {

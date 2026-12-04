@@ -1,9 +1,18 @@
 import { nanoid } from 'nanoid';
 import type { GenerationLog } from '@/contexts/ai/application/generate';
-import type { Provider } from '@/contexts/ai/application/provider';
-import { createAnthropicProvider } from '@/contexts/ai/infrastructure/providers/anthropic';
-import { createMockProvider } from '@/contexts/ai/infrastructure/providers/mock';
-import { createOpenAICompatibleProvider } from '@/contexts/ai/infrastructure/providers/openai-compatible';
+import type { ConnectionCheck, Provider } from '@/contexts/ai/application/provider';
+import {
+  createAnthropicConnectionCheck,
+  createAnthropicProvider,
+} from '@/contexts/ai/infrastructure/providers/anthropic';
+import {
+  createMockConnectionCheck,
+  createMockProvider,
+} from '@/contexts/ai/infrastructure/providers/mock';
+import {
+  createOpenAICompatibleConnectionCheck,
+  createOpenAICompatibleProvider,
+} from '@/contexts/ai/infrastructure/providers/openai-compatible';
 import { type Env, loadEnv } from '@/shared/env';
 import { logger } from '@/shared/logger';
 import { providerSettingsForUser } from './account-services';
@@ -65,6 +74,25 @@ export function providerFromConfig(
     ...(source === 'user' ? { userEndpoint: true } : {}),
   });
   return { provider, providerId: 'openai-compatible', model, log: logger };
+}
+
+export function connectionCheckFor(config: ProviderConfig): ConnectionCheck {
+  // The platform mock overrides even an incomplete user config and must not construct a vendor probe.
+  if (loadEnv(process.env).AI_PROVIDER === 'mock') return createMockConnectionCheck();
+
+  const { model } = config;
+  if (config.protocol === 'anthropic') {
+    return createAnthropicConnectionCheck({
+      apiKey: required(config.apiKey, 'ANTHROPIC_API_KEY'),
+      model,
+      ...(config.baseURL === undefined ? {} : { baseURL: config.baseURL }),
+    });
+  }
+  return createOpenAICompatibleConnectionCheck({
+    baseURL: required(config.baseURL, 'OPENAI_BASE_URL'),
+    model,
+    ...(config.apiKey === undefined ? {} : { apiKey: config.apiKey }),
+  });
 }
 
 // No vendor model is called, so `model` is a constant even when the owner's `.env` sets AI_MODEL.

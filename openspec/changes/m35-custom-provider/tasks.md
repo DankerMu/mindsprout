@@ -199,9 +199,10 @@ Minimal mergeable slice: 1.1 - the env field is self-contained. 1.2 and 1.3 are 
     - ai-provider "User configuration wins", "Mock overrides user configuration" (the resolver is never called), "No fallback after a user failure" (at the service level: the user config is selected and the platform factory is not invoked), "Undecryptable key", "Secret removed after saving", "Secret unset and nothing stored" and "No configuration anywhere".
     - The platform service stays cached, and user services are built per call.
     - "User configuration logged by source only", with a spy logger.
-- [ ] 2.6 Add `connectionCheckFor(config)` in `ai-services.ts` (design D6, D7).
+- [x] 2.6 Add `connectionCheckFor(config)` in `ai-services.ts` (design D6, D7).
   - It returns the mock probe when the platform is `mock`; otherwise it returns the probe for the config's protocol.
-  - Verify (unit): under a `mock` platform the adapter probes are never constructed; otherwise the matching probe receives the config.
+  - Verify (unit): under a `mock` platform the adapter probes are never constructed, including incomplete configs that skip validation; otherwise the matching probe receives the config even when platform and config protocols differ.
+  - Verify (unit): non-mock missing Anthropic apiKey and OpenAI-compatible baseURL throw synchronously with the field name before either vendor probe factory, with no generation/account/log/network side effect.
 
 Suggested fixture level: expanded - Critical Path (`src/contexts/ai/infrastructure/providers/`, `src/app/server/`): billing and key handling; the resolution order is the mock-only guarantee.
 Minimal mergeable slice: 2.1 - the time limit is a one-constant change with its tests and decision. 2.2 and 2.3 are independent of each other. 2.4 joins them. 2.5 needs 1.7 and 2.2. 2.6 joins 2.4 and 2.5.
