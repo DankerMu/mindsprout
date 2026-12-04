@@ -1,0 +1,305 @@
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
+import type * as AccountServices from '@/app/server/account-services';
+import type { ProviderSettingsView } from '@/contexts/account/domain/provider-settings';
+
+const {
+  requireUser,
+  providerSettingsForUser,
+  get,
+  clear,
+  save,
+  resolveProviderCredentials,
+  resolveTestConfig,
+  errorLog,
+} = vi.hoisted(() => ({
+  requireUser: vi.fn(),
+  providerSettingsForUser: vi.fn(),
+  get: vi.fn(),
+  clear: vi.fn(),
+  save: vi.fn(),
+  resolveProviderCredentials: vi.fn(),
+  resolveTestConfig: vi.fn(),
+  errorLog: vi.fn(),
+}));
+vi.mock('@/app/server/account-services', async (importOriginal) => ({
+  ...(await importOriginal<typeof AccountServices>()),
+  requireUser,
+  providerSettingsForUser,
+}));
+vi.mock('@/shared/logger', () => ({ logger: { error: errorLog } }));
+
+import { DELETE, GET } from './route';
+
+const url = 'http://localhost/api/settings/provider';
+const keySentinel = 'sk-test-provider-route-sentinel';
+const keyedView: ProviderSettingsView = {
+  protocol: 'openai-compatible',
+  baseUrl: 'https://provider.example.test/v1',
+  model: 'qwen2.5',
+  hasKey: true,
+};
+const keylessView: ProviderSettingsView = { ...keyedView, hasKey: false };
+
+function compose(available: boolean): void {
+  providerSettingsForUser.mockReturnValue({
+    available,
+    get,
+    clear,
+    save,
+    resolveProviderCredentials,
+    resolveTestConfig,
+  });
+}
+
+function request(method: 'GET' | 'DELETE', headers?: HeadersInit, body?: string): Request {
+  return new Request(url, {
+    method,
+    ...(headers === undefined ? {} : { headers }),
+    ...(body === undefined ? {} : { body }),
+  });
+}
+
+function jsonDelete(body = '{}'): Request {
+  return request('DELETE', { 'content-type': 'application/json' }, body);
+}
+
+function observeBody(input: Request): MockInstance[] {
+  return [
+    vi.spyOn(input, 'json'),
+    vi.spyOn(input, 'text'),
+    vi.spyOn(input, 'formData'),
+    vi.spyOn(input, 'arrayBuffer'),
+  ];
+}
+
+function expectBodyUnread(input: Request, readers: MockInstance[]): void {
+  expect(input.bodyUsed).toBe(false);
+  for (const reader of readers) expect(reader).not.toHaveBeenCalled();
+}
+
+function expectNoOtherProviderOperations(): void {
+  expect(save).not.toHaveBeenCalled();
+  expect(resolveProviderCredentials).not.toHaveBeenCalled();
+  expect(resolveTestConfig).not.toHaveBeenCalled();
+}
+
+beforeEach(() => {
+  requireUser.mockResolvedValue({ id: 'provider-owner' });
+  get.mockResolvedValue(null);
+  clear.mockResolvedValue(undefined);
+  compose(true);
+});
+afterEach(() => {
+  vi.resetAllMocks();
+  vi.restoreAllMocks();
+});
+
+describe('GET /api/settings/provider', () => {
+  it.each([
+    ['secret configured and no row', true, null],
+    ['no secret and no row', false, null],
+    ['secret configured and a keyed row', true, keyedView],
+    ['no secret and a keyless row', false, keylessView],
+  ] as const)('returns the exact closed view with %s', async (_label, available, settings) => {
+    compose(available);
+    get.mockResolvedValue(settings);
+    const input = request('GET');
+    const readers = observeBody(input);
+
+    const response = await GET(input);
+
+    expect(requireUser).toHaveBeenCalledExactlyOnceWith(input);
+    expect(providerSettingsForUser).toHaveBeenCalledExactlyOnceWith('provider-owner');
+    expect(get).toHaveBeenCalledExactlyOnceWith();
+    expect(clear).not.toHaveBeenCalled();
+    expectNoOtherProviderOperations();
+    expect(response.status).toBe(200);
+    const text = await response.text();
+    expect(text).toBe(JSON.stringify({ available, settings }));
+    expect(JSON.parse(text)).toStrictEqual({ available, settings });
+    expect(text).not.toContain(keySentinel);
+    expect(response.headers.get('set-cookie')).toBeNull();
+    expect(errorLog).not.toHaveBeenCalled();
+    expectBodyUnread(input, readers);
+  });
+
+  it.each([
+    ['a missing session', {}],
+    [
+      'a Session binding mismatch',
+      {
+        cookie: 'mindsprout_session=valid-token',
+        'x-mindsprout-session-binding': 'b3RoZXItdXNlcm5hbWU',
+      },
+    ],
+  ])('passes through denial for %s without composition access', async (_label, headers) => {
+    const denied = Response.json({ error: 'unauthenticated' }, { status: 401 });
+    requireUser.mockResolvedValue(denied);
+    const input = request('GET', headers);
+
+    const response = await GET(input);
+
+    expect(requireUser).toHaveBeenCalledExactlyOnceWith(input);
+    expect(response).toBe(denied);
+    expect(response.status).toBe(401);
+    await expect(response.json()).resolves.toStrictEqual({ error: 'unauthenticated' });
+    expect(providerSettingsForUser).not.toHaveBeenCalled();
+    expect(get).not.toHaveBeenCalled();
+    expect(response.headers.get('set-cookie')).toBeNull();
+    expect(errorLog).not.toHaveBeenCalled();
+  });
+
+  it.each(['session', 'composition', 'get'])(
+    'returns a safe internal failure for %s errors',
+    async (source) => {
+      const failure = new Error(`private database detail ${keySentinel}`);
+      if (source === 'session') requireUser.mockRejectedValue(failure);
+      if (source === 'composition') {
+        providerSettingsForUser.mockImplementation(() => {
+          throw failure;
+        });
+      }
+      if (source === 'get') get.mockRejectedValue(failure);
+
+      const response = await GET(request('GET'));
+
+      expect(response.status).toBe(500);
+      const text = await response.text();
+      expect(text).toBe('{"error":"internal"}');
+      expect(text).not.toContain('private database detail');
+      expect(text).not.toContain(keySentinel);
+      expect(response.headers.get('set-cookie')).toBeNull();
+      expect(errorLog).toHaveBeenCalledExactlyOnceWith({
+        event: 'settings.provider.get.failed',
+        errorName: 'Error',
+      });
+      expect(JSON.stringify(errorLog.mock.calls)).not.toContain(keySentinel);
+      if (source === 'session') expect(providerSettingsForUser).not.toHaveBeenCalled();
+      if (source !== 'get') expect(get).not.toHaveBeenCalled();
+    },
+  );
+});
+
+describe('DELETE /api/settings/provider', () => {
+  it('returns 415 for a form request before session or composition access', async () => {
+    const input = request(
+      'DELETE',
+      { 'content-type': 'application/x-www-form-urlencoded' },
+      `apiKey=${keySentinel}`,
+    );
+    const readers = observeBody(input);
+
+    const response = await DELETE(input);
+
+    expect(response.status).toBe(415);
+    await expect(response.json()).resolves.toStrictEqual({ error: 'unsupported-media-type' });
+    expect(requireUser).not.toHaveBeenCalled();
+    expect(providerSettingsForUser).not.toHaveBeenCalled();
+    expect(clear).not.toHaveBeenCalled();
+    expect(response.headers.get('set-cookie')).toBeNull();
+    expect(errorLog).not.toHaveBeenCalled();
+    expectBodyUnread(input, readers);
+  });
+
+  it.each([
+    ['a missing session', {}],
+    [
+      'a Session binding mismatch',
+      {
+        cookie: 'mindsprout_session=valid-token',
+        'x-mindsprout-session-binding': 'b3RoZXItdXNlcm5hbWU',
+      },
+    ],
+  ])('passes through JSON denial for %s without composition access', async (_label, headers) => {
+    const denied = Response.json({ error: 'unauthenticated' }, { status: 401 });
+    requireUser.mockResolvedValue(denied);
+    const input = request(
+      'DELETE',
+      { ...headers, 'content-type': 'application/json' },
+      `{"apiKey":"${keySentinel}"}`,
+    );
+    const readers = observeBody(input);
+
+    const response = await DELETE(input);
+
+    expect(requireUser).toHaveBeenCalledExactlyOnceWith(input);
+    expect(response).toBe(denied);
+    expect(response.status).toBe(401);
+    await expect(response.json()).resolves.toStrictEqual({ error: 'unauthenticated' });
+    expect(providerSettingsForUser).not.toHaveBeenCalled();
+    expect(clear).not.toHaveBeenCalled();
+    expect(response.headers.get('set-cookie')).toBeNull();
+    expect(errorLog).not.toHaveBeenCalled();
+    expectBodyUnread(input, readers);
+  });
+
+  it.each([true, false])(
+    'clears twice with empty 204 responses and then reads null (available=%s)',
+    async (available) => {
+      compose(available);
+      let current: ProviderSettingsView | null = keyedView;
+      get.mockImplementation(() => Promise.resolve(current));
+      clear.mockImplementation(() => {
+        current = null;
+        return Promise.resolve();
+      });
+
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const input = jsonDelete(`{"apiKey":"${keySentinel}","malformed":`);
+        const readers = observeBody(input);
+        const response = await DELETE(input);
+        expect(response.status).toBe(204);
+        expect(await response.text()).toBe('');
+        expect(response.headers.get('set-cookie')).toBeNull();
+        expectBodyUnread(input, readers);
+      }
+
+      const response = await GET(request('GET'));
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toStrictEqual({ available, settings: null });
+      expect(clear).toHaveBeenCalledTimes(2);
+      expect(get).toHaveBeenCalledExactlyOnceWith();
+      expect(providerSettingsForUser).toHaveBeenCalledTimes(3);
+      expect(providerSettingsForUser).toHaveBeenNthCalledWith(1, 'provider-owner');
+      expect(providerSettingsForUser).toHaveBeenNthCalledWith(2, 'provider-owner');
+      expect(providerSettingsForUser).toHaveBeenNthCalledWith(3, 'provider-owner');
+      expectNoOtherProviderOperations();
+      expect(errorLog).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['session', 'composition', 'clear'])(
+    'returns a safe internal failure for %s errors without consuming the body',
+    async (source) => {
+      const failure = new Error(`private database detail ${keySentinel}`);
+      if (source === 'session') requireUser.mockRejectedValue(failure);
+      if (source === 'composition') {
+        providerSettingsForUser.mockImplementation(() => {
+          throw failure;
+        });
+      }
+      if (source === 'clear') clear.mockRejectedValue(failure);
+      const input = jsonDelete(`{"apiKey":"${keySentinel}"}`);
+      const readers = observeBody(input);
+
+      const response = await DELETE(input);
+
+      expect(response.status).toBe(500);
+      const text = await response.text();
+      expect(text).toBe('{"error":"internal"}');
+      expect(text).not.toContain('private database detail');
+      expect(text).not.toContain(keySentinel);
+      expect(response.headers.get('set-cookie')).toBeNull();
+      expect(errorLog).toHaveBeenCalledExactlyOnceWith({
+        event: 'settings.provider.delete.failed',
+        errorName: 'Error',
+      });
+      expect(JSON.stringify(errorLog.mock.calls)).not.toContain(keySentinel);
+      if (source === 'session') expect(providerSettingsForUser).not.toHaveBeenCalled();
+      if (source !== 'clear') expect(clear).not.toHaveBeenCalled();
+      expect(get).not.toHaveBeenCalled();
+      expectNoOtherProviderOperations();
+      expectBodyUnread(input, readers);
+    },
+  );
+});
