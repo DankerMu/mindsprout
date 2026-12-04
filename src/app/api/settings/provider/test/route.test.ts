@@ -317,6 +317,7 @@ describe('POST /api/settings/provider/test', () => {
 
     expect(response.status).toBe(200);
     expect(await response.text()).toBe('{"result":"ok"}');
+    expect(mocks.providerSettingsForUser).toHaveBeenCalledExactlyOnceWith('provider-owner');
     expect(mocks.resolveTestConfig).toHaveBeenCalledExactlyOnceWith(input);
     expect(mocks.connectionCheckFor).toHaveBeenCalledExactlyOnceWith(config);
     expect(mocks.check).toHaveBeenCalledExactlyOnceWith(inputRequest.signal);
