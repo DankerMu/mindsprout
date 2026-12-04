@@ -207,3 +207,12 @@ Upstream suggested level: expanded (agree: `src/app/server/` Critical Path contr
 Blast radius: incorrect resolution/cache order can call a paid platform after a user failure, decrypt during mock verification, cache plaintext across requests, or log keys/base URLs
 Selected risk packs: Public API / shared composition entrypoint; Auth / permissions / secrets; Concurrency / shared state / ordering; Error handling / no-fallback / partial outputs; Legacy compatibility / examples / docs
 Evidence floor: mocked-resolver/adapter unit tests prove every named resolution scenario with exact factory/cache calls, fresh user versus cached platform services, optional-key translation, source-only spy logging, and Anthropic/undefined warm-cache-to-mock transitions; real-SDK user generation/probe tests prove ambient-header isolation, manual redirect/no second origin, `opentelemetry.ignore` with actual FetchInstrumentation, 64 KiB declared/streamed response caps and fixed errors while platform behavior stays compatible; generate tests cover default-platform and explicit-user source without route edits; existing route/AI composition/generation suites, touched-file coverage, exact multi-model-per-user/non-tool-model/M4-Grow revival predicates in TECH, docs and static gates pass
+
+## Issue #391 slice triage
+
+Issue type: feature
+Fixture level: expanded
+Upstream suggested level: expanded (agree: shared AI composition controls the mock-only verification guarantee)
+Blast radius: selecting the wrong probe can contact a real provider during default verification, send credentials to the wrong protocol adapter, or bypass the mock-only guarantee
+Selected risk packs: Public API / shared composition entrypoint; Auth / permissions / secrets; Concurrency / shared state / ordering; Error handling / no-fallback / partial outputs; Legacy compatibility / examples
+Evidence floor: paired `ai-services` tests with probe-factory sentinels prove mock returns without config validation or vendor construction, each non-mock protocol receives exact model/key/baseURL options with optional-field omission even when platform and config protocols differ, and no generation/account/network path runs; missing Anthropic apiKey and OpenAI-compatible baseURL throw synchronously with their field names before any vendor factory or other side effect, while the same incomplete configs under mock short-circuit; existing AI composition and all three probe suites, touched-file coverage, typecheck, boundaries, dead-code, lint/format, docs and OpenSpec checks pass
