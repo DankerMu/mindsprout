@@ -234,3 +234,12 @@ Upstream suggested level: expanded (agree: authenticated generation public API, 
 Blast radius: incorrect resolution or cache retirement can bill/fall back to a platform after user failure, decrypt during mock verification, cache plaintext, misattribute provider errors, or break existing generation consumers
 Selected risk packs: Public API / stream contract; Auth / permissions / secrets; Concurrency / shared state / cache ordering; Error handling / no-fallback / partial outputs; Legacy compatibility / OpenAPI / examples
 Evidence floor: real-handler+real-generate+real-mock tests prove invalid-body-first, both 503 codes without provider work, user service without platform, platform/user partial-output source and unchanged op/done/cancellation/stateless behavior; legacy env mapping/validation/idFactory/mock pacing/platform+undefined cache/invalid-env recovery and warm-mock tests migrate to aiServiceFor with fresh-user semantics and no legacy references; route+composition+generate coverage, OpenAPI both-503/source schema and identical snapshot, unchanged real smoke, patch changeset, dead-code/boundaries/docs/static gates pass without paid calls
+
+## Issue #393 slice triage
+
+Issue type: feature
+Fixture level: expanded
+Upstream suggested level: expanded (agree: authenticated key-bearing public write route and shared body-reader consumer)
+Blast radius: incorrect check order or save mapping can persist the wrong endpoint/key pair, expose key material, buffer oversized input, bypass no-secret/validation semantics, or clear/fallback unexpectedly
+Selected risk packs: Public API / authenticated write route; Auth / permissions / secrets; Resource limits / large input; Error handling / validation / partial outputs; Legacy compatibility / OpenAPI / docs
+Evidence floor: real-handler tests prove save/read-back exact safe view, no-secret valid 503 versus invalid 400, full 415→401→413→400→503 order, declared and streamed 8192/8193 boundaries with no composition/provider work, no key response/log and safe 500s; closed OpenAPI input/all statuses and identical snapshot, signed-out PUT 401/415 smoke, existing key-route registration without duplicate, TECH/changeset, guardrails, touched-file coverage and static gates pass without changing reader/application internals

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import type * as AccountServices from '@/app/server/account-services';
+import { AccountError } from '@/contexts/account/domain/account';
 import type { ProviderSettingsView } from '@/contexts/account/domain/provider-settings';
 
 const {
@@ -28,7 +29,7 @@ vi.mock('@/app/server/account-services', async (importOriginal) => ({
 }));
 vi.mock('@/shared/logger', () => ({ logger: { error: errorLog } }));
 
-import { DELETE, GET } from './route';
+import { DELETE, GET, PUT } from './route';
 
 const url = 'http://localhost/api/settings/provider';
 const keySentinel = 'sk-test-provider-route-sentinel';
@@ -39,6 +40,12 @@ const keyedView: ProviderSettingsView = {
   hasKey: true,
 };
 const keylessView: ProviderSettingsView = { ...keyedView, hasKey: false };
+const validInput = {
+  protocol: 'openai-compatible',
+  baseUrl: 'https://provider.example.test/v1',
+  model: 'qwen2.5',
+  apiKey: keySentinel,
+};
 
 function compose(available: boolean): void {
   providerSettingsForUser.mockReturnValue({
@@ -51,11 +58,16 @@ function compose(available: boolean): void {
   });
 }
 
-function request(method: 'GET' | 'DELETE', headers?: HeadersInit, body?: string): Request {
+function request(
+  method: 'GET' | 'DELETE' | 'PUT',
+  headers?: HeadersInit,
+  body?: BodyInit,
+): Request {
   return new Request(url, {
     method,
     ...(headers === undefined ? {} : { headers }),
     ...(body === undefined ? {} : { body }),
+    ...(typeof body === 'object' && body instanceof ReadableStream ? { duplex: 'half' } : {}),
   });
 }
 
@@ -63,8 +75,13 @@ function jsonDelete(body = '{}'): Request {
   return request('DELETE', { 'content-type': 'application/json' }, body);
 }
 
+function jsonPut(body?: BodyInit): Request {
+  return request('PUT', { 'content-type': 'application/json' }, body);
+}
+
 function observeBody(input: Request): MockInstance[] {
   return [
+    vi.spyOn(input, 'body', 'get'),
     vi.spyOn(input, 'json'),
     vi.spyOn(input, 'text'),
     vi.spyOn(input, 'formData'),
@@ -81,6 +98,30 @@ function expectNoOtherProviderOperations(): void {
   expect(save).not.toHaveBeenCalled();
   expect(resolveProviderCredentials).not.toHaveBeenCalled();
   expect(resolveTestConfig).not.toHaveBeenCalled();
+}
+
+function expectNoProviderWork(): void {
+  expect(providerSettingsForUser).not.toHaveBeenCalled();
+  expect(get).not.toHaveBeenCalled();
+  expect(clear).not.toHaveBeenCalled();
+  expectNoOtherProviderOperations();
+}
+
+function expectSaveComposition(): void {
+  expect(providerSettingsForUser).toHaveBeenCalledExactlyOnceWith('provider-owner');
+  expect(get).not.toHaveBeenCalled();
+  expect(clear).not.toHaveBeenCalled();
+  expect(resolveProviderCredentials).not.toHaveBeenCalled();
+  expect(resolveTestConfig).not.toHaveBeenCalled();
+}
+
+async function expectPutError(response: Response, status: number, error: string): Promise<string> {
+  expect(response.status).toBe(status);
+  const text = await response.text();
+  expect(text).toBe(JSON.stringify({ error }));
+  expect(response.headers.get('set-cookie')).toBeNull();
+  expect(errorLog).not.toHaveBeenCalled();
+  return text;
 }
 
 beforeEach(() => {
@@ -176,6 +217,185 @@ describe('GET /api/settings/provider', () => {
       expect(JSON.stringify(errorLog.mock.calls)).not.toContain(keySentinel);
       if (source === 'session') expect(providerSettingsForUser).not.toHaveBeenCalled();
       if (source !== 'get') expect(get).not.toHaveBeenCalled();
+    },
+  );
+});
+
+describe('PUT /api/settings/provider', () => {
+  it('saves the exact input and reads back only the safe provider view', async () => {
+    let stored: ProviderSettingsView | null = null;
+    save.mockImplementation(() => {
+      stored = keyedView;
+      return Promise.resolve(keyedView);
+    });
+    get.mockImplementation(() => Promise.resolve(stored));
+
+    const putResponse = await PUT(jsonPut(JSON.stringify(validInput)));
+    expect(save).toHaveBeenCalledExactlyOnceWith(validInput);
+    expect(get).not.toHaveBeenCalled();
+
+    for (const response of [putResponse, await GET(request('GET'))]) {
+      expect(response.status).toBe(200);
+      const text = await response.text();
+      expect(text).toBe(JSON.stringify({ available: true, settings: keyedView }));
+      expect(JSON.parse(text)).toStrictEqual({ available: true, settings: keyedView });
+      expect(text).not.toContain(keySentinel);
+      expect(text).not.toContain('apiKey');
+    }
+    expect(get).toHaveBeenCalledExactlyOnceWith();
+    expect(providerSettingsForUser.mock.calls).toStrictEqual([
+      ['provider-owner'],
+      ['provider-owner'],
+    ]);
+    expect(clear).not.toHaveBeenCalled();
+    expect(resolveProviderCredentials).not.toHaveBeenCalled();
+    expect(resolveTestConfig).not.toHaveBeenCalled();
+    expect(errorLog).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['signed-out form', 'application/x-www-form-urlencoded', 415, 'unsupported-media-type'],
+    ['missing session', 'application/json', 401, 'unauthenticated'],
+    ['binding mismatch', 'application/json', 401, 'unauthenticated'],
+  ] as const)(
+    'rejects %s before body overflow or provider work',
+    async (reason, mediaType, status, error) => {
+      const denied = Response.json({ error: 'unauthenticated' }, { status: 401 });
+      requireUser.mockResolvedValue(denied);
+      const input = request('PUT', { 'content-type': mediaType, 'content-length': '8193' }, '{');
+      if (reason === 'binding mismatch') {
+        input.headers.set('cookie', 'mindsprout_session=valid-token');
+        input.headers.set('x-mindsprout-session-binding', 'b3RoZXItdXNlcm5hbWU');
+      }
+      const readers = observeBody(input);
+      const response = await PUT(input);
+      await expectPutError(response, status, error);
+      if (status === 401) {
+        expect(requireUser).toHaveBeenCalledExactlyOnceWith(input);
+        expect(response).toBe(denied);
+      } else expect(requireUser).not.toHaveBeenCalled();
+      expectNoProviderWork();
+      expectBodyUnread(input, readers);
+    },
+  );
+
+  it.each([
+    ['declared', 8192, 400, 'invalid-input'],
+    ['streamed', 8192, 400, 'invalid-input'],
+    ['declared', 8193, 413, 'too-large'],
+    ['streamed', 8193, 413, 'too-large'],
+  ] as const)(
+    'checks %s %i-byte bodies before availability',
+    async (transport, size, status, code) => {
+      compose(false);
+      save.mockRejectedValue(new AccountError('invalid-input'));
+      const json = '{}';
+      const padding = ' '.repeat(size - json.length);
+      const stream = () =>
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode(json));
+            controller.enqueue(new TextEncoder().encode(padding));
+            controller.close();
+          },
+        });
+      const input = jsonPut(transport === 'declared' ? json + padding : stream());
+      if (transport === 'declared') input.headers.set('content-length', String(size));
+      else expect(input.headers.get('content-length')).toBeNull();
+      const readers = transport === 'declared' && size === 8193 ? observeBody(input) : [];
+
+      await expectPutError(await PUT(input), status, code);
+      expect(requireUser).toHaveBeenCalledExactlyOnceWith(input);
+      if (size === 8192) {
+        expect(save).toHaveBeenCalledExactlyOnceWith({});
+        expectSaveComposition();
+      } else {
+        expectNoProviderWork();
+        if (transport === 'declared') expectBodyUnread(input, readers);
+        else expect(input.bodyUsed).toBe(true);
+      }
+    },
+  );
+
+  it.each([
+    ['valid', validInput, 503, 'settings-unavailable'],
+    ['invalid', { ...validInput, model: ' ' }, 400, 'invalid-input'],
+  ] as const)(
+    'returns the expected error for %s input without the encryption secret',
+    async (kind, input, status, error) => {
+      compose(false);
+      if (kind === 'valid') save.mockResolvedValue('unavailable');
+      else save.mockRejectedValue(new AccountError('invalid-input'));
+
+      const response = await PUT(jsonPut(JSON.stringify(input)));
+
+      const text = await expectPutError(response, status, error);
+      expect(text).not.toContain(keySentinel);
+      expect(text).not.toContain('apiKey');
+      expect(save).toHaveBeenCalledExactlyOnceWith(input);
+      expectSaveComposition();
+    },
+  );
+
+  it.each([
+    ['UTF-8', new Uint8Array([0xc3])],
+    ['JSON', '{'],
+    ['empty JSON body', undefined],
+  ] as const)('rejects malformed %s with 400 before provider work', async (_label, body) => {
+    compose(false);
+    const input = jsonPut(body);
+
+    const response = await PUT(input);
+
+    await expectPutError(response, 400, 'invalid-input');
+    expect(requireUser).toHaveBeenCalledExactlyOnceWith(input);
+    expectNoProviderWork();
+  });
+
+  it.each([
+    ['session', new Error(`private session detail ${keySentinel}`), 'Error'],
+    [
+      'composition',
+      Object.assign(new AccountError('invalid-input'), { cause: keySentinel }),
+      'AccountError',
+    ],
+    ['save', new SyntaxError(`private save detail ${keySentinel}`), 'SyntaxError'],
+  ] as const)(
+    'returns a safe internal failure for %s errors without key or log detail',
+    async (source, failure, errorName) => {
+      if (source === 'session') requireUser.mockRejectedValue(failure);
+      if (source === 'composition') {
+        providerSettingsForUser.mockImplementation(() => {
+          throw failure;
+        });
+      }
+      if (source === 'save') save.mockRejectedValue(failure);
+      const input = jsonPut(JSON.stringify(validInput));
+      const readers = source === 'session' ? observeBody(input) : [];
+
+      const response = await PUT(input);
+
+      expect(response.status).toBe(500);
+      const text = await response.text();
+      expect(text).toBe('{"error":"internal"}');
+      expect(text).not.toContain('private');
+      expect(text).not.toContain(keySentinel);
+      expect(text).not.toContain('apiKey');
+      expect(response.headers.get('set-cookie')).toBeNull();
+      expect(errorLog).toHaveBeenCalledExactlyOnceWith({
+        event: 'settings.provider.put.failed',
+        errorName,
+      });
+      expect(JSON.stringify(errorLog.mock.calls)).not.toContain(keySentinel);
+      expect(JSON.stringify(errorLog.mock.calls)).not.toContain('private');
+      if (source === 'session') {
+        expectNoProviderWork();
+        expectBodyUnread(input, readers);
+      } else {
+        expectSaveComposition();
+      }
+      if (source === 'composition') expect(save).not.toHaveBeenCalled();
+      if (source === 'save') expect(save).toHaveBeenCalledExactlyOnceWith(validInput);
     },
   );
 });
