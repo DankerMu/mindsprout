@@ -3,13 +3,24 @@ import postgres from 'postgres';
 import type { MapRepository } from '@/contexts/account/acl/map';
 import { listUsers, resetPassword } from '@/contexts/account/application/admin';
 import { register, resolveSession, signIn, signOut } from '@/contexts/account/application/auth';
+import {
+  clearProviderSettings,
+  getProviderSettings,
+  resolveProviderCredentials,
+  resolveTestConfig,
+  saveProviderSettings,
+} from '@/contexts/account/application/provider-settings';
 import { AccountError, type User } from '@/contexts/account/domain/account';
+import type { ProviderSettingsView } from '@/contexts/account/domain/provider-settings';
 import { CryptoTokenSource, ScryptPasswordHasher } from '@/contexts/account/infrastructure/crypto';
 import { PostgresMapStore } from '@/contexts/account/infrastructure/map-store';
 import {
   PostgresSessionRepository,
   PostgresUserRepository,
 } from '@/contexts/account/infrastructure/postgres';
+import { PostgresProviderSettingsStore } from '@/contexts/account/infrastructure/provider-settings-store';
+import { AesGcmSecretCipher } from '@/contexts/account/infrastructure/secret-cipher';
+import { decodeCanonical } from '@/shared/canonical-base64';
 import { loadEnv } from '@/shared/env';
 
 import {
@@ -23,12 +34,19 @@ import {
 const JSON_MEDIA_TYPE =
   /^[\t ]*application\/json[\t ]*(?:;[\t ]*[!#$%&'*+.^_`|~0-9a-z-]+=(?:[!#$%&'*+.^_`|~0-9a-z-]+|"(?:[\t !#-[\]-~\x80-\xff]|\\[\t !-~\x80-\xff])*")[\t ]*)*$/i;
 type AuthPorts = Parameters<typeof register>[1];
-let resources: { ports: AuthPorts; maps: PostgresMapStore } | undefined;
+interface AccountResources {
+  ports: AuthPorts;
+  maps: PostgresMapStore;
+  providerSettings: PostgresProviderSettingsStore;
+  cipher: AesGcmSecretCipher | undefined;
+}
+let resources: AccountResources | undefined;
 
-function accountResources(): { ports: AuthPorts; maps: PostgresMapStore } {
+function accountResources(): AccountResources {
   if (resources) return resources;
-  const { DATABASE_URL } = loadEnv(process.env);
+  const { DATABASE_URL, PROVIDER_KEY_ENCRYPTION_SECRET } = loadEnv(process.env);
   if (!DATABASE_URL) throw new Error('DATABASE_URL is required for account services');
+  const secret = decodeCanonical(PROVIDER_KEY_ENCRYPTION_SECRET, 32);
   const sql = postgres(DATABASE_URL, { max: 5 });
   resources = {
     ports: {
@@ -39,12 +57,32 @@ function accountResources(): { ports: AuthPorts; maps: PostgresMapStore } {
       clock: { now: () => new Date() },
     },
     maps: new PostgresMapStore(sql),
+    providerSettings: new PostgresProviderSettingsStore(sql),
+    cipher: secret === undefined ? undefined : new AesGcmSecretCipher(secret),
   };
   return resources;
 }
 
 export function mapsForUser(userId: string): MapRepository {
   return accountResources().maps.forUser(userId);
+}
+
+export function providerSettingsForUser(userId: string) {
+  const { providerSettings, cipher } = accountResources();
+  const settings = providerSettings.forUser(userId);
+  const resolvePorts = cipher === undefined ? { settings } : { settings, cipher };
+  return {
+    available: cipher !== undefined,
+    get: () => getProviderSettings(settings),
+    save: async (input: unknown): Promise<ProviderSettingsView | 'unavailable'> => {
+      if (cipher !== undefined) return saveProviderSettings(userId, input, { settings, cipher });
+      await resolveTestConfig(userId, input, { settings });
+      return 'unavailable';
+    },
+    clear: () => clearProviderSettings(settings),
+    resolveProviderCredentials: () => resolveProviderCredentials(userId, resolvePorts),
+    resolveTestConfig: (input: unknown) => resolveTestConfig(userId, input, resolvePorts),
+  };
 }
 
 export function requireJson(request: Request): Response | undefined {

@@ -180,3 +180,12 @@ Upstream suggested level: expanded (agree: account/db Critical Path; issue body'
 Blast radius: incorrect transaction order or locking can expose another user's ciphertext, resurrect cleared/replaced keys, lose concurrent updates, or persist plaintext
 Selected risk packs: Schema / columns / units / field names; Auth / permissions / secrets; Concurrency / shared state / ordering; Error handling / rollback / partial outputs; Legacy compatibility / examples
 Evidence floor: paired mocked-SQL unit tests prove every statement/order/parameter, mutation rollback and ≥90% coverage; real-Postgres integration proves CRUD, two-user/no-identity RLS, real-cipher substrings, idempotent clear and four two-connection race orderings; full `pnpm test:integration`, `pnpm dead-code`, typecheck, boundaries and static gates pass
+
+## Issue #388 slice triage
+
+Issue type: feature
+Fixture level: expanded
+Upstream suggested level: expanded (agree: `src/app/server/` Critical Path joining the secret, RLS store and one-request plaintext resolvers)
+Blast radius: incorrect lifecycle or user binding can construct the wrong cipher, share plaintext/settings across users, bypass unavailable behavior, or mutate settings after invalid input
+Selected risk packs: Public API / shared composition entrypoint; Auth / permissions / secrets; Concurrency / shared state / ordering; Error handling / rollback / partial outputs; Legacy compatibility / examples
+Evidence floor: paired `account-services` unit tests run the real five use cases over store/cipher fakes for both secret states; prove full D4 invalid-input-before-unavailable behavior (including no-row/changed-endpoint keyless Anthropic), literal-preserving save discrimination, none/keyed/keyless resolution, no-cipher test resolution, exact same-user wiring, one decoded pool/store/cipher, and interleaved/no-cache behavior with ambient secret cleared; touched-file coverage, typecheck, boundaries, dead-code, lint/format, docs and OpenSpec checks pass

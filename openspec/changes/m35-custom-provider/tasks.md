@@ -135,7 +135,7 @@
     - The RLS isolation scenarios through the store, as two users.
     - provider-settings "Ciphertext at rest" with the real cipher: the stored column holds no 4-character substring of the key.
     - "Clear twice".
-- [ ] 1.7 Compose provider settings in `src/app/server/account-services.ts`.
+- [x] 1.7 Compose provider settings in `src/app/server/account-services.ts`.
   - A cipher is built only when the secret is set.
   - `providerSettingsForUser(userId)` exposes the five use cases with `available`.
   - Update CONTEXT's account row.
