@@ -2,7 +2,7 @@
 id: 0009
 title: Disable the Next.js managed AGENTS.md block
 kind: process
-status: proposed
+status: implemented
 date: 2026-11-06
 ---
 
