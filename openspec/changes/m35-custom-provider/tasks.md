@@ -273,7 +273,7 @@ Minimal mergeable slice: 3.4 - the generate switch needs only 2.5 and is indepen
     - Unit: the `SessionMenu` link.
     - e2e: `pnpm verify-ui "settings"`, with a screenshot and zero console errors.
     - `pnpm test:guardrails`.
-- [ ] 4.4 Prove the settings walk and the mock override end to end (design D9).
+- [x] 4.4 Prove the settings walk and the mock override end to end (design D9).
   - `scripts/e2e-server.mjs` sets the fixed public test secret (base64 of 32 zero bytes) in the default mode.
   - Add `e2e/provider-settings.spec.ts`:
     - provider-settings "Save, test and clear";

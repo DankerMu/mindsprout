@@ -20,7 +20,12 @@ const child = spawn('pnpm', ['exec', 'next', 'dev', '--port', '3100'], {
   env: {
     ...process.env,
     // Without E2E_AI_LIVE=1, a real provider in the owner's .env would bill its key on every `pnpm e2e`.
-    ...(live ? {} : { AI_PROVIDER: 'mock' }),
+    ...(live
+      ? {}
+      : {
+          AI_PROVIDER: 'mock',
+          PROVIDER_KEY_ENCRYPTION_SECRET: Buffer.alloc(32).toString('base64'),
+        }),
     DATABASE_URL: target.databaseUrl,
     MIGRATION_DATABASE_URL: target.migrationDatabaseUrl,
   },
