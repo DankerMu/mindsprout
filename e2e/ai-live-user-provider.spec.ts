@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
+import { chmodSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { errors, expect, test, type Page, type Request } from '@playwright/test';
 
 // Module evaluation precedes every fixture and request, including the automatic session fixture used
@@ -22,9 +22,16 @@ if (
   rehearsalFailure !== '' &&
   rehearsalFailure !== 'fill' &&
   rehearsalFailure !== 'post-save' &&
-  rehearsalFailure !== 'cleanup-navigation'
+  rehearsalFailure !== 'cleanup-navigation' &&
+  rehearsalFailure !== 'screenshot' &&
+  rehearsalFailure !== 'post-save-screenshot' &&
+  rehearsalFailure !== 'cleanup-only' &&
+  rehearsalFailure !== 'extra-probe' &&
+  rehearsalFailure !== 'extra-probe-close'
 )
-  throw new Error('E2E_LIVE_USER_REHEARSAL_FAILURE must be fill, post-save, or cleanup-navigation');
+  throw new Error(
+    'E2E_LIVE_USER_REHEARSAL_FAILURE must be fill, post-save, cleanup-navigation, screenshot, post-save-screenshot, cleanup-only, extra-probe, or extra-probe-close',
+  );
 
 // Configuration values must not enter automatic failure artifacts.
 test.use({ screenshot: 'off', trace: 'off' });
@@ -75,11 +82,12 @@ async function timed(page: Page, label: string, start: number, ready: string): P
   process.stdout.write(`${label}: ${String(ms)} ms\n`);
 }
 
-async function runStep(label: string, run: () => Promise<void>): Promise<void> {
+async function runStep(label: string, run: () => Promise<void>): Promise<string | undefined> {
   try {
     await run();
+    return undefined;
   } catch {
-    throw new Error(`${label} failed`);
+    return `${label} failed`;
   }
 }
 
@@ -103,9 +111,18 @@ async function configureProvider(page: Page): Promise<void> {
   await settings.getByRole('button', { name: '保存', exact: true }).click();
   await expect(settings.getByRole('status')).toHaveText('已保存');
   await expect(page.getByText('当前使用：自定义模型', { exact: true })).toBeVisible();
+  if (rehearsalFailure === 'extra-probe' || rehearsalFailure === 'extra-probe-close') {
+    if (rehearsalFailure === 'extra-probe-close') await page.close();
+    await settings.getByRole('button', { name: '测试连接', exact: true }).click();
+    await expect(settings.getByRole('status')).toHaveText('连接成功');
+  }
   if (rehearsalFailure === 'cleanup-navigation')
     await settings.getByLabel('API Key', { exact: true }).fill(apiKey);
-  if (rehearsalFailure === 'post-save' || rehearsalFailure === 'cleanup-navigation')
+  if (
+    rehearsalFailure === 'post-save' ||
+    rehearsalFailure === 'post-save-screenshot' ||
+    rehearsalFailure === 'cleanup-navigation'
+  )
     throw new Error('forced post-save rehearsal failure');
 }
 
@@ -158,7 +175,7 @@ async function generateMap(page: Page): Promise<void> {
 }
 
 async function clearConfiguration(page: Page): Promise<void> {
-  if (rehearsalFailure === 'cleanup-navigation')
+  if (rehearsalFailure === 'cleanup-navigation' || rehearsalFailure === 'cleanup-only')
     await page.route('**/settings', (route) => route.abort('aborted'));
   await page.goto('/settings');
   await expect(page.getByTestId('settings-ready')).toBeVisible();
@@ -194,21 +211,55 @@ test('User provider configuration generates a two-level map', async ({ page }, t
   };
   page.on('request', countRequest);
 
+  let primaryFailure: string | undefined;
+  let cleanupFailure: string | undefined;
   try {
-    await runStep('provider configuration', () => configureProvider(page));
-    await runStep('map generation', () => generateMap(page));
+    primaryFailure =
+      (await runStep('provider configuration', () => configureProvider(page))) ??
+      (await runStep('map generation', () => generateMap(page)));
   } finally {
     page.off('request', countRequest);
-    await runStep('provider cleanup', () => clearConfiguration(page));
-    if (rehearsal && rehearsalFailure === '') {
-      mkdirSync(EVIDENCE, { recursive: true });
-      await page.screenshot({
-        path: `${EVIDENCE}/ai-live-user-provider-rehearsal.png`,
-        fullPage: true,
-      });
-    }
+    cleanupFailure = await runStep('provider cleanup', () => clearConfiguration(page));
   }
+
+  const phaseFailures = [primaryFailure, cleanupFailure].filter(
+    (failure): failure is string => failure !== undefined,
+  );
+  if (phaseFailures.length > 0) throw new Error(phaseFailures.join('; '));
 
   expect(connectionTests).toBe(1);
   expect(generations).toBe(1);
+
+  if (rehearsal) {
+    let screenshotWriteErrorCode: string | undefined;
+    const captureFailure = await runStep('rehearsal evidence capture', async () => {
+      const id = randomUUID();
+      const path = `${EVIDENCE}/${id}.png`;
+      const pending = `${EVIDENCE}/${id}.pending.png`;
+      mkdirSync(EVIDENCE, { recursive: true });
+      try {
+        if (rehearsalFailure === 'post-save-screenshot') await page.close();
+        if (rehearsalFailure === 'screenshot') {
+          writeFileSync(pending, 'partial PNG contents', { mode: 0o444 });
+          chmodSync(pending, 0o444);
+        }
+        try {
+          await page.screenshot({ path: pending, type: 'png', fullPage: true });
+        } catch (error) {
+          if (rehearsalFailure === 'screenshot')
+            screenshotWriteErrorCode = (error as NodeJS.ErrnoException).code;
+          throw error;
+        }
+        if (rehearsalFailure === 'screenshot')
+          throw new Error('the read-only pending PNG write unexpectedly succeeded');
+        renameSync(pending, path);
+        process.stdout.write(`evidence: ${path}\n`);
+      } finally {
+        rmSync(pending, { force: true });
+      }
+    });
+    if (rehearsalFailure === 'screenshot')
+      expect(screenshotWriteErrorCode).toMatch(/^(?:EACCES|EPERM)$/);
+    if (captureFailure !== undefined) throw new Error(captureFailure);
+  }
 });
