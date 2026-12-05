@@ -15,6 +15,8 @@ This codebase uses Domain-Driven Design to keep business logic and infrastructur
 | Infrastructure                  | `src/contexts/<ctx>/infrastructure/` | domain (via ports), application             | presentation                                                    |
 | Presentation / composition root | `src/app/`, `src/components/`        | application                                 | infrastructure directly (components), other contexts' internals |
 
+AI provider adapters have a narrower composition boundary: only `src/app/server/ai-services.ts`, tests under `src/app/`, and files inside `src/contexts/ai/infrastructure/providers/` may import that providers directory. Route handlers and tests outside `src/app/` are not exempt; violations report `ai-adapters-only-from-composition`. This separate `src/app` test allowance does not broaden the `domain-is-pure` exemption (decision 0006).
+
 ### Bounded contexts
 
 | Context | Path                    | Owns                                                                                  | Anti-corruption layer to                             |

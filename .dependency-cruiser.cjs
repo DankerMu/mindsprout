@@ -62,6 +62,21 @@ module.exports = {
       },
     },
     {
+      name: 'ai-adapters-only-from-composition',
+      severity: 'error',
+      comment:
+        'AI provider adapters are imported only by ai-services.ts, src/app tests, or providers/',
+      from: {
+        path: '^src/',
+        pathNot: [
+          '^src/app/server/ai-services\\.ts$',
+          '^src/app/.*\\.test\\.tsx?$',
+          '^src/contexts/ai/infrastructure/providers/',
+        ],
+      },
+      to: { path: '^src/contexts/ai/infrastructure/providers/' },
+    },
+    {
       name: 'components-and-shared-not-infrastructure',
       severity: 'error',
       comment: 'client-safe code must not import infrastructure/',

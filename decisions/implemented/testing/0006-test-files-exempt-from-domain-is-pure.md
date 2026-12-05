@@ -17,9 +17,10 @@ Status: active — partially refines 0005 (zod stays the one package domain prod
 ## Decision
 
 - Test files are not domain code. Files whose name ends in `.test.ts` or `.test.tsx` are exempt from `domain-is-pure` only: they may import the test runner and sibling fixtures.
-- Every other boundary rule applies to test files: `no-circular`, the `no-cross-context-*` rules, `application-not-infrastructure`, `no-framework-in-domain-or-application`, `components-and-shared-not-infrastructure` and `nothing-imports-app-routes`.
+- Apart from the separate AI adapter-test allowance below, every other boundary rule applies to test files: `no-circular`, the `no-cross-context-*` rules, `application-not-infrastructure`, `no-framework-in-domain-or-application`, `components-and-shared-not-infrastructure` and `nothing-imports-app-routes`.
 - The exemption is applied to `domain-is-pure` as `from.pathNot: ['\\.test\\.tsx?$']`; the rule's `path` and its `to` allowance (itself, `src/shared`, zod) are unchanged.
 - The exemption is mirrored in `constraints.yaml` `module_boundaries.allowed_dependency_directions`.
+- `ai-adapters-only-from-composition` separately exempts only tests matching `^src/app/.*\\.test\\.tsx?$`. Its other source exceptions are production `^src/app/server/ai-services\\.ts$` and provider-internal `^src/contexts/ai/infrastructure/providers/`; tests outside `src/app/` remain covered. This allowance does not broaden `domain-is-pure`.
 
 ## Alternatives considered
 
