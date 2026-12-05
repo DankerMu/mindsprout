@@ -11,7 +11,10 @@ const liveRequested = platformLive || userLive;
 // provider keeps .env from marking a real run as a rehearsal or reaching the webServer (design D10).
 const rehearsal = userLive && process.env.AI_PROVIDER === 'mock';
 process.env.E2E_AI_LIVE = liveRequested ? liveMode : '';
-if (userLive) process.env.AI_PROVIDER = rehearsal ? 'mock' : '';
+if (userLive) {
+  process.env.AI_PROVIDER = rehearsal ? 'mock' : '';
+  process.env.PLAYWRIGHT_NO_COPY_PROMPT = '1';
+}
 const PLATFORM_LIVE_SPEC = 'ai-live.spec.ts';
 const USER_LIVE_SPEC = 'ai-live-user-provider.spec.ts';
 const LIVE_SPEC = userLive ? USER_LIVE_SPEC : PLATFORM_LIVE_SPEC;
@@ -48,7 +51,7 @@ export default defineConfig({
     url: 'http://localhost:3100/api/healthz',
     // E2E must own its server, database and build lock (decision 0026).
     reuseExistingServer: false,
-    env: { NEXT_DIST_DIR: '.next-e2e' },
+    env: { NEXT_DIST_DIR: '.next-e2e', ...(userLive ? { LOG_LEVEL: 'warn' } : {}) },
     timeout: 120_000,
   },
 });

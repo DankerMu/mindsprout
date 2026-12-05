@@ -1194,6 +1194,29 @@ playwright_live_flag() {
   echo "process.env.E2E_AI_LIVE is $got, want $want"
   [ "$got" = "$want" ]
 }
+# playwright_secrecy <dir> <expected JSON> <env args...> — imports the real config with fixture
+# .env values and checks the two user-only controls without printing configuration values.
+playwright_secrecy() {
+  dir="$1"
+  want="$2"
+  shift 2
+  got=$(in_dir "$dir" env -i PATH="$tmp/bin:$PATH" HOME="$HOME" "$@" node --input-type=module -e "
+    const { pathToFileURL } = await import('node:url');
+    const { default: config } = await import(pathToFileURL(process.argv[1]).href);
+    const serverEnv = config.webServer?.env ?? {};
+    console.log(JSON.stringify({
+      noCopyPrompt: process.env.PLAYWRIGHT_NO_COPY_PROMPT ?? null,
+      processLogLevel: process.env.LOG_LEVEL ?? null,
+      serverLogLevel: serverEnv.LOG_LEVEL ?? null,
+      pinsServerLogLevel: Object.hasOwn(serverEnv, 'LOG_LEVEL'),
+    }));
+  " "$repo_root/playwright.config.ts" 2>"$dir/import.err") || {
+    echo "importing playwright.config.ts failed:"
+    cat "$dir/import.err"
+    return 1
+  }
+  [ "$got" = "$want" ] || { echo "user-live secrecy controls differ from the expected pins"; return 1; }
+}
 # playwright_list <dir> <env args...> — lists the tests the real Playwright CLI collects with the
 # repo root's config, <dir> as cwd (so the config reads its fixture .env) and a clean env, into
 # <dir>/list. It runs the CLI directly: 9b's stub pnpm is first on PATH. --list starts no webServer
@@ -1268,6 +1291,9 @@ printf 'E2E_AI_LIVE=1\n' >> "$tmp/e2e-live-a/.env"
 printf 'E2E_AI_LIVE=1\n' >> "$tmp/e2e-live-e1/.env"
 printf 'E2E_AI_LIVE=1\n' >> "$tmp/e2e-live-f1/.env"
 printf 'E2E_AI_LIVE=user\n' >> "$tmp/e2e-live-f5/.env"
+for id in e1 e2 e3; do
+  printf 'PLAYWRIGHT_NO_COPY_PROMPT=0\nLOG_LEVEL=debug\n' >> "$tmp/e2e-live-$id/.env"
+done
 printf 'PROVIDER_KEY_ENCRYPTION_SECRET=dotenv-secret-sentinel\n' >> "$tmp/e2e-live-s1/.env"
 platform_fixture_secret=$(node -e 'process.stdout.write(Buffer.alloc(32, 1).toString("base64"))')
 for id in p1 p2; do
@@ -1345,6 +1371,20 @@ expect_accept --what "process E2E_AI_LIVE=1" "e2e live gating (e2) playwright co
 expect_accept --what "process E2E_AI_LIVE=user" \
   "e2e live gating (e3) playwright config, E2E_AI_LIVE=user → user" \
   playwright_live_flag "$tmp/e2e-live-e3" '"user"' E2E_AI_LIVE=user
+expect_accept --what "default mode without user-only secrecy pins" \
+  "e2e live secrecy (e1) default preserves snapshot and log controls" \
+  playwright_secrecy "$tmp/e2e-live-e1" \
+  '{"noCopyPrompt":"0","processLogLevel":"debug","serverLogLevel":null,"pinsServerLogLevel":false}'
+expect_accept --what "platform live mode without user-only secrecy pins" \
+  "e2e live secrecy (e2) platform preserves snapshot and log controls" \
+  playwright_secrecy "$tmp/e2e-live-e2" \
+  '{"noCopyPrompt":"0","processLogLevel":"debug","serverLogLevel":null,"pinsServerLogLevel":false}' \
+  E2E_AI_LIVE=1
+expect_accept --what "user live mode with both secrecy pins over .env" \
+  "e2e live secrecy (e3) user suppresses snapshots and info logs" \
+  playwright_secrecy "$tmp/e2e-live-e3" \
+  '{"noCopyPrompt":"1","processLogLevel":"debug","serverLogLevel":"warn","pinsServerLogLevel":true}' \
+  E2E_AI_LIVE=user
 expect_accept --what "an unset E2E_AI_LIVE with .env E2E_AI_LIVE=1" \
   "e2e live gating (f1) playwright --list, .env E2E_AI_LIVE=1 → no live spec" \
   collects_default "$tmp/e2e-live-f1"
@@ -1365,6 +1405,17 @@ expect_accept --what "process E2E_AI_LIVE=user" \
   collects_live_only "$tmp/e2e-live-f6" 'ai-live-user-provider\.spec\.ts:' E2E_AI_LIVE=user \
     E2E_LIVE_USER_BASE_URL=http://127.0.0.1:9 E2E_LIVE_USER_API_KEY=fixture-only \
     E2E_LIVE_USER_MODEL=fixture-model
+for failure in fill post-save cleanup-navigation unknown; do
+  expect_reject "user rehearsal selector ($failure) real mode refusal" "requires AI_PROVIDER=mock" \
+    playwright_list "$tmp/e2e-live-f6" E2E_AI_LIVE=user AI_PROVIDER= \
+    E2E_LIVE_USER_BASE_URL=http://127.0.0.1:9 E2E_LIVE_USER_API_KEY=fixture-only \
+    E2E_LIVE_USER_MODEL=fixture-model E2E_LIVE_USER_REHEARSAL_FAILURE="$failure"
+done
+expect_reject "user rehearsal selector (unknown) mock mode refusal" \
+  "must be fill, post-save, or cleanup-navigation" \
+  playwright_list "$tmp/e2e-live-f6" E2E_AI_LIVE=user AI_PROVIDER=mock \
+  E2E_LIVE_USER_BASE_URL=http://127.0.0.1:9 E2E_LIVE_USER_API_KEY=fixture-only \
+  E2E_LIVE_USER_MODEL=fixture-model E2E_LIVE_USER_REHEARSAL_FAILURE=unknown
 expect_accept --what "process E2E_AI_LIVE=user" \
   "e2e live gating (f7) pnpm e2e segment, E2E_AI_LIVE=user → no live spec" \
   script_collects_default "$tmp/e2e-live-f7" e2e user

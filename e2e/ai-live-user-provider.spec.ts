@@ -15,9 +15,16 @@ const apiKey = requiredConfiguration('E2E_LIVE_USER_API_KEY');
 const model = requiredConfiguration('E2E_LIVE_USER_MODEL');
 // playwright.config.ts pins this from the starting process before loading .env.
 const rehearsal = process.env.AI_PROVIDER === 'mock';
-const forcePostSaveFailure = process.env.E2E_LIVE_USER_FORCE_POST_SAVE_FAILURE === '1';
-if (forcePostSaveFailure && !rehearsal)
-  throw new Error('E2E_LIVE_USER_FORCE_POST_SAVE_FAILURE requires AI_PROVIDER=mock');
+const rehearsalFailure = process.env.E2E_LIVE_USER_REHEARSAL_FAILURE ?? '';
+if (rehearsalFailure !== '' && !rehearsal)
+  throw new Error('E2E_LIVE_USER_REHEARSAL_FAILURE requires AI_PROVIDER=mock');
+if (
+  rehearsalFailure !== '' &&
+  rehearsalFailure !== 'fill' &&
+  rehearsalFailure !== 'post-save' &&
+  rehearsalFailure !== 'cleanup-navigation'
+)
+  throw new Error('E2E_LIVE_USER_REHEARSAL_FAILURE must be fill, post-save, or cleanup-navigation');
 
 // Configuration values must not enter automatic failure artifacts.
 test.use({ screenshot: 'off', trace: 'off' });
@@ -68,13 +75,26 @@ async function timed(page: Page, label: string, start: number, ready: string): P
   process.stdout.write(`${label}: ${String(ms)} ms\n`);
 }
 
+async function runStep(label: string, run: () => Promise<void>): Promise<void> {
+  try {
+    await run();
+  } catch {
+    throw new Error(`${label} failed`);
+  }
+}
+
 async function configureProvider(page: Page): Promise<void> {
   await page.goto('/settings');
   await expect(page.getByTestId('settings-ready')).toBeVisible();
   const settings = form(page);
-  await expect(settings.getByRole('textbox', { name: 'Base URL', exact: true })).toBeEnabled();
+  const baseUrlInput = settings.getByRole('textbox', { name: 'Base URL', exact: true });
+  await expect(baseUrlInput).toBeEnabled();
   await settings.getByRole('radio', { name: 'OpenAI 兼容', exact: true }).check();
-  await settings.getByRole('textbox', { name: 'Base URL', exact: true }).fill(baseUrl);
+  if (rehearsalFailure === 'fill')
+    await baseUrlInput.evaluate((element) => {
+      (element as HTMLInputElement).disabled = true;
+    });
+  await baseUrlInput.fill(baseUrl, rehearsalFailure === 'fill' ? { timeout: 5_000 } : {});
   await settings.getByLabel('API Key', { exact: true }).fill(apiKey);
   await settings.getByRole('textbox', { name: '模型', exact: true }).fill(model);
 
@@ -83,7 +103,10 @@ async function configureProvider(page: Page): Promise<void> {
   await settings.getByRole('button', { name: '保存', exact: true }).click();
   await expect(settings.getByRole('status')).toHaveText('已保存');
   await expect(page.getByText('当前使用：自定义模型', { exact: true })).toBeVisible();
-  if (forcePostSaveFailure) throw new Error('forced post-save rehearsal failure');
+  if (rehearsalFailure === 'cleanup-navigation')
+    await settings.getByLabel('API Key', { exact: true }).fill(apiKey);
+  if (rehearsalFailure === 'post-save' || rehearsalFailure === 'cleanup-navigation')
+    throw new Error('forced post-save rehearsal failure');
 }
 
 async function generateMap(page: Page): Promise<void> {
@@ -135,6 +158,8 @@ async function generateMap(page: Page): Promise<void> {
 }
 
 async function clearConfiguration(page: Page): Promise<void> {
+  if (rehearsalFailure === 'cleanup-navigation')
+    await page.route('**/settings', (route) => route.abort('aborted'));
   await page.goto('/settings');
   await expect(page.getByTestId('settings-ready')).toBeVisible();
   const clear = form(page).getByRole('button', { name: '清除配置', exact: true });
@@ -170,12 +195,12 @@ test('User provider configuration generates a two-level map', async ({ page }, t
   page.on('request', countRequest);
 
   try {
-    await configureProvider(page);
-    await generateMap(page);
+    await runStep('provider configuration', () => configureProvider(page));
+    await runStep('map generation', () => generateMap(page));
   } finally {
     page.off('request', countRequest);
-    await clearConfiguration(page);
-    if (rehearsal && !forcePostSaveFailure) {
+    await runStep('provider cleanup', () => clearConfiguration(page));
+    if (rehearsal && rehearsalFailure === '') {
       mkdirSync(EVIDENCE, { recursive: true });
       await page.screenshot({
         path: `${EVIDENCE}/ai-live-user-provider-rehearsal.png`,
