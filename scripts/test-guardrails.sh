@@ -1405,14 +1405,14 @@ expect_accept --what "process E2E_AI_LIVE=user" \
   collects_live_only "$tmp/e2e-live-f6" 'ai-live-user-provider\.spec\.ts:' E2E_AI_LIVE=user \
     E2E_LIVE_USER_BASE_URL=http://127.0.0.1:9 E2E_LIVE_USER_API_KEY=fixture-only \
     E2E_LIVE_USER_MODEL=fixture-model
-for failure in fill post-save cleanup-navigation screenshot post-save-screenshot cleanup-only extra-probe unknown; do
+for failure in fill post-save cleanup-navigation screenshot post-save-screenshot cleanup-only extra-probe extra-probe-close unknown; do
   expect_reject "user rehearsal selector ($failure) real mode refusal" "requires AI_PROVIDER=mock" \
     playwright_list "$tmp/e2e-live-f6" E2E_AI_LIVE=user AI_PROVIDER= \
     E2E_LIVE_USER_BASE_URL=http://127.0.0.1:9 E2E_LIVE_USER_API_KEY=fixture-only \
     E2E_LIVE_USER_MODEL=fixture-model E2E_LIVE_USER_REHEARSAL_FAILURE="$failure"
 done
 expect_reject "user rehearsal selector (unknown) mock mode refusal" \
-  "must be fill, post-save, cleanup-navigation, screenshot, post-save-screenshot, cleanup-only, or extra-probe" \
+  "must be fill, post-save, cleanup-navigation, screenshot, post-save-screenshot, cleanup-only, extra-probe, or extra-probe-close" \
   playwright_list "$tmp/e2e-live-f6" E2E_AI_LIVE=user AI_PROVIDER=mock \
   E2E_LIVE_USER_BASE_URL=http://127.0.0.1:9 E2E_LIVE_USER_API_KEY=fixture-only \
   E2E_LIVE_USER_MODEL=fixture-model E2E_LIVE_USER_REHEARSAL_FAILURE=unknown

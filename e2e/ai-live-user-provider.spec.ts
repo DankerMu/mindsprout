@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
+import { chmodSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { errors, expect, test, type Page, type Request } from '@playwright/test';
 
 // Module evaluation precedes every fixture and request, including the automatic session fixture used
@@ -26,10 +26,11 @@ if (
   rehearsalFailure !== 'screenshot' &&
   rehearsalFailure !== 'post-save-screenshot' &&
   rehearsalFailure !== 'cleanup-only' &&
-  rehearsalFailure !== 'extra-probe'
+  rehearsalFailure !== 'extra-probe' &&
+  rehearsalFailure !== 'extra-probe-close'
 )
   throw new Error(
-    'E2E_LIVE_USER_REHEARSAL_FAILURE must be fill, post-save, cleanup-navigation, screenshot, post-save-screenshot, cleanup-only, or extra-probe',
+    'E2E_LIVE_USER_REHEARSAL_FAILURE must be fill, post-save, cleanup-navigation, screenshot, post-save-screenshot, cleanup-only, extra-probe, or extra-probe-close',
   );
 
 // Configuration values must not enter automatic failure artifacts.
@@ -110,14 +111,9 @@ async function configureProvider(page: Page): Promise<void> {
   await settings.getByRole('button', { name: '保存', exact: true }).click();
   await expect(settings.getByRole('status')).toHaveText('已保存');
   await expect(page.getByText('当前使用：自定义模型', { exact: true })).toBeVisible();
-  if (rehearsalFailure === 'extra-probe') {
-    const secondProbe = page.waitForResponse(
-      (response) =>
-        new URL(response.url()).pathname === '/api/settings/provider/test' &&
-        response.request().method() === 'POST',
-    );
+  if (rehearsalFailure === 'extra-probe' || rehearsalFailure === 'extra-probe-close') {
+    if (rehearsalFailure === 'extra-probe-close') await page.close();
     await settings.getByRole('button', { name: '测试连接', exact: true }).click();
-    expect((await secondProbe).ok()).toBe(true);
     await expect(settings.getByRole('status')).toHaveText('连接成功');
   }
   if (rehearsalFailure === 'cleanup-navigation')
@@ -235,14 +231,35 @@ test('User provider configuration generates a two-level map', async ({ page }, t
   expect(generations).toBe(1);
 
   if (rehearsal) {
+    let screenshotWriteErrorCode: string | undefined;
     const captureFailure = await runStep('rehearsal evidence capture', async () => {
-      const path = `${EVIDENCE}/${randomUUID()}.png`;
+      const id = randomUUID();
+      const path = `${EVIDENCE}/${id}.png`;
+      const pending = `${EVIDENCE}/${id}.pending.png`;
       mkdirSync(EVIDENCE, { recursive: true });
-      if (rehearsalFailure === 'screenshot' || rehearsalFailure === 'post-save-screenshot')
-        await page.close();
-      await page.screenshot({ path, fullPage: true });
-      process.stdout.write(`evidence: ${path}\n`);
+      try {
+        if (rehearsalFailure === 'post-save-screenshot') await page.close();
+        if (rehearsalFailure === 'screenshot') {
+          writeFileSync(pending, 'partial PNG contents', { mode: 0o444 });
+          chmodSync(pending, 0o444);
+        }
+        try {
+          await page.screenshot({ path: pending, type: 'png', fullPage: true });
+        } catch (error) {
+          if (rehearsalFailure === 'screenshot')
+            screenshotWriteErrorCode = (error as NodeJS.ErrnoException).code;
+          throw error;
+        }
+        if (rehearsalFailure === 'screenshot')
+          throw new Error('the read-only pending PNG write unexpectedly succeeded');
+        renameSync(pending, path);
+        process.stdout.write(`evidence: ${path}\n`);
+      } finally {
+        rmSync(pending, { force: true });
+      }
     });
+    if (rehearsalFailure === 'screenshot')
+      expect(screenshotWriteErrorCode).toMatch(/^(?:EACCES|EPERM)$/);
     if (captureFailure !== undefined) throw new Error(captureFailure);
   }
 });
