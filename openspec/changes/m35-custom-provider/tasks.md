@@ -299,7 +299,7 @@ Minimal mergeable slice: 4.1 - the client mapping is unit-tested alone and inert
     - A process `AI_PROVIDER=mock` reaches the child in `user` mode.
     - "Live secret differs per run".
     - "Process environment wins in live mode" is unchanged.
-- [ ] 5.2 Add `e2e/ai-live-user-provider.spec.ts`, its collection rule in `playwright.config.ts` (`E2E_AI_LIVE` may be `user`), and `pnpm e2e:live:user` (design D10).
+- [x] 5.2 Add `e2e/ai-live-user-provider.spec.ts`, its collection rule in `playwright.config.ts` (`E2E_AI_LIVE` may be `user`), and `pnpm e2e:live:user` (design D10).
   - Add the collection guardrail: `user` mode lists exactly this spec, `1` lists only the platform spec, and the default run lists neither.
   - With the owner's acceptance of the AGENTS edits, as in M3, update every paid-key rule source to name both live commands and their run sizes:
     - AGENTS daily-command table;
