@@ -59,6 +59,7 @@ export function SessionMenu() {
     <div className={styles.menu}>
       <span data-testid="session-username">{session.username}</span>
       {session.isAdmin && <Link href="/admin">管理后台</Link>}
+      <Link href="/settings">模型设置</Link>
       <button
         type="button"
         onClick={() => {

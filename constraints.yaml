@@ -303,6 +303,8 @@ verification:
       status: "covered by e2e/smoke.spec.ts"
     - path: "/admin"
       status: "covered by e2e/smoke.spec.ts"
+    - path: "/settings"
+      status: "covered by e2e/smoke.spec.ts"
   surfaces:
     liveness:
       command: "pnpm dev:status"

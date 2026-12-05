@@ -25,6 +25,7 @@ const routes: {
 }[] = [
   { path: '/', name: 'home', ready: 'app-ready' },
   { path: '/maps/[id]', name: 'editor', ready: 'map-editor-ready', map: EDITOR_MAP },
+  { path: '/settings', name: 'settings', ready: 'settings-ready' },
   { path: '/login', name: 'login', ready: 'login-ready' },
 ];
 
@@ -102,6 +103,19 @@ for (const route of routes) {
       const root = page.locator('.react-flow__node[data-id="smoke-root"]');
       await expect(root).toBeVisible();
       await expect(root).toHaveText('Smoke root content');
+    }
+
+    if (route.path === '/settings') {
+      await expect(page.getByRole('heading', { name: '模型设置', exact: true })).toBeVisible();
+      await expect(page.getByRole('link', { name: '返回导图列表', exact: true })).toHaveAttribute(
+        'href',
+        '/',
+      );
+      await expect(page.getByRole('form', { name: '模型设置', exact: true })).toBeVisible();
+      await expect(page.getByRole('link', { name: '模型设置', exact: true })).toHaveAttribute(
+        'href',
+        '/settings',
+      );
     }
 
     if (route.path === '/login') await captureLoginBeforeHydration(page);
