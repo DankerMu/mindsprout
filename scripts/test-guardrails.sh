@@ -1209,45 +1209,54 @@ playwright_list() {
     return 1
   }
 }
-# collects_default <dir> <env args...> — exits 0 only if the listing has smoke.spec.ts and no
-# ai-live.spec.ts (the CI zero-skip gate must never see the live spec).
+# collects_default <dir> <env args...> — exits 0 only if the listing has smoke.spec.ts, neither
+# live spec and no skipped tests (the CI zero-skip gate must never see a live spec).
 collects_default() {
   playwright_list "$@" || return 1
   lists_default "$1"
 }
 lists_default() {
   grep -q '^  smoke\.spec\.ts:' "$1/list" || { echo "smoke.spec.ts is not collected"; return 1; }
-  if grep -q 'ai-live\.spec\.ts:' "$1/list"; then
-    echo "ai-live.spec.ts is collected"
+  if grep -Eq '^  ai-live(-user-provider)?\.spec\.ts:' "$1/list"; then
+    echo "a live spec is collected"
+    return 1
+  fi
+  if grep -q '\[skipped\]' "$1/list"; then
+    echo "a skipped test is collected"
     return 1
   fi
 }
-# script_collects_default <dir> <script> <args...> — runs the Playwright segment (after `&& `) of the
-# repo root's package.json <script> under process E2E_AI_LIVE=1, appending <args...> and --list, and
-# exits 0 only if the listing is the default one (the script clears an inherited flag).
+# script_collects_default <dir> <script> <inherited-mode> <args...> — runs the Playwright segment
+# (after `&& `) of the repo root's package.json <script> under the inherited live mode, appending
+# <args...> and --list, and exits 0 only if the listing is the default one.
 script_collects_default() {
   dir="$1"
   segment=$(node -e 'const s = require(process.argv[1]).scripts[process.argv[2]];
     console.log(s.slice(s.indexOf("&& ") + 3))' "$repo_root/package.json" "$2") || return 1
-  shift 2
+  inherited_mode="$3"
+  shift 3
   echo "segment: $segment"
-  in_dir "$dir" env -i PATH="$repo_root/node_modules/.bin:$tmp/bin:$PATH" HOME="$HOME" E2E_AI_LIVE=1 \
+  in_dir "$dir" env -i PATH="$repo_root/node_modules/.bin:$tmp/bin:$PATH" HOME="$HOME" \
+    E2E_AI_LIVE="$inherited_mode" \
     sh -c "$segment \"\$@\"" sh "$@" --list --config "$repo_root/playwright.config.ts" \
     >"$dir/list" 2>&1 || { echo "the $segment segment exited $?:"; cat "$dir/list"; return 1; }
   lists_default "$dir"
 }
-# collects_live_only <dir> <env args...> — exits 0 only if the listing totals one test in one file
-# and every test line is ai-live.spec.ts (a live run must not bill any other spec).
+# collects_live_only <dir> <spec-regex> <env args...> — exits 0 only if the listing totals one test
+# in the named live spec (a live run must not bill any other spec).
 collects_live_only() {
-  playwright_list "$@" || return 1
-  grep -qxF 'Total: 1 test in 1 file' "$1/list" || { grep '^Total:' "$1/list"; return 1; }
-  others=$(grep '^  ' "$1/list" | grep -v '^  ai-live\.spec\.ts:')
+  dir="$1"
+  spec="$2"
+  shift 2
+  playwright_list "$dir" "$@" || return 1
+  grep -qxF 'Total: 1 test in 1 file' "$dir/list" || { grep '^Total:' "$dir/list"; return 1; }
+  others=$(grep '^  ' "$dir/list" | grep -v "^  $spec")
   [ -z "$others" ] || { echo "other specs are collected:"; printf '%s\n' "$others"; return 1; }
 }
 fixture_ai=(AI_PROVIDER=anthropic AI_MODEL=fixture-model ANTHROPIC_API_KEY=fixture-dummy-key
   ANTHROPIC_BASE_URL=http://127.0.0.1:9)
 printf '%s\n' 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=' > "$tmp/e2e-default-secret"
-for id in a a2 b c c1 c0 c3 c4 c5 d e1 e2 f1 f2 f3 f4 p1 p2 s1 s2 u1 u2; do
+for id in a a2 b c c1 c0 c3 c4 c5 d e1 e2 e3 f1 f2 f3 f4 f5 f6 f7 f8 p1 p2 s1 s2 u1 u2; do
   mkdir -p "$tmp/e2e-live-$id"
   case_ai=("${fixture_ai[@]}")
   if [ "$id" = u1 ]; then case_ai[0]=AI_PROVIDER=mock; fi
@@ -1258,6 +1267,7 @@ done
 printf 'E2E_AI_LIVE=1\n' >> "$tmp/e2e-live-a/.env"
 printf 'E2E_AI_LIVE=1\n' >> "$tmp/e2e-live-e1/.env"
 printf 'E2E_AI_LIVE=1\n' >> "$tmp/e2e-live-f1/.env"
+printf 'E2E_AI_LIVE=user\n' >> "$tmp/e2e-live-f5/.env"
 printf 'PROVIDER_KEY_ENCRYPTION_SECRET=dotenv-secret-sentinel\n' >> "$tmp/e2e-live-s1/.env"
 platform_fixture_secret=$(node -e 'process.stdout.write(Buffer.alloc(32, 1).toString("base64"))')
 for id in p1 p2; do
@@ -1332,18 +1342,35 @@ expect_accept --what "an unset E2E_AI_LIVE with .env E2E_AI_LIVE=1" \
   playwright_live_flag "$tmp/e2e-live-e1" '""'
 expect_accept --what "process E2E_AI_LIVE=1" "e2e live gating (e2) playwright config, E2E_AI_LIVE=1 → 1" \
   playwright_live_flag "$tmp/e2e-live-e2" '"1"' E2E_AI_LIVE=1
+expect_accept --what "process E2E_AI_LIVE=user" \
+  "e2e live gating (e3) playwright config, E2E_AI_LIVE=user → user" \
+  playwright_live_flag "$tmp/e2e-live-e3" '"user"' E2E_AI_LIVE=user
 expect_accept --what "an unset E2E_AI_LIVE with .env E2E_AI_LIVE=1" \
   "e2e live gating (f1) playwright --list, .env E2E_AI_LIVE=1 → no live spec" \
   collects_default "$tmp/e2e-live-f1"
 expect_accept --what "process E2E_AI_LIVE=1" \
-  "e2e live gating (f2) playwright --list, E2E_AI_LIVE=1 → only the live spec" \
-  collects_live_only "$tmp/e2e-live-f2" E2E_AI_LIVE=1
+  "e2e live gating (f2) playwright --list, E2E_AI_LIVE=1 → only the platform live spec" \
+  collects_live_only "$tmp/e2e-live-f2" 'ai-live\.spec\.ts:' E2E_AI_LIVE=1
 expect_accept --what "process E2E_AI_LIVE=1" \
   "e2e live gating (f3) pnpm e2e segment, E2E_AI_LIVE=1 → no live spec" \
-  script_collects_default "$tmp/e2e-live-f3" e2e
+  script_collects_default "$tmp/e2e-live-f3" e2e 1
 expect_accept --what "process E2E_AI_LIVE=1" \
   "e2e live gating (f4) pnpm verify-ui segment, E2E_AI_LIVE=1 → no live spec" \
-  script_collects_default "$tmp/e2e-live-f4" verify-ui .
+  script_collects_default "$tmp/e2e-live-f4" verify-ui 1 .
+expect_accept --what "an unset E2E_AI_LIVE with .env E2E_AI_LIVE=user" \
+  "e2e live gating (f5) playwright --list, .env E2E_AI_LIVE=user → no live spec or skips" \
+  collects_default "$tmp/e2e-live-f5"
+expect_accept --what "process E2E_AI_LIVE=user" \
+  "e2e live gating (f6) playwright --list, E2E_AI_LIVE=user → only the user live spec" \
+  collects_live_only "$tmp/e2e-live-f6" 'ai-live-user-provider\.spec\.ts:' E2E_AI_LIVE=user \
+    E2E_LIVE_USER_BASE_URL=http://127.0.0.1:9 E2E_LIVE_USER_API_KEY=fixture-only \
+    E2E_LIVE_USER_MODEL=fixture-model
+expect_accept --what "process E2E_AI_LIVE=user" \
+  "e2e live gating (f7) pnpm e2e segment, E2E_AI_LIVE=user → no live spec" \
+  script_collects_default "$tmp/e2e-live-f7" e2e user
+expect_accept --what "process E2E_AI_LIVE=user" \
+  "e2e live gating (f8) pnpm verify-ui segment, E2E_AI_LIVE=user → no live spec" \
+  script_collects_default "$tmp/e2e-live-f8" verify-ui user .
 rm -rf "$tmp"/e2e-live-*
 
 # 10. Residue — reap every recorded fixture group, then sweep for anything that still names the root.

@@ -54,6 +54,7 @@
     "smoke": "hurl --test smoke/*.hurl --variable base_url=http://localhost:3000",
     "e2e": "node --env-file-if-exists=.env scripts/e2e-db.mjs && E2E_AI_LIVE= playwright test",
     "e2e:live": "node --env-file-if-exists=.env scripts/e2e-db.mjs && E2E_AI_LIVE=1 playwright test",
+    "e2e:live:user": "node --env-file-if-exists=.env scripts/e2e-db.mjs && E2E_AI_LIVE=user playwright test",
     "verify-ui": "node --env-file-if-exists=.env scripts/e2e-db.mjs && E2E_AI_LIVE= playwright test --grep",
     "test:guardrails": "bash scripts/test-guardrails.sh",
     "mutation": "stryker run",
