@@ -278,3 +278,12 @@ Upstream suggested level: expanded (agree: e2e-server gate integrity plus full p
 Blast radius: incorrect secret scoping or weak mock-override proof can make default verification depend on developer secrets, call a real endpoint, or falsely claim user settings work end to end
 Selected risk packs: Gate integrity / e2e server; Secrets / isolated persistence; Mock override / no real provider; Browser evidence / exact scenario order
 Evidence floor: process-empty-secret targeted RED unavailable then GREEN after fixed default override; two real browser walks prove ordered Test→Save→Generate→Clear with settings:null and unroutable-config Test/`连接成功` + 17-node mock generation/no notice; screenshots and zero browser noise; full `pnpm e2e` zero skipped/no live specs and guardrails pass without live-mode or production changes.
+
+## Issue #398 slice triage
+
+Issue type: feature
+Fixture level: expanded
+Upstream suggested level: expanded (agree: live-server gate integrity and the environment path that can spend a real key)
+Blast radius: incorrect mode/env capture can inject `.env` mock or provider into user acceptance, leak or reuse encryption secrets, start live work under CI, or weaken the existing platform-live guarantee
+Selected risk packs: Gate integrity / CI refusal; Secrets / CSPRNG and non-logging; Process environment / .env precedence; Verification fixtures / residue
+Evidence floor: discriminating guardrail fixtures RED before server change then GREEN prove both live-mode and unrecognized-`0` CI refusals before child work, default fixed secret, user-mode present-empty/process provider capture before `.env` with process mock paired to non-default live secret, platform process precedence, and canonical padded-base64 random 32-byte secrets differing per run for both modes; separate secret artifacts and path-only comparators emit no values or residue, while default/platform regression controls stay green; no spec/collection/package/rule-source/real-key changes.

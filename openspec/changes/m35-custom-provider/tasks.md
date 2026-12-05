@@ -288,7 +288,7 @@ Minimal mergeable slice: 4.1 - the client mapping is unit-tested alone and inert
 
 ## 5. User-provider live acceptance
 
-- [ ] 5.1 Add the `E2E_AI_LIVE=user` server mode in `scripts/e2e-server.mjs` (design D10).
+- [x] 5.1 Add the `E2E_AI_LIVE=user` server mode in `scripts/e2e-server.mjs` (design D10).
   - The child's `AI_PROVIDER` is the starting process's value, or the empty string; it is never deleted.
   - Both live modes use a random per-run secret.
   - The CI refusal applies to any non-empty `E2E_AI_LIVE`.

@@ -765,6 +765,7 @@ case "$(cat mode)" in
   exit) echo "stub pnpm: exited before listening"; exit 1 ;;
   record)
     env | grep -E '^(AI_PROVIDER|AI_MODEL|ANTHROPIC_API_KEY|ANTHROPIC_BASE_URL|E2E_AI_LIVE)=' > ai-seen
+    printf '%s\n' "${PROVIDER_KEY_ENCRYPTION_SECRET-}" > secret-seen
     exit 0 ;;
 esac
 STUB
@@ -1067,15 +1068,18 @@ else
 fi
 rm -rf "$tmp"/dev-bg-*
 
-# 9c. E2E live gating (decision 0039, design D11): only the starting process's E2E_AI_LIVE=1 with no
-# CI marker reaches a real provider; .env never switches live mode on. The repo root's e2e-server.mjs
-# runs in its own dir under $tmp with 9b's stub pnpm in record mode: it writes the child's AI
-# variables to ai-seen and exits 0. Each dir holds a sentinel fixture .env (never the owner's), and
-# every case starts from env -i, so a caller's CI, AI_*, ANTHROPIC_* or DATABASE_URL cannot win over
-# it. The comparing helper prints only whether a variable matches its sentinel, never a value.
+# 9c. E2E live gating (decision 0039, design D10): only the starting process can switch live mode
+# on, and every nonempty live mode is refused under the existing CI marker. The repo root's
+# e2e-server.mjs runs in its own dir under $tmp with 9b's stub pnpm in record mode: it writes the
+# child's AI variables to ai-seen, its encryption secret to the separate secret-seen, and exits 0.
+# Each dir holds a sentinel fixture .env (never the owner's), and every case starts from env -i, so
+# a caller's CI, AI_*, ANTHROPIC_* or DATABASE_URL cannot win over it. Comparing helpers print only
+# fixed outcomes or whether a variable matches its sentinel, never a value.
 # (f1)/(f2) prove collection through the real Playwright CLI: the live spec only, and only live;
 # (f3)/(f4) prove `pnpm e2e` and `pnpm verify-ui` clear an inherited E2E_AI_LIVE=1.
-live_refusal="E2E_AI_LIVE=1 is refused under CI: live acceptance runs locally only (decision 0039)"
+live_refusal() {
+  printf 'E2E_AI_LIVE=%s is refused under CI: live acceptance runs locally only (decision 0039)\n' "$1"
+}
 # e2e_server <dir> <env args...> — runs the repo root's e2e-server.mjs in <dir> from a clean env.
 e2e_server() {
   dir="$1"
@@ -1112,6 +1116,63 @@ e2e_server_sees() {
   shift
   e2e_server "$dir" "$@" || { echo "e2e-server.mjs exited $?"; return 1; }
   ai_seen "$dir" "${pairs[@]}"
+}
+# default_secret_is_fixed <secret-seen path> — compares bytes with the independent fixed literal,
+# including the recorder's newline, and never prints the recorded value.
+default_secret_is_fixed() {
+  if cmp -s "$1" "$tmp/e2e-default-secret"; then
+    echo "PROVIDER_KEY_ENCRYPTION_SECRET: fixed default"
+    return 0
+  fi
+  echo "PROVIDER_KEY_ENCRYPTION_SECRET: differs from fixed default"
+  return 1
+}
+# e2e_server_default_secret <dir> <env args...> — default mode forces both mock and the fixed secret.
+e2e_server_default_secret() {
+  dir="$1"
+  shift
+  e2e_server_sees "$dir" AI_PROVIDER=mock -- "$@" || return 1
+  default_secret_is_fixed "$dir/secret-seen"
+}
+# live_secrets_differ <first secret-seen path> <second secret-seen path> — accepts only file paths;
+# validates canonical padded base64 for 32 bytes, rejects the fixed default and equality across runs.
+live_secrets_differ() {
+  node --input-type=module -e '
+    import { readFileSync } from "node:fs";
+    const fixedDefault = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+    const readSecret = (path) => {
+      let record;
+      try {
+        record = readFileSync(path, "utf8");
+      } catch {
+        console.log("secret record: missing or unreadable");
+        return null;
+      }
+      if (!record.endsWith("\n")) {
+        console.log("secret record: missing recorder newline");
+        return null;
+      }
+      const encoded = record.slice(0, -1);
+      const decoded = Buffer.from(encoded, "base64");
+      if (decoded.length !== 32 || decoded.toString("base64") !== encoded) {
+        console.log("secret record: not canonical padded-base64 for 32 bytes");
+        return null;
+      }
+      if (encoded === fixedDefault) {
+        console.log("secret record: default-mode value");
+        return null;
+      }
+      return encoded;
+    };
+    const first = readSecret(process.argv[1]);
+    const second = readSecret(process.argv[2]);
+    if (first === null || second === null) process.exit(1);
+    if (first === second) {
+      console.log("live secrets: identical across runs");
+      process.exit(1);
+    }
+    console.log("live secrets: valid, non-default, and different");
+  ' "$1" "$2"
 }
 # playwright_live_flag <dir> <expected JSON> <env args...> — imports the repo root's
 # playwright.config.ts in <dir> from a clean env and compares the JSON of the process.env.E2E_AI_LIVE
@@ -1185,31 +1246,57 @@ collects_live_only() {
 }
 fixture_ai=(AI_PROVIDER=anthropic AI_MODEL=fixture-model ANTHROPIC_API_KEY=fixture-dummy-key
   ANTHROPIC_BASE_URL=http://127.0.0.1:9)
-for id in a a2 b c c1 c0 c3 d e1 e2 f1 f2 f3 f4; do
+printf '%s\n' 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=' > "$tmp/e2e-default-secret"
+for id in a a2 b c c1 c0 c3 c4 c5 d e1 e2 f1 f2 f3 f4 p1 p2 s1 s2 u1 u2; do
   mkdir -p "$tmp/e2e-live-$id"
+  case_ai=("${fixture_ai[@]}")
+  if [ "$id" = u1 ]; then case_ai[0]=AI_PROVIDER=mock; fi
   printf '%s\n' "DATABASE_URL=postgres://app:fixture@127.0.0.1:9/app" \
-    "MIGRATION_DATABASE_URL=postgres://owner:fixture@127.0.0.1:9/app" "${fixture_ai[@]}" \
+    "MIGRATION_DATABASE_URL=postgres://owner:fixture@127.0.0.1:9/app" "${case_ai[@]}" \
     > "$tmp/e2e-live-$id/.env"
 done
 printf 'E2E_AI_LIVE=1\n' >> "$tmp/e2e-live-a/.env"
 printf 'E2E_AI_LIVE=1\n' >> "$tmp/e2e-live-e1/.env"
 printf 'E2E_AI_LIVE=1\n' >> "$tmp/e2e-live-f1/.env"
+printf 'PROVIDER_KEY_ENCRYPTION_SECRET=dotenv-secret-sentinel\n' >> "$tmp/e2e-live-s1/.env"
+platform_fixture_secret=$(node -e 'process.stdout.write(Buffer.alloc(32, 1).toString("base64"))')
+for id in p1 p2; do
+  printf 'PROVIDER_KEY_ENCRYPTION_SECRET=%s\n' "$platform_fixture_secret" \
+    >> "$tmp/e2e-live-$id/.env"
+done
 
 expect_accept --what "an unset E2E_AI_LIVE with .env E2E_AI_LIVE=1" \
   "e2e live gating (a) unset E2E_AI_LIVE, .env E2E_AI_LIVE=1 → mock" \
   e2e_server_sees "$tmp/e2e-live-a" AI_PROVIDER=mock --
 expect_accept --what "E2E_AI_LIVE=0" "e2e live gating (a2) E2E_AI_LIVE=0 → mock" \
   e2e_server_sees "$tmp/e2e-live-a2" AI_PROVIDER=mock -- E2E_AI_LIVE=0
+expect_accept --what "a .env encryption secret sentinel in default mode" \
+  "e2e live gating (s1) default overrides the .env secret with fixed 32 zero bytes" \
+  e2e_server_default_secret "$tmp/e2e-live-s1"
+expect_accept --what "a process encryption secret sentinel in default mode" \
+  "e2e live gating (s2) default overrides the process secret with fixed 32 zero bytes" \
+  e2e_server_default_secret "$tmp/e2e-live-s2" \
+  PROVIDER_KEY_ENCRYPTION_SECRET=process-secret-sentinel
 expect_accept --what "E2E_AI_LIVE=1 without CI" \
   "e2e live gating (b) E2E_AI_LIVE=1, CI unset → fixture AI values" \
   e2e_server_sees "$tmp/e2e-live-b" "${fixture_ai[@]}" -- E2E_AI_LIVE=1
 
-expect_reject --line "$live_refusal" "e2e live gating (c) E2E_AI_LIVE=1 CI=true" \
+expect_reject --line "$(live_refusal 1)" "e2e live gating (c) E2E_AI_LIVE=1 CI=true" \
   "is refused under CI" e2e_server "$tmp/e2e-live-c" E2E_AI_LIVE=1 CI=true
-dev_bg_left "e2e live gating (c) nothing may start" "$tmp/e2e-live-c" ai-seen provider-seen
-expect_reject --line "$live_refusal" "e2e live gating (c1) E2E_AI_LIVE=1 CI=1" \
+dev_bg_left "e2e live gating (c) nothing may start" "$tmp/e2e-live-c" \
+  ai-seen provider-seen secret-seen
+expect_reject --line "$(live_refusal 1)" "e2e live gating (c1) E2E_AI_LIVE=1 CI=1" \
   "is refused under CI" e2e_server "$tmp/e2e-live-c1" E2E_AI_LIVE=1 CI=1
-dev_bg_left "e2e live gating (c1) nothing may start" "$tmp/e2e-live-c1" ai-seen provider-seen
+dev_bg_left "e2e live gating (c1) nothing may start" "$tmp/e2e-live-c1" \
+  ai-seen provider-seen secret-seen
+expect_reject --line "$(live_refusal user)" "e2e live gating (c4) E2E_AI_LIVE=user CI=true" \
+  "is refused under CI" e2e_server "$tmp/e2e-live-c4" E2E_AI_LIVE=user CI=true
+dev_bg_left "e2e live gating (c4) nothing may start" "$tmp/e2e-live-c4" \
+  ai-seen provider-seen secret-seen
+expect_reject --line "$(live_refusal 0)" "e2e live gating (c5) unrecognized E2E_AI_LIVE=0 CI=true" \
+  "is refused under CI" e2e_server "$tmp/e2e-live-c5" E2E_AI_LIVE=0 CI=true
+dev_bg_left "e2e live gating (c5) nothing may start" "$tmp/e2e-live-c5" \
+  ai-seen provider-seen secret-seen
 
 expect_accept --what "CI=true without E2E_AI_LIVE" "e2e live gating (c0) CI=true, no E2E_AI_LIVE → mock" \
   e2e_server_sees "$tmp/e2e-live-c0" AI_PROVIDER=mock -- CI=true
@@ -1219,6 +1306,26 @@ expect_accept --what "E2E_AI_LIVE=1 with CI=false" \
 expect_accept --what "E2E_AI_LIVE=1 with process AI_PROVIDER=mock over .env anthropic" \
   "e2e live gating (d) E2E_AI_LIVE=1, process AI_PROVIDER=mock wins over .env" \
   e2e_server_sees "$tmp/e2e-live-d" AI_PROVIDER=mock -- E2E_AI_LIVE=1 AI_PROVIDER=mock
+
+expect_accept --what "the first platform live run with an inherited non-default secret" \
+  "e2e live gating (p1) platform live first run preserves fixture AI values" \
+  e2e_server_sees "$tmp/e2e-live-p1" "${fixture_ai[@]}" -- E2E_AI_LIVE=1
+expect_accept --what "the second platform live run with the same inherited non-default secret" \
+  "e2e live gating (p2) platform live second run preserves fixture AI values" \
+  e2e_server_sees "$tmp/e2e-live-p2" "${fixture_ai[@]}" -- E2E_AI_LIVE=1
+expect_accept --what "two platform live secret records" \
+  "e2e live gating (p1/p2) platform secrets are canonical 32-byte, non-default, and different" \
+  live_secrets_differ "$tmp/e2e-live-p1/secret-seen" "$tmp/e2e-live-p2/secret-seen"
+
+expect_accept --what "user live mode with no process AI_PROVIDER and .env AI_PROVIDER=mock" \
+  "e2e live gating (u1) .env cannot inject the mock; child AI_PROVIDER is present-empty" \
+  e2e_server_sees "$tmp/e2e-live-u1" AI_PROVIDER= -- E2E_AI_LIVE=user
+expect_accept --what "user live mode with process AI_PROVIDER=mock over .env anthropic" \
+  "e2e live gating (u2) user live preserves the starting process mock provider" \
+  e2e_server_sees "$tmp/e2e-live-u2" AI_PROVIDER=mock -- E2E_AI_LIVE=user AI_PROVIDER=mock
+expect_accept --what "two user live secret records, including the process-mock rehearsal" \
+  "e2e live gating (u1/u2) user secrets are canonical 32-byte, non-default, and different" \
+  live_secrets_differ "$tmp/e2e-live-u1/secret-seen" "$tmp/e2e-live-u2/secret-seen"
 
 expect_accept --what "an unset E2E_AI_LIVE with .env E2E_AI_LIVE=1" \
   "e2e live gating (e1) playwright config, .env E2E_AI_LIVE=1 → empty flag" \
