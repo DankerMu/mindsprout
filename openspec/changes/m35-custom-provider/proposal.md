@@ -269,3 +269,12 @@ Upstream suggested level: expanded (agree: newly reachable authenticated setting
 Blast radius: missing auth/navigation registration can expose or strand the settings form, break account navigation, or publish an unwalked UI route
 Selected risk packs: UI integration / navigation; Auth / session visibility; Verification inventory / constraints; Fixed text / API compatibility
 Evidence floor: SessionMenu admin+non-admin link unit RED/GREEN; authenticated `/settings` e2e 404 RED then `pnpm verify-ui "settings"` GREEN with heading/back/form/menu assertions, `.run/ui-evidence/settings.png` and zero console errors; constraints entry, patch changeset, guardrails and static checks pass without proxy/form/routes/e2e-server changes.
+
+## Issue #397 slice triage
+
+Issue type: test
+Fixture level: expanded
+Upstream suggested level: expanded (agree: e2e-server gate integrity plus full page/route/store/cipher/composition proof)
+Blast radius: incorrect secret scoping or weak mock-override proof can make default verification depend on developer secrets, call a real endpoint, or falsely claim user settings work end to end
+Selected risk packs: Gate integrity / e2e server; Secrets / isolated persistence; Mock override / no real provider; Browser evidence / exact scenario order
+Evidence floor: process-empty-secret targeted RED unavailable then GREEN after fixed default override; two real browser walks prove ordered Test→Save→Generate→Clear with settings:null and unroutable-config Test/`连接成功` + 17-node mock generation/no notice; screenshots and zero browser noise; full `pnpm e2e` zero skipped/no live specs and guardrails pass without live-mode or production changes.
