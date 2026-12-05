@@ -58,6 +58,9 @@ it.each([true, false])('shows admin navigation only for an administrator: %s', a
   expect(screen.queryByRole('link', { name: '管理后台' })?.getAttribute('href') ?? null).toBe(
     isAdmin ? '/admin' : null,
   );
+  const settingsLinks = screen.getAllByRole('link', { name: '模型设置' });
+  expect(settingsLinks).toHaveLength(1);
+  expect(settingsLinks[0]?.getAttribute('href')).toBe('/settings');
   expect(screen.getByRole('button', { name: '退出登录' })).toBeTruthy();
   for (const role of ['heading', 'listitem', 'status']) expect(screen.queryByRole(role)).toBeNull();
 });

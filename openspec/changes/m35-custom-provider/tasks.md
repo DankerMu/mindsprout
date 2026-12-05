@@ -267,8 +267,8 @@ Minimal mergeable slice: 3.4 - the generate switch needs only 2.5 and is indepen
     - Every test-result text and every failure text.
     - The save and clear confirmations and the current-source line.
     - The key input is never pre-filled.
-- [ ] 4.3 Add the `/settings` page (`src/app/settings/page.tsx`) and the `模型设置` link in `SessionMenu` (design D9).
-  - Add `/settings` to `constraints.yaml` `key_ui_paths` and `e2e/smoke.spec.ts`.
+- [x] 4.3 Add the `/settings` page (`src/app/settings/page.tsx`) and the `模型设置` link in `SessionMenu` (design D9).
+  - Add `/settings` to `constraints.yaml` `key_ui_paths` and `e2e/smoke.spec.ts`; add a patch changeset for the newly reachable page/form.
   - Verify:
     - Unit: the `SessionMenu` link.
     - e2e: `pnpm verify-ui "settings"`, with a screenshot and zero console errors.

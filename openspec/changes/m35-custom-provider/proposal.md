@@ -260,3 +260,12 @@ Upstream suggested level: expanded (agree: shared settings UI state, secrets and
 Blast radius: stale stored-key placeholders or incorrect request/failure state can discard a stored key, send the wrong endpoint credentials, misrepresent the active source, or navigate away from unsaved input
 Selected risk packs: UI state / async races; Secrets / key-field hygiene; Validation / error mapping; Legacy compatibility / fixed texts and API contracts
 Evidence floor: callable-boundary behavioral RED before implementation; jsdom fake-fetch tests prove single StrictMode load, raw values/no key prefill, dynamic same-endpoint keep rule, local Anthropic Test/Save rejection, five test results, save/clear source and confirmations, unavailable Clear-only state, every failure mapping with values/no navigation, pending/unmount safety and ≥90% per-file coverage; no page/routes/e2e changes.
+
+## Issue #396 slice triage
+
+Issue type: feature
+Fixture level: expanded
+Upstream suggested level: expanded (agree: newly reachable authenticated settings UI plus key-route inventory)
+Blast radius: missing auth/navigation registration can expose or strand the settings form, break account navigation, or publish an unwalked UI route
+Selected risk packs: UI integration / navigation; Auth / session visibility; Verification inventory / constraints; Fixed text / API compatibility
+Evidence floor: SessionMenu admin+non-admin link unit RED/GREEN; authenticated `/settings` e2e 404 RED then `pnpm verify-ui "settings"` GREEN with heading/back/form/menu assertions, `.run/ui-evidence/settings.png` and zero console errors; constraints entry, patch changeset, guardrails and static checks pass without proxy/form/routes/e2e-server changes.
