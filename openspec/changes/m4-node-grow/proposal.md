@@ -7,12 +7,12 @@ PRD §8 M4 is "四种节点动作", accepted as "任意节点可深入". M3 and 
 The owner's Stage 1 grill (2026-12-06, 23 branches) fixed the shape:
 
 - One change covers Grow and the daily quota. SSRF protection and the other deployment prerequisites stay out.
-- There are four Grow actions on one selected node. None of them changes anything above the target.
+- There are four Grow actions on one selected node. None of them changes anything above the target. The counts below are what the model is asked for, as with Generate's 3–7; the server truncates above them and accepts fewer.
   - **展开 (`expand`)** appends one level of 3–7 new children.
   - **换个角度 (`reframe`)** replaces the target's children with 3–7 children along a different dimension.
   - **精简 (`condense`)** keeps a subset of the existing children, optionally shortening their text, and deletes the rest.
   - **举例 (`examples`)** appends 2–4 concrete example children.
-- The model sees the whole map as an outline: titles and node texts, no notes, with the target marked. There is no per-item trimming. This revises PRD §4's "not the whole tree".
+- The model sees the whole map as an outline: titles and node texts, no notes, with the target marked. There is no per-item trimming. This revises PRD §4's "not the whole tree" for node-level Grow; the chat mode's context stays open for M5.
 - A Grow session follows the Generate session rules unchanged.
 - Only platform-provider requests count against a per-user daily request quota.
 
@@ -38,22 +38,22 @@ The owner's Stage 1 grill (2026-12-06, 23 branches) fixed the shape:
 - **Daily quota (new).**
   - Migration `0003_ai_usage.sql` adds `ai_usage`: calls per (user, day, mode), under forced RLS.
   - `AI_DAILY_QUOTA` is a positive integer with default 200.
-  - A platform-source Generate or Grow request is counted atomically before any provider call. Over the limit, it answers 429 `quota-exceeded`.
+  - A platform-source Generate or Grow request is counted atomically before any provider call. Over the limit, it answers 429 `quota-exceeded`. If counting fails, the request answers 500 and is not served.
   - The day boundary is Asia/Shanghai.
   - User providers and the connection test are never counted. Failures and aborts are not refunded. Administrators are not exempt.
 - **Generate API (modified `ai-generate-api`).** It adds the 429 `quota-exceeded` answer.
 - **Editor notices (modified `topic-generation`).** Generate shows a fixed notice for 429.
 - **Context menu (modified `canvas-editing`).** The menu has nine items, including the `AI 生长` submenu.
-- **Live acceptance (modified `ai-live-acceptance`).** `pnpm e2e:live` makes one generation and then one 展开. The user-provider live mode is unchanged.
+- **Live acceptance (modified `ai-live-acceptance`).** `pnpm e2e:live` makes one generation and then one 展开. The owner runs it once per protocol. The user-provider live mode is unchanged.
 - **Documentation.**
-  - PRD 0.6: §4 says the model sees the whole map; §9 records the quota answer.
+  - PRD 0.6: §4 says node-level Grow sees the whole map; §9 records the quota answer.
   - TECH §3: the `ai_usage` table.
-  - TECH §5.1, §5.2 and §5.4: the task port, Grow tools, effort and the whole-map context.
-  - TECH §8: quota. TECH §10: the user-key quota question is decided.
-  - CONTEXT: the quota invariant lands; the AI-mode open term is closed.
+  - TECH §5.1–§5.5: the task port, the one-turn Grow loop, tools, effort, the whole-map context and the Grow content rules.
+  - TECH §8: quota and the grow route. TECH §9: the M4 row drops 上下文裁剪. TECH §10: the user-key quota question is decided.
+  - CONTEXT: the quota invariant lands; the AI-mode open term is closed; the `ai` row drops quota.
   - Glossary: **GrowAction** and **AiMode**.
-  - AGENTS and `constraints.yaml`: the live run size.
-  - README Known Limitations.
+  - AGENTS, `constraints.yaml` and decision 0002: the live run size and the `ai` module row.
+  - README Known Limitations: the quota and Grow lines.
   - Decisions 0047 (Grow protocol and whole-map context), 0048 (daily quota) and 0049 (live run amendment to 0039).
 
 ## Capabilities
@@ -66,8 +66,8 @@ The owner's Stage 1 grill (2026-12-06, 23 branches) fixed the shape:
 
 ### Modified Capabilities
 
-- `ai-provider`: the task-based port; Grow tools, assemblers and instructions per action; one-turn Grow attempts; mock Grow scripts; the `mode` log field; no map text in logs or errors.
-- `ai-generate-api`: the 429 `quota-exceeded` answer and its place in the check order and published contract.
+- `ai-provider`: the task-based port; Generate-only requirements scoped to Generate; Grow tools, assemblers and instructions per action; one-turn Grow attempts; mock Grow scripts; the `mode` log field; no map text in logs or errors; the user-endpoint bound covering Grow.
+- `ai-generate-api`: the 429 `quota-exceeded` answer, the 500 on ledger failure, and success only for admitted requests.
 - `topic-generation`: the quota notice, and the session lock shared with Grow.
 - `canvas-editing`: the context menu gains the `AI 生长` submenu.
 - `ai-live-acceptance`: the platform live spec adds one 展开 after its generation.
@@ -80,8 +80,8 @@ The owner's Stage 1 grill (2026-12-06, 23 branches) fixed the shape:
   - `src/shared/env.ts`
   - `src/contexts/ai/{domain,application}` (task port, Grow tasks, outline, assemblers, prompts)
   - `src/contexts/ai/infrastructure/providers/*` (consume tasks; mock scripts)
-  - `src/app/server/*` (shared stream and admission, quota wiring)
-  - `src/app/api/ai/{generate,grow}/route.ts`
+  - `src/app/server/*` (shared stream and admission, quota wiring, `MAX_MAP_BODY_BYTES`)
+  - `src/app/api/ai/{generate,grow}/route.ts`, and `src/app/api/maps/[id]/route.ts` (shared map bound)
   - `src/contexts/map/{domain,application,infrastructure}` (AI source port, AI session module, Grow session, menu, notices)
   - `src/components/canvas/*` (shortcut)
 - **APIs:** a new `POST /api/ai/grow`, and a 429 on `POST /api/ai/generate`. Both are additive in `schemas/openapi.yaml`, with smoke entries.

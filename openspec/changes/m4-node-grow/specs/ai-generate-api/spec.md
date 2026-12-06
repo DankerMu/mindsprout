@@ -5,7 +5,7 @@
 `schemas/openapi.yaml` SHALL describe `/api/ai/generate` with all of the following:
 
 - its request body;
-- its JSON error responses: 400, 401, 413, 415, 429 with code `quota-exceeded`, and 503 with codes `ai-unavailable` and `provider-settings-unavailable`;
+- its JSON error responses: 400, 401, 413, 415, 429 with code `quota-exceeded`, 500 with code `internal`, and 503 with codes `ai-unavailable` and `provider-settings-unavailable`;
 - its event-stream response, including the `source` field of `error` events.
 
 `smoke/api.hurl` SHALL exercise the 401, 400 and mock-provider 200 cases. The key-route inventory SHALL mark the route as covered by smoke.
@@ -19,6 +19,38 @@
 
 - **WHEN** `pnpm smoke` runs against the server started by `pnpm dev:bg`, with any local `.env` and any stored user provider configuration
 - **THEN** the 200 case streams from the mock provider and no real provider is called
+
+### Requirement: Success streams op events and exactly one terminal event
+
+A valid, authenticated request with a resolved provider that has passed the daily-quota check (`ai-daily-quota`) SHALL answer 200, with content type `text/event-stream` and `cache-control: no-store`. The stream SHALL carry zero or more `op` events, each of whose data is one TreeOp. It SHALL end with exactly one terminal event:
+
+- `done` with data `{}`; or
+- `error` with data `{"code","message","source"}`, where:
+  - `code` is one of `timeout`, `provider-error`, `invalid-output` or `refused`;
+  - `message` is a fixed diagnostic text for that code;
+  - `source` is `platform` or `user`, the source of the provider that failed.
+
+The route SHALL NOT read or write any stored map.
+
+#### Scenario: Mock generation streams to done
+
+- **WHEN** a signed-in user below the daily limit posts a valid topic with the mock provider configured
+- **THEN** the response streams 5 `op` events followed by one `done` event
+
+#### Scenario: Error after partial output
+
+- **WHEN** the mock provider is asked for `mock:error-after-2`
+- **THEN** the stream carries 2 `op` events, then one `error` event with code `provider-error` and source `platform`, and no `done`
+
+#### Scenario: Error from a user configuration
+
+- **WHEN** a generation using the user's configuration fails with `provider-error`
+- **THEN** the terminal `error` event carries `source: "user"`
+
+#### Scenario: Stateless
+
+- **WHEN** a generation completes
+- **THEN** no map record has been read, created or modified by the request
 
 ## ADDED Requirements
 

@@ -4,213 +4,291 @@
 
 **Module boundaries.** Follow `AGENTS.md ## Directory Map` and design D1:
 
-- The task port, Grow tasks and outline belong to `ai`. The quota ledger belongs to `account`. The AI source port, AI session, Grow session, menu and notices belong to `map`.
+- The task port, the `AiMode` and `GrowAction` unions, the Grow tasks and the outline renderer belong to `ai`.
+- The quota ledger belongs to `account`. It uses its own `'generate' | 'grow'` union and never imports `ai`.
+- The AI source port, the AI session, the Grow session, the menu and the notices belong to `map`.
 - `ai` never imports `account` or `map`; it reaches map types only through `ai/acl/map.ts`.
-- Only `src/app/server/ai-services.ts` constructs adapters. Only `src/app/server/` calls the ledger.
+- Only `src/app/server/ai-services.ts` constructs adapters.
+- Only `src/app/server/` calls the ledger and applies the counting rule.
 - Components never import infrastructure.
 
 **Tests and docs.**
 
-- TDD is required, and coverage is ≥ 90% per file. Every new `src/**` file ships its paired test.
-- Each task lands the docs its own work makes stale (design D12), and its verify clause names those doc lines.
+- TDD is required, and coverage is at least 90% per file. Every new `src/**` file ships its paired test.
+- Each task lands the docs that its own work makes stale (design D12). Its verify clause names those doc lines.
 - **Critical Paths.** These are `db/migrations/`, `src/contexts/account/`, `src/contexts/ai/infrastructure/providers/`, `src/app/api/`, `src/app/server/`, `constraints.yaml`, `AGENTS.md`, `scripts/e2e-server.mjs` and `playwright.config.ts`.
-  - A task that edits one of them flags it in its PR.
+  - A task that edits one of them flags this in its PR.
   - Account and migration tasks attach real-Postgres `pnpm test:integration` evidence.
   - Tasks that touch `constraints.yaml`, `AGENTS.md` or the e2e configuration attach `pnpm test:guardrails` evidence.
 
-**No real key.** Every task verifies with the mock provider or injected wire fixtures. The only exception is 6.2, the owner's opt-in live run (decision 0039, as amended by 0049).
+**No real key.** Every agent task verifies with the mock provider or with injected wire fixtures. The only exception is 6.2, which is the owner's opt-in live run under decision 0039 as amended by 0049. 6.2 is an owner acceptance gate, not an agent issue.
 
 **Verification tiers.**
 
-| Tier        | What it is                                                                   |
-| ----------- | ---------------------------------------------------------------------------- |
-| unit        | Vitest in node or jsdom; the per-file coverage gate.                         |
-| integration | `pnpm test:integration` against real Postgres (RLS, grants, migrations).     |
-| contract    | `pnpm test:contract` (OpenAPI snapshot).                                     |
-| smoke       | `pnpm dev:bg && pnpm smoke` (hurl); the verification server forces the mock. |
-| e2e         | `pnpm e2e` (Playwright, own server and database, mock provider).             |
-| live        | `pnpm e2e:live`, local only, with the owner's key (6.2).                     |
+| Tier        | What it is                                                                                     |
+| ----------- | ---------------------------------------------------------------------------------------------- |
+| unit        | Vitest in node or jsdom; the per-file coverage gate.                                           |
+| integration | `pnpm test:integration` against real Postgres (RLS, grants, migrations).                       |
+| contract    | `pnpm test:contract` (OpenAPI snapshot).                                                       |
+| smoke       | `pnpm dev:bg && pnpm smoke` (hurl). The verification server forces the mock.                   |
+| e2e         | `pnpm e2e` or `pnpm verify-ui "<title>"` (Playwright, own server and database, mock provider). |
+| rehearsal   | `AI_PROVIDER=mock pnpm e2e:live`: the live spec's walk with no key.                            |
+| live        | `pnpm e2e:live`, run locally by the owner with the owner's key (6.2).                          |
 
 **Scenario naming.** A task's verify clause names the spec scenarios it proves, as `<capability> "<scenario>"`.
 
 **Ordering.** Every edge below is a real dependency:
 
-1. These have no prerequisites: 1.1, 2.1, 3.1, 3.2, 5.1, 5.2 and 7.1.
+1. These have no prerequisites: 4.3, 5.1 and 7.1.
 2. AI:
+   - 1.1 needs 7.1.
    - 1.2 needs 1.1.
-   - 2.2 needs 1.1 and 2.1.
-   - 2.3 needs 1.2 and 2.2.
-3. Quota: 3.3 needs 3.2.
+   - 2.1 needs 1.1.
+   - 2.2 needs 1.2 and 2.1.
+   - 2.3 needs 2.2.
+3. Quota:
+   - 3.1 needs 7.1.
+   - 3.2 needs 7.1.
+   - 3.3 needs 3.2.
 4. Routes:
    - 4.1 needs 1.2.
    - 4.2 needs 3.1, 3.3 and 4.1.
-   - 4.3 needs 2.3 and 4.2.
+   - 4.4 needs 2.3, 4.2 and 4.3.
 5. Editor:
-   - 5.3 needs 5.1 and 5.2.
-   - 5.4 needs 5.3.
-   - 5.5 needs 4.3 and 5.4.
+   - 5.2 needs 5.1.
+   - 5.3 needs 5.1.
+   - 5.4 needs 5.2.
+   - 5.5 needs 5.3 and 5.4.
+   - 5.6 needs 5.5.
+   - 5.7 needs 5.5.
+   - 5.8 needs 4.4, 5.6 and 5.7.
 6. Live:
-   - 6.1 needs 5.5 and 7.1.
+   - 6.1 needs 4.4, 5.7 and 7.1.
    - 6.2 needs every task except 7.2.
 7. 7.2 needs 6.2.
 
 ## 1. Task-based provider port (ai)
 
-- [ ] 1.1 Generalise the assembler contract and the turn loop in `ai/application` (design D2).
-  - `OpAssembler.assemble(input)` returns `TreeOp[]` and exposes an `accepted` count of calls that passed validation. The Generate assembler returns `[]` or one op.
-  - `runTurnLoop` takes the assembler factory and `maxTurns` from its caller. It rejects an attempt with no accepted call, instead of one with no op.
-  - The adapters still pass the Generate assembler and 4 turns, so behaviour is unchanged.
+- [ ] 1.1 Add the `AiMode` and `GrowAction` unions in `ai/domain`. Generalise the assembler contract and the turn loop in `ai/application` (design D2).
+  - `OpAssembler.assemble(input)` returns `TreeOp[]` and exposes an `accepted` count of the calls that passed validation. The Generate assembler returns `[]` or one op.
+  - `runTurnLoop` takes the assembler factory and `maxTurns` from its caller. It rejects an attempt that has no accepted call, instead of one that has no op. The adapters still pass the Generate assembler and 4 turns, so behaviour is unchanged.
+  - Route every adapter-test call of `streamOps` through one helper in `tests/support/provider-transport.ts`. Task 1.2 then changes only that helper.
   - Verify (unit):
-    - Every existing `op-assembler`, `turn-loop`, adapter and mock test passes unchanged in meaning: ai-provider "No tool call is invalid output", "Two-turn skeleton", "Turn limit", "Total bound".
-    - A new turn-loop test: an accepted call that yields no op ends the attempt normally.
+    - The existing `op-assembler`, `turn-loop`, adapter and mock tests keep their assertions: ai-provider "No tool call is invalid output", "Two-turn skeleton", "Turn limit" and "Total bound".
+    - New turn-loop test: an accepted call that yields no op ends the attempt normally.
 - [ ] 1.2 Replace the topic-shaped request with `AiTask` (design D2).
-  - `Provider.streamOps(task, signal)`. `generateTask(topic, rootId)` builds today's Generate.
+  - The port becomes `Provider.streamOps(task, signal)`. `AiTask` carries `subject` and `aliases`, and `generateTask(topic, rootId)` builds today's Generate.
   - The three adapters read `system`, `user`, `tool`, `maxTurns` and `effort` from the task.
-  - `generate()` takes the task and logs `mode`.
-  - The generate route and `ai-services.ts` pass `generateTask`.
-  - TECH §5.1: the port text and the `GenerateRequest` block become the task port.
+  - `generate()` takes the task and logs `mode`. The generate route passes `generateTask`.
+  - `provider.test.ts` is rewritten for the new port. `ai-services.test.ts` and the test helper from 1.1 are updated mechanically, with their assertions unchanged.
+  - Docs: TECH §5.1 (the task port replaces the `GenerateRequest` block); TECH §5.2 and §5.3 (the turn, acknowledgement and user-turn wording scoped to Generate, with the task as the source).
   - Verify (unit):
-    - The shared contract suite and all adapter tests stay green: ai-provider "Same contract for every adapter", "Same instruction for real adapters", "Retry succeeds", "Slow provider".
+    - The shared contract suite and the adapter tests stay green: ai-provider "Same contract for every adapter", "Same instruction for real adapters", "Retry succeeds" and "Slow provider".
     - The Claude Generate request still carries effort `medium`.
-    - The `ai.generate` log entry carries `mode: "generate"` (ai-provider "User configuration logged by source only" plus the mode field).
+    - The `ai.generate` log entry carries `mode: "generate"`, as in ai-provider "User configuration logged by source only" plus the mode field.
     - `pnpm docs:check` passes.
 
-Suggested fixture level: expanded - Critical Path (`src/contexts/ai/infrastructure/providers/`, `src/app/server/`): the refactor touches every adapter and the generate route, where a regression bills the platform key or breaks Generate.
-Minimal mergeable slice: 1.1 - the assembler and loop generalisation is green alone because the adapters keep passing the Generate assembler; 1.2 then swaps the port.
+Suggested fixture level: expanded - Critical Path (`src/contexts/ai/infrastructure/providers/`). The refactor touches every adapter and the generate route; a regression there bills the platform key or breaks Generate.
+Minimal mergeable slice: 1.1 - the unions, the assembler and loop generalisation, and the test helper are green alone, because the adapters keep passing the Generate assembler. 1.2 then swaps the port.
 
 ## 2. Grow tasks (ai)
 
-- [ ] 2.1 Add the Grow request schema and the outline renderer (design D3).
-  - The schema (`ai/domain`) is strict:
-    - `action`, `targetId`, `title` and `roots` of `{ id, text, children }`;
-    - unique non-empty ids, and a target that exists;
-    - for condense, at least two target children;
-    - validation that does not recurse on the JavaScript stack.
-  - `renderOutline(title, roots, targetId)` (`ai/application`) renders the title line, indented node lines with the primary tree first, the target marker, and `cN` aliases on the target's children. It returns the alias-to-id map.
+- [ ] 2.1 Add the Grow request schema (`ai/domain`) and the outline renderer (`ai/application`) (design D3).
+  - The schema is strict. It requires `action`, `targetId`, `title` and `roots` of `{ id, text, children }`, unique non-empty ids, and an existing target. For condense, the target needs at least two children. There is no depth limit, and validation is iterative.
+  - `renderOutline(title, roots, targetId)` renders, iteratively:
+    - the title line and the legend;
+    - one depth-number line per node, with the primary tree first;
+    - the target marker;
+    - `cN` aliases on the target's children.
+  - `renderOutline` returns the alias list and the alias-to-id map.
   - Verify (unit):
-    - ai-provider "Outline content".
-    - Schema cases for ai-grow-api "Unknown target", "Duplicate id", "Note field sent", "Condense on one child" and "Deep nesting": a 20000-level body is rejected without throwing.
-- [ ] 2.2 Add the Grow tools, assemblers, instructions and `growTask(action, input)` (design D4, D5).
-  - The tools are `add_children` (no `parentId`), `replace_children` and `keep_children`, defined beside the Generate tool.
+    - ai-provider "Outline content" and "Deep chain renders linearly".
+    - Schema cases for ai-grow-api "Unknown target", "Duplicate id", "Note field sent" and "Condense on one child".
+    - A valid 20000-level body parses without throwing, and the same body with a duplicate id at the deepest level is rejected without throwing (the schema half of "Deep valid nesting" and "Deep invalid nesting").
+- [ ] 2.2 Add the Grow tools, assemblers and instructions, and `growTask(action, input)` (design D4, D5).
+  - The tools are `add_children` (with no `parentId`), `replace_children` and `keep_children`, defined beside the Generate tool.
   - There are four constant instructions. A Grow task uses 1 turn and effort `low`.
-  - TECH §5.4 states the whole-map context, and §5.5 the Grow content rules.
+  - The assembler judges only the first call it receives and ignores later ones.
+  - Docs: TECH §5.4 (the whole-map context) and §5.5 (the Grow content rules, with counts as prompt targets).
   - Verify (unit):
-    - ai-provider "Expand truncates at seven", "Examples truncate at four", "Second call dropped", "Condense ops", "Condense with an unknown alias", "Condense keeps everything" and "Instruction content".
+    - ai-provider "Expand truncates at seven", "Examples truncate at four", "Short answer accepted", "Second call ignored", "Invalid first call", "Condense ops", "Condense keeps everything" and "Grow instruction content".
     - Each assembler rejects malformed input as `ProviderOutputError`.
     - `pnpm docs:check` passes.
-- [ ] 2.3 Run Grow tasks through every adapter and add the mock Grow scripts (design D2, D6).
+- [ ] 2.3 Run Grow tasks through every adapter, and add the mock Grow scripts (design D2, D6).
   - The Claude adapter sends the task's effort.
   - The shared contract tests run every Grow action against each adapter's injected transport.
-  - The mock selects its script by action, and a reserved target text overrides it.
+  - The mock selects its script by `action`, with `subject` overrides. It builds condense `keep` lists from `aliases`.
   - Verify (unit):
-    - ai-provider "Same Grow contract for every adapter", "One request per attempt", "Grow effort", "No tool call", "Deterministic expand" and "Scripted error after one op".
-    - Mock condense keeps `c1` as `精简 1`; `mock:keep-all` emits no op.
+    - ai-provider "Same Grow contract for every adapter", "Same Grow instruction for real adapters", "One request per attempt", "Grow effort", "No tool call", "Unfinished later call", "Deterministic expand" and "Scripted error after one op" (expand and condense).
+    - ai-provider "Grow time limit": `generate()` with a Grow task under fake timers.
+    - ai-provider "Grow logged without map text": `generate()` with a Grow task, with a spy logger asserting `mode: "grow"` and no title or node text.
+    - Mock condense keeps `c1` as `精简 1`, and `mock:keep-all` emits no op.
 
-Suggested fixture level: expanded - Critical Path (`src/contexts/ai/infrastructure/providers/`): new tools and output validation decide what a model may change in a user's map.
-Minimal mergeable slice: 2.1 - the schema and renderer are pure and unused until 2.2. 2.2 is green without adapters through the assembler tests; 2.3 wires the adapters and the mock.
+Suggested fixture level: expanded - Critical Path (`src/contexts/ai/infrastructure/providers/`). New tools and output validation decide what a model may change in a user's map.
+Minimal mergeable slice: 2.1 - the schema and the renderer are pure and stay unused until 2.2. 2.2 is green without adapters through the assembler tests, and 2.3 wires the adapters and the mock.
 
 ## 3. Daily quota ledger (account)
 
-- [ ] 3.1 Add `AI_DAILY_QUOTA` to `src/shared/env.ts`: a positive integer, default 200, empty counts as unset (design D7).
-  - Document it in `.env.example` and TECH §8.
-  - Verify (unit): ai-daily-quota "Default" and "Invalid value" (`0`, `-1` and `ten` throw naming the variable); the verbatim `.env.example` still loads.
-- [ ] 3.2 Add migration `db/migrations/0003_ai_usage.sql` (design D7): the table, its checks, the forced RLS policy `ai_usage_owner`, and grants SELECT/INSERT/UPDATE to `mindsprout_app`.
-  - Document `ai_usage` in TECH §3, replacing the planned columns, together with its RLS and grants paragraph.
+- [ ] 3.1 Add `AI_DAILY_QUOTA` to `src/shared/env.ts`: a positive integer, default 200, with an empty value counting as unset (design D7).
+  - Docs: `.env.example`.
+  - Verify (unit):
+    - ai-daily-quota "Default".
+    - ai-daily-quota "Invalid value": `0`, `-1` and `ten` throw an error naming the variable.
+    - The verbatim `.env.example` still loads.
+- [ ] 3.2 Add migration `db/migrations/0003_ai_usage.sql` (design D7). It creates the table and its checks, the forced RLS policy `ai_usage_owner`, and grants of SELECT, INSERT and UPDATE to `mindsprout_app`.
+  - Docs: TECH §3 documents `ai_usage`, replacing the planned columns, and its RLS and grants paragraph.
   - Verify (integration):
-    - ai-daily-quota "Isolation", "Missing identity" and "Grants".
-    - A row with `calls = 0` or an unknown mode is rejected.
-    - Deleting a user deletes the user's rows.
-    - The migration runs atomically with the existing migration suite.
-- [ ] 3.3 Add the ledger: the `consumeAiQuota(userId, mode, limit, at)` application port in `account/application`, and its Postgres store in `account/infrastructure`. The store uses the RLS transaction, the per-user advisory transaction lock, the Asia/Shanghai day and the conditional upsert (design D7).
-  - Expose it to the composition root through `src/app/server/account-services.ts`.
+    - ai-daily-quota "Isolation", "Missing identity", "Grants" and "User deletion cascades".
+    - A row with `calls = 0`, or with an unknown mode, is rejected.
+    - The migration runs atomically within the existing migration suite.
+- [ ] 3.3 Add the ledger (design D7):
+  - the `consumeAiQuota(userId, mode, limit, at)` application port in `account/application`;
+  - its Postgres store in `account/infrastructure`, which uses the RLS transaction, the per-user advisory transaction lock, the Asia/Shanghai day and the conditional upsert;
+  - its exposure to the composition root through `src/app/server/account-services.ts`.
+  - Verify (unit): paired mocked-`sql` tests for the store, covering statement order, the lock, the day expression, and the counted and exceeded branches. Also unit-test the `account-services` export.
   - Verify (integration):
-    - ai-daily-quota "Last call of the day", "Over the limit", "Modes share one limit", "Concurrent last call" (parallel consumes on two connections), "Midnight in Shanghai" and "UTC midnight is not a boundary" (with injected `at`).
+    - ai-daily-quota "Last call of the day", "Over the limit" (at the ledger), "Modes share one limit", "Concurrent last call" (parallel consumes on two connections), "Midnight in Shanghai" and "UTC midnight is not a boundary" (with `at` injected).
     - Another user's count is never touched.
 
-Suggested fixture level: expanded - Critical Path (`db/migrations/`, `src/contexts/account/`): RLS isolation and a spend bound that is a first-deployment prerequisite.
-Minimal mergeable slice: 3.1 - the env field is self-contained. 3.2 is green alone through migration integration tests, and 3.3 builds the ledger on top.
+Suggested fixture level: expanded - Critical Path (`db/migrations/`, `src/contexts/account/`). This covers RLS isolation and a spend bound that is a first-deployment prerequisite.
+Minimal mergeable slice: 3.1 - the env field is self-contained. 3.2 is green alone through the migration integration tests, and 3.3 builds the ledger on top.
 
 ## 4. Routes (app)
 
 - [ ] 4.1 Extract `src/app/server/ai-route.ts` from the generate route (design D8).
-  - `admitAiRequest` holds the 415, 401, 413, 400 and 503 sequence, and `streamTreeOps` holds the SSE framing. Generate becomes a thin caller, with no behaviour change.
-  - Verify (unit): every existing generate route test passes unchanged: ai-generate-api "Form-encoded body", "Binding mismatch", "Declared overflow before provider resolution", "Blank topic", "AI disabled", "Mock generation streams to done", "Error after partial output" and "Browser stops the request".
+  - `admitAiRequest` holds the 415, 401, 413, 400 and 503 sequence. `streamTreeOps` holds the SSE framing.
+  - Move the admission-order tests into `src/app/server/ai-route.test.ts`. Generate becomes a thin caller with no behaviour change.
+  - Verify (unit): the moved and the remaining generate tests keep their assertions. These are ai-generate-api "Form-encoded body", "Binding mismatch", "Empty binding", "Declared overflow before provider resolution", "Blank topic", "AI disabled", "Mock generation streams to done", "Error after partial output" and "Browser stops the request".
 - [ ] 4.2 Add the quota to the admission sequence (design D7, D8).
-  - Admission counts only `source: 'platform'`, after provider resolution. Over the limit it answers 429 `quota-exceeded`.
-  - Generate passes `mode: 'generate'`. Add the 429 response to `/api/ai/generate` in `schemas/openapi.yaml`.
-  - TECH §8: the quota paragraph, and the CONTEXT quota invariant.
-  - Verify (unit, ledger faked):
+  - Admission counts only `source: 'platform'`, and only after provider resolution. Over the limit, it answers 429 `quota-exceeded`. A ledger throw answers 500 `internal`.
+  - Generate passes `mode: 'generate'`.
+  - Add the 429 and 500 responses to `/api/ai/generate` in `schemas/openapi.yaml`.
+  - Docs:
+    - TECH §8: the quota paragraph and the ledger-failure 500.
+    - CONTEXT: the quota invariant, and the `ai` row drops quota.
+    - AGENTS: the Module Boundaries `ai` row drops quota.
+    - README Known Limitations: replace "无配额…计划在 M4 提供" with "no quota for user providers" and "no remaining-count display".
+  - Verify (unit, ledger faked, in `ai-route.test.ts`):
     - ai-generate-api "Over quota" and "Validation first".
-    - ai-daily-quota "Invalid body not counted", "User provider not counted", "Failure not refunded" and "Administrator".
-    - The connection-test route never calls the ledger.
-  - Verify (contract): ai-generate-api "Contract snapshot". `pnpm docs:check` passes.
-- [ ] 4.3 Add `POST /api/ai/grow` (`src/app/api/ai/grow/route.ts`).
-  - It uses the 2.1 schema, a 1 MiB bound (`MAX_MAP_BODY_BYTES`), `growTask` and `mode: 'grow'`.
-  - Register it in `schemas/openapi.yaml`, in `smoke/api.hurl` (401, 400 and a mock 200 `expand`), and in the `constraints.yaml` `key_api_routes` inventory.
-  - Verify (unit): ai-grow-api "Form-encoded body", "Signed out", "Binding mismatch", "Declared overflow", "Chunked overflow", "Deep nesting", "AI disabled", "Unusable user configuration", "Mock expand streams to done", "Mock condense streams its ops", "Stateless" and "Browser stops the request".
+    - ai-daily-quota "Invalid body not counted" (Generate), "User provider not counted" (Generate), "Mock counts a user with a stored configuration", "Connection test not counted", "Failure not refunded", "Administrator" and "Database unavailable at admission".
+  - Verify (contract): ai-generate-api "Contract snapshot".
+  - Verify (smoke): ai-generate-api "Smoke against the verification server". This is the first route-level proof of the real ledger under RLS.
+  - `pnpm test:guardrails` and `pnpm docs:check` pass.
+- [ ] 4.3 Add `MAX_MAP_BODY_BYTES` (1048576) to `src/app/server/request-body.ts`, and use it in `src/app/api/maps/[id]/route.ts` in place of the literal (design D8).
+  - Verify (unit): the existing map-write bound tests pass unchanged.
+- [ ] 4.4 Add `POST /api/ai/grow` in `src/app/api/ai/grow/route.ts`.
+  - It uses the 2.1 schema, `MAX_MAP_BODY_BYTES`, `growTask` and `mode: 'grow'`.
+  - Register it in:
+    - `schemas/openapi.yaml`;
+    - `smoke/api.hurl`, with the 401, 400 and mock 200 `expand` cases;
+    - the `constraints.yaml` `key_api_routes` inventory.
+  - Docs: TECH §8, the grow route's checks and its 1 MiB bound.
+  - Verify (unit, Grow specifics only; admission order is covered in 4.1 and 4.2):
+    - ai-grow-api "Signed out", "Declared overflow", "Chunked overflow", "Validation at the limit", "Unknown target", "Deep valid nesting", "Deep invalid nesting", "Unusable user configuration", "Grow over quota", "Grow validation first", "Counted as grow", "Mock expand streams to done", "Mock condense streams its ops", "Stateless" and "Browser stops the request".
+    - ai-daily-quota "Over the limit" (Grow) and "User provider not counted" (Grow).
+    - ai-provider "Grow logged without map text" at the route.
   - Verify (contract): ai-grow-api "Contract snapshot".
   - Verify (smoke): ai-grow-api "Smoke against the verification server".
-  - `pnpm test:guardrails` passes.
+  - `pnpm test:guardrails` and `pnpm docs:check` pass.
 
-Suggested fixture level: expanded - Critical Path (`src/app/api/`, `src/app/server/`, `constraints.yaml`): a new authenticated public route and the spend gate of both AI routes.
-Minimal mergeable slice: 4.1 - the extraction is behaviour-preserving and proven by the existing route tests. 4.2 adds the quota; 4.3 adds the new route.
+Suggested fixture level: expanded - Critical Path (`src/app/api/`, `src/app/server/`, `constraints.yaml`). This is a new authenticated public route and the spend gate for both AI routes.
+Minimal mergeable slice: 4.1 - the extraction preserves behaviour and is proven by the existing route tests. 4.3 is independent. 4.2 adds the quota, and 4.4 adds the new route.
 
 ## 5. Editor (map)
 
-- [ ] 5.1 Turn `GenerateSource` into `AiSource` with `generate` and `grow` in `map/domain`, and extend the HTTP adapter (design D9).
-  - The adapter shares one SSE reader. It maps 429 to `quota-exceeded` and 413 to `too-large`. `grow` builds `roots` from `id`, `text` and `children` only.
-  - Update the CONTEXT map row (`AiSource`).
+- [ ] 5.1 Rename `GenerateSource` to `AiSource` across `src/` and `tests/`. The rename is mechanical: only `generate` exists so far, and there is no behaviour change.
+  - Docs: the CONTEXT map row (`AiSource`).
+  - Verify: every existing unit and e2e test passes with its assertions unchanged, and `grep -r GenerateSource src tests` finds nothing.
+- [ ] 5.2 Add `grow` to `AiSource` and to its HTTP adapter (design D9).
+  - Share one SSE reader between the methods.
+  - Map 429 to `quota-exceeded` for both methods. Map 413 to `too-large` for `grow` only.
+  - `grow` builds `roots` from `id`, `text` and `children` only.
+  - Every fake source gains `grow`.
+  - Generate's notice mapping handles `quota-exceeded`.
   - Verify (unit, fetch faked):
-    - The grow body has no note, colour, collapsed or position field (node-grow "Notes stay private" at the adapter).
-    - 429 and 413 give the new codes, and every existing generate-source test stays green.
-- [ ] 5.2 Extract the AI session machinery from `editor-store.ts` into `editor-store/ai-session.ts`, with no behaviour change (design D9).
-  - The machinery is the session token, lock, group, receive, reject, fail and end paths.
-  - Verify: every existing editor-store and generation test passes unchanged (topic-generation "Undo completed generation", "Stop", "Mid-stream error" and "Reducer rejection"), and `editor-store.ts` drops well under 700 lines. `pnpm e2e` generation specs pass.
-- [ ] 5.3 Add the Grow session (`editor-store/grow.ts`) and the notices (design D9).
-  - The refusals, the collapsed-target expansion on the first op, and the keep-all notice.
-  - The Grow notice table and prefixes, and the shared `quota-exceeded` notice for Generate and Grow.
-  - The topic form is not offered while a Grow session runs.
+    - node-grow "Notes stay private" at the adapter.
+    - topic-generation "Quota exceeded".
+    - Generate's 413 still maps to `provider-error`.
+    - Every existing generate-source test stays green.
+- [ ] 5.3 Move the AI session machinery out of `editor-store.ts` into `editor-store/ai-session.ts`, with no behaviour change (design D9). This covers the session token, the lock, the group, and the receive, reject, fail and end paths.
+  - Verify:
+    - Every existing editor-store and generation test keeps its assertions: topic-generation "Undo completed generation", "Stop", "Mid-stream error" and "Reducer rejection".
+    - `editor-store.ts` no longer contains session-token, group or reject logic, and these exist only in `ai-session.ts`.
+    - The `pnpm e2e` generation specs pass.
+- [ ] 5.4 Add the Grow notices: a pure function beside `generation-notice.ts` (design D9). It covers:
+  - the table;
+  - the `生长失败：` and `生长中断：` prefixes;
+  - the user-source suffix;
+  - the `ai-unavailable`, `provider-settings-unavailable`, `quota-exceeded`, `too-large` and `unauthenticated` texts;
+  - the keep-all text.
+  - Verify (unit): every text in node-grow "Grow notices use fixed texts" and "Condense that keeps everything changes nothing" is produced exactly, for both prefixes and with and without the suffix.
+- [ ] 5.5 Add the Grow session core in `editor-store/grow.ts` (design D9). It covers:
+  - the refusals;
+  - applying the streamed ops;
+  - expanding a collapsed target on the first op;
+  - one undo group;
+  - the keep-all notice with no History entry;
+  - the shared lock;
+  - not offering the topic form while a session runs.
   - Verify (unit, fake `AiSource`):
-    - node-grow "Expand appends", "Reframe replaces", "Condense keeps subtrees", "Collapsed target", "Failure before the first op", "Undo reframe", "Undo condense", "Keep-all", "Edit refused during Grow", "Second Grow refused", "Mid-stream error", "Stop after the first op", "Reducer rejection", "Refusal", "Quota exceeded", "Map too large", "User provider error" and "Saved after completion" (autosave observed).
-    - topic-generation "Quota exceeded" and "Grow on an empty root".
-- [ ] 5.4 Register the `AI 生长` submenu and the Ctrl/Cmd+Enter shortcut (design D10).
-  - The submenu is registered in the menu registry with its enablement; the shortcut lives in `selection-input.tsx`.
-  - Verify (unit):
-    - node-grow "Submenu on a leaf", "Submenu on the primary root", "Multi-node selection", "AI unavailable", "Shortcut on one node", "Shortcut while editing" and "Shortcut with two nodes selected".
-    - canvas-editing "Menu on the primary root" (nine items).
-- [ ] 5.5 Add the mock e2e Grow walk.
-  - It walks menu → 展开 → undo, shortcut → 展开, 换个角度, and 精简 on `mock:keep-all`.
+    - node-grow "Expand appends", "Reframe replaces", "Condense keeps subtrees", "Collapsed target", "Undo reframe", "Undo condense", "Keep-all", "Edit refused during Grow", "Second Grow refused" and "Saved after completion" (autosave observed).
+    - topic-generation "Grow on an empty root".
+- [ ] 5.6 Add the Grow session failure paths (design D9).
+  - Verify (unit, fake `AiSource`): node-grow "Failure before the first op", "Mid-stream error", "Stop after the first op", "Leaving during Grow" (unmount), "Reducer rejection", "Refusal", "Quota exceeded", "Map too large", "User provider error", "AI unavailable on a populated map" and "Grow timeout".
+- [ ] 5.7 Register the `AI 生长` submenu and the Ctrl/Cmd+Enter shortcut (design D10).
+  - Update `menu.test.ts` and `e2e/context-menu.spec.ts` to nine items, including the 480 px viewport-fit check.
+  - Docs: README Known Limitations, where "只支持在空导图上从一个主题生成，不支持展开" is rewritten for Grow.
+  - Verify (unit): node-grow "Submenu on a leaf", "Submenu on the primary root", "Multi-node selection", "AI unavailable", "Shortcut on one node", "Shortcut while editing" and "Shortcut with two nodes selected".
+  - Verify (e2e): canvas-editing "Menu on the primary root" via `pnpm verify-ui "Menu on the primary root"`, with a screenshot and zero console errors.
+- [ ] 5.8 Add the mock e2e Grow walk.
+  - The walk covers menu → 展开 → undo, shortcut → 展开, 换个角度 and 精简 on `mock:keep-all`.
   - Screenshots go to `.run/ui-evidence/`, with zero console errors.
   - Verify (e2e):
-    - node-grow "Floating root", "Expand appends", "Reframe replaces", "Keep-all" and "Shortcut on one node".
+    - node-grow "Floating root", "Expand appends", "Reframe replaces", "Keep-all", "Shortcut on one node" and "Leaving during Grow".
     - Undo after 展开 restores the map.
 
-Suggested fixture level: compact - map application and UI over fixed contracts. No Critical Path is touched, and the session rules are proven by store tests that already exist for Generate.
-Minimal mergeable slice: 5.1 - the port and adapter change is unit-tested alone and inert until the store calls `grow`. 5.2 is independent and behaviour-preserving. 5.3, 5.4 and 5.5 build on both.
+Suggested fixture level: expanded - 5.3 rewires the shared session lock, group and revert that carry the "one AI session is one undo unit" invariant. 5.5 and 5.6 add destructive ops (`replace_children`, `delete_node`) whose undo and revert must restore removed subtrees exactly.
+Minimal mergeable slice: 5.1 - the rename is mechanical and green alone. 5.2 and 5.3 each build on it independently. 5.4 is pure. 5.5 to 5.8 build on these.
 
 ## 6. Live acceptance
 
-- [ ] 6.1 Extend the platform live spec (`e2e/ai-live.spec.ts`) to run 展开 once on the first first-level node after the generation (design D11).
-  - Implement decision 0049 in the rule sources, all stating one generation plus one 展开: AGENTS Important Development Note 5, the verification matrix row, the "What agents may not do" bullet, the CONTEXT forbidden-logic row and `constraints.yaml`.
-  - Verify: the default `pnpm e2e` still collects no live spec and reports no skipped test (ai-live-acceptance "Default e2e"). `pnpm test:guardrails` and `pnpm docs:check` pass.
-- [ ] 6.2 The owner runs `pnpm e2e:live` once with `AI_PROVIDER=openai-compatible`, dmxapi and `deepseek-v4.1-flash-1017`.
-  - Verify: ai-live-acceptance "Live run over the OpenAI-compatible protocol" passes. The first-node, completion and 展开 timings are recorded in the Epic.
+- [ ] 6.1 Extend the platform live spec `e2e/ai-live.spec.ts` (design D11).
+  - After the generation, it runs 展开 once on the first first-level node, with its own wait budget inside 120 s.
+  - Implement decision 0049 in every rule source, each of which then states one generation plus one 展开:
+    - AGENTS: the Daily commands row, Important Development Note 5, the verification matrix row and the "What agents may not do" bullet;
+    - the CONTEXT forbidden-logic row;
+    - `constraints.yaml`;
+    - the spec's header comment and guard message;
+    - a cross-link from decision 0002's Consequences.
+  - Verify:
+    - (rehearsal) `AI_PROVIDER=mock pnpm e2e:live` passes, including the 展开 step.
+    - The default `pnpm e2e` still collects no live spec and reports no skipped test (ai-live-acceptance "Default e2e").
+    - A grep finds no remaining "platform = one test + one generation".
+    - `pnpm test:guardrails` and `pnpm docs:check` pass.
+- [ ] 6.2 Owner acceptance gate, not an agent issue. The owner runs `pnpm e2e:live` twice against dmxapi with `deepseek-v4.1-flash-1017`: once with `AI_PROVIDER=openai-compatible` and once with `AI_PROVIDER=anthropic`. Each run is one generation plus one 展开.
+  - Verify: ai-live-acceptance "Live run over the OpenAI-compatible protocol" and "Live run with the platform default" pass. The first-node, completion and 展开 timings are recorded in the Epic.
 
 Suggested fixture level: expanded - gate integrity (`AGENTS.md`, `constraints.yaml`, the e2e live configuration) and the only path that spends a real key.
-Minimal mergeable slice: 6.1 - the spec and rule-source change is provable without a key; 6.2 is evidence only.
+Minimal mergeable slice: 6.1 - the spec and rule-source change can be proven by the keyless rehearsal. 6.2 is evidence only.
 
 ## 7. Decisions and documentation
 
 - [ ] 7.1 Add the proposed decision records and the vocabulary.
-  - 0047 (architecture): the Grow protocol, the task port and the whole-map context, revising PRD §4 and TECH §5.4.
-  - 0048 (feature): the daily quota.
-  - 0049 (process): the live run size, amending 0039.
-  - The glossary gains **GrowAction** and **AiMode**. CONTEXT closes the AI-mode open term.
-  - PRD 0.6: §4 says the model sees the whole map; §9 records the quota answer.
+  - Records:
+    - 0047 (architecture): the Grow protocol, the task port, the whole-map context and the counts as prompt targets. It revises PRD §4 for node-level Grow only, and TECH §5.4.
+    - 0048 (feature): the daily quota, including fail-closed.
+    - 0049 (process): the live run size, amending 0039.
+  - Vocabulary: the glossary gains **GrowAction** and **AiMode**, and CONTEXT closes the AI-mode open term.
+  - PRD 0.6:
+    - §4: node-level Grow sees the whole map; the chat mode's context stays open.
+    - §9: the quota answer.
+  - TECH §9: the M4 row drops 上下文裁剪.
   - TECH §10: drop the user-key quota question.
   - Verify: `pnpm decisions:check` and `pnpm docs:check` pass.
-- [ ] 7.2 Move 0047, 0048 and 0049 to `decisions/implemented/` with the live evidence. Add README Known Limitations: no quota for user providers, and no remaining-count display.
-  - Verify: `pnpm decisions:check` and `pnpm docs:check` pass. A grep over docs, README and CONTEXT finds no remaining claim that the model sees "not the whole tree", and none that the quota is "planned for M4".
+- [ ] 7.2 Move 0047, 0048 and 0049 to `decisions/implemented/` together with the live evidence.
+  - Verify:
+    - `pnpm decisions:check` and `pnpm docs:check` pass.
+    - A grep over `docs/`, `README.md`, `CONTEXT.md` and `AGENTS.md` finds none of `不传整棵树`, `计划在 M4`, `Lands in M4`, `上下文裁剪` and `one test + one generation;`.
 
 Suggested fixture level: none - documentation and decision records only; the checks are the docs and decisions gates.
-Minimal mergeable slice: 7.1 - the proposed records and vocabulary merge alone; 7.2 waits for the live evidence.
+Minimal mergeable slice: 7.1 - the proposed records and the vocabulary merge alone. 7.2 waits for the live evidence.

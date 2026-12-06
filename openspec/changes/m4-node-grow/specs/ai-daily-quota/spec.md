@@ -40,18 +40,39 @@ A counted request SHALL NOT be refunded, whether it later fails, times out, is r
 
 #### Scenario: Invalid body not counted
 
-- **WHEN** a user posts a Generate body with a blank topic
+- **WHEN** a user posts a Generate body with a blank topic, or a Grow body whose target does not exist
 - **THEN** the response is 400 and the user's count is unchanged
+
+Under `AI_PROVIDER=mock`, every request resolves to the platform mock, so it SHALL be counted even when the user has a stored configuration.
 
 #### Scenario: User provider not counted
 
-- **WHEN** a user with a usable provider configuration is at the platform limit and posts a valid Grow body
+- **WHEN** the platform provider is not `mock`, and a user with a usable provider configuration is at the platform limit and posts a valid Generate or Grow body
 - **THEN** the request streams from the user's provider and the count is unchanged
+
+#### Scenario: Mock counts a user with a stored configuration
+
+- **WHEN** the platform provider is `mock` and a user with a stored configuration posts a valid Generate body
+- **THEN** the request streams from the mock and the user's count increases by one
+
+#### Scenario: Connection test not counted
+
+- **WHEN** a user at the platform limit runs the connection test
+- **THEN** the test answers as it would below the limit and the count is unchanged
 
 #### Scenario: Failure not refunded
 
 - **WHEN** a counted Generate request ends with `invalid-output` after two attempts
 - **THEN** the user's count increased by exactly one
+
+### Requirement: A ledger failure fails closed
+
+If counting a request fails, for example because the database is unavailable, the route SHALL answer 500 `{ "error": "internal" }`. The request SHALL NOT be counted, no provider SHALL be called, and the failure SHALL be logged without the request body.
+
+#### Scenario: Database unavailable at admission
+
+- **WHEN** counting a valid platform-source Grow request throws
+- **THEN** the response is 500 `internal`, no provider is called, and no `op` event is sent
 
 ### Requirement: Counting is atomic per user
 
@@ -108,3 +129,8 @@ The ledger SHALL store calls per user, day and AI mode (`generate` or `grow`). I
 
 - **WHEN** the application role's privileges on the ledger are inspected
 - **THEN** they are exactly SELECT, INSERT and UPDATE, and the role does not own the table
+
+#### Scenario: User deletion cascades
+
+- **WHEN** a user with ledger rows is deleted
+- **THEN** none of that user's ledger rows remain

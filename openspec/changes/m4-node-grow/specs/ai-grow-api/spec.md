@@ -24,6 +24,11 @@ No provider SHALL be called and no quota SHALL be counted in any of these cases.
 - **WHEN** a signed-in user's request carries a Session binding for a different username
 - **THEN** the response is 401 `unauthenticated` and no provider is called
 
+#### Scenario: Empty binding
+
+- **WHEN** a signed-in user's request carries an empty Session binding header
+- **THEN** the response is 401 `unauthenticated` and no provider is called
+
 ### Requirement: Grow JSON body is byte-bounded at 1 MiB
 
 After the JSON and session checks, the route SHALL reject a body larger than 1048576 bytes with 413 `{ "error": "too-large" }`, before provider resolution, quota or provider work. The limit SHALL cover both the declared `content-length` and the bytes actually streamed. A body of exactly 1048576 bytes SHALL continue to validation.
@@ -38,6 +43,11 @@ After the JSON and session checks, the route SHALL reject a body larger than 104
 - **WHEN** a signed-in user streams more than 1048576 bytes without a truthful declaration
 - **THEN** the response is 413 `too-large`
 
+#### Scenario: Validation at the limit
+
+- **WHEN** a signed-in user posts exactly 1048576 bytes that fail the body schema, or malformed UTF-8
+- **THEN** the response is 400 `invalid-input`, not 413, and no provider is called
+
 ### Requirement: Grow request body is validated before streaming
 
 The body SHALL be a JSON object with exactly `action`, `targetId`, `title` and `roots`:
@@ -49,7 +59,7 @@ The body SHALL be a JSON object with exactly `action`, `targetId`, `title` and `
 - `targetId` SHALL name a node of the forest.
 - When `action` is `condense`, the target SHALL have at least two children.
 
-Any other body, including malformed JSON or UTF-8, or nesting of any depth that cannot be validated, SHALL answer 400 `invalid-input` and never 500. No provider SHALL be called and no quota SHALL be counted.
+There SHALL be no depth limit: a body that meets these rules SHALL be accepted at any nesting depth within the byte bound. Any other body, including malformed JSON or UTF-8, SHALL answer 400 `invalid-input` at any nesting depth, and never 500. No provider SHALL be called and no quota SHALL be counted.
 
 #### Scenario: Unknown target
 
@@ -71,9 +81,14 @@ Any other body, including malformed JSON or UTF-8, or nesting of any depth that 
 - **WHEN** `action` is `condense` and the target has one child
 - **THEN** the response is 400 `invalid-input`
 
-#### Scenario: Deep nesting
+#### Scenario: Deep valid nesting
 
-- **WHEN** a body under 1 MiB nests outline nodes 20000 levels deep
+- **WHEN** a valid body under 1 MiB nests outline nodes 20000 levels deep and targets the deepest node with `expand`
+- **THEN** the response is 200 and streams from the mock to `done`, not 500
+
+#### Scenario: Deep invalid nesting
+
+- **WHEN** a body under 1 MiB nests outline nodes 20000 levels deep with a duplicate id at the deepest level
 - **THEN** the response is 400 `invalid-input`, not 500
 
 ### Requirement: Grow resolves its provider like Generate
@@ -93,6 +108,25 @@ After validation, the route SHALL resolve the provider exactly as Generate does 
 
 - **WHEN** a signed-in user whose stored key cannot be decrypted posts a valid body
 - **THEN** the response is 503 `provider-settings-unavailable` and no provider is called
+
+### Requirement: Grow answers 429 over the daily quota
+
+After the JSON, session, body-size, validation and provider-resolution checks, a platform-source Grow request over the user's daily quota (`ai-daily-quota`) SHALL answer 429 `{ "error": "quota-exceeded" }` as JSON, before any provider call. An admitted platform-source Grow request SHALL be counted under the mode `grow`. A user-source request SHALL never answer 429.
+
+#### Scenario: Grow over quota
+
+- **WHEN** a signed-in user at the daily limit posts a valid Grow body with the mock provider configured
+- **THEN** the response is 429 `quota-exceeded` JSON and no provider is called
+
+#### Scenario: Grow validation first
+
+- **WHEN** the same user posts a body whose `targetId` names no node
+- **THEN** the response is 400 `invalid-input`, not 429
+
+#### Scenario: Counted as grow
+
+- **WHEN** a signed-in user below the limit posts a valid Grow body with the mock provider configured
+- **THEN** the user's `grow` count for today increases by one and the `generate` count is unchanged
 
 ### Requirement: Grow streams op events and exactly one terminal event
 
@@ -125,7 +159,7 @@ When the client disconnects before the terminal event, the server SHALL abort th
 `schemas/openapi.yaml` SHALL describe `/api/ai/grow` with all of the following:
 
 - its request body;
-- the JSON error responses 400, 401, 413, 415 and 429 `quota-exceeded`;
+- the JSON error responses 400, 401, 413, 415, 429 `quota-exceeded` and 500 `internal`;
 - 503 with the codes `ai-unavailable` and `provider-settings-unavailable`;
 - the event-stream response, described the same way as Generate's.
 

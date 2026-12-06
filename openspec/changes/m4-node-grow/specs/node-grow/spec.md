@@ -60,9 +60,9 @@ With exactly one node selected, Ctrl+Enter (Cmd+Enter on macOS) SHALL start 展�
 
 A Grow session SHALL change only the target's direct children. The one exception is expanding a collapsed target. The actions SHALL have these effects:
 
-- **展开:** appends 1–7 new children after the existing ones.
-- **举例:** appends 1–4 new children after the existing ones.
-- **换个角度:** replaces all of the target's children, with their subtrees, by 1–7 new children. On a leaf it creates the first children.
+- **展开:** appends 1–7 new children after the existing ones. The model is asked for 3–7.
+- **举例:** appends 1–4 new children after the existing ones. The model is asked for 2–4.
+- **换个角度:** replaces all of the target's children, with their subtrees, by 1–7 new children. The model is asked for 3–7. On a leaf it creates the first children.
 - **精简:** keeps a subset of the existing children in their order, with their subtrees unchanged. It may shorten the text of kept children, and it deletes every other child with its subtree. It never creates a node.
 
 The editor SHALL send the map title and every node's id and text in the forest, and never notes, colours, collapsed flags or positions.
@@ -154,6 +154,11 @@ Stop SHALL abort the request and keep every op already applied. It SHALL close t
 - **WHEN** the user presses Stop after the first Grow op was applied
 - **THEN** the applied change remains, editing is unlocked and no notice is shown
 
+#### Scenario: Leaving during Grow
+
+- **WHEN** the user navigates to the library after the first Grow op was applied and while the session runs
+- **THEN** the request is aborted, and the map reopened later contains the change applied before leaving
+
 ### Requirement: A rejected Grow op reverts the whole session
 
 If the map reducer rejects a streamed Grow op, the editor SHALL do all of the following:
@@ -184,10 +189,20 @@ The prefix SHALL be `生长失败：` when no op was applied, and `生长中断�
 
 The following server answers have their own handling. In each of them the map SHALL be unchanged and no undo entry SHALL be added:
 
-- `ai-unavailable`: the Grow submenu, the shortcut and the topic form SHALL show or behave as AI unavailable for the rest of the editor visit.
+- `ai-unavailable`: the notice SHALL read `生长失败：AI 未配置`. For the rest of the editor visit, the Grow submenu SHALL be disabled, the shortcut SHALL do nothing, and the topic form SHALL show `AI 未配置`.
 - `provider-settings-unavailable`: the notice SHALL read `生长失败：自定义模型配置无法使用，请到设置页重新填写 Key 或清除配置`.
 - `quota-exceeded`: the notice SHALL read `今日平台 AI 次数已用完，请明天再试，或到设置页配置自己的模型`.
 - `unauthenticated`: the editor SHALL show the session-expiry notice `登录已过期，请在新标签页重新登录后继续编辑` without navigating.
+
+#### Scenario: AI unavailable on a populated map
+
+- **WHEN** the user runs 展开 on a map with several nodes and the server answers 503 `ai-unavailable`
+- **THEN** the notice reads `生长失败：AI 未配置`, the map is unchanged, and the `AI 生长` submenu is disabled afterwards
+
+#### Scenario: Grow timeout
+
+- **WHEN** a Grow stream ends with an `error` event `timeout` before any op
+- **THEN** the notice reads `生长失败：生成超时，请重试` and the map is unchanged
 
 #### Scenario: Refusal
 
