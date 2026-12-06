@@ -395,3 +395,13 @@ Minimal mergeable slice: 7.3 - three guardrail cases plus one repeatable asserti
 
 Suggested fixture level: expanded - shared provider transport, streaming cancellation, resource exhaustion and deployment security invariants.
 Minimal mergeable slice: 7.4 - one shared limit selection with two adapter regressions and synchronized decision/docs; no platform or SDK change.
+
+- [x] 7.5 Correct provider-settings documentation and contract drift (#438).
+  - TECH §8: distinguish platform environment keys from user ciphertext; link the generation 503 codes to §5.1 and the SSE error `source` field to OpenAPI.
+  - OpenAPI: make the request body optional for both `DELETE /api/settings/provider` and `DELETE /api/maps/{id}`, preserving the JSON Content-Type requirement and canonical empty-object example; regenerate the snapshot byte-for-byte.
+  - Glossary: mark the API key optional for OpenAI-compatible and required for Anthropic. Provider-settings spec: mock short-circuits before stored-key resolution/key rules and performs no read/decryption.
+  - Add a patch changeset for the published contract correction. No runtime code, PRD/TECH §9/README/decision0044 or archive behavior changes.
+  - Verify: `pnpm test:contract`, `pnpm docs:check`, `pnpm decisions:check`, strict OpenSpec validation, snapshot byte comparison and diff checks. Documentation-only review; no paid run.
+
+Suggested fixture level: none - documentation, generated contract metadata and spec wording only; no runtime behavior.
+Minimal mergeable slice: 7.5 - four synchronized text corrections plus regenerated OpenAPI snapshot.

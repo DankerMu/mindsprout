@@ -282,8 +282,8 @@ docs/                           PRD、技术与工程文档
 
 ## 8. 安全与限流
 
-- Key 只在服务端环境变量里，`.env.example` 已给占位
-- 主题生成（`POST /api/ai/generate`）要求登录会话，携带的会话绑定须与会话用户一致；请求体用 Zod 严格校验（topic ≤ 200 个 UTF-16 码元且非空白，rootId 非空）；客户端断开即中止提供方调用；SSE 帧只携带固定的错误信息，不含提供方原文、Key 或主题
+- 平台 Key 只在服务端环境变量里，`.env.example` 已给占位；用户 Key 使用本节下述 AES-256-GCM 密文存储
+- 主题生成（`POST /api/ai/generate`）要求登录会话，携带的会话绑定须与会话用户一致；请求体用 Zod 严格校验（topic ≤ 200 个 UTF-16 码元且非空白，rootId 非空）；客户端断开即中止提供方调用；SSE 帧只携带固定的错误信息，不含提供方原文、Key 或主题。提供方解析失败的 503 `ai-unavailable` / `provider-settings-unavailable` 见 §5.1 配置来源；SSE `error` 帧的 `source`（`platform` / `user`）见 [OpenAPI](../schemas/openapi.yaml)
 - 每用户每日配额写在 `ai_usage` 表，超过返回 429 并在前端提示
 - JSON 请求体按 Content-Length 和实际读取字节数限长：提供方设置保存与连接测试为 8 KiB，主题生成、注册和登录为 16 KiB，导图写入为 1 MiB；超限返回 413 `too-large`
 - 导图读写全部走 RLS，服务端也不绕过

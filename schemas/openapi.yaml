@@ -391,7 +391,7 @@ paths:
       summary: Clear the current user's provider settings
       requestBody:
         description: Canonical empty JSON object; no payload fields are consumed
-        required: true
+        required: false
         content:
           application/json:
             schema:
@@ -644,7 +644,7 @@ paths:
             type: string
       requestBody:
         description: Canonical empty object; no payload fields are consumed
-        required: true
+        required: false
         content:
           application/json:
             schema:
