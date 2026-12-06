@@ -293,6 +293,7 @@ docs/                           PRD、技术与工程文档
 - PUT 按 JSON Content-Type、会话、请求体限长、输入校验、加密可用性的顺序执行检查，依次以 415、401、413、400、503 拒绝；未配置加密密钥时 `available` 为 `false`，有效保存返回 503 `settings-unavailable`，无效输入仍返回 400 `invalid-input`，GET 与 DELETE 仍可用
 - 连接测试（`POST /api/settings/provider/test`）采用相同的 415、401、413、400 检查顺序；mock 平台不解密且不访问网络，非 mock 平台按保存规则解析一次配置但不保存，缺少加密密钥或所选存储 Key 无法解密分别返回 503 `settings-unavailable` / `provider-settings-unavailable`；响应仅含固定 `result` 与 `http-error` 的 `status`，日志仅含 `event`、`protocol`、`result` 和可选 `status`
 - 本地-only 阶段服务端可按用户填写的任意 HTTP(S) base URL 发起请求，不限制内网或元数据地址；首次部署前必须加入 SSRF 防护，并与每日配额同为上线前置条件（决策 0044）
+- 用户自配提供方响应在 SDK 缓冲前按条限长：每个 2xx 生成响应最多 8 MiB，非 2xx 生成与连接探测响应继续最多 64 KiB；声明长度和实际流字节均计数，低于上限逐块转发，超限取消原响应体并以固定 `provider-error` 失败且不回退平台。该响应上限与 SSRF 防护、每日配额同为首次部署前置条件（决策 0046）
 
 ## 9. 里程碑与技术任务
 

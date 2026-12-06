@@ -19,10 +19,9 @@ export function createUserFetch(
       redirect: 'manual',
       opentelemetry: { ...init?.opentelemetry, ignore: true },
     });
-    // Successful generation SSE stays on its original streaming body; every probe body is capped.
-    if (mode === 'errors' && response.ok) return response;
+    const maxBytes = mode === 'errors' && response.ok ? 8 * 1024 * 1024 : MAX_USER_RESPONSE_BYTES;
     const { body } = response;
-    if (Number(response.headers.get('content-length')) > MAX_USER_RESPONSE_BYTES) {
+    if (Number(response.headers.get('content-length')) > maxBytes) {
       // Cancellation is deliberately nonblocking, with rejection handled before reporting overflow.
       void body?.cancel().catch(() => undefined);
       throw onOverflow();
@@ -32,7 +31,7 @@ export function createUserFetch(
     const limit = new TransformStream<Uint8Array, Uint8Array>({
       transform(chunk, controller) {
         bytes += chunk.byteLength;
-        if (bytes > MAX_USER_RESPONSE_BYTES) throw onOverflow();
+        if (bytes > maxBytes) throw onOverflow();
         controller.enqueue(chunk);
       },
     });

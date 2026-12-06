@@ -161,7 +161,79 @@ describe('user transport response limit', () => {
     expect(onOverflow).not.toHaveBeenCalled();
   });
 
-  it('returns successful generation responses unchanged even above the cap', async () => {
+  it('cancels a declared oversize successful generation response before SDK consumption', async () => {
+    const overflow = new Error('declared generation overflow');
+    const pull = vi.fn();
+    const cancel = vi.fn();
+    const body = new ReadableStream<Uint8Array>({ pull, cancel }, { highWaterMark: 0 });
+    const next = vi.fn<typeof globalThis.fetch>(() =>
+      Promise.resolve(new Response(body, { headers: { 'content-length': '8388609' } })),
+    );
+    const fetch = createUserFetch(next, { mode: 'errors', onOverflow: () => overflow });
+
+    await expect(fetch('https://user-endpoint.example.test')).rejects.toBe(overflow);
+
+    expect(pull).not.toHaveBeenCalled();
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(body.locked).toBe(false);
+  });
+
+  it('rejects a streamed successful generation cap+1 response before its offending chunk and cancels the source', async () => {
+    const overflow = new Error('streamed generation overflow');
+    const chunk = new Uint8Array(65_536);
+    let supplied = 0;
+    const pull = vi.fn((controller: ReadableStreamDefaultController<Uint8Array>) => {
+      const remaining = 8_388_609 - supplied;
+      if (remaining === 0) {
+        controller.close();
+        return;
+      }
+      const size = Math.min(remaining, chunk.byteLength);
+      supplied += size;
+      controller.enqueue(chunk.subarray(0, size));
+    });
+    const cancel = vi.fn();
+    const body = new ReadableStream<Uint8Array>({ pull, cancel }, { highWaterMark: 0 });
+    const next = vi.fn<typeof globalThis.fetch>(() => Promise.resolve(new Response(body)));
+    const fetch = createUserFetch(next, { mode: 'errors', onOverflow: () => overflow });
+
+    const response = await fetch('https://user-endpoint.example.test');
+    if (response.body === null) throw new Error('expected a response body');
+    const reader = response.body.getReader();
+    let received = 0;
+    const consuming = (async () => {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) return;
+        received += value.byteLength;
+      }
+    })();
+
+    await expect(consuming).rejects.toBe(overflow);
+
+    expect(received).toBe(8_388_608);
+    expect(pull).toHaveBeenCalledTimes(129);
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(body.locked).toBe(false);
+  });
+
+  it('accepts exactly 8 MiB successful generation responses', async () => {
+    const response = new Response(new Uint8Array(8_388_608), {
+      headers: { 'content-length': '8388608' },
+    });
+    const onOverflow = vi.fn(() => new Error('unexpected overflow'));
+    const fetch = createUserFetch(() => Promise.resolve(response), {
+      mode: 'errors',
+      onOverflow,
+    });
+
+    const bounded = await fetch('https://user-endpoint.example.test');
+
+    expect((await bounded.arrayBuffer()).byteLength).toBe(8_388_608);
+    expect(onOverflow).not.toHaveBeenCalled();
+  });
+
+  it('accepts a successful generation body larger than 64 KiB', async () => {
     const response = new Response('x'.repeat(65_537), {
       headers: { 'content-length': '65537' },
     });
@@ -171,10 +243,37 @@ describe('user transport response limit', () => {
       onOverflow,
     });
 
-    const result = await fetch('https://user-endpoint.example.test');
+    const bounded = await fetch('https://user-endpoint.example.test');
 
-    expect(result).toBe(response);
-    expect(await result.text()).toHaveLength(65_537);
+    expect(await bounded.text()).toHaveLength(65_537);
+    expect(onOverflow).not.toHaveBeenCalled();
+  });
+
+  it('delivers a successful generation chunk before the source closes', async () => {
+    const first = new TextEncoder().encode('first chunk');
+    let source: ReadableStreamDefaultController<Uint8Array> | undefined;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        source = controller;
+        controller.enqueue(first);
+      },
+    });
+    const onOverflow = vi.fn(() => new Error('unexpected overflow'));
+    const fetch = createUserFetch(() => Promise.resolve(new Response(body)), {
+      mode: 'errors',
+      onOverflow,
+    });
+
+    const response = await fetch('https://user-endpoint.example.test');
+    if (response.body === null) throw new Error('expected a response body');
+    const reader = response.body.getReader();
+    const initial = await reader.read();
+
+    expect(initial.done).toBe(false);
+    expect(initial.value).toStrictEqual(first);
+    expect(source).toBeDefined();
+    source?.close();
+    expect((await reader.read()).done).toBe(true);
     expect(onOverflow).not.toHaveBeenCalled();
   });
 });

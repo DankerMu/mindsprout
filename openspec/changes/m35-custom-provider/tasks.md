@@ -384,3 +384,14 @@ Minimal mergeable slice: 7.2 - one domain predicate with route/form consumers an
 
 Suggested fixture level: expanded - gate integrity and the only owner-paid user-provider path require collection-time failure and secrecy proof.
 Minimal mergeable slice: 7.3 - three guardrail cases plus one repeatable assertion option and corrected evidence text; no runtime behavior change.
+
+- [x] 7.4 Bound successful user-provider generation streams (#437).
+  - In shared `createUserFetch`, select 8 MiB for each 2xx generation response and retain 64 KiB for non-2xx generation and all probes. Check declared and actual bytes, preserve incremental chunks below the cap and cancel the source on overflow/abort; platform responses remain untouched.
+  - Replace transport and both adapters' contrary `does not cap successful SSE` tests. With injected fetch, OpenAI-compatible and Anthropic each prove an unterminated 2xx stream over 8 MiB fails through the existing fixed provider-error path, cancels the source and never invokes global/platform fallback. Preserve the normal pre-first-op retry contract; do not add a special retry suppression.
+  - Prove a normal body over 64 KiB but within 8 MiB still succeeds and that a first valid op can arrive before the complete body. Declared oversize rejects before pull; existing non-2xx/probe cap+1, exact-cap, cancellation, redirect, telemetry and secret hygiene tests stay green.
+  - Revise D7 and ai-provider spec, add decision 0046, update CONTEXT/TECH first-deployment prerequisites and add a patch changeset. No SSRF/quota implementation, SDK change or paid provider run.
+  - Verify: focused transport + both adapter tests with touched-source coverage, RED before and GREEN after, typecheck, boundaries, scoped lint/format, docs/decisions gates and strict OpenSpec validation. Use cap+1/micro fixtures, never reproduce the reported multi-GB memory case.
+  - Risk packs: Resource limits/large input (untrusted unbounded streams); Error handling/rollback (overflow/cancel/fixed failure); Concurrency/shared state (per-response counters and stream lifecycle); Auth/secrets (user endpoints and no fallback); Legacy compatibility (64 KiB error/probe, retries, platform behavior); Documentation/migration notes (D7/0046/CONTEXT/TECH/changeset). Other packs not selected: no public wire schema, config/file IO/persisted schema or dependency/release change.
+
+Suggested fixture level: expanded - shared provider transport, streaming cancellation, resource exhaustion and deployment security invariants.
+Minimal mergeable slice: 7.4 - one shared limit selection with two adapter regressions and synchronized decision/docs; no platform or SDK change.

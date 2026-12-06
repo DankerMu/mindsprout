@@ -36,6 +36,7 @@ Canonical terms and their prohibited aliases live in `openspec/glossary.md`. Rea
 - First-party deferred map operations carry a Session binding captured from the invoking account; the server rejects a present binding that differs from the authenticated exact username before map access. Same-account re-login preserves the binding, while cross-account queued writes fail closed (decision 0028).
 - Each user's AI usage is accounted per day; a request over quota is refused with 429 before any provider call. (Lands in M4 and is required before the first deployment; M3 is local-only with per-request caps — change `m3-topic-generation`.)
 - SSRF protection for user-supplied provider base URLs is required before the first deployment, alongside daily quota. Local-only MindSprout accepts any HTTP(S) base URL; a hosted deployment must not expose unrestricted server-side requests to user URLs (decision 0044).
+- User-selected endpoint responses are bounded before SDK buffering: each 2xx generation response is limited to 8 MiB, while non-2xx generation and connection-probe responses retain 64 KiB. Overflow cancels the source body and fails closed without platform fallback; this bound is a first-deployment prerequisite alongside SSRF protection and daily quota (decision 0046).
 - Exports are pure: the same MindMap snapshot yields byte-identical Markdown/OPML output.
 
 ## Public Interfaces and Contracts
