@@ -37,19 +37,26 @@ function expectedHeaders(binding: string, json = false) {
 }
 
 const INPUT_ERROR = '填写的内容不符合要求，请检查后重试';
+const BASE_URL_ERROR = 'Base URL 不能包含首尾空白、控制字符、query 或 fragment';
 const SESSION_ERROR = '登录已过期，请在新标签页重新登录后继续编辑';
 const GENERIC_ERROR = '操作失败，请稍后重试';
 const UNAVAILABLE_ERROR = '服务器未配置加密密钥，暂时无法使用自定义模型';
 const KEEP_KEY = '已设置，留空保持不变';
+interface EnteredValues {
+  protocol: 'openai-compatible' | 'anthropic';
+  baseUrl: string;
+  model: string;
+  apiKey: string;
+}
 const RAW_INPUT = {
   protocol: 'anthropic',
-  baseUrl: ' https://raw.example.test/v1 ',
+  baseUrl: 'HTTPS://Raw.Example.TEST:443/a/../v1',
   model: ' raw-model ',
   apiKey: ' raw-key ',
 } as const;
 const EDITED_INPUT = {
   protocol: 'openai-compatible',
-  baseUrl: ' https://edited.example.test/v1 ',
+  baseUrl: 'https://edited.example.test/v1',
   model: ' edited-model ',
   apiKey: ' edited-key ',
 } as const;
@@ -103,7 +110,7 @@ async function ready(settings: StoredSettings | null = null, available = true) {
   return result;
 }
 
-function edit(values: typeof RAW_INPUT | typeof EDITED_INPUT) {
+function edit(values: EnteredValues) {
   if (values.protocol === 'anthropic')
     fireEvent.click(screen.getByRole('radio', { name: 'Anthropic 原生' }));
   fireEvent.change(input('Base URL'), { target: { value: values.baseUrl } });
@@ -111,7 +118,7 @@ function edit(values: typeof RAW_INPUT | typeof EDITED_INPUT) {
   fireEvent.change(input('模型'), { target: { value: values.model } });
 }
 
-function expectValues(values: typeof RAW_INPUT | typeof EDITED_INPUT | StoredSettings | null) {
+function expectValues(values: Omit<EnteredValues, 'apiKey'> | null) {
   expect(input('Base URL').value).toBe(values?.baseUrl ?? '');
   expect(input('模型').value).toBe(values?.model ?? '');
   expect(screen.getByRole<HTMLInputElement>('radio', { name: 'OpenAI 兼容' }).checked).toBe(
@@ -322,6 +329,33 @@ it.each(['test', 'save'] as const)(
   },
 );
 
+describe.each(['test', 'save'] as const)('%s raw Base URL validation', (action) => {
+  it.each([
+    ['trailing space', 'https://x/v1 '],
+    ['leading space', ' https://x/v1'],
+    ['query', 'https://x/v1?a=1'],
+    ['fragment', 'https://x/v1#f'],
+    ['embedded control character', 'https://x/v1/\u0000tail'],
+  ])('rejects %s without a mutation request', async (_name, baseUrl) => {
+    const { fetch } = await ready(STORED);
+    const values = { ...EDITED_INPUT, baseUrl };
+    edit(values);
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(SETTINGS_URL, {
+      headers: expectedHeaders(ALICE_BINDING),
+    });
+    fetch.mockClear();
+
+    trigger(action);
+
+    expect(screen.getByRole('alert').textContent).toBe(BASE_URL_ERROR);
+    expect(fetch).not.toHaveBeenCalled();
+    expectValues(values);
+    expect(input('API Key').value).toBe(values.apiKey);
+    expectSource(true);
+    expect(button('清除配置').disabled).toBe(false);
+  });
+});
+
 it.each(BINDING_SCENARIOS)('Test sends the $name', async (scenario) => {
   await expectMutationBinding('test', scenario);
 });
@@ -340,9 +374,9 @@ it('allows an Anthropic test to keep a same-endpoint stored key', async () => {
 });
 
 const ANTHROPIC_STORED = { ...STORED, protocol: 'anthropic' } as const;
-const INVALID_URL_ANTHROPIC_STORED = {
+const BLANK_MODEL_ANTHROPIC_STORED = {
   ...ANTHROPIC_STORED,
-  baseUrl: 'not a URL',
+  model: ' ',
 } as const;
 
 async function expectAnthropic400(
@@ -379,7 +413,7 @@ describe.each(['test', 'save'] as const)('%s Anthropic 400 handling', (action) =
 
   it.each([
     ['blank model', ANTHROPIC_STORED, { label: '模型', value: '' }],
-    ['invalid URL', INVALID_URL_ANTHROPIC_STORED, undefined],
+    ['stored blank model', BLANK_MODEL_ANTHROPIC_STORED, undefined],
   ] as const)(
     'keeps generic input for schema-invalid blank-key %s after a 400',
     async (_description, stored, change) => {
@@ -575,6 +609,7 @@ it.each([
   'prevents duplicate %s mutations while pending',
   async (action, name, response, text) => {
     const { fetch } = await ready(action === 'clear' ? STORED : null);
+    if (action !== 'clear') edit(EDITED_INPUT);
     const pending = heldResult<Response>();
     fetch.mockReturnValueOnce(pending.promise);
     act(() => {
@@ -603,6 +638,7 @@ it.each([
   ['clear', new Response(null, { status: 204 })],
 ] as const)('discards a pending %s success after unmount', async (action, response) => {
   const { fetch, unmount } = await ready(action === 'clear' ? STORED : null);
+  if (action !== 'clear') edit(EDITED_INPUT);
   const pending = heldResult<Response>();
   fetch.mockReturnValueOnce(pending.promise);
   trigger(action);
@@ -617,6 +653,7 @@ it.each([
 
 it('discards a pending mutation rejection after unmount', async () => {
   const { fetch, unmount } = await ready();
+  edit(EDITED_INPUT);
   const pending = heldResult<Response>();
   fetch.mockReturnValueOnce(pending.promise);
   trigger('save');

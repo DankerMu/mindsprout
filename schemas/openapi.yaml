@@ -871,7 +871,10 @@ components:
           type: string
           format: uri
           maxLength: 2048
-          description: An http or https URL of at most 2048 UTF-16 code units; passed untrimmed and unnormalised
+          description: >-
+            An http or https URL of at most 2048 UTF-16 code units; leading/trailing
+            whitespace, Unicode control characters, and literal ? or # are rejected;
+            passed untrimmed and unnormalised
         model:
           type: string
           minLength: 1

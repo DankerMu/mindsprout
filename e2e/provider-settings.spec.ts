@@ -6,6 +6,8 @@ import { test } from './support/session';
 const EVIDENCE = '.run/ui-evidence';
 mkdirSync(EVIDENCE, { recursive: true });
 const BASE_URL = 'http://127.0.0.1:1/v1';
+const INVALID_BASE_URL = 'https://x/v1 ';
+const BASE_URL_ERROR = 'Base URL 不能包含首尾空白、控制字符、query 或 fragment';
 const TOPIC = '学习 TypeScript';
 const COMPLETE = 17;
 const FIRST_LEVEL = ['要点 1', '要点 2', '要点 3', '要点 4'];
@@ -109,6 +111,37 @@ test.describe('provider-settings', () => {
     await generateOnEmptyMap(page);
     await page.screenshot({
       path: `${EVIDENCE}/provider-settings-mock-override.png`,
+      fullPage: true,
+    });
+  });
+
+  test('Invalid Base URL is rejected without provider API writes', async ({ page }) => {
+    await page.goto('/settings');
+    await expect(page.getByTestId('settings-ready')).toBeVisible();
+
+    const providerRequests: string[] = [];
+    page.on('request', (request) => {
+      const method = request.method();
+      const path = new URL(request.url()).pathname;
+      if (
+        (method === 'PUT' || method === 'POST') &&
+        (path === '/api/settings/provider' || path === '/api/settings/provider/test')
+      )
+        providerRequests.push(`${method} ${path}`);
+    });
+
+    await fillSettings(page, 'sk-e2e-invalid-base-url', 'invalid-base-url-model');
+    const baseUrl = form(page).getByRole('textbox', { name: 'Base URL', exact: true });
+    await baseUrl.fill(INVALID_BASE_URL);
+    await form(page).getByRole('button', { name: '保存', exact: true }).click();
+
+    await expect(form(page).getByRole('alert').filter({ hasText: BASE_URL_ERROR })).toHaveText(
+      BASE_URL_ERROR,
+    );
+    await expect(baseUrl).toHaveValue(INVALID_BASE_URL);
+    expect(providerRequests).toEqual([]);
+    await page.screenshot({
+      path: `${EVIDENCE}/provider-settings-invalid-base-url.png`,
       fullPage: true,
     });
   });
