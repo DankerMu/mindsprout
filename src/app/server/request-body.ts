@@ -1,4 +1,5 @@
 export const MAX_JSON_BODY_BYTES = 16384;
+export const MAX_MAP_BODY_BYTES = 1_048_576;
 
 type InvalidBodyError = 'invalid-input' | 'invalid-map';
 

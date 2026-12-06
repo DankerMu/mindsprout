@@ -2,7 +2,7 @@ import { mapsForUser, requireJson, requireUser } from '@/app/server/account-serv
 import { UnsupportedSchemaVersionError } from '@/contexts/account/acl/map';
 import { parseMindMap } from '@/contexts/map/domain/parse-mind-map';
 import type { MindMap } from '@/contexts/map/domain/types';
-import { readBoundedBody } from '@/app/server/request-body';
+import { MAX_MAP_BODY_BYTES, readBoundedBody } from '@/app/server/request-body';
 import { logFailure } from '@/shared/failure-log';
 
 export async function GET(
@@ -50,7 +50,7 @@ export async function PUT(
     if (user instanceof Response) return user;
     const refused = requireJson(request);
     if (refused) return refused;
-    const text = await readBoundedBody(request, 1_048_576, 'invalid-map');
+    const text = await readBoundedBody(request, MAX_MAP_BODY_BYTES, 'invalid-map');
     if (text instanceof Response) return text;
     const { id } = await params;
     const map = parseMapEnvelope(text, id);
