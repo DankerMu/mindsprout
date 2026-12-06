@@ -349,3 +349,15 @@ Minimal mergeable slice: 5.1 - the server mode, its CI refusal and its environme
 
 Suggested fixture level: none - documentation and decision records only; the checks are the docs and decisions gates.
 Minimal mergeable slice: 6.1 - the proposed record and the CONTEXT and glossary entries merge alone; 6.2 waits for the live evidence.
+
+## 7. Acceptance review follow-ups
+
+- [x] 7.1 Bind every `ProviderSettingsForm` request to the mount-time account (#436).
+  - Capture the session-binding cookie once per component instance before the initial GET; send that exact header on GET, Test, Save and Clear, including an empty header when absent.
+  - Unit tests, red before the fix and green after: all four requests with a present cookie, all four with an absent cookie, and Test/Save/Clear after the cookie changes post-mount.
+  - E2E: account A fills `/settings`; another page signs A out and registers B; A's stale Save returns 401, and B's settings remain unchanged. Declare only that expected 401 and retain zero other console noise; capture UI evidence.
+  - Verify: focused form tests with coverage, `pnpm e2e`, typecheck, boundaries, scoped lint/format, docs/decisions gates and strict OpenSpec validation. No production API behavior change and no paid provider run.
+  - Risk packs: Auth/permissions/secrets (cross-account key isolation); Concurrency/shared state/ordering (mount-time binding across account switching); Error handling/rollback/partial outputs (401 leaves B unchanged); Legacy compatibility (direct API missing-header behavior unchanged); Documentation/migration notes (D9/spec synchronization). Other packs not selected: no route shape, config, file IO, schema, resource-limit or release change.
+
+Suggested fixture level: expanded - first-party authentication binding, cross-account secrets and shared session state; server compatibility must remain intact.
+Minimal mergeable slice: 7.1 - one client component with focused unit tests and one two-account browser regression; no server change.
