@@ -275,18 +275,20 @@ Minimal mergeable slice: 6.1 - the spec and rule-source change can be proven by 
 
 ## 7. Decisions and documentation
 
-- [ ] 7.1 Add the proposed decision records and the vocabulary.
+- [x] 7.1 Add the proposed decision records and the vocabulary.
+  - Fixture triage (#452): issue type `feature`; fixture level `none`; upstream suggested `none` (agree); blast radius is misleading M4 vocabulary and decision contracts, with no runtime behavior. Design is omitted at this level. Evidence floor: `pnpm decisions:check` and `pnpm docs:check` each exit 0, plus the explicit supersession and terminology content checks below.
+  - Risk packs: Public API / CLI / script entry — not selected, docs only; Config / project setup — not selected, no runtime configuration changes; File IO / path safety / overwrite — not selected, no runtime file IO; Schema / columns / units / field names — not selected, no schema or migration changes; Auth / permissions / secrets — not selected, the real-key and quota rules are prose only and no key is read or used; Concurrency / shared state / ordering — not selected, no runtime state; Resource limits / large input / discovery — not selected, no runtime input; Legacy compatibility / examples — selected, 0049 must preserve 0044's user-provider live run and 0039's implemented rule until 6.1; Release / packaging / dependency compatibility — not selected, no dependencies or packaging; Error handling / rollback / partial outputs — not selected, quota fail-open is recorded as a proposed decision but not implemented here; Documentation / migration notes — selected, covered by both documentation gates and the content checks below.
   - Records:
     - 0047 (architecture): the Grow protocol, the task port, the whole-map context and the counts as prompt targets. It revises PRD §4 for node-level Grow only, and TECH §5.4.
     - 0048 (feature): the daily quota, including fail-open on ledger failure.
-    - 0049 (process): the live run size, amending 0039.
-  - Vocabulary: the glossary gains **GrowAction** and **AiMode**, and CONTEXT closes the AI-mode open term.
+    - 0049 (process): the live run size, amending 0039. At write time, run `grep -rilE 'one generation|live AI|live run' decisions/implemented decisions/proposed` and adjudicate every active record it finds. Cross-link 0049 and 0039 reciprocally; 0039 notes the proposed platform-run amendment without moving zone or changing its current one-generation rule, and 0044's user-provider live run stays unchanged.
+  - Vocabulary: the glossary gains **GrowAction** and **AiMode**, its existing **Grow** entry uses the canonical `换个角度`, and CONTEXT closes the AI-mode open term.
   - PRD 0.6:
     - §4: node-level Grow sees the whole map; the chat mode's context stays open.
     - §9: the quota answer.
   - TECH §9: the M4 row drops 上下文裁剪.
   - TECH §10: drop the user-key quota question.
-  - Verify: `pnpm decisions:check` and `pnpm docs:check` pass.
+  - Verify: `pnpm decisions:check` and `pnpm docs:check` pass. Content evidence names the supersession-search result and both reciprocal links; `grep -n '换角度' openspec/glossary.md` returns no match, while the **Grow** and **GrowAction** entries use `换个角度`.
 - [ ] 7.2 Move 0047, 0048 and 0049 to `decisions/implemented/` together with the live evidence.
   - Verify:
     - `pnpm decisions:check` and `pnpm docs:check` pass.
