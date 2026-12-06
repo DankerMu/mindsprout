@@ -5,7 +5,7 @@
 `schemas/openapi.yaml` SHALL describe `/api/ai/generate` with all of the following:
 
 - its request body;
-- its JSON error responses: 400, 401, 413, 415, 429 with code `quota-exceeded`, 500 with code `internal`, and 503 with codes `ai-unavailable` and `provider-settings-unavailable`;
+- its JSON error responses: 400, 401, 413, 415, 429 with code `quota-exceeded`, and 503 with codes `ai-unavailable` and `provider-settings-unavailable`;
 - its event-stream response, including the `source` field of `error` events.
 
 `smoke/api.hurl` SHALL exercise the 401, 400 and mock-provider 200 cases. The key-route inventory SHALL mark the route as covered by smoke.

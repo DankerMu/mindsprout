@@ -160,17 +160,18 @@ Minimal mergeable slice: 3.1 - the env field is self-contained. 3.2 is green alo
   - Move the admission-order tests into `src/app/server/ai-route.test.ts`. Generate becomes a thin caller with no behaviour change.
   - Verify (unit): the moved and the remaining generate tests keep their assertions. These are ai-generate-api "Form-encoded body", "Binding mismatch", "Empty binding", "Declared overflow before provider resolution", "Blank topic", "AI disabled", "Mock generation streams to done", "Error after partial output" and "Browser stops the request".
 - [ ] 4.2 Add the quota to the admission sequence (design D7, D8).
-  - Admission counts only `source: 'platform'`, and only after provider resolution. Over the limit, it answers 429 `quota-exceeded`. A ledger throw answers 500 `internal`.
+  - Admission counts only `source: 'platform'`, and only after provider resolution. Over the limit, it answers 429 `quota-exceeded`. If the ledger throws, the request is served uncounted and a `warn` entry `ai.quota.failed` is logged, without the body or user content.
   - Generate passes `mode: 'generate'`.
-  - Add the 429 and 500 responses to `/api/ai/generate` in `schemas/openapi.yaml`.
+  - Add the 429 response to `/api/ai/generate` in `schemas/openapi.yaml`.
   - Docs:
-    - TECH §8: the quota paragraph and the ledger-failure 500.
+    - TECH §8: the quota paragraph, including fail-open on ledger failure.
     - CONTEXT: the quota invariant, and the `ai` row drops quota.
     - AGENTS: the Module Boundaries `ai` row drops quota.
-    - README Known Limitations: replace "无配额…计划在 M4 提供" with "no quota for user providers" and "no remaining-count display".
+    - README Known Limitations: replace "无配额…计划在 M4 提供" with "no quota for user providers" and "no remaining-count display". In the local-only line, "任何部署之前必须先有配额" drops the quota, which now exists, and keeps SSRF protection.
+    - TECH §7: the directory line for `ai/` drops 配额 ("提供方、提示词、路由与配额边界"); the ledger lives in `account/`.
   - Verify (unit, ledger faked, in `ai-route.test.ts`):
     - ai-generate-api "Over quota" and "Validation first".
-    - ai-daily-quota "Invalid body not counted" (Generate), "User provider not counted" (Generate), "Mock counts a user with a stored configuration", "Connection test not counted", "Failure not refunded", "Administrator" and "Database unavailable at admission".
+    - ai-daily-quota "Invalid body not counted" (Generate), "User provider not counted" (Generate), "Mock counts a user with a stored configuration", "Connection test not counted", "Failure not refunded", "Administrator" and "Ledger unavailable at admission".
   - Verify (contract): ai-generate-api "Contract snapshot".
   - Verify (smoke): ai-generate-api "Smoke against the verification server". This is the first route-level proof of the real ledger under RLS.
   - `pnpm test:guardrails` and `pnpm docs:check` pass.
@@ -184,6 +185,7 @@ Minimal mergeable slice: 3.1 - the env field is self-contained. 3.2 is green alo
     - the `constraints.yaml` `key_api_routes` inventory.
   - Docs: TECH §8, the grow route's checks and its 1 MiB bound.
   - Verify (unit, Grow specifics only; admission order is covered in 4.1 and 4.2):
+    - ai-grow-api "Form-encoded body", "Binding mismatch", "Empty binding" and "AI disabled": covered once in `ai-route.test.ts` by running the shared admission cases in `grow` mode as well as `generate` mode.
     - ai-grow-api "Signed out", "Declared overflow", "Chunked overflow", "Validation at the limit", "Unknown target", "Deep valid nesting", "Deep invalid nesting", "Unusable user configuration", "Grow over quota", "Grow validation first", "Counted as grow", "Mock expand streams to done", "Mock condense streams its ops", "Stateless" and "Browser stops the request".
     - ai-daily-quota "Over the limit" (Grow) and "User provider not counted" (Grow).
     - ai-provider "Grow logged without map text" at the route.
@@ -263,7 +265,7 @@ Minimal mergeable slice: 5.1 - the rename is mechanical and green alone. 5.2 and
   - Verify:
     - (rehearsal) `AI_PROVIDER=mock pnpm e2e:live` passes, including the 展开 step.
     - The default `pnpm e2e` still collects no live spec and reports no skipped test (ai-live-acceptance "Default e2e").
-    - A grep finds no remaining "platform = one test + one generation".
+    - `grep -rn "one test + one generation" AGENTS.md CONTEXT.md constraints.yaml e2e/ decisions/implemented/` finds nothing outside decision 0039's own history.
     - `pnpm test:guardrails` and `pnpm docs:check` pass.
 - [ ] 6.2 Owner acceptance gate, not an agent issue. The owner runs `pnpm e2e:live` twice against dmxapi with `deepseek-v4.1-flash-1017`: once with `AI_PROVIDER=openai-compatible` and once with `AI_PROVIDER=anthropic`. Each run is one generation plus one 展开.
   - Verify: ai-live-acceptance "Live run over the OpenAI-compatible protocol" and "Live run with the platform default" pass. The first-node, completion and 展开 timings are recorded in the Epic.
@@ -276,7 +278,7 @@ Minimal mergeable slice: 6.1 - the spec and rule-source change can be proven by 
 - [ ] 7.1 Add the proposed decision records and the vocabulary.
   - Records:
     - 0047 (architecture): the Grow protocol, the task port, the whole-map context and the counts as prompt targets. It revises PRD §4 for node-level Grow only, and TECH §5.4.
-    - 0048 (feature): the daily quota, including fail-closed.
+    - 0048 (feature): the daily quota, including fail-open on ledger failure.
     - 0049 (process): the live run size, amending 0039.
   - Vocabulary: the glossary gains **GrowAction** and **AiMode**, and CONTEXT closes the AI-mode open term.
   - PRD 0.6:
@@ -288,7 +290,7 @@ Minimal mergeable slice: 6.1 - the spec and rule-source change can be proven by 
 - [ ] 7.2 Move 0047, 0048 and 0049 to `decisions/implemented/` together with the live evidence.
   - Verify:
     - `pnpm decisions:check` and `pnpm docs:check` pass.
-    - A grep over `docs/`, `README.md`, `CONTEXT.md` and `AGENTS.md` finds none of `不传整棵树`, `计划在 M4`, `Lands in M4`, `上下文裁剪` and `one test + one generation;`.
+    - A grep over `docs/`, `README.md`, `CONTEXT.md` and `AGENTS.md` finds none of `不传整棵树`, `不是整棵树`, `计划在 M4`, `Lands in M4`, `上下文裁剪` and `配额边界`. `grep -rn "one test + one generation" AGENTS.md CONTEXT.md constraints.yaml e2e/ decisions/implemented/` finds nothing outside decision 0039's own history.
 
 Suggested fixture level: none - documentation and decision records only; the checks are the docs and decisions gates.
 Minimal mergeable slice: 7.1 - the proposed records and the vocabulary merge alone. 7.2 waits for the live evidence.

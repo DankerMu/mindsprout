@@ -65,14 +65,14 @@ Under `AI_PROVIDER=mock`, every request resolves to the platform mock, so it SHA
 - **WHEN** a counted Generate request ends with `invalid-output` after two attempts
 - **THEN** the user's count increased by exactly one
 
-### Requirement: A ledger failure fails closed
+### Requirement: A ledger failure does not block AI
 
-If counting a request fails, for example because the database is unavailable, the route SHALL answer 500 `{ "error": "internal" }`. The request SHALL NOT be counted, no provider SHALL be called, and the failure SHALL be logged without the request body.
+If counting a request fails, for example because the database is unavailable, the request SHALL be served as if it were under the limit, and it SHALL NOT be counted. The failure SHALL be logged at `warn` level with a fixed event name, and the log entry SHALL contain neither the request body nor any user content.
 
-#### Scenario: Database unavailable at admission
+#### Scenario: Ledger unavailable at admission
 
 - **WHEN** counting a valid platform-source Grow request throws
-- **THEN** the response is 500 `internal`, no provider is called, and no `op` event is sent
+- **THEN** the response is 200 and streams from the provider, and one `warn` log entry records the ledger failure without the title or node texts
 
 ### Requirement: Counting is atomic per user
 

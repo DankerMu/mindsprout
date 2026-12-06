@@ -38,7 +38,7 @@ The owner's Stage 1 grill (2026-12-06, 23 branches) fixed the shape:
 - **Daily quota (new).**
   - Migration `0003_ai_usage.sql` adds `ai_usage`: calls per (user, day, mode), under forced RLS.
   - `AI_DAILY_QUOTA` is a positive integer with default 200.
-  - A platform-source Generate or Grow request is counted atomically before any provider call. Over the limit, it answers 429 `quota-exceeded`. If counting fails, the request answers 500 and is not served.
+  - A platform-source Generate or Grow request is counted atomically before any provider call. Over the limit, it answers 429 `quota-exceeded`. If counting fails, the request is served uncounted and the failure is logged (owner decision 2026-12-06).
   - The day boundary is Asia/Shanghai.
   - User providers and the connection test are never counted. Failures and aborts are not refunded. Administrators are not exempt.
 - **Generate API (modified `ai-generate-api`).** It adds the 429 `quota-exceeded` answer.
@@ -67,7 +67,7 @@ The owner's Stage 1 grill (2026-12-06, 23 branches) fixed the shape:
 ### Modified Capabilities
 
 - `ai-provider`: the task-based port; Generate-only requirements scoped to Generate; Grow tools, assemblers and instructions per action; one-turn Grow attempts; mock Grow scripts; the `mode` log field; no map text in logs or errors; the user-endpoint bound covering Grow.
-- `ai-generate-api`: the 429 `quota-exceeded` answer, the 500 on ledger failure, and success only for admitted requests.
+- `ai-generate-api`: the 429 `quota-exceeded` answer, and success only for admitted requests.
 - `topic-generation`: the quota notice, and the session lock shared with Grow.
 - `canvas-editing`: the context menu gains the `AI 生长` submenu.
 - `ai-live-acceptance`: the platform live spec adds one 展开 after its generation.

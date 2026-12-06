@@ -210,7 +210,7 @@ Pacing is the existing 150 ms per op.
 
 - **Check order.** The quota runs after every other route check: 415, 401, 413, 400 and provider resolution (503). It applies only for `source: 'platform'`, which includes the platform mock. A request that passes is counted before its response stream opens. Over the limit, the answer is 429 `{ "error": "quota-exceeded" }`, and no provider is called.
 - **What is not counted.** A request that answers any earlier error is not counted, and neither is a user-source request. Under `AI_PROVIDER=mock` every request resolves to the platform mock, so it is counted even when the user has a stored configuration. The connection-test route never consults the quota.
-- **Ledger failure fails closed.** If the consume transaction throws, for example because the database is unavailable or a statement fails, the route answers its existing 500 `{ "error": "internal" }` through the route's failure log. Nothing is counted and no provider is called, so neither route ever serves an uncounted platform call.
+- **Ledger failure fails open** (owner decision 2026-12-06). If the consume transaction throws, for example because the database is unavailable or a statement fails, the request is served uncounted. A `warn` entry `ai.quota.failed` is logged, with no body or user content. Availability wins over the bound for the duration of the outage.
 - **No refunds.** Failures, aborts and refusals are not refunded. The single internal retry is part of the same request.
 
 `src/shared/env.ts` reads `AI_DAILY_QUOTA`. It must be a positive integer and defaults to 200. Any other value fails environment loading, naming the variable.
@@ -231,7 +231,7 @@ The generate route's inline pieces move into `src/app/server/ai-route.ts`, which
 3. `readBoundedBody` (413);
 4. JSON parse and the route's schema (400);
 5. `aiServiceFor` (503 `ai-unavailable` / `provider-settings-unavailable`);
-6. the quota (429), or 500 on ledger failure.
+6. the quota (429); a ledger failure is logged and the request continues.
 
 It returns either the resolved service with the parsed body, or the error `Response`.
 
@@ -239,7 +239,7 @@ It returns either the resolved service with the parsed body, or the error `Respo
 
 Generate keeps its 16 KiB bound and its body. Grow uses the map-write bound of 1 MiB. That bound becomes `MAX_MAP_BODY_BYTES` in `src/app/server/request-body.ts`, and both the maps route and the grow route use it (task 4.3). Both routes keep the `ai.generate.failed` / `ai.grow.failed` 500 logging pattern.
 
-The admission-order tests (415, 401, 413, 400, 503, 429 and ledger failure) live once, in `src/app/server/ai-route.test.ts`. Each route's own test covers only its schema, its bound, its task and its stream.
+The admission-order tests (415, 401, 413, 400, 503, 429 and ledger fail-open) live once, in `src/app/server/ai-route.test.ts`. Each route's own test covers only its schema, its bound, its task and its stream.
 
 ### D9. Map side: the AI source port and the AI session
 
@@ -321,7 +321,7 @@ Docs land with the task whose work makes them stale.
 **Decisions:**
 
 - **0047 (architecture):** the Grow protocol, the task port, the whole-map context, and the counts as prompt targets. It revises PRD §4 for node-level Grow only, and TECH §5.4.
-- **0048 (feature):** the daily quota — platform-only, per request, at admission, fail-closed, Asia/Shanghai day, default 200. It decides TECH §10's user-key question.
+- **0048 (feature):** the daily quota — platform-only, per request, at admission, fail-open on ledger failure, Asia/Shanghai day, default 200. It decides TECH §10's user-key question.
 - **0049 (process):** the live run size.
 
 **PRD 0.6:**
@@ -337,7 +337,7 @@ Docs land with the task whose work makes them stale.
 - §5.3: the user turn and tool come from the task; Grow uses one turn and no acknowledgement.
 - §5.4: the whole-map context.
 - §5.5: the Grow content rules.
-- §8: the quota, the 429 and the ledger-failure 500; the grow route's checks and its 1 MiB bound.
+- §8: the quota, the 429 and fail-open on ledger failure; the grow route's checks and its 1 MiB bound.
 - §9: the M4 row drops 上下文裁剪.
 - §10: the user-key question is removed.
 
@@ -349,9 +349,11 @@ Docs land with the task whose work makes them stale.
   - the map context row names `AiSource`;
   - the `ai` row drops quota.
 - **AGENTS:** the Module Boundaries `ai` row drops quota.
+- **TECH §7:** the `ai/` directory line drops 配额.
 - **Glossary:** **GrowAction** and **AiMode**.
 - **README Known Limitations:**
   - "无配额…计划在 M4 提供" is replaced by two entries: no quota for user providers, and no remaining-count display;
+  - the local-only line's "任何部署之前必须先有配额" drops the quota and keeps SSRF protection;
   - "只支持在空导图上从一个主题生成，不支持展开" is rewritten for Grow.
 
 ### Sketch seams under test
@@ -361,7 +363,7 @@ Docs land with the task whose work makes them stale.
 - **The quota ledger's store over a mocked `sql`**, following the `provider-settings-store.test.ts` pattern. This is the unit-coverage seam for the store's statement order and branches; the integration tests carry the behaviour.
 - **`admitAiRequest` and both AI routes over their real handlers**, with `account-services` and `ai-services` partly mocked, following `src/app/api/ai/generate/route.test.ts`. They prove:
   - the check order;
-  - the 400, 413, 429, 500 and 503 contract;
+  - the 400, 413, 429 and 503 contract, and fail-open on ledger failure;
   - that nothing is counted for user sources or on earlier errors.
 - **The editor store with a fake `AiSource`**, following the existing topic-generation store-test pattern. It proves the Grow session rules: refusals, the lock, one undo step, collapse, keep-all, notices and revert.
 - **The mock e2e Grow walk.** It runs from the menu to 展开 to undo, and from the shortcut to 展开. It is the one proof that the menu, shortcut, client, route, admission and mock work together.
@@ -376,7 +378,7 @@ Docs land with the task whose work makes them stale.
 - **[Node text can carry prompt-injection text.]** The text is the user's own map, sent in the user's own session. Output is still validated and limited to the target's children, so injected text cannot touch other nodes.
 - **[精简 and 换个角度 remove subtrees.]** The `replace_children` and `delete_node` inverses are exact, so one undo restores the subtrees. Stop keeps partial results, as it does for Generate.
 - **[Deeply nested JSON could overflow a recursive validator or renderer.]** Both are iterative. Tests post a valid 20000-level body, which streams, and an invalid one, which answers 400. Neither may answer 500.
-- **[A ledger outage blocks platform AI.]** Failing closed is deliberate: an uncounted platform call is the failure the quota exists to prevent. User-source requests never touch the ledger, so they keep working.
+- **[A ledger outage leaves platform AI uncounted.]** The owner chose availability over the bound (2026-12-06). The `ai.quota.failed` warn entry makes an outage visible, and a database outage also stops map saves, so it does not go unnoticed. Revisit before the first deployment if spend control must hold through outages.
 - **[Advisory-lock contention.]** The lock is held per user for one short transaction, and different users never contend.
 - **[e2e and smoke count against the mock quota.]** Both register fresh users per run. A spec that needs a low limit sets `AI_DAILY_QUOTA` for its own server; no existing spec does.
 - **[Two session kinds in one store closure become hard to review.]** The AI session is extracted before any Grow code lands (task 5.3).

@@ -159,7 +159,7 @@ When the client disconnects before the terminal event, the server SHALL abort th
 `schemas/openapi.yaml` SHALL describe `/api/ai/grow` with all of the following:
 
 - its request body;
-- the JSON error responses 400, 401, 413, 415, 429 `quota-exceeded` and 500 `internal`;
+- the JSON error responses 400, 401, 413, 415 and 429 `quota-exceeded`;
 - 503 with the codes `ai-unavailable` and `provider-settings-unavailable`;
 - the event-stream response, described the same way as Generate's.
 
