@@ -17,7 +17,8 @@ const JSON_HEADERS = { 'Content-Type': 'application/json' };
 const KEEP_KEY_PLACEHOLDER = '已设置，留空保持不变';
 const UNAVAILABLE_TEXT = '服务器未配置加密密钥，暂时无法使用自定义模型';
 const KEY_REQUIRED_TEXT = 'Anthropic 原生协议需要填写 API Key';
-const BASE_URL_ERROR_TEXT = 'Base URL 不能包含首尾空白、控制字符、query 或 fragment';
+const BASE_URL_ERROR_TEXT =
+  'Base URL 需以 http:// 或 https:// 开头、不超过 2048 个字符，且不能包含首尾空白、控制字符、query 或 fragment';
 const GENERIC_FAILURE_TEXT = '操作失败，请稍后重试';
 const FAILURE_TEXTS: Record<number, string> = {
   400: '填写的内容不符合要求，请检查后重试',
