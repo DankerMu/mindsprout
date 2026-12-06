@@ -59,6 +59,30 @@ An OpenAI-compatible provider SHALL work without a key. In that case it SHALL se
 - **WHEN** an `openai-compatible` provider without a key generates
 - **THEN** its requests carry no `Authorization` header, and the generation otherwise behaves as with a key
 
+### Requirement: User endpoint responses are byte-bounded
+
+Every response from a user-selected endpoint SHALL pass through a per-response byte bound before SDK consumption. A successful 2xx generation response SHALL have an 8 MiB limit; every non-2xx generation response and every connection-probe response SHALL retain the existing 64 KiB limit. Declared and streamed bytes SHALL both be checked without pre-buffering the body. Within the limit, chunks SHALL be forwarded incrementally. On overflow, the original body SHALL be cancelled and generation SHALL surface the existing fixed `provider-error` without platform fallback. Platform-provider responses are unchanged.
+
+#### Scenario: Normal successful stream remains incremental
+
+- **WHEN** a user endpoint streams a successful generation body larger than 64 KiB but within 8 MiB
+- **THEN** its first valid op can be emitted before the full body arrives, and generation completes normally
+
+#### Scenario: Unterminated successful stream exceeds the limit
+
+- **WHEN** either user protocol returns 2xx `text/event-stream` and continuously writes more than 8 MiB without a newline
+- **THEN** generation ends with fixed `provider-error`, the original body is cancelled and the platform provider is never called
+
+#### Scenario: Declared generation response is oversized
+
+- **WHEN** a user endpoint declares a 2xx generation body larger than 8 MiB
+- **THEN** the response is rejected before body consumption and the original body is cancelled
+
+#### Scenario: Existing error and probe limits
+
+- **WHEN** a non-2xx generation response or either protocol's probe response exceeds 64 KiB
+- **THEN** the existing overflow outcome and cancellation behavior are unchanged
+
 ## MODIFIED Requirements
 
 ### Requirement: One provider is configured from server environment

@@ -9,6 +9,7 @@ import {
   sequence,
   transport,
 } from '../../../../../tests/support/provider-transport';
+import { GenerationError, generate } from '../../application/generate';
 import { GENERATE_TOOL_DEFINITION } from '../../application/generate-prompt';
 import type { ConnectionCheck, ConnectionResult } from '../../application/provider';
 import { ProviderTransportError } from '../../domain/errors';
@@ -389,7 +390,7 @@ describe('Claude connection check: wire and outcomes', () => {
       for (const spy of logged) expect(spy).not.toHaveBeenCalled();
     });
 
-    it('does not cap a successful SSE body larger than 64 KiB', async () => {
+    it('accepts a successful SSE body larger than 64 KiB within the generation limit', async () => {
       const input = JSON.stringify({ parentId: 'root', children: [{ id: 'a', text: 'a' }] });
       const events = [
         { type: 'message_start', message: { ...MESSAGE, content: [], stop_reason: null } },
@@ -437,6 +438,147 @@ describe('Claude connection check: wire and outcomes', () => {
 
       expect(result.error).toBeUndefined();
       expect(result.emitted).toHaveLength(1);
+      expect(wire.sent).toHaveLength(1);
+    });
+
+    it('fails an unterminated successful SSE body over 8 MiB on each retry without leaking it', async () => {
+      const marker = 'private-anthropic-generation-overflow';
+      const topic = 'user topic';
+      const prefix = new TextEncoder().encode(
+        `data: ${marker} ${SETTINGS.apiKey} ${SETTINGS.baseURL} ${topic} `,
+      );
+      const responses = Array.from({ length: 2 }, () => {
+        let supplied = 0;
+        const pull = vi.fn((controller: ReadableStreamDefaultController<Uint8Array>) => {
+          const remaining = 8_388_609 - supplied;
+          if (remaining === 0) {
+            controller.close();
+            return;
+          }
+          const chunk = new Uint8Array(Math.min(65_536, remaining));
+          chunk.fill(120);
+          if (supplied === 0) chunk.set(prefix);
+          supplied += chunk.byteLength;
+          controller.enqueue(chunk);
+        });
+        const cancel = vi.fn();
+        const body = new ReadableStream<Uint8Array>({ pull, cancel }, { highWaterMark: 0 });
+        return {
+          response: new Response(body, { headers: { 'content-type': 'text/event-stream' } }),
+          body,
+          pull,
+          cancel,
+        };
+      });
+      const wire = sequence(
+        responses.map(({ response }) => response),
+        (answer) => answer,
+      );
+      const log = { info: vi.fn() };
+      const logged = (['debug', 'info', 'log', 'warn', 'error'] as const).map((level) =>
+        vi.spyOn(console, level).mockImplementation(() => undefined),
+      );
+      const platform = vi.fn<typeof globalThis.fetch>(() => {
+        throw new Error('global fetch is not a transport');
+      });
+      vi.stubGlobal('fetch', platform);
+
+      const result = await attempt(
+        generate(generationOver(wire.fetch, true), request(topic), {
+          providerId: 'anthropic',
+          model: SETTINGS.model,
+          log,
+          source: 'user',
+        }),
+      ).finally(() => vi.unstubAllGlobals());
+
+      expect(result.emitted).toStrictEqual([]);
+      expect(result.error).toBeInstanceOf(GenerationError);
+      expect(result.error).toMatchObject({
+        code: 'provider-error',
+        message: 'The AI provider request failed',
+      });
+      expect((result.error as Error).cause).toBeUndefined();
+      expect(wire.sent).toHaveLength(2);
+      for (const { body, pull, cancel } of responses) {
+        expect(pull).toHaveBeenCalledTimes(129);
+        expect(cancel).toHaveBeenCalledOnce();
+        expect(body.locked).toBe(false);
+      }
+      expect(platform).not.toHaveBeenCalled();
+      expect(log.info).toHaveBeenCalledOnce();
+      expect(log.info.mock.calls[0]?.[0]).toMatchObject({
+        source: 'user',
+        attempts: 2,
+        ops: 0,
+        outcome: 'provider-error',
+      });
+      const exposed = `${(result.error as Error).message}\n${String((result.error as Error).stack)}\n${JSON.stringify(log.info.mock.calls)}`;
+      for (const secret of [marker, SETTINGS.apiKey, SETTINGS.baseURL, topic, DETAIL]) {
+        expect(exposed).not.toContain(secret);
+      }
+      for (const spy of logged) expect(spy).not.toHaveBeenCalled();
+    });
+
+    it('emits a valid first op while the rest of the successful stream remains open', async () => {
+      const input = JSON.stringify({ parentId: 'root', children: [{ id: 'a', text: 'a' }] });
+      const events = [
+        { type: 'message_start', message: { ...MESSAGE, content: [], stop_reason: null } },
+        {
+          type: 'content_block_start',
+          index: 0,
+          content_block: {
+            type: 'tool_use',
+            id: 'toolu_streaming',
+            name: GENERATE_TOOL_DEFINITION.name,
+            input: {},
+          },
+        },
+        {
+          type: 'content_block_delta',
+          index: 0,
+          delta: { type: 'input_json_delta', partial_json: input },
+        },
+        { type: 'content_block_stop', index: 0 },
+      ];
+      const prefix = events
+        .map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
+        .join('');
+      let source: ReadableStreamDefaultController<Uint8Array> | undefined;
+      let sourceOpen = true;
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          source = controller;
+          controller.enqueue(new TextEncoder().encode(prefix));
+        },
+        cancel() {
+          sourceOpen = false;
+        },
+      });
+      const wire = replies(
+        new Response(body, { headers: { 'content-type': 'text/event-stream' } }),
+      );
+      const iterator = generationOver(wire.fetch, true)
+        .streamOps(request('user topic'))
+        [Symbol.asyncIterator]();
+
+      try {
+        const first = await iterator.next();
+
+        expect(first).toStrictEqual({
+          done: false,
+          value: {
+            op: 'add_children',
+            parentId: 'primary-root',
+            children: [{ id: 'srv-generation-1', text: 'a' }],
+          },
+        });
+        expect(sourceOpen).toBe(true);
+      } finally {
+        sourceOpen = false;
+        source?.close();
+        await iterator.return?.();
+      }
       expect(wire.sent).toHaveLength(1);
     });
   });

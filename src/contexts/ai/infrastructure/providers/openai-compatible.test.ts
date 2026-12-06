@@ -20,6 +20,7 @@ import {
   transport,
 } from '../../../../../tests/support/provider-transport';
 import type { TreeOp } from '../../acl/map';
+import { GenerationError, generate } from '../../application/generate';
 import {
   GENERATE_SYSTEM_PROMPT,
   GENERATE_TOOL_DEFINITION,
@@ -531,7 +532,7 @@ describe('OpenAI-compatible user response limit', () => {
     if (signal !== undefined) expect(getEventListeners(signal, 'abort')).toHaveLength(0);
   });
 
-  it('does not cap a successful SSE body larger than 64 KiB', async () => {
+  it('accepts a successful SSE body larger than 64 KiB within the generation limit', async () => {
     const large = turnSse([ROOT_WIRE], 'stop', {
       lead: [{ content: 'x'.repeat(65_537) }],
     });
@@ -553,6 +554,69 @@ describe('OpenAI-compatible user response limit', () => {
     expect(result.error).toBeUndefined();
     expect(result.emitted).toHaveLength(1);
     expect(wire.sent).toHaveLength(1);
+  });
+
+  it('fails an unterminated successful SSE body over 8 MiB on each retry without leaking it', async () => {
+    const marker = 'private-openai-generation-overflow';
+    const prefix = new TextEncoder().encode(`data: ${marker} ${API_KEY} ${BASE_URL} ${TOPIC} `);
+    const replies = Array.from({ length: 2 }, () => {
+      let supplied = 0;
+      const pull = vi.fn((controller: ReadableStreamDefaultController<Uint8Array>) => {
+        const remaining = 8_388_609 - supplied;
+        if (remaining === 0) {
+          controller.close();
+          return;
+        }
+        const chunk = new Uint8Array(Math.min(65_536, remaining));
+        chunk.fill(120);
+        if (supplied === 0) chunk.set(prefix);
+        supplied += chunk.byteLength;
+        controller.enqueue(chunk);
+      });
+      const cancel = vi.fn();
+      const body = new ReadableStream<Uint8Array>({ pull, cancel }, { highWaterMark: 0 });
+      return { response: new Response(body, SSE_INIT), body, pull, cancel };
+    });
+    const wire = sequence(
+      replies.map(({ response }) => response),
+      respond,
+    );
+    const log = { info: vi.fn() };
+
+    const result = await attempt(
+      generate(providerOver(wire.fetch, true, true), request(TOPIC), {
+        providerId: 'openai-compatible',
+        model: MODEL,
+        log,
+        source: 'user',
+      }),
+    );
+
+    expect(result.emitted).toStrictEqual([]);
+    expect(result.error).toBeInstanceOf(GenerationError);
+    expect(result.error).toMatchObject({
+      code: 'provider-error',
+      message: 'The AI provider request failed',
+    });
+    expect((result.error as Error).cause).toBeUndefined();
+    expect(wire.sent).toHaveLength(2);
+    for (const { body, pull, cancel } of replies) {
+      expect(pull).toHaveBeenCalledTimes(129);
+      expect(cancel).toHaveBeenCalledOnce();
+      expect(body.locked).toBe(false);
+    }
+    expect(globalFetch).not.toHaveBeenCalled();
+    expect(log.info).toHaveBeenCalledOnce();
+    expect(log.info.mock.calls[0]?.[0]).toMatchObject({
+      source: 'user',
+      attempts: 2,
+      ops: 0,
+      outcome: 'provider-error',
+    });
+    const exposed = `${(result.error as Error).message}\n${String((result.error as Error).stack)}\n${JSON.stringify(log.info.mock.calls)}`;
+    for (const secret of [marker, API_KEY, BASE_URL, TOPIC]) {
+      expect(exposed).not.toContain(secret);
+    }
   });
 });
 
