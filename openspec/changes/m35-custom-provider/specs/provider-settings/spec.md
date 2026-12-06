@@ -162,7 +162,7 @@ Then:
 
 ### Requirement: Test connection sends one minimal request
 
-`POST /api/settings/provider/test` SHALL take the same body as `PUT` and SHALL pass the checks of the Settings API. It SHALL apply the same key rule against the stored configuration, without saving anything. After those checks, the first matching rule SHALL decide:
+`POST /api/settings/provider/test` SHALL take the same body as `PUT` and SHALL pass the checks of the Settings API. Outside the mock short circuit, it SHALL apply the same key rule against the stored configuration, without saving anything. After those checks, the first matching rule SHALL decide:
 
 1. When the platform provider is the mock, it SHALL answer `{ "result": "ok" }` with no network request and no decryption.
 2. Without the encryption secret, it SHALL answer 503 `settings-unavailable`.
@@ -202,7 +202,7 @@ The response and logs SHALL NOT contain the endpoint's response body, error mess
 #### Scenario: Mock platform
 
 - **WHEN** the platform provider is the mock and a user tests any valid configuration, with or without the encryption secret
-- **THEN** the response is `{ "result": "ok" }`, and no outbound request is made
+- **THEN** the response is `{ "result": "ok" }`; the stored configuration is not read, the key rule is not applied, nothing is decrypted and no outbound request is made
 
 #### Scenario: Stored key cannot be decrypted
 

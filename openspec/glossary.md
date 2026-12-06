@@ -21,7 +21,7 @@ _Avoid_: Mutation, Patch, Command, Action
 _Avoid_: Model（指接入时）, Backend, Engine, Vendor
 
 **Provider settings**:
-当前登录用户唯一的一组 Provider 配置：协议（Claude 或 OpenAI 兼容）、base URL、API Key 和一个模型。配置由 account 上下文拥有，组装层解析后交给 ai 上下文使用。
+当前登录用户唯一的一组 Provider 配置：协议（Claude 或 OpenAI 兼容）、base URL、API Key（OpenAI 兼容可选，Anthropic 原生必填）和一个模型。配置由 account 上下文拥有，组装层解析后交给 ai 上下文使用。
 _Avoid_: Model settings, Vendor settings, Account credentials
 
 **Session binding**:
