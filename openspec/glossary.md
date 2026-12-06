@@ -33,8 +33,15 @@ _Avoid_: Auth token, Session token, CSRF token, Owner id
 _Avoid_: 自由节点, Detached node, Orphan
 
 **Grow**:
-对选中 MindNode 的节点级 AI 动作，四种：展开、换角度、精简、举例。
+对选中 MindNode 的节点级 AI 动作，四种：展开、换个角度、精简、举例；协议值见 GrowAction。
 _Avoid_: Expand（泛指时）, Generate（指节点级时）, Extend
+
+**GrowAction**:
+Grow 的四种线协议动作：`expand`（展开）、`reframe`（换个角度）、`condense`（精简）、`examples`（举例）。ai 与 map 各自声明该联合，线上值是共享契约。
+
+**AiMode**:
+AI 任务模式的联合：`generate`（Generate）或 `grow`（Grow）。对话式入口的范围留待 M5，当前不是 AiMode 取值。
+_Avoid_: InteractionMode, EntryMode
 
 **Generate**:
 一次性生成：从用户输入的主题，为空 MindMap（主根无子节点、无浮动根）流式长出两层骨架；整次生成是一个撤销步骤。与节点级的 Grow 区分。

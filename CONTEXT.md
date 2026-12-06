@@ -13,7 +13,7 @@ AI 驱动的思维导图生成器 — 输入一句话，让想法自动生长成
 
 ## Domain Language
 
-Canonical terms and their prohibited aliases live in `openspec/glossary.md`. Read it before naming a domain concept; never define a term here.
+Canonical terms and their prohibited aliases live in `openspec/glossary.md`. The AI entry-mode group is named **AiMode**, with its values defined there. Read the glossary before naming a domain concept; never define a term here.
 
 ## Bounded Contexts
 
@@ -61,7 +61,6 @@ Captured verbatim from grilling; agents must check this section before writing c
 
 ## Open Terminology Questions
 
-| Question                                                  | Why it matters                                                                                   | Candidate terms                    | Owner            |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ---------------------------------- | ---------------- |
-| What is the name for the three AI entry modes as a group? | PRD calls them "模式"; code will need an enum once a second mode exists (M3 ships only Generate) | InteractionMode, AiMode, EntryMode | owner, before M4 |
-| Is "文本导入" a fourth mode or a Provider request type?   | decides whether it lives in ai/application or map/application                                    | Import, Distill                    | owner, before M5 |
+| Question                                                | Why it matters                                                | Candidate terms | Owner            |
+| ------------------------------------------------------- | ------------------------------------------------------------- | --------------- | ---------------- |
+| Is "文本导入" a fourth mode or a Provider request type? | decides whether it lives in ai/application or map/application | Import, Distill | owner, before M5 |
