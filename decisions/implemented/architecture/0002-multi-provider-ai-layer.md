@@ -18,7 +18,7 @@ The product must work with Claude, OpenAI-style APIs (OpenAI, DeepSeek, Qwen, Mo
 
 - The `ai` bounded context exposes one port: `Provider.streamOps(request) → AsyncIterable<TreeOp>`. The canvas never sees a vendor type.
 - Claude connects through the official `@anthropic-ai/sdk` directly (tool use with `strict: true`, streaming, prompt caching, server-side `fallbacks: "default"`); every OpenAI-compatible endpoint, including local servers, goes through one `openai-compatible` adapter parameterised by base URL, key and model.
-- M3.5 supports tool calling only. [Decision 0044](../../proposed/architecture/0044-user-supplied-provider-settings.md) partially supersedes the earlier JSON-mode fallback: that channel is deferred until a model a real user needs cannot call tools; Zod validation and the retry/error boundary still apply to tool output.
+- M3.5 supports tool calling only. [Decision 0044](0044-user-supplied-provider-settings.md) partially supersedes the earlier JSON-mode fallback: that channel is deferred until a model a real user needs cannot call tools; Zod validation and the retry/error boundary still apply to tool output.
 - The capability-router plan is deferred with the JSON channel and revives only when providers need to select between reintroduced output channels. User-supplied keys remain encrypted at rest and decrypted only server-side.
 
 ## Alternatives considered
@@ -29,6 +29,6 @@ The product must work with Claude, OpenAI-style APIs (OpenAI, DeepSeek, Qwen, Mo
 
 ## Consequences
 
-- `src/contexts/ai/infrastructure/providers/` holds one adapter per transport; `application/` holds generation and prompt assembly. The router and capability-type work is deferred under [decision 0044](../../proposed/architecture/0044-user-supplied-provider-settings.md); `domain/` retains the `TreeOp` contract.
-- Tests and CI never call paid keys: provider tests use recorded fixtures or a mock provider (`AGENTS.md ## Agent Operating Rules`). The owner-opted local exceptions are `pnpm e2e:live` (one test + one generation) and `pnpm e2e:live:user` (one test + one connection probe + one generation, normal single pre-first-op retry only), per [decision 0039](../process/0039-opt-in-local-live-ai-acceptance.md) and [decision 0044](../../proposed/architecture/0044-user-supplied-provider-settings.md).
+- `src/contexts/ai/infrastructure/providers/` holds one adapter per transport; `application/` holds generation and prompt assembly. The router and capability-type work is deferred under [decision 0044](0044-user-supplied-provider-settings.md); `domain/` retains the `TreeOp` contract.
+- Tests and CI never call paid keys: provider tests use recorded fixtures or a mock provider (`AGENTS.md ## Agent Operating Rules`). The owner-opted local exceptions are `pnpm e2e:live` (one test + one generation) and `pnpm e2e:live:user` (one test + one connection probe + one generation, normal single pre-first-op retry only), per [decision 0039](../process/0039-opt-in-local-live-ai-acceptance.md) and [decision 0044](0044-user-supplied-provider-settings.md).
 - See `docs/TECH.md` §5 for the full design.

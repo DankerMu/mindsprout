@@ -313,7 +313,7 @@ Minimal mergeable slice: 4.1 - the client mapping is unit-tested alone and inert
     - ai-live-acceptance "Missing variable": `pnpm test:guardrails` runs three real Playwright collection fixtures, each omitting one required variable.
     - `pnpm test:guardrails`.
     - A grep showing `e2e:live:user` in `package.json`, AGENTS and `constraints.yaml`.
-- [ ] 5.3 Owner live run.
+- [x] 5.3 Owner live run.
   - Run `pnpm e2e:live:user` once, with dmxapi's OpenAI-compatible base URL, the owner's key and `deepseek-v4.1-flash-1017`, all passed by variable name, and no process `AI_PROVIDER`.
   - Verify (live): ai-live-acceptance "Live run with a DeepSeek user configuration". Post the timings and the result on the Epic. A search of the live logs for the key value finds 0 matches.
 
@@ -340,7 +340,7 @@ Minimal mergeable slice: 5.1 - the server mode, its CI refusal and its environme
   - TECH §8: add the SSRF note: the server fetches user base URLs unrestricted while MindSprout is local-only, and protection is required before the first deployment, alongside quota.
   - TECH §10: drop the online-Ollama question (decided); keep the quota question.
   - Verify: `pnpm decisions:check` and `pnpm docs:check` pass.
-- [ ] 6.2 Close-out docs.
+- [x] 6.2 Close-out docs.
   - Move decision 0044 to `implemented/`.
   - PRD 0.5, with the M3.5 acceptance `用户自定义提供方（OpenAI 兼容）可生成；Ollama 按 OpenAI 兼容接入，未实测`.
   - TECH §9.

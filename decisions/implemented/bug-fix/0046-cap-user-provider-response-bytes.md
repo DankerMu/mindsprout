@@ -17,7 +17,7 @@ User-selected endpoints were bounded only for probes and non-2xx generation resp
 - Apply one shared transport bound to every user-selected endpoint response before SDK consumption: **8 MiB for each 2xx generation response** and the existing **64 KiB for every non-2xx generation or connection-probe response**.
 - Enforce the bound through both declared `Content-Length` and actual streamed bytes. Do not pre-buffer a successful body; below the limit, forward each chunk immediately so the first valid op does not wait for the complete response.
 - On overflow, cancel the original response body and use the adapters' existing fixed provider failure. A user failure never falls back to the platform provider. Normal pre-first-op retry, caller cancellation and [decision 0045](../feature/0045-generation-time-limit-120s.md) timing remain unchanged.
-- Platform-provider responses are unchanged. The user-response bound joins SSRF protection and daily quota as a first-deployment prerequisite alongside [decision 0044](../../proposed/architecture/0044-user-supplied-provider-settings.md); it complements rather than supersedes either record.
+- Platform-provider responses are unchanged. The user-response bound joins SSRF protection and daily quota as a first-deployment prerequisite alongside [decision 0044](../architecture/0044-user-supplied-provider-settings.md); it complements rather than supersedes either record.
 
 ## Alternatives considered
 

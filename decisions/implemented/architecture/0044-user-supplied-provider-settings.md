@@ -2,7 +2,7 @@
 id: 0044
 title: User-supplied provider settings
 kind: architecture
-status: proposed
+status: implemented
 date: 2026-12-03
 ---
 
@@ -21,8 +21,8 @@ The platform environment selects one provider, but an individual user cannot sup
 - **A blank key preserves a stored key only for the same endpoint.** Both protocol and base URL must be unchanged. Changing either without supplying a key stores no key; applying this rule to `anthropic` without a key is invalid. The same rule governs connection tests, which do not save settings.
 - **Any HTTP(S) base URL is accepted without trimming or normalization during the local-only stage.** SSRF protection for user base URLs and daily quota are hard prerequisites of the first deployment. A deployed hosted service must not claim to connect to Ollama on a user's computer.
 - **Online Ollama is not supported.** `http://localhost:11434/v1` works only when MindSprout itself is self-hosted on that machine. The existing OpenAI-compatible adapter is reused, and its key may be empty.
-- **Verification stays mock-only.** User settings never override the mock used by routine verification servers. A second owner-opted local exception, `pnpm e2e:live:user`, tests one user-provider connection probe and one generation with a DeepSeek OpenAI-compatible configuration. It has no CI path and no retry loop, and its timings are acceptance evidence. This amends [decision 0039](../../implemented/process/0039-opt-in-local-live-ai-acceptance.md), whose platform live exception remains.
-- **The JSON-mode channel and capability router are deferred.** This partially supersedes [decision 0002](../../implemented/architecture/0002-multi-provider-ai-layer.md) on those two points only. The JSON channel revives when a model a real user needs cannot call tools; the capability router revives only when that channel returns and providers need channel selection. The Provider port, transport adapters, TreeOp validation and real-key restrictions remain governed by 0002.
+- **Verification stays mock-only.** User settings never override the mock used by routine verification servers. A second owner-opted local exception, `pnpm e2e:live:user`, tests one user-provider connection probe and one generation with a DeepSeek OpenAI-compatible configuration. It has no CI path and no retry loop, and its timings are acceptance evidence. This amends [decision 0039](../process/0039-opt-in-local-live-ai-acceptance.md), whose platform live exception remains.
+- **The JSON-mode channel and capability router are deferred.** This partially supersedes [decision 0002](0002-multi-provider-ai-layer.md) on those two points only. The JSON channel revives when a model a real user needs cannot call tools; the capability router revives only when that channel returns and providers need channel selection. The Provider port, transport adapters, TreeOp validation and real-key restrictions remain governed by 0002.
 
 ## Alternatives considered
 
@@ -41,4 +41,4 @@ The platform environment selects one provider, but an individual user cannot sup
 - A lost or changed encryption secret strands stored keys. Generation reports `provider-settings-unavailable`; the user re-enters the key or clears the configuration. Rotation requires a future decision.
 - Routine tests, CI, smoke and default E2E remain mock-only. The two live commands are local owner-opted exceptions and provide evidence only for their respective paths.
 - Decision 0039 is amended by the second live exception. Decision 0002 remains active except for the deferred JSON channel and capability router; both records cross-link this decision.
-- This record moves to `implemented` after the user-provider live acceptance and milestone documentation closeout.
+- Implemented on 2026-12-06: the user-provider live acceptance passed once against dmxapi's OpenAI-compatible endpoint with `deepseek-v4.1-flash-1017` (#400, evidence on #375), and the milestone documentation closed out in #401.
