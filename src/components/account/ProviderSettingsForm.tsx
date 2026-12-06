@@ -1,7 +1,10 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { parseProviderSettingsInput } from '@/contexts/account/domain/provider-settings';
+import {
+  isValidProviderBaseUrl,
+  parseProviderSettingsInput,
+} from '@/contexts/account/domain/provider-settings';
 import {
   readCookie,
   SESSION_BINDING_COOKIE,
@@ -14,6 +17,7 @@ const JSON_HEADERS = { 'Content-Type': 'application/json' };
 const KEEP_KEY_PLACEHOLDER = '已设置，留空保持不变';
 const UNAVAILABLE_TEXT = '服务器未配置加密密钥，暂时无法使用自定义模型';
 const KEY_REQUIRED_TEXT = 'Anthropic 原生协议需要填写 API Key';
+const BASE_URL_ERROR_TEXT = 'Base URL 不能包含首尾空白、控制字符、query 或 fragment';
 const GENERIC_FAILURE_TEXT = '操作失败，请稍后重试';
 const FAILURE_TEXTS: Record<number, string> = {
   400: '填写的内容不符合要求，请检查后重试',
@@ -171,6 +175,17 @@ function needsApiKey(values: FormValues, stored: StoredSettings | null): boolean
   return values.protocol === 'anthropic' && values.apiKey === '' && !canKeepKey(values, stored);
 }
 
+function mutationValidationError(
+  action: Exclude<Action, 'load'>,
+  values: FormValues,
+  stored: StoredSettings | null,
+): string | null {
+  if (action === 'clear') return null;
+  if (!isValidProviderBaseUrl(values.baseUrl)) return BASE_URL_ERROR_TEXT;
+  if (needsApiKey(values, stored)) return KEY_REQUIRED_TEXT;
+  return null;
+}
+
 export function ProviderSettingsForm() {
   const [values, setValues] = useState<FormValues>(DEFAULT_VALUES);
   const [stored, setStored] = useState<StoredSettings | null>(null);
@@ -225,8 +240,9 @@ export function ProviderSettingsForm() {
 
   async function performMutation(action: Exclude<Action, 'load'>, operation: () => Promise<void>) {
     if (mutationLock.current || !loaded || (!available && action !== 'clear')) return;
-    if (action !== 'clear' && needsApiKey(values, stored)) {
-      setFeedback({ text: KEY_REQUIRED_TEXT, error: true });
+    const validationError = mutationValidationError(action, values, stored);
+    if (validationError) {
+      setFeedback({ text: validationError, error: true });
       return;
     }
 

@@ -5,7 +5,7 @@
 Each user SHALL have zero or one provider configuration. It consists of:
 
 - a protocol, either `anthropic` or `openai-compatible`;
-- an `http` or `https` base URL of at most 2048 UTF-16 code units;
+- an `http` or `https` base URL of at most 2048 UTF-16 code units, with no leading/trailing whitespace, no control characters, and no `?` query or `#` fragment;
 - a non-blank model of 1–200 code units;
 - an optional API key of at most 1024 code units.
 
@@ -25,6 +25,16 @@ An `anthropic` configuration SHALL have a key. No value SHALL be trimmed or norm
 
 - **WHEN** a user saves base URL `localhost:11434/v1`
 - **THEN** the response is 400 `invalid-input`
+
+#### Scenario: Valid raw endpoint is preserved
+
+- **WHEN** a user saves base URL `HTTPS://Example.COM:443/a/../v1` with model and key values that have surrounding spaces
+- **THEN** every value is stored exactly as supplied, without trimming or normalization
+
+#### Scenario: Unusable raw base URLs
+
+- **WHEN** a user saves or tests a base URL equal to `'https://x/v1 '`, `' https://x/v1'`, `'https://x/v1\n'`, `'https://x/v1?a=1'` or `'https://x/v1#f'`
+- **THEN** the response is 400 `invalid-input`, no configuration changes and no upstream request occurs
 
 #### Scenario: Blank model
 
@@ -252,6 +262,13 @@ Further rules:
 
 - **WHEN** a user with a stored `anthropic` configuration changes the base URL, leaves the key empty and presses Save
 - **THEN** the page shows `Anthropic 原生协议需要填写 API Key`, no request is sent, and the form keeps its values
+
+#### Scenario: Invalid raw base URL in the form
+
+- **WHEN** a user presses Test or Save with leading/trailing whitespace, a control character, a query or a fragment in Base URL
+- **THEN** the form shows a validation message naming Base URL, sends no request and keeps every entered value
+
+Single-line browser inputs sanitize CR/LF before React receives the value. Raw-newline rejection SHALL be proven at the domain and API boundaries, not by fabricating an unrepresentable form state.
 
 #### Scenario: Save fails
 

@@ -24,10 +24,10 @@ function expectInvalidInput(input: unknown): void {
 }
 
 describe('Provider settings input validation', () => {
-  it('preserves strict plaintext input without trimming or normalisation', () => {
+  it('preserves a legal raw URL and plaintext model/key without trimming or normalisation', () => {
     const input = {
       protocol: 'openai-compatible',
-      baseUrl: 'HTTPS://Example.COM:443/a/../v1?x=1#fragment',
+      baseUrl: 'HTTPS://Example.COM:443/a/../v1',
       model: '  qwen2.5  ',
       apiKey: ' sk-test-fixture-only-e\u0301 ',
     } as const;
@@ -35,13 +35,15 @@ describe('Provider settings input validation', () => {
     expect(parseProviderSettingsInput(input)).toStrictEqual(input);
   });
 
-  it('preserves surrounding URL whitespace, tabs, and newlines exactly', () => {
-    const input = {
-      ...VALID,
-      baseUrl: ' \t\nhttps://example.test/v1?x=1#fragment\r\n ',
-    };
-
-    expect(parseProviderSettingsInput(input)).toStrictEqual(input);
+  it.each([
+    ['trailing space', 'https://x/v1 '],
+    ['leading space', ' https://x/v1'],
+    ['trailing newline', 'https://x/v1\n'],
+    ['query', 'https://x/v1?a=1'],
+    ['fragment', 'https://x/v1#f'],
+    ['embedded NUL control character', 'https://x/v1/\u0000tail'],
+  ])('rejects a base URL with %s as invalid-input', (_name, baseUrl) => {
+    expectInvalidInput({ ...VALID, baseUrl });
   });
 
   it('accepts both protocols and the exact field bounds in UTF-16 code units', () => {

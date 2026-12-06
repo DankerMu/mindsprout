@@ -553,6 +553,12 @@ describe('saveProviderSettings validation rollback', () => {
   it.each([
     ['scheme-less base URL', { ...OPENAI, baseUrl: 'localhost:11434/v1' }],
     ['non-http scheme', { ...OPENAI, baseUrl: 'ftp://llm.example.test/v1' }],
+    ['base URL trailing space', { ...OPENAI, baseUrl: 'https://x/v1 ' }],
+    ['base URL leading space', { ...OPENAI, baseUrl: ' https://x/v1' }],
+    ['base URL trailing newline', { ...OPENAI, baseUrl: 'https://x/v1\n' }],
+    ['base URL query', { ...OPENAI, baseUrl: 'https://x/v1?a=1' }],
+    ['base URL fragment', { ...OPENAI, baseUrl: 'https://x/v1#f' }],
+    ['base URL embedded control', { ...OPENAI, baseUrl: 'https://x/v1/\u0000tail' }],
     ['blank model', { ...OPENAI, model: '   ' }],
     ['base URL over 2048', { ...OPENAI, baseUrl: `https://example.test/${'a'.repeat(2048)}` }],
     ['model over 200', { ...OPENAI, model: 'm'.repeat(201) }],

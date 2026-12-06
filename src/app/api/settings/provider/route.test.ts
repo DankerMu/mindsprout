@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import type * as AccountServices from '@/app/server/account-services';
+import { saveProviderSettings } from '@/contexts/account/application/provider-settings';
 import { AccountError } from '@/contexts/account/domain/account';
 import type { ProviderSettingsView } from '@/contexts/account/domain/provider-settings';
 
@@ -336,6 +337,46 @@ describe('PUT /api/settings/provider', () => {
       expectSaveComposition();
     },
   );
+
+  it.each([
+    ['trailing space', 'https://x/v1 '],
+    ['leading space', ' https://x/v1'],
+    ['trailing newline', 'https://x/v1\n'],
+    ['query', 'https://x/v1?a=1'],
+    ['fragment', 'https://x/v1#f'],
+    ['embedded control character', 'https://x/v1/\u0000tail'],
+  ])('rejects a base URL with %s through real save validation', async (_name, baseUrl) => {
+    const repository = {
+      get: vi.fn(() => Promise.resolve(undefined)),
+      save: vi.fn(() => Promise.reject(new Error('unexpected repository save'))),
+      clear: vi.fn(() => Promise.resolve(undefined)),
+    };
+    const cipher = {
+      encrypt: vi.fn(() => {
+        throw new Error('unexpected encryption');
+      }),
+      decrypt: vi.fn(() => {
+        throw new Error('unexpected decryption');
+      }),
+    };
+    save.mockImplementation((input: unknown) =>
+      saveProviderSettings('provider-owner', input, { settings: repository, cipher }),
+    );
+    const input = { ...validInput, baseUrl };
+
+    const response = await PUT(jsonPut(JSON.stringify(input)));
+
+    const text = await expectPutError(response, 400, 'invalid-input');
+    expect(text).not.toContain(keySentinel);
+    expect(text).not.toContain('apiKey');
+    expect(save).toHaveBeenCalledExactlyOnceWith(input);
+    expect(repository.get).not.toHaveBeenCalled();
+    expect(repository.save).not.toHaveBeenCalled();
+    expect(repository.clear).not.toHaveBeenCalled();
+    expect(cipher.encrypt).not.toHaveBeenCalled();
+    expect(cipher.decrypt).not.toHaveBeenCalled();
+    expectSaveComposition();
+  });
 
   it.each([
     ['UTF-8', new Uint8Array([0xc3])],

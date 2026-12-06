@@ -380,6 +380,25 @@ describe('POST /api/settings/provider/test', () => {
   });
 
   it.each([
+    ['trailing space', 'https://x/v1 '],
+    ['leading space', ' https://x/v1'],
+    ['trailing newline', 'https://x/v1\n'],
+    ['query', 'https://x/v1?a=1'],
+    ['fragment', 'https://x/v1#f'],
+    ['embedded control character', 'https://x/v1/\u0000tail'],
+  ])('rejects a base URL with %s before composition or upstream work', async (_name, baseUrl) => {
+    compose(false);
+    const input = { ...validInput, baseUrl };
+
+    const response = await POST(jsonPost(JSON.stringify(input)));
+
+    const text = await expectError(response, 400, 'invalid-input');
+    expect(text).not.toContain(keySentinel);
+    expect(mocks.requireUser).toHaveBeenCalledOnce();
+    expectNoProviderWork();
+  });
+
+  it.each([
     ['signed-out form', 'application/x-www-form-urlencoded', 415, 'unsupported-media-type'],
     ['missing session', 'application/json', 401, 'unauthenticated'],
     ['binding mismatch', 'application/json', 401, 'unauthenticated'],

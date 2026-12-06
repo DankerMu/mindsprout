@@ -361,3 +361,14 @@ Minimal mergeable slice: 6.1 - the proposed record and the CONTEXT and glossary 
 
 Suggested fixture level: expanded - first-party authentication binding, cross-account secrets and shared session state; server compatibility must remain intact.
 Minimal mergeable slice: 7.1 - one client component with focused unit tests and one two-account browser regression; no server change.
+
+- [x] 7.2 Reject unusable raw provider base URLs without normalizing them (#434).
+  - Use one account-domain predicate in schema and form: reject leading/trailing whitespace, control characters, literal `?`/`#`, while preserving valid raw values and the existing 2048/HTTP checks. Do not change shared env validation.
+  - Replace the two domain tests that pin whitespace/query/fragment acceptance. Cover `'https://x/v1 '`, `' https://x/v1'`, `'https://x/v1\n'`, query and fragment as `AccountError('invalid-input')`; legal raw uppercase/default-port/dot-segment values still round-trip exactly.
+  - PUT and POST /test route tests prove each rejected value returns 400 `invalid-input` with no repository mutation or upstream probe. Form tests prove Test and Save reject locally with a Base-URL-specific message and zero request; all prior session-binding headers remain unchanged. Owner-approved boundary: browser single-line inputs strip CR/LF before React, so form tests cover the other five classes while domain/application/PUT/POST prove raw-newline rejection; no synthetic state or paste interceptor.
+  - Update OpenAPI descriptions and regenerate the byte snapshot; add a patch changeset. Do not add the optional Anthropic `/v1` hint.
+  - Verify: focused domain/form/route tests RED before and GREEN after, `pnpm test:unit`, `pnpm test:integration`, `pnpm test:contract`, `pnpm verify-ui 'provider-settings'`, typecheck, boundaries, scoped lint/format, docs/decisions gates and strict OpenSpec validation. No paid provider run.
+  - Risk packs: Public API (400 validation contract); Schema/field semantics (baseUrl rule); Auth/secrets (endpoint/key pairing preserved); Error handling/rollback (no mutation/probe); Legacy compatibility (valid raw values and env behavior unchanged); Documentation/migration notes (spec/OpenAPI/changeset). Other packs not selected: no config, file IO, concurrency, resource-limit or release/dependency change.
+
+Suggested fixture level: expanded - public route validation and persisted endpoint semantics span domain, UI, API schema and legacy raw-value behavior.
+Minimal mergeable slice: 7.2 - one domain predicate with route/form consumers and synchronized contract/tests; no adapter or env change.

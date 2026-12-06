@@ -5,12 +5,18 @@ import { AccountError } from './account';
 const providerProtocolSchema = z.enum(['anthropic', 'openai-compatible']);
 type ProviderProtocol = z.infer<typeof providerProtocolSchema>;
 
+export function isValidProviderBaseUrl(value: string): boolean {
+  return (
+    value.length <= 2048 &&
+    value.trim() === value &&
+    !/[\p{Cc}?#]/u.test(value) &&
+    httpBaseUrlSchema.safeParse(value).success
+  );
+}
+
 const providerSettingsInputSchema = z.strictObject({
   protocol: providerProtocolSchema,
-  baseUrl: z
-    .string()
-    .refine((value) => value.length <= 2048)
-    .refine((value) => httpBaseUrlSchema.safeParse(value).success),
+  baseUrl: z.string().refine(isValidProviderBaseUrl),
   model: z
     .string()
     .refine((value) => value.length >= 1 && value.length <= 200 && value.trim().length > 0),
