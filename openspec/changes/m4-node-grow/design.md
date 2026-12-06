@@ -246,7 +246,7 @@ The admission-order tests (415, 401, 413, 400, 503, 429 and ledger fail-open) li
 **The port.** `GenerateSource` becomes `AiSource`, with two methods:
 
 - `generate(input, signal)`, unchanged;
-- `grow({ action, targetId, title, roots }, signal)`.
+- `grow({ action, targetId, title, roots }, signal)`, where `action` is map's own `'expand' | 'reframe' | 'condense' | 'examples'` union (`AiGrowAction`). Map never imports `ai`'s `GrowAction`; the wire value is the shared contract.
 
 Each method keeps the existing end contract. The HTTP adapter shares one SSE reader and one non-200 mapper, and the error class gains two codes:
 
