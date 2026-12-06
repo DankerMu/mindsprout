@@ -2,6 +2,11 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { parseProviderSettingsInput } from '@/contexts/account/domain/provider-settings';
+import {
+  readCookie,
+  SESSION_BINDING_COOKIE,
+  SESSION_BINDING_HEADER,
+} from '@/shared/session-binding';
 
 const SETTINGS_URL = '/api/settings/provider';
 const TEST_URL = '/api/settings/provider/test';
@@ -123,9 +128,12 @@ async function viewResult(
   return view ? { view, failure: null } : { view: null, failure: GENERIC_FAILURE };
 }
 
-async function loadSettings(): Promise<ViewResult> {
+async function loadSettings(binding: string): Promise<ViewResult> {
   try {
-    return await viewResult(await fetch(SETTINGS_URL), 'load');
+    return await viewResult(
+      await fetch(SETTINGS_URL, { headers: { [SESSION_BINDING_HEADER]: binding } }),
+      'load',
+    );
   } catch {
     return { view: null, failure: GENERIC_FAILURE };
   }
@@ -173,11 +181,14 @@ export function ProviderSettingsForm() {
   const active = useRef(false);
   const mutationLock = useRef(false);
   const loadPromise = useRef<Promise<ViewResult> | null>(null);
+  const sessionBinding = useRef<string | null>(null);
 
   useEffect(() => {
     active.current = true;
     let cancelled = false;
-    loadPromise.current ??= loadSettings();
+    const binding = (sessionBinding.current ??=
+      readCookie(document.cookie, SESSION_BINDING_COOKIE) ?? '');
+    loadPromise.current ??= loadSettings(binding);
     void loadPromise.current.then(({ view, failure }) => {
       if (cancelled) return;
       if (failure) {
@@ -237,7 +248,10 @@ export function ProviderSettingsForm() {
   async function clearSettings() {
     const response = await fetch(SETTINGS_URL, {
       method: 'DELETE',
-      headers: JSON_HEADERS,
+      headers: {
+        ...JSON_HEADERS,
+        [SESSION_BINDING_HEADER]: sessionBinding.current ?? '',
+      },
       body: '{}',
     });
     const failure = response.status === 204 ? null : await responseFailure(response, 'clear');
@@ -253,7 +267,10 @@ export function ProviderSettingsForm() {
   async function testConnection() {
     const response = await fetch(TEST_URL, {
       method: 'POST',
-      headers: JSON_HEADERS,
+      headers: {
+        ...JSON_HEADERS,
+        [SESSION_BINDING_HEADER]: sessionBinding.current ?? '',
+      },
       body: JSON.stringify(values),
     });
     if (response.status !== 200) {
@@ -269,7 +286,10 @@ export function ProviderSettingsForm() {
     const result = await viewResult(
       await fetch(SETTINGS_URL, {
         method: 'PUT',
-        headers: JSON_HEADERS,
+        headers: {
+          ...JSON_HEADERS,
+          [SESSION_BINDING_HEADER]: sessionBinding.current ?? '',
+        },
         body: JSON.stringify(values),
       }),
       'save',

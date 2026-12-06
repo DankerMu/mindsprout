@@ -231,6 +231,7 @@ Further rules:
     The form values SHALL be kept.
 - When `available` is `false`, the page SHALL show `服务器未配置加密密钥，暂时无法使用自定义模型` and SHALL disable every action except Clear.
 - The account menu SHALL link to the page as `模型设置`.
+- The first-party form SHALL capture `mindsprout_session_binding` once when it mounts and send that exact value in `x-mindsprout-session-binding` on its initial GET and every Test, Save and Clear request. If the cookie is absent, the header SHALL be present with an empty value. A later cookie change SHALL NOT change the mounted form's binding.
 
 #### Scenario: Save, test and clear
 
@@ -261,3 +262,13 @@ Further rules:
 
 - **WHEN** saving answers 401
 - **THEN** the page shows `登录已过期，请在新标签页重新登录后继续编辑` without navigating
+
+#### Scenario: Account switches in another tab
+
+- **WHEN** account A's settings form is mounted, then the browser session switches to account B before A's stale form saves, tests or clears
+- **THEN** the stale request carries A's mount-time binding, the server answers 401 `unauthenticated`, and B's configuration is unchanged
+
+#### Scenario: Binding cookie absent
+
+- **WHEN** the first-party form mounts without a session-binding cookie
+- **THEN** its initial GET and every mutation still include `x-mindsprout-session-binding` with an empty value

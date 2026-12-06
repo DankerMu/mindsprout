@@ -1,15 +1,41 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { Mock } from 'vitest';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { failOnConsoleNoise } from '../../../tests/support/canvas';
 import { heldResult } from '../../../tests/support/map-library';
 import { ProviderSettingsForm } from './ProviderSettingsForm';
 
 failOnConsoleNoise();
-afterEach(() => vi.unstubAllGlobals());
+beforeEach(() => {
+  setBinding(ALICE_BINDING);
+});
+afterEach(() => {
+  clearBinding();
+  vi.unstubAllGlobals();
+});
 
 const SETTINGS_URL = '/api/settings/provider';
 const TEST_URL = '/api/settings/provider/test';
+const SESSION_BINDING_COOKIE = 'mindsprout_session_binding';
+const SESSION_BINDING_HEADER = 'x-mindsprout-session-binding';
+const ALICE_BINDING = 'QWxpY2U';
+const BOB_BINDING = 'Qm9i';
+
+function setBinding(value: string) {
+  document.cookie = `${SESSION_BINDING_COOKIE}=${value}; Path=/`;
+}
+
+function clearBinding() {
+  document.cookie = `${SESSION_BINDING_COOKIE}=; Path=/; Max-Age=0`;
+}
+
+function expectedHeaders(binding: string, json = false) {
+  return {
+    ...(json ? { 'Content-Type': 'application/json' } : {}),
+    [SESSION_BINDING_HEADER]: binding,
+  };
+}
+
 const INPUT_ERROR = '填写的内容不符合要求，请检查后重试';
 const SESSION_ERROR = '登录已过期，请在新标签页重新登录后继续编辑';
 const GENERIC_ERROR = '操作失败，请稍后重试';
@@ -116,6 +142,44 @@ function trigger(action: Exclude<Action, 'load'>) {
   fireEvent.click(button({ test: '测试连接', save: '保存', clear: '清除配置' }[action]));
 }
 
+const BINDING_SCENARIOS = [
+  { name: 'present mount cookie', initial: ALICE_BINDING, changed: null, expected: ALICE_BINDING },
+  { name: 'absent mount cookie', initial: null, changed: null, expected: '' },
+  {
+    name: 'original mount cookie after a later cookie change',
+    initial: ALICE_BINDING,
+    changed: BOB_BINDING,
+    expected: ALICE_BINDING,
+  },
+] as const;
+
+async function expectMutationBinding(
+  action: Exclude<Action, 'load'>,
+  scenario: (typeof BINDING_SCENARIOS)[number],
+) {
+  if (scenario.initial === null) clearBinding();
+  else setBinding(scenario.initial);
+  const { fetch } = await ready(action === 'clear' ? STORED : null);
+  if (scenario.changed !== null) setBinding(scenario.changed);
+  if (action !== 'clear') edit(EDITED_INPUT);
+  const response =
+    action === 'test'
+      ? Response.json({ result: 'ok' })
+      : action === 'save'
+        ? Response.json({ available: true, settings: STORED })
+        : new Response(null, { status: 204 });
+  fetch.mockResolvedValueOnce(response);
+  trigger(action);
+  await screen.findByText(
+    { test: '连接成功', save: '已保存', clear: '已清除，将使用平台默认模型' }[action],
+  );
+  expect(fetch).toHaveBeenNthCalledWith(2, action === 'test' ? TEST_URL : SETTINGS_URL, {
+    method: { test: 'POST', save: 'PUT', clear: 'DELETE' }[action],
+    headers: expectedHeaders(scenario.expected, true),
+    body: action === 'clear' ? '{}' : JSON.stringify(EDITED_INPUT),
+  });
+}
+
 async function expectFailure(action: Action, outcome: Outcome, text: string) {
   const href = window.location.href;
   let fetch: FetchMock;
@@ -152,7 +216,26 @@ it('defaults to the OpenAI-compatible protocol', () => {
   const pending = heldResult<Response>();
   const { fetch } = setup((mock) => mock.mockReturnValue(pending.promise));
   expect(screen.getByRole<HTMLInputElement>('radio', { name: 'OpenAI 兼容' }).checked).toBe(true);
-  expect(fetch).toHaveBeenCalledExactlyOnceWith(SETTINGS_URL);
+  expect(fetch).toHaveBeenCalledExactlyOnceWith(SETTINGS_URL, {
+    headers: expectedHeaders(ALICE_BINDING),
+  });
+});
+
+it('loads once with an empty session binding when the cookie is absent in StrictMode', async () => {
+  clearBinding();
+  const pending = heldResult<Response>();
+  const { fetch } = setup((mock) => mock.mockReturnValueOnce(pending.promise), true);
+  expect(fetch).toHaveBeenCalledExactlyOnceWith(SETTINGS_URL, {
+    headers: expectedHeaders(''),
+  });
+  await act(async () => {
+    pending.resolve(Response.json({ available: true, settings: null }));
+    await pending.promise;
+  });
+  await waitFor(() => {
+    expect(button('清除配置').disabled).toBe(false);
+  });
+  expect(fetch).toHaveBeenCalledOnce();
 });
 
 it('shows empty defaults, all labels, the Ollama hint and platform source', async () => {
@@ -173,7 +256,9 @@ it('loads once in StrictMode and parses the shared response once', async () => {
   const { fetch } = setup((mock) => mock.mockReturnValueOnce(pending.promise), true);
   const response = Response.json({ available: true, settings: STORED });
   const json = vi.spyOn(response, 'json');
-  expect(fetch).toHaveBeenCalledExactlyOnceWith(SETTINGS_URL);
+  expect(fetch).toHaveBeenCalledExactlyOnceWith(SETTINGS_URL, {
+    headers: expectedHeaders(ALICE_BINDING),
+  });
   await act(async () => {
     pending.resolve(response);
     await pending.promise;
@@ -228,12 +313,18 @@ it.each(['test', 'save'] as const)(
     fireEvent.change(input('Base URL'), { target: { value: 'https://changed.example.test' } });
     trigger(action);
     expect(screen.getByRole('alert').textContent).toBe('Anthropic 原生协议需要填写 API Key');
-    expect(fetch).toHaveBeenCalledExactlyOnceWith(SETTINGS_URL);
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(SETTINGS_URL, {
+      headers: expectedHeaders(ALICE_BINDING),
+    });
     expect(input('Base URL').value).toBe('https://changed.example.test');
     expect(input('API Key').value).toBe('');
     expectSource(true);
   },
 );
+
+it.each(BINDING_SCENARIOS)('Test sends the $name', async (scenario) => {
+  await expectMutationBinding('test', scenario);
+});
 
 it('allows an Anthropic test to keep a same-endpoint stored key', async () => {
   const anthropic = { ...STORED, protocol: 'anthropic' } as const;
@@ -243,7 +334,7 @@ it('allows an Anthropic test to keep a same-endpoint stored key', async () => {
   await screen.findByText('连接成功');
   expect(fetch).toHaveBeenNthCalledWith(2, TEST_URL, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: expectedHeaders(ALICE_BINDING, true),
     body: '{"protocol":"anthropic","baseUrl":"https://stored.example.test/v1","model":"stored-model","apiKey":""}',
   });
 });
@@ -313,7 +404,7 @@ it.each([
   });
   expect(fetch).toHaveBeenNthCalledWith(2, TEST_URL, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: expectedHeaders(ALICE_BINDING, true),
     body: JSON.stringify(EDITED_INPUT),
   });
   expectValues(EDITED_INPUT);
@@ -327,6 +418,10 @@ it.each(['__proto__', 'constructor'])(
     await expectFailure('test', { success: { result } }, GENERIC_ERROR);
   },
 );
+
+it.each(BINDING_SCENARIOS)('Save sends the $name', async (scenario) => {
+  await expectMutationBinding('save', scenario);
+});
 
 it('saves raw JSON, consumes the safe view, clears the key and never pre-fills it on reload', async () => {
   const saved: StoredSettings = {
@@ -344,7 +439,7 @@ it('saves raw JSON, consumes the safe view, clears the key and never pre-fills i
   });
   expect(first.fetch).toHaveBeenNthCalledWith(2, SETTINGS_URL, {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    headers: expectedHeaders(ALICE_BINDING, true),
     body: JSON.stringify(RAW_INPUT),
   });
   expectValues(saved);
@@ -360,6 +455,10 @@ it('saves raw JSON, consumes the safe view, clears the key and never pre-fills i
   expectSource(true);
 });
 
+it.each(BINDING_SCENARIOS)('Clear sends the $name', async (scenario) => {
+  await expectMutationBinding('clear', scenario);
+});
+
 it('clears to defaults with JSON and confirms the platform source', async () => {
   const { fetch } = await ready(STORED);
   fetch.mockResolvedValueOnce(new Response(null, { status: 204 }));
@@ -369,7 +468,7 @@ it('clears to defaults with JSON and confirms the platform source', async () => 
   });
   expect(fetch).toHaveBeenNthCalledWith(2, SETTINGS_URL, {
     method: 'DELETE',
-    headers: { 'Content-Type': 'application/json' },
+    headers: expectedHeaders(ALICE_BINDING, true),
     body: '{}',
   });
   expectValues(null);

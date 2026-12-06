@@ -9,6 +9,7 @@ const BASE_URL = 'http://127.0.0.1:1/v1';
 const TOPIC = '学习 TypeScript';
 const COMPLETE = 17;
 const FIRST_LEVEL = ['要点 1', '要点 2', '要点 3', '要点 4'];
+const STALE_SESSION_TEST = 'Stale Save is rejected after the browser switches accounts';
 
 const form = (page: Page) => page.getByRole('form', { name: '模型设置', exact: true });
 const nodes = (page: Page) => page.locator('.react-flow__node');
@@ -57,8 +58,11 @@ async function generateOnEmptyMap(page: Page) {
 
 test.describe('provider-settings', () => {
   let noise: () => Promise<string[]>;
-  test.beforeEach(({ page }) => {
-    const collector = collectExpectedResponses(page, []);
+  test.beforeEach(({ page }, testInfo) => {
+    const collector = collectExpectedResponses(
+      page,
+      testInfo.title === STALE_SESSION_TEST ? [{ url: '/api/settings/provider', status: 401 }] : [],
+    );
     noise = () => collector.noise();
   });
   test.afterEach(async () => {
@@ -107,5 +111,49 @@ test.describe('provider-settings', () => {
       path: `${EVIDENCE}/provider-settings-mock-override.png`,
       fullPage: true,
     });
+  });
+
+  test(STALE_SESSION_TEST, async ({ page, session }) => {
+    const accountSwitch = await page.context().newPage();
+    try {
+      await page.goto('/settings');
+      await expect(page.getByTestId('settings-ready')).toBeVisible();
+      await fillSettings(page, 'sk-e2e-stale-alice', 'stale-alice-model');
+
+      expect((await accountSwitch.request.post('/api/auth/logout', { data: {} })).status()).toBe(
+        204,
+      );
+      const registration = await accountSwitch.request.post('/api/auth/register', {
+        data: { username: `${session.username}-b`, password: 'e2e-other-password' },
+      });
+      expect(registration.status()).toBe(201);
+
+      const readSettings = async () => {
+        const response = await accountSwitch.request.get('/api/settings/provider');
+        expect(response.status()).toBe(200);
+        expect(await response.json()).toEqual({ available: true, settings: null });
+      };
+      await readSettings();
+
+      const staleSave = page.waitForResponse(
+        (response) =>
+          response.request().method() === 'PUT' &&
+          new URL(response.url()).pathname === '/api/settings/provider',
+      );
+      await form(page).getByRole('button', { name: '保存', exact: true }).click();
+      expect((await staleSave).status()).toBe(401);
+      await expect(
+        form(page).getByRole('alert').filter({
+          hasText: '登录已过期，请在新标签页重新登录后继续编辑',
+        }),
+      ).toBeVisible();
+      await readSettings();
+      await page.screenshot({
+        path: `${EVIDENCE}/provider-settings-stale-session.png`,
+        fullPage: true,
+      });
+    } finally {
+      await accountSwitch.close();
+    }
   });
 });
