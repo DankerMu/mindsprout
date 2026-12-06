@@ -38,7 +38,7 @@ function expectedHeaders(binding: string, json = false) {
 
 const INPUT_ERROR = '填写的内容不符合要求，请检查后重试';
 const BASE_URL_ERROR =
-  'Base URL 需以 http:// 或 https:// 开头、不超过 2048 个字符，且不能包含首尾空白、控制字符、query 或 fragment';
+  'Base URL 需为以 http:// 或 https:// 开头的有效地址、不超过 2048 个字符，且不能包含首尾空白、控制字符、query 或 fragment';
 const SESSION_ERROR = '登录已过期，请在新标签页重新登录后继续编辑';
 const GENERIC_ERROR = '操作失败，请稍后重试';
 const UNAVAILABLE_ERROR = '服务器未配置加密密钥，暂时无法使用自定义模型';
@@ -338,6 +338,7 @@ describe.each(['test', 'save'] as const)('%s raw Base URL validation', (action) 
     ['fragment', 'https://x/v1#f'],
     ['embedded control character', 'https://x/v1/\u0000tail'],
     ['scheme-less URL', 'localhost:11434/v1'],
+    ['unparseable URL', 'http://localhost:99999/v1'],
     ['2049-code-unit URL', 'https://x/'.padEnd(2049, 'a')],
   ])('rejects %s without a mutation request', async (_name, baseUrl) => {
     const { fetch } = await ready(STORED);

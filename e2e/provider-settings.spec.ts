@@ -8,7 +8,7 @@ mkdirSync(EVIDENCE, { recursive: true });
 const BASE_URL = 'http://127.0.0.1:1/v1';
 const INVALID_BASE_URL = 'https://x/v1 ';
 const BASE_URL_ERROR =
-  'Base URL 需以 http:// 或 https:// 开头、不超过 2048 个字符，且不能包含首尾空白、控制字符、query 或 fragment';
+  'Base URL 需为以 http:// 或 https:// 开头的有效地址、不超过 2048 个字符，且不能包含首尾空白、控制字符、query 或 fragment';
 const TOPIC = '学习 TypeScript';
 const COMPLETE = 17;
 const FIRST_LEVEL = ['要点 1', '要点 2', '要点 3', '要点 4'];

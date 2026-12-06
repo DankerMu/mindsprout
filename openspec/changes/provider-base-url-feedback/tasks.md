@@ -2,7 +2,7 @@
 
 ## 1. Base URL rejection message
 
-- [x] 1.1 Write failing component tests first (red against the current message): for both Test and Save, `localhost:11434/v1` and a 2049-code-unit `https://` URL show exactly `Base URL 需以 http:// 或 https:// 开头、不超过 2048 个字符，且不能包含首尾空白、控制字符、query 或 fragment`, send no `PUT /api/settings/provider` or `POST /api/settings/provider/test` (the initial settings GET does not count), and keep every entered value.
+- [x] 1.1 Write failing component tests first (red against the current message): for both Test and Save, `localhost:11434/v1`, the unparseable `http://localhost:99999/v1` and a 2049-code-unit `https://` URL show exactly `Base URL 需为以 http:// 或 https:// 开头的有效地址、不超过 2048 个字符，且不能包含首尾空白、控制字符、query 或 fragment`, send no `PUT /api/settings/provider` or `POST /api/settings/provider/test` (the initial settings GET does not count), and keep every entered value.
 - [x] 1.2 Change the form's Base URL rejection text to that message, reusing the existing guard (`mutationValidationError`) and the shared `isValidProviderBaseUrl`; add no second validator.
 - [x] 1.3 Update the existing whitespace/control/query/fragment cases to expect the new text, keeping their zero-request and kept-value assertions.
 - [x] 1.4 Update `e2e/provider-settings.spec.ts` `BASE_URL_ERROR` to the new text; its walk (Save with `'https://x/v1 '`) keeps asserting zero provider API writes and the kept Base URL value.

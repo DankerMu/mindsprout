@@ -10,12 +10,12 @@ design.md: omitted at the compact level.
 
 ## Why
 
-`ProviderSettingsForm` blocks Test and Save with the full shared `isValidProviderBaseUrl` rule (http/https scheme, at most 2048 UTF-16 code units, no surrounding whitespace, control characters, `?` query or `#` fragment), but its message names only the last four conditions. A user who types `localhost:11434/v1` or a 2049-character URL is told the URL must not contain whitespace, a query or a fragment. The input has none of those, so the user cannot tell what to fix (#441).
+`ProviderSettingsForm` blocks Test and Save with the full shared `isValidProviderBaseUrl` rule (http/https scheme, a parseable URL, at most 2048 UTF-16 code units, no surrounding whitespace, control characters, `?` query or `#` fragment), but its message names only the last four conditions. A user who types `localhost:11434/v1` or a 2049-character URL is told the URL must not contain whitespace, a query or a fragment. The input has none of those, so the user cannot tell what to fix (#441).
 
 ## What Changes
 
-- The Base URL rejection message states the whole rule: `Base URL 需以 http:// 或 https:// 开头、不超过 2048 个字符，且不能包含首尾空白、控制字符、query 或 fragment`.
-- Component tests cover scheme-less and over-long input under Test and Save, and the existing whitespace/control/query/fragment cases now expect the new text.
+- The Base URL rejection message states the whole rule: `Base URL 需为以 http:// 或 https:// 开头的有效地址、不超过 2048 个字符，且不能包含首尾空白、控制字符、query 或 fragment`.
+- Component tests cover scheme-less, unparseable and over-long input under Test and Save, and the existing whitespace/control/query/fragment cases now expect the new text.
 - `e2e/provider-settings.spec.ts` asserts the exact message (`BASE_URL_ERROR`) in its invalid-Base-URL walk and expects the new text.
 - A patch changeset records the user-visible message change.
 - Unchanged: `isValidProviderBaseUrl`, the server's `invalid-input` rules, and the rule that a rejected Test or Save sends no request and keeps every value. Considered and rejected: per-reason diagnostics from the validator, which would need a second classification interface kept in sync with the rule.
