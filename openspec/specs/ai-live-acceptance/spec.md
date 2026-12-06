@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Allow the owner's real provider key to verify M3's latency acceptance in exactly one opt-in local Playwright run, while every other test, check and CI job stays on the mock provider.
+Allow the owner's real provider key in exactly two opt-in local Playwright modes: `pnpm e2e:live` verifies M3's latency acceptance through the platform provider, and `pnpm e2e:live:user` proves one user provider configuration end to end. Every other test, check and CI job stays on the mock provider.
 
 ## Requirements
 
