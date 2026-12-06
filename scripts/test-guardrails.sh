@@ -72,15 +72,15 @@ cd "$wt" || exit 1
 pass=0
 fail=0
 
-# expect_reject [--line <exact output line>] [--absent <text>] <name> <reason> <cmd...>
-# --line also requires one output line to equal the text; --absent requires the text to be missing.
+# expect_reject [--line <exact output line>] [--absent <text>]... <name> <reason> <cmd...>
+# --line also requires one output line to equal the text; every --absent requires its text to be missing.
 expect_reject() {
   line=""
-  absent=""
+  absent_values=()
   while :; do
     case "$1" in
       --line) line="$2"; shift 2 ;;
-      --absent) absent="$2"; shift 2 ;;
+      --absent) absent_values+=("$2"); shift 2 ;;
       *) break ;;
     esac
   done
@@ -103,11 +103,15 @@ expect_reject() {
     echo "FAIL  $name — exited $rc without the line \"$line\":"
     printf '%s\n' "$out" | sed 's/^/        /'
     fail=$((fail + 1))
-  elif [ -n "$absent" ] && printf '%s\n' "$out" | grep -qF -- "$absent"; then
-    echo "FAIL  $name — exited $rc but printed \"$absent\" (must abort before that):"
-    printf '%s\n' "$out" | sed 's/^/        /'
-    fail=$((fail + 1))
   else
+    for absent in ${absent_values[@]+"${absent_values[@]}"}; do
+      if [ -n "$absent" ] && printf '%s\n' "$out" | grep -qF -- "$absent"; then
+        echo "FAIL  $name — exited $rc but printed \"$absent\" (must abort before that):"
+        printf '%s\n' "$out" | sed 's/^/        /'
+        fail=$((fail + 1))
+        return
+      fi
+    done
     echo "PASS  $name — guard rejected the violation and named it (exit $rc)"
     pass=$((pass + 1))
   fi
@@ -1405,6 +1409,24 @@ expect_accept --what "process E2E_AI_LIVE=user" \
   collects_live_only "$tmp/e2e-live-f6" 'ai-live-user-provider\.spec\.ts:' E2E_AI_LIVE=user \
     E2E_LIVE_USER_BASE_URL=http://127.0.0.1:9 E2E_LIVE_USER_API_KEY=fixture-only \
     E2E_LIVE_USER_MODEL=fixture-model
+expect_reject --absent fixture-435-missing-base-url-key --absent fixture-435-missing-base-url-model \
+  "user live config (missing E2E_LIVE_USER_BASE_URL)" \
+  "Missing required variable: E2E_LIVE_USER_BASE_URL" \
+  playwright_list "$tmp/e2e-live-f6" E2E_AI_LIVE=user \
+    E2E_LIVE_USER_API_KEY=fixture-435-missing-base-url-key \
+    E2E_LIVE_USER_MODEL=fixture-435-missing-base-url-model
+expect_reject --absent http://fixture-435-missing-api-key.invalid --absent fixture-435-missing-api-key-model \
+  "user live config (missing E2E_LIVE_USER_API_KEY)" \
+  "Missing required variable: E2E_LIVE_USER_API_KEY" \
+  playwright_list "$tmp/e2e-live-f6" E2E_AI_LIVE=user \
+    E2E_LIVE_USER_BASE_URL=http://fixture-435-missing-api-key.invalid \
+    E2E_LIVE_USER_MODEL=fixture-435-missing-api-key-model
+expect_reject --absent http://fixture-435-missing-model.invalid --absent fixture-435-missing-model-key \
+  "user live config (missing E2E_LIVE_USER_MODEL)" \
+  "Missing required variable: E2E_LIVE_USER_MODEL" \
+  playwright_list "$tmp/e2e-live-f6" E2E_AI_LIVE=user \
+    E2E_LIVE_USER_BASE_URL=http://fixture-435-missing-model.invalid \
+    E2E_LIVE_USER_API_KEY=fixture-435-missing-model-key
 for failure in fill post-save cleanup-navigation screenshot post-save-screenshot cleanup-only extra-probe extra-probe-close unknown; do
   expect_reject "user rehearsal selector ($failure) real mode refusal" "requires AI_PROVIDER=mock" \
     playwright_list "$tmp/e2e-live-f6" E2E_AI_LIVE=user AI_PROVIDER= \

@@ -37,8 +37,8 @@ When `E2E_AI_LIVE=user`, the following SHALL hold:
 
 #### Scenario: Missing variable
 
-- **WHEN** `E2E_AI_LIVE=user` and `E2E_LIVE_USER_API_KEY` is unset
-- **THEN** the spec fails before any request, naming `E2E_LIVE_USER_API_KEY`
+- **WHEN** `E2E_AI_LIVE=user` and any one of `E2E_LIVE_USER_BASE_URL`, `E2E_LIVE_USER_API_KEY` or `E2E_LIVE_USER_MODEL` is unset
+- **THEN** collection fails before any request, names the missing variable and prints neither supplied value
 
 #### Scenario: .env cannot inject the mock
 

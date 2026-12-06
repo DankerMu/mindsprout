@@ -309,7 +309,8 @@ Minimal mergeable slice: 4.1 - the client mapping is unit-tested alone and inert
     - decision 0002 Consequences;
     - a `constraints.yaml` `verification` entry for the new command.
   - Verify:
-    - ai-live-acceptance "Missing variable" and "Rehearsal": `AI_PROVIDER=mock pnpm e2e:live:user` with placeholder values completes with no real request.
+    - ai-live-acceptance "Rehearsal": `AI_PROVIDER=mock pnpm e2e:live:user` with placeholder values completes with no real request.
+    - ai-live-acceptance "Missing variable": `pnpm test:guardrails` runs three real Playwright collection fixtures, each omitting one required variable.
     - `pnpm test:guardrails`.
     - A grep showing `e2e:live:user` in `package.json`, AGENTS and `constraints.yaml`.
 - [ ] 5.3 Owner live run.
@@ -372,3 +373,14 @@ Minimal mergeable slice: 7.1 - one client component with focused unit tests and 
 
 Suggested fixture level: expanded - public route validation and persisted endpoint semantics span domain, UI, API schema and legacy raw-value behavior.
 Minimal mergeable slice: 7.2 - one domain predicate with route/form consumers and synchronized contract/tests; no adapter or env change.
+
+- [x] 7.3 Guard every missing user-live configuration variable (#435).
+  - Make `expect_reject --absent` repeatable while preserving every existing single-absent assertion.
+  - Add three f6 real Playwright `--list` rejection cases: omit exactly one of `E2E_LIVE_USER_BASE_URL`, `E2E_LIVE_USER_API_KEY`, `E2E_LIVE_USER_MODEL`; require nonzero exit and the exact missing-variable diagnostic, and assert both supplied dedicated sentinels are absent from output.
+  - Mutation proof: temporarily move configuration reads into the test body so all three new guards FAIL as phantom enforcement; restore `e2e/ai-live-user-provider.spec.ts` byte-for-byte and prove no final diff. No webServer/globalSetup/provider request or paid run.
+  - Correct task 5.2 so Rehearsal evidence uses the mock walk and Missing variable evidence uses these guardrails. No production/live-spec change or changeset is required for this internal test gate.
+  - Verify: focused three-case guardrail run RED before adding guards where applicable and GREEN after; all three mutation cases FAIL; final `pnpm test:guardrails`, `bash -n scripts/test-guardrails.sh`, docs/decisions and strict OpenSpec validation. Change scope is only the guardrail and fixture documentation.
+  - Risk packs: Public CLI/script entry (Playwright collection guard); Auth/permissions/secrets (paid-key inputs never printed or requested); Config/project setup (three required env vars and .env isolation); Error handling (fail before server/browser/provider work); Legacy compatibility (single-absent helper and existing selectors unchanged); Documentation/migration notes (5.2 evidence correction). Other packs not selected: no file IO/product schema/concurrency/resource limit/release change beyond temporary guardrail fixtures.
+
+Suggested fixture level: expanded - gate integrity and the only owner-paid user-provider path require collection-time failure and secrecy proof.
+Minimal mergeable slice: 7.3 - three guardrail cases plus one repeatable assertion option and corrected evidence text; no runtime behavior change.
