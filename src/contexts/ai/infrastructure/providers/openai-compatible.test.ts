@@ -2,12 +2,7 @@ import { tracingChannel } from 'node:diagnostics_channel';
 import { getEventListeners } from 'node:events';
 import { registerTelemetry, type Telemetry } from 'ai';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  describeProviderContract,
-  PROVIDER_SCENARIOS,
-  type ProviderHarness,
-  type ProviderScenarioName,
-} from '../../../../../tests/support/provider-contract';
+import { describeRealProviderContract } from '../../../../../tests/support/provider-contract';
 import {
   attempt,
   call,
@@ -18,7 +13,6 @@ import {
   sequence,
   streamOps,
   type ToolCall,
-  transport,
 } from '../../../../../tests/support/provider-transport';
 import type { TreeOp } from '../../acl/map';
 import { GenerationError, generate } from '../../application/generate';
@@ -135,11 +129,7 @@ function respond(answer: Reply, signal: AbortSignal | undefined, started: () => 
   return new Response(heldBody(signal, started), SSE_INIT);
 }
 
-function providerOver(
-  fetch: ReturnType<typeof transport>['fetch'],
-  withKey = true,
-  userEndpoint = false,
-) {
+function providerOver(fetch: typeof globalThis.fetch, withKey = true, userEndpoint = false) {
   return createOpenAICompatibleProvider({
     ...(withKey ? { apiKey: API_KEY } : {}),
     model: MODEL,
@@ -183,25 +173,26 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// Contract harness: canonical inputs become one wire tool call per call, a tool-use end becomes
-// `tool_calls` and a natural end `stop`.
-function openAICompatibleHarness(scenario: ProviderScenarioName, withKey = true): ProviderHarness {
-  const { fetch, sent, waiting } = transport<Reply>((turn) => {
-    const canonical = PROVIDER_SCENARIOS[scenario][turn - 1];
-    if (canonical === undefined) throw new Error(`turn ${String(turn)} is not in ${scenario}`);
-    if (canonical === 'stall') return { stall: true };
-    const calls = canonical.calls.map((input, index) =>
-      wire(`call_${String(turn)}_${String(index)}`, input),
-    );
-    return turnSse(calls, canonical.end === 'tool-use' ? 'tool_calls' : 'stop');
-  }, respond);
-  return { provider: providerOver(fetch, withKey), turnsRequested: () => sent.length, waiting };
+for (const withKey of [true, false]) {
+  describeRealProviderContract<Reply>({
+    name: withKey ? 'openai-compatible' : 'openai-compatible without a key',
+    protocol: 'openai',
+    model: MODEL,
+    stall: { stall: true },
+    respond,
+    providerOver: (fetch) => providerOver(fetch, withKey),
+    encode: (content, end) =>
+      turnSse(
+        content.flatMap((item, index) =>
+          'text' in item ? [] : [{ id: `call_${String(index)}`, args: item.args, name: item.name }],
+        ),
+        end === 'refusal' ? 'content_filter' : end === 'tool-use' ? 'tool_calls' : 'stop',
+        {
+          lead: content.flatMap((item) => ('text' in item ? [{ content: item.text }] : [])),
+        },
+      ),
+  });
 }
-
-describeProviderContract('openai-compatible', openAICompatibleHarness);
-describeProviderContract('openai-compatible without a key', (scenario) =>
-  openAICompatibleHarness(scenario, false),
-);
 
 const SYSTEM_AND_TOPIC = [
   { role: 'system', content: GENERATE_SYSTEM_PROMPT },

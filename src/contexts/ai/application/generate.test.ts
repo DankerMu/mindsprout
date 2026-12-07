@@ -11,6 +11,7 @@ import {
 } from '../domain/errors';
 import { type GenerationLog, GenerationError, generate } from './generate';
 import { generateTask } from './generate-prompt';
+import { growTask } from './grow-prompt';
 import type { AiTask, Provider } from './provider';
 import { runTurnLoop } from './turn-loop';
 
@@ -19,6 +20,14 @@ import { runTurnLoop } from './turn-loop';
 const TOPIC = 'My private topic about Project Nightingale';
 const ROOT_ID = 'primary-root';
 const TASK = generateTask(TOPIC, ROOT_ID);
+const PRIVATE_TITLE = 'Private title 466';
+const PRIVATE_NODE = 'Private target text 466';
+const GROW_TASK = growTask('expand', {
+  action: 'expand',
+  title: PRIVATE_TITLE,
+  targetId: ROOT_ID,
+  roots: [{ id: ROOT_ID, text: PRIVATE_NODE, children: [] }],
+});
 const PROVIDER_ID = 'anthropic';
 const MODEL = 'claude-test-model';
 
@@ -145,11 +154,12 @@ function expectLogged(
   outcome: Outcome,
   durationMs = 0,
   source: 'platform' | 'user' = 'platform',
+  mode: AiTask['mode'] = 'generate',
 ): void {
   expect(log.info).toHaveBeenCalledTimes(1);
   expect(log.info.mock.calls[0]?.[0]).toStrictEqual({
     event: 'ai.generate',
-    mode: 'generate',
+    mode,
     source,
     provider: PROVIDER_ID,
     model: MODEL,
@@ -272,18 +282,29 @@ describe('generate', () => {
     expectLogged(1, 0, 'provider-error');
   });
 
-  it('slow provider: the default 120 s limit aborts the provider and ends timeout', async () => {
-    const fake = fakeProvider(waitsForAbort(), emits(op('retried')));
-    const settled = drain(generate(fake.provider, TASK, callerSignal(), options()));
-    await vi.advanceTimersByTimeAsync(119_999);
-    expect(fake.signals()[0]?.aborted).toBe(false);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(fake.signals()[0]?.aborted).toBe(true);
-    const result = await settled;
-    expectGenerationError(result.error, 'timeout');
-    expect(fake.requests).toHaveLength(1);
-    expectLogged(1, 0, 'timeout', 120_000);
-  });
+  it.each([TASK, GROW_TASK])(
+    '$mode time limit aborts one pending attempt at exactly 120 s',
+    async (task) => {
+      const fake = fakeProvider(waitsForAbort(), emits(op('retried')));
+      const completed = vi.fn();
+      const settled = drain(generate(fake.provider, task, callerSignal(), options())).then(
+        (result) => {
+          completed();
+          return result;
+        },
+      );
+      await vi.advanceTimersByTimeAsync(119_999);
+      expect(completed).not.toHaveBeenCalled();
+      expect(fake.signals()[0]?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(fake.signals()[0]?.aborted).toBe(true);
+      const result = await settled;
+      expect(result.ops).toStrictEqual([]);
+      expectGenerationError(result.error, 'timeout');
+      expect(fake.requests).toHaveLength(1);
+      expectLogged(1, 0, 'timeout', 120_000, 'platform', task.mode);
+    },
+  );
 
   it('slow but within the limit: a provider finishing at 60 s ends normally', async () => {
     const fake = fakeProvider(
@@ -399,6 +420,37 @@ describe('generate', () => {
       expect(surfaced).not.toContain(secret);
     }
     expectLogged(2, 0, 'provider-error');
+  });
+
+  it('logs Grow mode without private map text or provider credentials', async () => {
+    expect(GROW_TASK.user).toContain(PRIVATE_TITLE);
+    expect(GROW_TASK.user).toContain(PRIVATE_NODE);
+    const key = 'fixture-credential-grow';
+    const fake = fakeProvider(failsAfter(new ProviderRefusedError(`${key} ${GROW_TASK.user}`)));
+    const result = await drain(generate(fake.provider, GROW_TASK, callerSignal(), options()));
+    expectGenerationError(result.error, 'refused');
+    expectLogged(1, 0, 'refused', 0, 'platform', 'grow');
+    expect(log.info.mock.calls[0]).toHaveLength(1);
+    const logged = inspect(log.info.mock.calls, { depth: null });
+    for (const secret of [PRIVATE_TITLE, PRIVATE_NODE, key]) expect(logged).not.toContain(secret);
+  });
+
+  it('logs successful Grow completion without private emitted text or credentials', async () => {
+    const key = 'fixture-credential-grow-success';
+    const emitted: TreeOp = {
+      op: 'add_children',
+      parentId: ROOT_ID,
+      children: [{ id: 'private-op', text: `${PRIVATE_TITLE} ${PRIVATE_NODE} ${key}` }],
+    };
+    const fake = fakeProvider(emits(emitted));
+
+    const result = await drain(generate(fake.provider, GROW_TASK, callerSignal(), options()));
+
+    expect(result).toStrictEqual({ ops: [emitted], error: undefined });
+    expectLogged(1, 1, 'done', 0, 'platform', 'grow');
+    expect(log.info.mock.calls[0]).toHaveLength(1);
+    const logged = inspect(log.info.mock.calls, { depth: null });
+    for (const secret of [PRIVATE_TITLE, PRIVATE_NODE, key]) expect(logged).not.toContain(secret);
   });
 });
 

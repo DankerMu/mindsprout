@@ -1,5 +1,5 @@
 import type { NodeId } from '../../acl/map';
-import type { ConnectionCheck, Provider } from '../../application/provider';
+import type { AiTask, ConnectionCheck, Provider } from '../../application/provider';
 import { runTurnLoop, type TurnEnd, type TurnItem } from '../../application/turn-loop';
 import { ProviderRefusedError, ProviderTransportError } from '../../domain/errors';
 
@@ -7,7 +7,7 @@ import { ProviderRefusedError, ProviderTransportError } from '../../domain/error
 // script played by the same `runTurn` through `runTurnLoop` with the task's assembler, so its output
 // passes the same assembler validation, id replacement and stopping as a real provider.
 
-// One step of a scripted model turn: a completed (parsed) add_children input; a wait that starts
+// One step of a scripted model turn: a completed tool input; a wait that starts
 // with `onWait` and settles only when the request's signal aborts; or a failure of the turn.
 type MockStep = TurnItem | { type: 'wait'; onWait: () => void } | { type: 'error'; error: Error };
 
@@ -21,9 +21,9 @@ export type MockScript = (turn: number) => MockTurn;
 
 interface MockProviderOptions {
   idFactory: () => NodeId;
-  // Awaited before each tool input; composition sets the pacing (task 4.1).
+  // Awaited before each emitted op; composition sets the pacing.
   delayMs: number;
-  // Test seam: replaces the topic-selected script. Composition never passes it.
+  // Test seam: replaces the task-selected script. Composition never passes it.
   script?: MockScript;
 }
 
@@ -61,47 +61,46 @@ const SKELETON = scriptOf([
   { steps: FIRST_LEVEL.map(firstLevelCall), end: 'tool-use' },
 ]);
 
-// Error objects are built per attempt; messages are fixed and never carry the topic.
-const RESERVED = new Map<string, () => MockScript>([
-  [
-    'mock:error-after-2',
-    () =>
-      scriptOf([
-        { steps: [ROOT_CALL], end: 'tool-use' },
-        {
-          steps: [
-            firstLevelCall('p1'),
-            { type: 'error', error: new ProviderTransportError('mock transport failed') },
-          ],
-          end: 'tool-use',
-        },
-      ]),
-  ],
-  [
-    'mock:invalid-first',
-    () =>
-      scriptOf([
-        {
-          steps: [{ type: 'tool-input', input: { parentId: 'root', children: [] } }],
-          end: 'natural',
-        },
-      ]),
-  ],
-  [
-    'mock:refused',
-    () =>
-      scriptOf([
-        {
-          steps: [{ type: 'error', error: new ProviderRefusedError('mock refused') }],
-          end: 'natural',
-        },
-      ]),
-  ],
-]);
+const GROW_CHILDREN = {
+  expand: [{ text: '展开 1' }, { text: '展开 2' }, { text: '展开 3' }],
+  examples: [{ text: '例子 1' }, { text: '例子 2' }],
+  reframe: [{ text: '角度 1' }, { text: '角度 2' }, { text: '角度 3' }],
+} as const;
 
-// The script a topic selects: a reserved scenario (fresh per attempt) or the default skeleton.
-export function mockScriptFor(topic: string): MockScript {
-  return RESERVED.get(topic)?.() ?? SKELETON;
+function transportFailure(): MockStep {
+  return { type: 'error', error: new ProviderTransportError('mock transport failed') };
+}
+
+export function mockScriptFor({ subject, action, aliases }: AiTask): MockScript {
+  if (subject === 'mock:invalid-first') {
+    return scriptOf([{ steps: [{ type: 'tool-input', input: {} }], end: 'natural' }]);
+  }
+  if (subject === 'mock:refused') {
+    const refusal: MockStep = { type: 'error', error: new ProviderRefusedError('mock refused') };
+    return scriptOf([{ steps: [refusal], end: 'natural' }]);
+  }
+  if (action === undefined) {
+    if (subject !== 'mock:error-after-2') return SKELETON;
+    return scriptOf([
+      { steps: [ROOT_CALL], end: 'tool-use' },
+      { steps: [firstLevelCall('p1'), transportFailure()], end: 'tool-use' },
+    ]);
+  }
+
+  const fail = subject === 'mock:error-after-1';
+  let input: unknown;
+  if (action === 'condense') {
+    const keepAll = subject === 'mock:keep-all';
+    const kept = keepAll || fail ? aliases : aliases.slice(0, 1);
+    input = {
+      keep: kept.map((id, index) => (!keepAll && index === 0 ? { id, text: '精简 1' } : { id })),
+    };
+  } else {
+    input = { children: GROW_CHILDREN[action] };
+  }
+  const steps: MockStep[] = [{ type: 'tool-input', input }];
+  if (fail) steps.push(transportFailure());
+  return scriptOf([{ steps, end: 'tool-use' }]);
 }
 
 // Waits ms, or less when the signal aborts first; then rejects with signal.reason if it did.
@@ -140,11 +139,9 @@ async function waitForAbort(signal: AbortSignal, onWait: () => void): Promise<vo
 async function* playTurn(
   turn: MockTurn,
   signal: AbortSignal,
-  delayMs: number,
 ): AsyncGenerator<TurnItem, TurnEnd, undefined> {
   for (const step of turn.steps) {
     if (step.type === 'tool-input') {
-      await pause(delayMs, signal);
       yield step;
     } else if (step.type === 'wait') {
       await waitForAbort(signal, step.onWait);
@@ -161,15 +158,19 @@ export function createMockConnectionCheck(): ConnectionCheck {
 
 export function createMockProvider({ idFactory, delayMs, script }: MockProviderOptions): Provider {
   return {
-    streamOps(task, signal) {
-      const turns = script ?? mockScriptFor(task.subject);
-      return runTurnLoop({
+    async *streamOps(task, signal) {
+      const turns = script ?? mockScriptFor(task);
+      const ops = runTurnLoop({
         signal,
         idFactory,
         createAssembler: task.createAssembler,
         maxTurns: task.maxTurns,
-        runTurn: (turn) => playTurn(turns(turn), signal, delayMs),
+        runTurn: (turn) => playTurn(turns(turn), signal),
       });
+      for await (const op of ops) {
+        await pause(delayMs, signal);
+        yield op;
+      }
     },
   };
 }

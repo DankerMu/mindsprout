@@ -183,7 +183,7 @@ Reserved target texts:
 
 - `mock:invalid-first`: invalid output on every attempt.
 - `mock:refused`: a refusal.
-- `mock:error-after-1`: exactly one op, then a transport error. Expand, examples and reframe emit their one op. Condense keeps `c1` as `精简 1` and every other child unchanged, so its one call emits exactly one `update_node`.
+- `mock:error-after-1`: a transport error follows the call. Expand, examples and reframe emit their one op. Condense keeps `c1` as `精简 1` and every other child unchanged: when c1 differs, this emits exactly one `update_node`; when c1 is already `精简 1`, it emits zero ops and the transport error follows the ordinary pre-first-op retry rule.
 - `mock:keep-all`: condense keeps every child unchanged.
 
 Pacing is the existing 150 ms per op.

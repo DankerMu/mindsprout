@@ -7,11 +7,14 @@ import type {
 } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  describeProviderContract,
-  PROVIDER_SCENARIOS,
-  type ProviderHarness,
-  type ProviderScenarioName,
-} from '../../../../../tests/support/provider-contract';
+  CITATION,
+  COMPACTION,
+  compactionBlock,
+  rawToolUse,
+  textBlock,
+  toolUse,
+} from '../../../../../tests/support/anthropic-sse';
+import { describeRealProviderContract } from '../../../../../tests/support/provider-contract';
 import {
   attempt,
   call,
@@ -20,7 +23,6 @@ import {
   sentAt,
   sequence,
   streamOps,
-  type ToolCall,
   transport,
 } from '../../../../../tests/support/provider-transport';
 import {
@@ -81,41 +83,6 @@ function messageStart(): StreamEvent {
       },
     },
   };
-}
-
-// A tool_use block whose input arrives as `partial_json` chunks (eager input streaming starts the
-// block with an empty `input`); `json` is split so the adapter must accumulate it.
-function rawToolUse(index: number, id: string, json: string): StreamEvent[] {
-  const cut = Math.floor(json.length / 2);
-  return [
-    {
-      type: 'content_block_start',
-      index,
-      content_block: { type: 'tool_use', id, name: TOOL_NAME, input: {} },
-    },
-    ...[json.slice(0, cut), json.slice(cut)].map((chunk): StreamEvent => ({
-      type: 'content_block_delta',
-      index,
-      delta: { type: 'input_json_delta', partial_json: chunk },
-    })),
-    { type: 'content_block_stop', index },
-  ];
-}
-
-function toolUse(index: number, id: string, input: ToolCall): StreamEvent[] {
-  return rawToolUse(index, id, JSON.stringify(input));
-}
-
-function textBlock(index: number, text: string): StreamEvent[] {
-  return [
-    {
-      type: 'content_block_start',
-      index,
-      content_block: { type: 'text', text: '', citations: null },
-    },
-    { type: 'content_block_delta', index, delta: { type: 'text_delta', text } },
-    { type: 'content_block_stop', index },
-  ];
 }
 
 // A server-side fallback boundary: a start/stop pair with no deltas (BetaFallbackBlock).
@@ -252,6 +219,21 @@ async function oneTurn(reply: Reply) {
   return { ...result, wire };
 }
 
+async function bounded<T>(pending: Promise<T>, abort: () => void): Promise<T> {
+  vi.useFakeTimers();
+  const settled = vi.fn();
+  void pending.then(settled, settled);
+  try {
+    await vi.advanceTimersByTimeAsync(250);
+    expect(settled, 'open malformed turn did not settle in 250 ms').toHaveBeenCalledTimes(1);
+    return await pending;
+  } finally {
+    abort();
+    await pending.catch(() => undefined);
+    vi.useRealTimers();
+  }
+}
+
 function consoleSpies() {
   return (['debug', 'info', 'log', 'warn', 'error'] as const).map((level) =>
     vi.spyOn(console, level).mockImplementation(() => undefined),
@@ -355,26 +337,23 @@ describe('Claude connection check', () => {
   });
 });
 
-// Contract harness: canonical inputs become one tool_use block per call, a tool-use end becomes
-// `tool_use` and a natural end `end_turn`.
-function claudeHarness(scenario: ProviderScenarioName): ProviderHarness {
-  const wire = transport((turn) => {
-    const canonical = PROVIDER_SCENARIOS[scenario][turn - 1];
-    if (canonical === undefined) throw new Error(`turn ${String(turn)} is not in ${scenario}`);
-    if (canonical === 'stall') return 'stall';
-    const blocks = canonical.calls.map((input, index) =>
-      toolUse(index, `toolu_${String(turn)}_${String(index)}`, input),
-    );
-    return turnOf(blocks, canonical.end === 'tool-use' ? 'tool_use' : 'end_turn');
-  }, respond);
-  return {
-    provider: providerOver(wire.fetch),
-    turnsRequested: () => wire.sent.length,
-    waiting: wire.waiting,
-  };
-}
-
-describeProviderContract('anthropic', claudeHarness);
+describeRealProviderContract<Reply>({
+  name: 'anthropic',
+  protocol: 'claude',
+  model: MODEL,
+  stall: 'stall',
+  respond,
+  providerOver,
+  encode: (content, end) =>
+    turnOf(
+      content.map((item, index) =>
+        'text' in item
+          ? textBlock(index, item.text)
+          : rawToolUse(index, `toolu_${String(index)}`, item.args, item.name),
+      ),
+      end === 'refusal' ? 'refusal' : end === 'tool-use' ? 'tool_use' : 'end_turn',
+    ),
+});
 
 const ROOT_CALL = call('root', 'a', 'b');
 const ROOT_USE = toolUse(0, 'toolu_root', ROOT_CALL);
@@ -658,7 +637,7 @@ describe('Claude adapter: tool input and fallback', () => {
     expect(wire.sent).toHaveLength(1);
   });
 
-  // The SDK rejects this at block stop with a message quoting the raw JSON.
+  // Extra closing input can never become valid with more data, so the adapter rejects at block stop.
   const MALFORMED = rawToolUse(
     0,
     'toolu_bad',
@@ -681,6 +660,25 @@ describe('Claude adapter: tool input and fallback', () => {
       expect(result.wire.sent).toHaveLength(1);
     },
   );
+
+  it('settles balanced illegal token input on an open body within 250 ms without leaking it', async () => {
+    const controller = new AbortController();
+    const malformed = rawToolUse(0, 'toolu_balanced', '{"parentId":"root","children":truX}');
+    const wire = sequence([{ open: [messageStart(), ...malformed] }, ROOT_TURN], respond);
+    const pending = attempt(streamOps(providerOver(wire.fetch), request(TOPIC, controller.signal)));
+
+    const result = await bounded(pending, () => {
+      controller.abort();
+    });
+
+    expect(result.emitted).toStrictEqual([]);
+    expect(result.error).toBeInstanceOf(ProviderOutputError);
+    const error = result.error as Error;
+    expect(`${error.message}\n${String(error.stack)}`).not.toContain('truX');
+    expect(error.cause).toBeUndefined();
+    expect(sentAt(wire.sent, 1).signal?.aborted).toBe(true);
+    expect(wire.sent).toHaveLength(1);
+  });
 
   it('replays a fallback-first turn with the fallback block in place and acks only the later call', async () => {
     const wire = sequence(
@@ -737,12 +735,13 @@ describe('Claude adapter: tool input and fallback', () => {
       [
         turnOf(
           [
-            textBlock(0, '主模型的话'),
+            textBlock(0, '主模型的话', CITATION),
             thinkingBlock(1, '', 'sig-primary'),
             redactedThinkingBlock(2, 'redacted-primary'),
             fallbackBlock(3),
-            thinkingBlock(4, '换模型后继续', 'sig-fallback'),
-            toolUse(5, 'toolu_after', ROOT_CALL),
+            compactionBlock(4),
+            thinkingBlock(5, '换模型后继续', 'sig-fallback'),
+            toolUse(6, 'toolu_after', ROOT_CALL),
           ],
           'tool_use',
         ),
@@ -760,8 +759,9 @@ describe('Claude adapter: tool input and fallback', () => {
       {
         role: 'assistant',
         content: [
-          { type: 'text', text: '主模型的话', citations: null },
+          { type: 'text', text: '主模型的话', citations: [CITATION] },
           FALLBACK_BLOCK,
+          COMPACTION,
           { type: 'thinking', thinking: '换模型后继续', signature: 'sig-fallback' },
           { type: 'tool_use', id: 'toolu_after', name: TOOL_NAME, input: ROOT_CALL },
         ],
