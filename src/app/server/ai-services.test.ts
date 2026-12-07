@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TreeOp } from '@/contexts/ai/acl/map';
 import { GenerationError, generate } from '@/contexts/ai/application/generate';
+import { generateTask } from '@/contexts/ai/application/generate-prompt';
 import { ProviderTransportError } from '@/contexts/ai/domain/errors';
 import type * as MockAdapter from '@/contexts/ai/infrastructure/providers/mock';
 import type { AiServiceForResult } from './ai-services';
@@ -355,12 +356,10 @@ describe('mock pacing through the composition', () => {
     const service = expectService(await aiServiceFor(USER_ID));
     const ops: TreeOp[] = [];
     const drained = (async () => {
-      const request = {
-        topic: 'fixture topic',
-        rootId: 'root',
-        signal: new AbortController().signal,
-      };
-      for await (const op of service.provider.streamOps(request)) ops.push(op);
+      const task = generateTask('fixture topic', 'root');
+      for await (const op of service.provider.streamOps(task, new AbortController().signal)) {
+        ops.push(op);
+      }
     })();
     await vi.advanceTimersByTimeAsync(149);
     expect(ops).toHaveLength(0);
@@ -600,7 +599,8 @@ describe('aiServiceFor', () => {
     const output = await drain(
       generate(
         result.service.provider,
-        { topic: USER_TOPIC, rootId: 'root', signal: new AbortController().signal },
+        generateTask(USER_TOPIC, 'root'),
+        new AbortController().signal,
         {
           providerId: result.service.providerId,
           model: result.service.model,
@@ -709,7 +709,8 @@ describe('aiServiceFor', () => {
     const output = await drain(
       generate(
         result.service.provider,
-        { topic: USER_TOPIC, rootId: 'root', signal: new AbortController().signal },
+        generateTask(USER_TOPIC, 'root'),
+        new AbortController().signal,
         {
           providerId: result.service.providerId,
           model: result.service.model,
@@ -724,6 +725,7 @@ describe('aiServiceFor', () => {
     const fields = mocks.infoLog.mock.calls[0]?.[0] as Record<string, unknown>;
     expect(fields).toStrictEqual({
       event: 'ai.generate',
+      mode: 'generate',
       source: 'user',
       provider: 'openai-compatible',
       model: USER_MODEL,
@@ -732,7 +734,7 @@ describe('aiServiceFor', () => {
       durationMs: 0,
       outcome: 'done',
     });
-    expect(Object.keys(fields)).toHaveLength(8);
+    expect(Object.keys(fields)).toHaveLength(9);
     const serialized = JSON.stringify(fields);
     for (const secret of [USER_KEY, USER_URL, USER_TOPIC]) {
       expect(serialized).not.toContain(secret);

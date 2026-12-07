@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseTreeOp, type TreeOp } from '../../src/contexts/ai/acl/map';
 import type { Provider } from '../../src/contexts/ai/application/provider';
 import type { TurnEnd } from '../../src/contexts/ai/application/turn-loop';
-import { call, streamOps, type ToolCall } from './provider-transport';
+import { call, request as providerRequest, streamOps, type ToolCall } from './provider-transport';
 
 // Shared Provider contract (design "Sketch seams under test", proposal "Issue #300 Fixture
 // Triage"). Every adapter runs it unchanged: its harness encodes the canonical per-turn inputs
@@ -71,8 +71,8 @@ function temporaryIds(scenario: ProviderScenarioName): Set<string> {
   return ids;
 }
 
-function request(signal: AbortSignal = new AbortController().signal) {
-  return { topic: '契约测试', rootId: ROOT_ID, signal };
+function request(signal?: AbortSignal) {
+  return providerRequest('契约测试', signal, ROOT_ID);
 }
 
 async function collect(ops: AsyncIterable<TreeOp>): Promise<TreeOp[]> {

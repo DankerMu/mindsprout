@@ -1,4 +1,7 @@
-import { GENERATE_TOOL_NAME } from '../domain/generate-tool';
+import type { NodeId } from '../acl/map';
+import { GENERATE_TOOL_NAME, PRODUCTION_CAPS } from '../domain/generate-tool';
+import { createOpAssembler } from './op-assembler';
+import type { AiTask } from './provider';
 
 // The one Generate instruction (design D6). A module constant with no per-request text, so the
 // Claude cache prefix (tools, then system) stays byte-stable; adapters send it unchanged.
@@ -46,12 +49,19 @@ export const GENERATE_TOOL_DEFINITION = {
   },
 } as const;
 
-interface GeneratePrompt {
-  system: string;
-  messages: [{ role: 'user'; content: string }];
-}
+const NO_ALIASES: readonly string[] = [];
 
 // The topic travels only in the user turn; the system text never varies per request.
-export function buildGenerateRequest(topic: string): GeneratePrompt {
-  return { system: GENERATE_SYSTEM_PROMPT, messages: [{ role: 'user', content: topic }] };
+export function generateTask(topic: string, rootId: NodeId): AiTask {
+  return {
+    mode: 'generate',
+    system: GENERATE_SYSTEM_PROMPT,
+    user: topic,
+    tool: GENERATE_TOOL_DEFINITION,
+    createAssembler: (idFactory) => createOpAssembler({ rootId, idFactory, caps: PRODUCTION_CAPS }),
+    maxTurns: 4,
+    effort: 'medium',
+    subject: topic,
+    aliases: NO_ALIASES,
+  };
 }

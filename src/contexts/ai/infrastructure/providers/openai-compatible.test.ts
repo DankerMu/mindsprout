@@ -585,7 +585,7 @@ describe('OpenAI-compatible user response limit', () => {
     const log = { info: vi.fn() };
 
     const result = await attempt(
-      generate(providerOver(wire.fetch, true, true), request(TOPIC), {
+      generate(providerOver(wire.fetch, true, true), ...request(TOPIC), {
         providerId: 'openai-compatible',
         model: MODEL,
         log,

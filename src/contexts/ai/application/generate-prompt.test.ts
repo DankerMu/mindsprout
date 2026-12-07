@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { GENERATE_TOOL_NAME, generateToolInputSchema } from '../domain/generate-tool';
-import {
-  buildGenerateRequest,
-  GENERATE_SYSTEM_PROMPT,
-  GENERATE_TOOL_DEFINITION,
-} from './generate-prompt';
+import { GENERATE_SYSTEM_PROMPT, GENERATE_TOOL_DEFINITION, generateTask } from './generate-prompt';
 
 // Drops the keywords the wire schema omits: `$schema`, and `minLength` (rejected by Claude
 // strict tools). Applied at every depth so a nested drift still surfaces.
@@ -49,24 +45,36 @@ describe('Generate system prompt (ai-provider "Instruction content")', () => {
   });
 });
 
-describe('buildGenerateRequest', () => {
+describe('generateTask', () => {
   it.each(['学习 TypeScript', 'Plan a vegetable garden'])(
     'keeps the system text constant and places %s only in the user turn',
     (topic) => {
-      const request = buildGenerateRequest(topic);
+      const { createAssembler, ...fields } = generateTask(topic, 'map-root');
 
-      expect(request).toStrictEqual({
+      expect(typeof createAssembler).toBe('function');
+      expect(fields).toStrictEqual({
+        mode: 'generate',
         system: GENERATE_SYSTEM_PROMPT,
-        messages: [{ role: 'user', content: topic }],
+        user: topic,
+        tool: GENERATE_TOOL_DEFINITION,
+        maxTurns: 4,
+        effort: 'medium',
+        subject: topic,
+        aliases: [],
       });
-      expect(request.system).not.toContain(topic);
+      expect(fields.system).not.toContain(topic);
     },
   );
 
-  it('returns the same system text for different topics', () => {
-    expect(buildGenerateRequest('学习 TypeScript').system).toBe(
-      buildGenerateRequest('Plan a vegetable garden').system,
-    );
+  it('binds each attempt to the primary root with fresh temporary-id state', () => {
+    const task = generateTask('学习 TypeScript', 'map-root');
+    const call = { parentId: 'root', children: [{ id: 'a', text: 'Types' }] };
+    for (const id of ['first-attempt-id', 'retry-id']) {
+      const assembler = task.createAssembler(() => id);
+      expect(assembler.assemble(call)).toStrictEqual([
+        { op: 'add_children', parentId: 'map-root', children: [{ id, text: 'Types' }] },
+      ]);
+    }
   });
 });
 
