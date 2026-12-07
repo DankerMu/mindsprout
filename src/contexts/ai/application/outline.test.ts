@@ -60,6 +60,13 @@ describe('renderOutline (ai-provider)', () => {
         ['c2', 'private-y-id'],
       ]),
     );
+    expect(result.target).toStrictEqual({
+      text: 'T',
+      children: [
+        { id: 'private-x-id', text: 'X' },
+        { id: 'private-y-id', text: 'Y' },
+      ],
+    });
     expect(result.text).not.toContain('private-target-id');
     expect(result.text).not.toContain('private-x-id');
     expect(result.text).not.toContain('private-y-id');
@@ -124,6 +131,7 @@ describe('renderOutline (ai-provider)', () => {
     expect(lines[20_001]).toBe('19999 x <<TARGET>>');
     expect(result.aliases).toStrictEqual([]);
     expect(result.aliasToId.size).toBe(0);
+    expect(result.target).toStrictEqual({ text: 'x', children: [] });
     expect(result.text.length).toBeLessThan(20_000 * 16);
   });
 });
