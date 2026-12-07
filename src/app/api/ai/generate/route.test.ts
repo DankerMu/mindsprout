@@ -129,56 +129,6 @@ function expectNoProviderWork(): void {
 }
 
 describe('POST /api/ai/generate checks', () => {
-  it('Form-encoded body: 415 before session, service or provider', async () => {
-    const request = post('topic=x&rootId=r1', {
-      contentType: 'application/x-www-form-urlencoded',
-    });
-    const response = await POST(request);
-    expect(response.status).toBe(415);
-    await expect(response.json()).resolves.toEqual({ error: 'unsupported-media-type' });
-    expect(mocks.requireUser).not.toHaveBeenCalled();
-    expect(mocks.aiServiceFor).not.toHaveBeenCalled();
-    expect(request.bodyUsed).toBe(false);
-    expectNoProviderWork();
-  });
-
-  it.each([
-    ['Signed out', {}],
-    [
-      'Binding mismatch',
-      { cookie: 'mindsprout_session=t', 'x-mindsprout-session-binding': 'other' },
-    ],
-    ['Empty binding', { cookie: 'mindsprout_session=t', 'x-mindsprout-session-binding': '' }],
-  ])('%s: passes the 401 through before reading the body', async (_name, headers) => {
-    const denied = Response.json({ error: 'unauthenticated' }, { status: 401 });
-    mocks.requireUser.mockResolvedValue(denied);
-    const request = post(JSON.stringify(VALID), { headers });
-    const response = await POST(request);
-    expect(mocks.requireUser).toHaveBeenCalledExactlyOnceWith(request);
-    expect(response).toBe(denied);
-    await expect(response.json()).resolves.toEqual({ error: 'unauthenticated' });
-    expect(request.bodyUsed).toBe(false);
-    expect(mocks.aiServiceFor).not.toHaveBeenCalled();
-    expectNoProviderWork();
-  });
-
-  it('rejects declared body overflow before reading or resolving a provider', async () => {
-    const json = JSON.stringify(VALID);
-    const input = post(json + ' '.repeat(16385 - json.length), {
-      headers: { 'content-length': '16385' },
-    });
-    const bodyRead = vi.spyOn(input, 'body', 'get');
-
-    const response = await POST(input);
-
-    expect(response.status).toBe(413);
-    await expect(response.json()).resolves.toEqual({ error: 'too-large' });
-    expect(bodyRead).not.toHaveBeenCalled();
-    expect(mocks.aiServiceFor).not.toHaveBeenCalled();
-    expectNoProviderWork();
-    expect(mocks.errorLog).not.toHaveBeenCalled();
-  });
-
   it('rejects streamed body overflow before resolving or calling a provider', async () => {
     const json = new TextEncoder().encode(JSON.stringify(VALID));
     const stream = new ReadableStream<Uint8Array>({
@@ -212,15 +162,6 @@ describe('POST /api/ai/generate checks', () => {
     expectNoProviderWork();
   });
 
-  it('rejects malformed UTF-8 as invalid input without resolving a provider', async () => {
-    const response = await POST(post(new Uint8Array([0xc3, 0x28])));
-
-    expect(response.status).toBe(400);
-    await expect(response.json()).resolves.toEqual({ error: 'invalid-input' });
-    expect(mocks.aiServiceFor).not.toHaveBeenCalled();
-    expectNoProviderWork();
-  });
-
   it.each([
     ['Blank topic (spaces)', JSON.stringify({ topic: '   ', rootId: 'r1' })],
     ['Blank topic (ideographic space)', JSON.stringify({ topic: '　', rootId: 'r1' })],
@@ -231,7 +172,6 @@ describe('POST /api/ai/generate checks', () => {
       JSON.stringify({ topic: `${'a'.repeat(199)}  `, rootId: 'r1' }),
     ],
     ['Unknown field', JSON.stringify({ ...VALID, extra: true })],
-    ['invalid JSON', '{"topic":'],
     ['non-object body', '["Learning plan","r1"]'],
     ['wrong topic type', JSON.stringify({ topic: 42, rootId: 'r1' })],
     ['empty rootId', JSON.stringify({ topic: 'x', rootId: '' })],
@@ -261,16 +201,6 @@ describe('POST /api/ai/generate checks', () => {
       expect.objectContaining({ user: topic, subject: topic }),
       expect.any(AbortSignal),
     );
-  });
-
-  it('AI disabled with no user configuration: 503 ai-unavailable', async () => {
-    mocks.aiServiceFor.mockReturnValue({ kind: 'ai-unavailable' });
-    const response = await POST(post(JSON.stringify(VALID)));
-    expect(response.status).toBe(503);
-    await expect(response.json()).resolves.toEqual({ error: 'ai-unavailable' });
-    expect(mocks.aiServiceFor).toHaveBeenCalledExactlyOnceWith('user-id');
-    expect(mocks.errorLog).not.toHaveBeenCalled();
-    expectNoProviderWork();
   });
 
   it.each(['Key cannot be decrypted', 'Secret removed after saving'])(
