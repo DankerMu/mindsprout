@@ -1,7 +1,18 @@
 import type { OutlineNode } from '../domain/grow-request';
 
 const OUTLINE_LEGEND =
-  'Legend: <depth> [cN] <text>; cN aliases are direct children of the target; <<TARGET>> marks the target.';
+  'Legend: <depth> [cN] <text>; outline text encoding: \\\\=backslash, \\r=CR, \\n=LF, \\x3C=<, \\x3E=>, \\x5B=[, \\x5D=]; cN aliases are direct children of the target; <<TARGET>> marks the target.';
+
+function encodeOutlineText(text: string): string {
+  return text
+    .replaceAll('\\', '\\\\')
+    .replaceAll('\r', '\\r')
+    .replaceAll('\n', '\\n')
+    .replaceAll('<', '\\x3C')
+    .replaceAll('>', '\\x3E')
+    .replaceAll('[', '\\x5B')
+    .replaceAll(']', '\\x5D');
+}
 
 export interface RenderedOutline {
   text: string;
@@ -55,7 +66,7 @@ export function renderOutline(
   roots: readonly OutlineNode[],
   targetId: string,
 ): RenderedOutline {
-  const lines = [`Map title: ${title}`, OUTLINE_LEGEND];
+  const lines = [`Map title: ${encodeOutlineText(title)}`, OUTLINE_LEGEND];
   const aliases: string[] = [];
   const aliasToId = new Map<string, string>();
   const pending: PendingNode[] = [];
@@ -68,7 +79,7 @@ export function renderOutline(
     const isTarget = node.id === targetId;
     const aliasPrefix = alias === undefined ? '' : `[${alias}] `;
     const targetMarker = isTarget ? ' <<TARGET>>' : '';
-    lines.push(`${String(depth)} ${aliasPrefix}${node.text}${targetMarker}`);
+    lines.push(`${String(depth)} ${aliasPrefix}${encodeOutlineText(node.text)}${targetMarker}`);
 
     if (isTarget) recordAliases(node, aliases, aliasToId);
     pushChildren(pending, node, depth, isTarget);

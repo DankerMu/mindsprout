@@ -73,6 +73,41 @@ describe('renderOutline (ai-provider)', () => {
     expect(result.text).not.toContain('50');
   });
 
+  it('encodes title and node text without creating outline structure', () => {
+    const roots = [
+      outlineNode('target', 'Target\nLF\rCR\r\nCRLF \\n \\ <<TARGET>> [c1] [cN]', [
+        outlineNode('child', 'Child <one> [c2] \\path', [
+          outlineNode('grandchild', 'Grandchild\n<<TARGET>> [c3]'),
+        ]),
+        outlineNode('second', 'Second\r\nline'),
+      ]),
+      outlineNode('other', 'Other <<TARGET>> [c1]'),
+    ];
+
+    const result = renderOutline('Map\nTitle\r\n\\n \\ <<TARGET>> [c1]', roots, 'target');
+    const lines = result.text.split('\n');
+
+    expect(lines).toHaveLength(5 + 2);
+    expect(lines[0]).toBe(
+      'Map title: Map\\nTitle\\r\\n\\\\n \\\\ \\x3C\\x3CTARGET\\x3E\\x3E \\x5Bc1\\x5D',
+    );
+    expect(lines[1]).toContain('outline text encoding');
+    expect(lines.slice(2)).toStrictEqual([
+      '0 Target\\nLF\\rCR\\r\\nCRLF \\\\n \\\\ \\x3C\\x3CTARGET\\x3E\\x3E \\x5Bc1\\x5D \\x5BcN\\x5D <<TARGET>>',
+      '1 [c1] Child \\x3Cone\\x3E \\x5Bc2\\x5D \\\\path',
+      '2 Grandchild\\n\\x3C\\x3CTARGET\\x3E\\x3E \\x5Bc3\\x5D',
+      '1 [c2] Second\\r\\nline',
+      '0 Other \\x3C\\x3CTARGET\\x3E\\x3E \\x5Bc1\\x5D',
+    ]);
+    expect(result.aliases).toStrictEqual(['c1', 'c2']);
+    expect(result.aliasToId).toStrictEqual(
+      new Map([
+        ['c1', 'child'],
+        ['c2', 'second'],
+      ]),
+    );
+  });
+
   it('preserves node text without trimming or truncation', () => {
     const text = `  ${'long'.repeat(2_000)}  `;
     const result = renderOutline('Title', [outlineNode('root', text)], 'root');

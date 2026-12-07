@@ -53,6 +53,24 @@ describe('Grow request schema', () => {
     expect(growRequestSchema.safeParse(input).success).toBe(true);
   });
 
+  it.each<[string, string]>([
+    ['LF', 'line\nbreak'],
+    ['CR', 'line\rbreak'],
+    ['CRLF', 'line\r\nbreak'],
+    ['literal backslash-n', 'line\\nbreak'],
+    ['a target marker', '<<TARGET>>'],
+    ['a child alias', '[cN]'],
+    ['a backslash', 'folder\\name'],
+  ])('accepts title and node text containing %s', (_label, text) => {
+    const input = {
+      ...validRequest(),
+      title: text,
+      roots: [outlineNode('target', text)],
+    };
+
+    expect(growRequestSchema.parse(input)).toStrictEqual(input);
+  });
+
   it.each<[string, unknown]>([
     ['null', null],
     ['an array', []],
