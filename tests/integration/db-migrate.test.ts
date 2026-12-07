@@ -192,6 +192,95 @@ describe('ordered database migrations', () => {
     });
   });
 
+  it('Actual 0003: rolls back its table, policy, grants and record while retaining 0001 and 0002', async () => {
+    await withScratchDatabase(async ({ migrationDatabaseUrl }) => {
+      await fixture(async (_root, directory) => {
+        const first = '0001_accounts_and_maps.sql';
+        const second = '0002_user_providers.sql';
+        const third = '0003_ai_usage.sql';
+        await copyFile(resolve('db/migrations', first), join(directory, first));
+        await copyFile(resolve('db/migrations', second), join(directory, second));
+        const options = { migrationsDir: directory, databaseUrl: migrationDatabaseUrl };
+        await migrateDatabase(options);
+        const sql = postgres(migrationDatabaseUrl, { max: 1 });
+        try {
+          await sql
+            .unsafe(
+              `
+            create function reject_0003_usage_record() returns trigger
+            language plpgsql as $$
+            begin
+              if new.name = '0003_ai_usage.sql' then
+                raise exception 'reject 0003 usage record';
+              end if;
+              return new;
+            end;
+            $$;
+            create trigger reject_0003_usage_record before insert on schema_migrations
+            for each row execute function reject_0003_usage_record();
+          `,
+            )
+            .simple();
+          await copyFile(resolve('db/migrations', third), join(directory, third));
+          await expect(migrateDatabase(options)).rejects.toMatchObject({ code: 'P0001' });
+          expect(await sql`select name from schema_migrations order by name`).toEqual([
+            { name: first },
+            { name: second },
+          ]);
+          expect(
+            await sql`select to_regclass('public.users') as users,
+              to_regclass('public.user_providers') as providers,
+              to_regclass('public.ai_usage') as usage`,
+          ).toEqual([{ users: 'users', providers: 'user_providers', usage: null }]);
+          expect(
+            await sql`select policyname from pg_policies where schemaname = 'public'
+              and tablename = 'ai_usage'`,
+          ).toEqual([]);
+          expect(
+            await sql`select privilege_type from information_schema.role_table_grants
+              where table_schema = 'public' and table_name = 'ai_usage'
+                and grantee = 'mindsprout_app'`,
+          ).toEqual([]);
+          await sql`drop trigger reject_0003_usage_record on schema_migrations`;
+          await sql`drop function reject_0003_usage_record()`;
+          await migrateDatabase(options);
+          const records = await sql<
+            { name: string; appliedAt: Date }[]
+          >`select name, applied_at as "appliedAt" from schema_migrations order by applied_at, name`;
+          expect(records.map((record) => record.name)).toEqual([first, second, third]);
+          expect(records[0]?.appliedAt.getTime()).toBeLessThanOrEqual(
+            records[1]?.appliedAt.getTime() ?? 0,
+          );
+          expect(records[1]?.appliedAt.getTime()).toBeLessThanOrEqual(
+            records[2]?.appliedAt.getTime() ?? 0,
+          );
+          expect(await sql`select to_regclass('public.ai_usage') as usage`).toEqual([
+            { usage: 'ai_usage' },
+          ]);
+          expect(
+            await sql`select policyname from pg_policies where schemaname = 'public'
+              and tablename = 'ai_usage'`,
+          ).toEqual([{ policyname: 'ai_usage_owner' }]);
+          expect(
+            await sql`select privilege_type from information_schema.role_table_grants
+              where table_schema = 'public' and table_name = 'ai_usage'
+                and grantee = 'mindsprout_app' order by privilege_type`,
+          ).toEqual([
+            { privilege_type: 'INSERT' },
+            { privilege_type: 'SELECT' },
+            { privilege_type: 'UPDATE' },
+          ]);
+          await migrateDatabase(options);
+          expect(
+            await sql`select name, applied_at as "appliedAt" from schema_migrations order by applied_at, name`,
+          ).toEqual(records);
+        } finally {
+          await sql.end();
+        }
+      });
+    });
+  });
+
   it.each(['missing', 'empty'])(
     '%s migration directory exits zero with only metadata',
     async (kind) => {
