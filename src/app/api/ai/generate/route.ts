@@ -3,6 +3,7 @@ import { requireJson, requireUser } from '@/app/server/account-services';
 import { type AiServiceForResult, aiServiceFor } from '@/app/server/ai-services';
 import { MAX_JSON_BODY_BYTES, readBoundedBody } from '@/app/server/request-body';
 import { GenerationError, generate } from '@/contexts/ai/application/generate';
+import { generateTask } from '@/contexts/ai/application/generate-prompt';
 import { logFailure } from '@/shared/failure-log';
 
 // The limit counts UTF-16 code units on the raw string, so it is `length`, not zod's `max`
@@ -42,11 +43,12 @@ function eventStream(
       const { service, source } = resolved;
       const { provider, providerId, model, log } = service;
       try {
-        for await (const op of generate(
-          provider,
-          { ...body, signal },
-          { providerId, model, log, source },
-        )) {
+        for await (const op of generate(provider, generateTask(body.topic, body.rootId), signal, {
+          providerId,
+          model,
+          log,
+          source,
+        })) {
           write(frame('op', op));
         }
         if (!signal.aborted) write(frame('done', {}));

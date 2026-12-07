@@ -1,21 +1,34 @@
 import { describe, expectTypeOf, it } from 'vitest';
 import type { NodeId, TreeOp } from '../acl/map';
-import type { GenerateRequest, Provider } from './provider';
+import type { AiMode, GrowAction } from '../domain/ai-mode';
+import type { OpAssembler } from './op-assembler';
+import type { AiTask, Provider } from './provider';
 
 // provider.ts is type-only; these assertions are checked by `pnpm typecheck` (tsc), not at runtime.
 describe('Provider port', () => {
-  it('GenerateRequest is exactly the topic, the primary root id and an abort signal', () => {
-    expectTypeOf<GenerateRequest>().toEqualTypeOf<{
-      topic: string;
-      rootId: NodeId;
-      signal: AbortSignal;
+  it('AiTask carries the instruction, wire tool, assembly policy and mock script inputs', () => {
+    expectTypeOf<AiTask>().toEqualTypeOf<{
+      mode: AiMode;
+      action?: GrowAction;
+      system: string;
+      user: string;
+      tool: {
+        name: string;
+        description: string;
+        inputSchema: { type: 'object'; [keyword: string]: unknown };
+      };
+      createAssembler: (idFactory: () => NodeId) => OpAssembler;
+      maxTurns: number;
+      effort: 'low' | 'medium';
+      subject: string;
+      aliases: readonly string[];
     }>();
   });
 
   it('Provider exposes only streamOps, an async stream of TreeOps', () => {
     expectTypeOf<keyof Provider>().toEqualTypeOf<'streamOps'>();
     expectTypeOf<Provider['streamOps']>().toEqualTypeOf<
-      (request: GenerateRequest) => AsyncIterable<TreeOp>
+      (task: AiTask, signal: AbortSignal) => AsyncIterable<TreeOp>
     >();
   });
 });

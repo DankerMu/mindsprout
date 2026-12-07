@@ -1,7 +1,6 @@
 import type { NodeId, TreeOp } from '../acl/map';
 import { ProviderOutputError } from '../domain/errors';
 import type { OpAssembler } from './op-assembler';
-import type { GenerateRequest } from './provider';
 
 // How a model turn ended, after the adapter applied the D3 turn-end mapping.
 export type TurnEnd = 'natural' | 'tool-use';
@@ -13,7 +12,7 @@ export interface TurnItem {
 }
 
 interface TurnLoopOptions {
-  request: GenerateRequest;
+  signal: AbortSignal;
   idFactory: () => NodeId;
   createAssembler: (idFactory: () => NodeId) => OpAssembler;
   // Sends turn n (1-based) and streams its tool inputs; the adapter owns transport and history.
@@ -59,13 +58,12 @@ async function closeTurn(turn: AsyncIterator<TurnItem, TurnEnd>): Promise<void> 
 // Once the signal is aborted the attempt always rejects with signal.reason, even when the
 // current turn ends naturally or its transport reports a different error.
 export async function* runTurnLoop({
-  request,
+  signal,
   idFactory,
   createAssembler,
   runTurn,
   maxTurns,
 }: TurnLoopOptions): AsyncGenerator<TreeOp, void, undefined> {
-  const { signal } = request;
   const assembler = createAssembler(idFactory);
   try {
     for (let turn = 1; turn <= maxTurns; turn += 1) {

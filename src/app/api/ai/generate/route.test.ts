@@ -250,11 +250,16 @@ describe('POST /api/ai/generate checks', () => {
     ['100 astral characters (200 code units)', '𐀀'.repeat(100)],
     ['200 raw code units with edge spaces, passed untrimmed', ` ${'a'.repeat(198)} `],
   ])('Longest topic accepted: %s', async (_name, topic) => {
-    const response = await POST(post(JSON.stringify({ topic, rootId: 'r1' })));
+    const response = await POST(post(JSON.stringify({ topic, rootId: 'limit-root' })));
     expect(response.status).toBe(200);
-    await readFrames(response);
+    const [first] = await readFrames(response);
+    expect(first && parseTreeOp(JSON.parse(first.data))).toMatchObject({
+      op: 'add_children',
+      parentId: 'limit-root',
+    });
     expect(streamOps).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ topic, rootId: 'r1' }),
+      expect.objectContaining({ user: topic, subject: topic }),
+      expect.any(AbortSignal),
     );
   });
 
@@ -344,7 +349,8 @@ describe('POST /api/ai/generate stream', () => {
     expect(mocks.aiServiceFor).toHaveBeenCalledExactlyOnceWith('user-id');
     expect(mocks.generate).toHaveBeenCalledExactlyOnceWith(
       service.provider,
-      { ...VALID, signal: request.signal },
+      expect.objectContaining({ mode: 'generate', user: VALID.topic }),
+      request.signal,
       {
         providerId: service.providerId,
         model: service.model,

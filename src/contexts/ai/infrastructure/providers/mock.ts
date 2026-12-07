@@ -1,12 +1,10 @@
 import type { NodeId } from '../../acl/map';
-import { createOpAssembler } from '../../application/op-assembler';
-import type { ConnectionCheck, GenerateRequest, Provider } from '../../application/provider';
+import type { ConnectionCheck, Provider } from '../../application/provider';
 import { runTurnLoop, type TurnEnd, type TurnItem } from '../../application/turn-loop';
 import { ProviderRefusedError, ProviderTransportError } from '../../domain/errors';
-import { PRODUCTION_CAPS } from '../../domain/generate-tool';
 
 // The deterministic mock adapter (design D11). Every scenario, reserved or injected, is a turn
-// script played by the same `runTurn` through `runTurnLoop` with PRODUCTION_CAPS, so its output
+// script played by the same `runTurn` through `runTurnLoop` with the task's assembler, so its output
 // passes the same assembler validation, id replacement and stopping as a real provider.
 
 // One step of a scripted model turn: a completed (parsed) add_children input; a wait that starts
@@ -163,15 +161,14 @@ export function createMockConnectionCheck(): ConnectionCheck {
 
 export function createMockProvider({ idFactory, delayMs, script }: MockProviderOptions): Provider {
   return {
-    streamOps(request: GenerateRequest) {
-      const turns = script ?? mockScriptFor(request.topic);
+    streamOps(task, signal) {
+      const turns = script ?? mockScriptFor(task.subject);
       return runTurnLoop({
-        request,
+        signal,
         idFactory,
-        createAssembler: (ids) =>
-          createOpAssembler({ rootId: request.rootId, idFactory: ids, caps: PRODUCTION_CAPS }),
-        maxTurns: 4,
-        runTurn: (turn) => playTurn(turns(turn), request.signal, delayMs),
+        createAssembler: task.createAssembler,
+        maxTurns: task.maxTurns,
+        runTurn: (turn) => playTurn(turns(turn), signal, delayMs),
       });
     },
   };

@@ -485,7 +485,7 @@ describe('Claude connection check: wire and outcomes', () => {
       vi.stubGlobal('fetch', platform);
 
       const result = await attempt(
-        generate(generationOver(wire.fetch, true), request(topic), {
+        generate(generationOver(wire.fetch, true), ...request(topic), {
           providerId: 'anthropic',
           model: SETTINGS.model,
           log,

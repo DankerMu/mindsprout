@@ -9,17 +9,16 @@ import {
   ProviderRefusedError,
   ProviderTransportError,
 } from '../domain/errors';
-import { PRODUCTION_CAPS } from '../domain/generate-tool';
 import { type GenerationLog, GenerationError, generate } from './generate';
-import { createOpAssembler } from './op-assembler';
-import type { GenerateRequest, Provider } from './provider';
+import { generateTask } from './generate-prompt';
+import type { AiTask, Provider } from './provider';
 import { runTurnLoop } from './turn-loop';
 
-// Seam under test: generate(provider, request, options) and GenerationError (issue #299 fixture).
 // Fakes are async-generator providers that honour their signal; timers are Vitest fakes.
 
 const TOPIC = 'My private topic about Project Nightingale';
 const ROOT_ID = 'primary-root';
+const TASK = generateTask(TOPIC, ROOT_ID);
 const PROVIDER_ID = 'anthropic';
 const MODEL = 'claude-test-model';
 
@@ -35,7 +34,7 @@ function op(id: string): TreeOp {
   return { op: 'add_children', parentId: ROOT_ID, children: [{ id, text: `text ${id}` }] };
 }
 
-type Attempt = (request: GenerateRequest) => AsyncIterable<TreeOp>;
+type Attempt = Provider['streamOps'];
 
 // Rejects with the signal's reason once it aborts.
 function untilAborted(signal: AbortSignal): Promise<void> {
@@ -59,7 +58,7 @@ function attempt(
   ops: TreeOp[],
   end: (signal: AbortSignal) => Promise<void> = () => Promise.resolve(),
 ): Attempt {
-  return async function* ({ signal }) {
+  return async function* (_task, signal) {
     yield* ops;
     await end(signal);
   };
@@ -88,25 +87,24 @@ const delayedFailure = (ms: number, error: Error): Attempt =>
   });
 
 // The real turn loop over a model turn that ends naturally without calling the tool.
-const noToolCall: Attempt = (request) =>
+const noToolCall: Attempt = (task, signal) =>
   runTurnLoop({
-    request,
+    signal,
     idFactory: () => 'unused-id',
-    createAssembler: (idFactory) =>
-      createOpAssembler({ rootId: request.rootId, idFactory, caps: PRODUCTION_CAPS }),
-    maxTurns: 4,
+    createAssembler: task.createAssembler,
+    maxTurns: task.maxTurns,
     runTurn: () => ({ next: () => Promise.resolve({ done: true, value: 'natural' }) }),
   });
 
 // Records the request of every streamOps call; an unscripted attempt is a test failure.
 function fakeProvider(...attempts: Attempt[]) {
-  const requests: GenerateRequest[] = [];
+  const requests: { task: AiTask; signal: AbortSignal }[] = [];
   const provider: Provider = {
-    streamOps(request) {
-      requests.push(request);
+    streamOps(task, signal) {
+      requests.push({ task, signal });
       const attempt = attempts[requests.length - 1];
       if (attempt === undefined) throw new Error('unscripted attempt');
-      return attempt(request);
+      return attempt(task, signal);
     },
   };
   return { provider, requests, signals: () => requests.map((request) => request.signal) };
@@ -125,9 +123,9 @@ async function drain(ops: AsyncIterable<TreeOp>): Promise<{ ops: TreeOp[]; error
 let log: { info: ReturnType<typeof vi.fn<(fields: object) => void>> };
 let callerSignals: AbortSignal[];
 
-function request(signal: AbortSignal = new AbortController().signal): GenerateRequest {
+function callerSignal(signal: AbortSignal = new AbortController().signal): AbortSignal {
   callerSignals.push(signal);
-  return { topic: TOPIC, rootId: ROOT_ID, signal };
+  return signal;
 }
 
 function options(timeoutMs?: number) {
@@ -141,7 +139,6 @@ function options(timeoutMs?: number) {
 
 type Outcome = 'done' | 'aborted' | ProviderErrorCode;
 
-// The single ai.generate entry: exactly eight fields, defaulting to the platform source.
 function expectLogged(
   attempts: number,
   ops: number,
@@ -152,6 +149,7 @@ function expectLogged(
   expect(log.info).toHaveBeenCalledTimes(1);
   expect(log.info.mock.calls[0]?.[0]).toStrictEqual({
     event: 'ai.generate',
+    mode: 'generate',
     source,
     provider: PROVIDER_ID,
     model: MODEL,
@@ -185,17 +183,17 @@ describe('generate', () => {
 
   it('emits every op of a successful first attempt and logs done', async () => {
     const fake = fakeProvider(emits(op('a'), op('b')));
-    const result = await drain(generate(fake.provider, request(), options()));
+    const result = await drain(generate(fake.provider, TASK, callerSignal(), options()));
     expect(result).toEqual({ ops: [op('a'), op('b')], error: undefined });
     expect(fake.requests).toHaveLength(1);
-    expect(fake.requests[0]).toMatchObject({ topic: TOPIC, rootId: ROOT_ID });
+    expect(fake.requests[0]?.task).toBe(TASK);
     expectLogged(1, 2, 'done');
   });
 
   it('logs an explicit user source', async () => {
     const fake = fakeProvider(emits(op('a')));
     const result = await drain(
-      generate(fake.provider, request(), { ...options(), source: 'user' }),
+      generate(fake.provider, TASK, callerSignal(), { ...options(), source: 'user' }),
     );
     expect(result).toEqual({ ops: [op('a')], error: undefined });
     expectLogged(1, 1, 'done', 0, 'user');
@@ -206,12 +204,12 @@ describe('generate', () => {
       failsAfter(new ProviderTransportError('503')),
       emits(op('a'), op('b')),
     );
-    const caller = request();
-    const result = await drain(generate(fake.provider, caller, options()));
+    const caller = callerSignal();
+    const result = await drain(generate(fake.provider, TASK, caller, options()));
     expect(result).toEqual({ ops: [op('a'), op('b')], error: undefined });
     const [first, second] = fake.signals();
     expect(first).toBe(second);
-    expect(first).not.toBe(caller.signal);
+    expect(first).not.toBe(caller);
     expectLogged(2, 2, 'done');
   });
 
@@ -225,7 +223,7 @@ describe('generate', () => {
         failsAfter(new ErrorClass('one')),
         failsAfter(new ErrorClass('two')),
       );
-      const result = await drain(generate(fake.provider, request(), options()));
+      const result = await drain(generate(fake.provider, TASK, callerSignal(), options()));
       expect(result.ops).toEqual([]);
       expectGenerationError(result.error, code);
       expect(fake.requests).toHaveLength(2);
@@ -241,7 +239,7 @@ describe('generate', () => {
     async (_, error, count, code) => {
       const ops = [op('a'), op('b')].slice(0, count);
       const fake = fakeProvider(failsAfter(error, ...ops), emits(op('retried')));
-      const result = await drain(generate(fake.provider, request(), options()));
+      const result = await drain(generate(fake.provider, TASK, callerSignal(), options()));
       expect(result.ops).toEqual(ops);
       expectGenerationError(result.error, code);
       expect(fake.requests).toHaveLength(1);
@@ -251,7 +249,7 @@ describe('generate', () => {
 
   it('refusal before any op ends refused after one call', async () => {
     const fake = fakeProvider(failsAfter(new ProviderRefusedError('declined')), emits(op('a')));
-    const result = await drain(generate(fake.provider, request(), options()));
+    const result = await drain(generate(fake.provider, TASK, callerSignal(), options()));
     expect(result.ops).toEqual([]);
     expectGenerationError(result.error, 'refused');
     expect(fake.requests).toHaveLength(1);
@@ -260,7 +258,7 @@ describe('generate', () => {
 
   it('no tool call is invalid output: the turn loop zero-op error is retried once', async () => {
     const fake = fakeProvider(noToolCall, emits(op('a')));
-    const result = await drain(generate(fake.provider, request(), options()));
+    const result = await drain(generate(fake.provider, TASK, callerSignal(), options()));
     expect(result).toEqual({ ops: [op('a')], error: undefined });
     expect(fake.requests).toHaveLength(2);
     expectLogged(2, 1, 'done');
@@ -268,7 +266,7 @@ describe('generate', () => {
 
   it('an unknown error is provider-error with no retry', async () => {
     const fake = fakeProvider(failsAfter(new TypeError('boom')), emits(op('a')));
-    const result = await drain(generate(fake.provider, request(), options()));
+    const result = await drain(generate(fake.provider, TASK, callerSignal(), options()));
     expectGenerationError(result.error, 'provider-error');
     expect(fake.requests).toHaveLength(1);
     expectLogged(1, 0, 'provider-error');
@@ -276,7 +274,7 @@ describe('generate', () => {
 
   it('slow provider: the default 120 s limit aborts the provider and ends timeout', async () => {
     const fake = fakeProvider(waitsForAbort(), emits(op('retried')));
-    const settled = drain(generate(fake.provider, request(), options()));
+    const settled = drain(generate(fake.provider, TASK, callerSignal(), options()));
     await vi.advanceTimersByTimeAsync(119_999);
     expect(fake.signals()[0]?.aborted).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
@@ -296,7 +294,7 @@ describe('generate', () => {
         await Promise.race([delayed, untilAborted(signal)]);
       }),
     );
-    const settled = drain(generate(fake.provider, request(), options()));
+    const settled = drain(generate(fake.provider, TASK, callerSignal(), options()));
     await vi.advanceTimersByTimeAsync(59_999);
     expect(fake.signals()[0]?.aborted).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
@@ -311,7 +309,7 @@ describe('generate', () => {
       delayedFailure(20_000, new ProviderTransportError('502')),
       waitsForAbort(),
     );
-    const settled = drain(generate(fake.provider, request(), options()));
+    const settled = drain(generate(fake.provider, TASK, callerSignal(), options()));
     await vi.advanceTimersByTimeAsync(20_000);
     expect(fake.requests).toHaveLength(2);
     await vi.advanceTimersByTimeAsync(99_999);
@@ -325,7 +323,7 @@ describe('generate', () => {
 
   it('a timeout is never retried, even when the provider throws a retryable error', async () => {
     const fake = fakeProvider(failsWhenAborted(), emits(op('retried')));
-    const settled = drain(generate(fake.provider, request(), options()));
+    const settled = drain(generate(fake.provider, TASK, callerSignal(), options()));
     await vi.advanceTimersByTimeAsync(120_000);
     const result = await settled;
     expectGenerationError(result.error, 'timeout');
@@ -335,7 +333,7 @@ describe('generate', () => {
 
   it('honours a custom timeoutMs', async () => {
     const fake = fakeProvider(waitsForAbort(op('a')));
-    const settled = drain(generate(fake.provider, request(), options(5_000)));
+    const settled = drain(generate(fake.provider, TASK, callerSignal(), options(5_000)));
     await vi.advanceTimersByTimeAsync(5_000);
     const result = await settled;
     expect(result.ops).toEqual([op('a')]);
@@ -345,7 +343,9 @@ describe('generate', () => {
 
   it('an already aborted request returns silently without calling the provider', async () => {
     const fake = fakeProvider(emits(op('a')));
-    const result = await drain(generate(fake.provider, request(AbortSignal.abort()), options()));
+    const result = await drain(
+      generate(fake.provider, TASK, callerSignal(AbortSignal.abort()), options()),
+    );
     expect(result).toEqual({ ops: [], error: undefined });
     expect(fake.requests).toHaveLength(0);
     expectLogged(0, 0, 'aborted');
@@ -354,7 +354,7 @@ describe('generate', () => {
   it('a client abort before any op ends silently without retry', async () => {
     const controller = new AbortController();
     const fake = fakeProvider(failsWhenAborted(), emits(op('retried')));
-    const generation = generate(fake.provider, request(controller.signal), options());
+    const generation = generate(fake.provider, TASK, callerSignal(controller.signal), options());
     const next = generation.next();
     await vi.advanceTimersByTimeAsync(0);
     expect(fake.requests).toHaveLength(1);
@@ -368,7 +368,7 @@ describe('generate', () => {
   it('a client abort after one op ends silently and keeps the op', async () => {
     const controller = new AbortController();
     const fake = fakeProvider(failsWhenAborted(op('a')), emits(op('retried')));
-    const generation = generate(fake.provider, request(controller.signal), options());
+    const generation = generate(fake.provider, TASK, callerSignal(controller.signal), options());
     await expect(generation.next()).resolves.toEqual({ done: false, value: op('a') });
     const next = generation.next();
     controller.abort();
@@ -379,7 +379,7 @@ describe('generate', () => {
 
   it('an early return() by the consumer aborts the provider signal', async () => {
     const fake = fakeProvider(waitsForAbort(op('a'), op('b')));
-    const generation = generate(fake.provider, request(), options());
+    const generation = generate(fake.provider, TASK, callerSignal(), options());
     await expect(generation.next()).resolves.toEqual({ done: false, value: op('a') });
     expect(fake.signals()[0]?.aborted).toBe(false);
     await expect(generation.return()).resolves.toEqual({ done: true, value: undefined });
@@ -392,7 +392,7 @@ describe('generate', () => {
     const body = '{"error":{"message":"overloaded","request_id":"req_0123456789"}}';
     const leaky = () => new ProviderTransportError(`HTTP 529 key=${key} body=${body} ${TOPIC}`);
     const fake = fakeProvider(failsAfter(leaky()), failsAfter(leaky()));
-    const result = await drain(generate(fake.provider, request(), options()));
+    const result = await drain(generate(fake.provider, TASK, callerSignal(), options()));
     expectGenerationError(result.error, 'provider-error');
     const surfaced = inspect(result.error, { depth: null }) + JSON.stringify(log.info.mock.calls);
     for (const secret of [key, body, 'req_0123456789', TOPIC]) {
@@ -407,9 +407,9 @@ describe('GenerationLog', () => {
     const shared = createLogger('silent');
     expectTypeOf(shared).toExtend<GenerationLog>();
     const fake = fakeProvider(emits(op('a')));
-    const caller = { topic: TOPIC, rootId: ROOT_ID, signal: new AbortController().signal };
+    const signal = new AbortController().signal;
     const result = await drain(
-      generate(fake.provider, caller, { providerId: PROVIDER_ID, model: MODEL, log: shared }),
+      generate(fake.provider, TASK, signal, { providerId: PROVIDER_ID, model: MODEL, log: shared }),
     );
     expect(result).toEqual({ ops: [op('a')], error: undefined });
   });

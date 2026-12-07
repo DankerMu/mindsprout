@@ -5,7 +5,7 @@ import {
   ProviderRefusedError,
   ProviderTransportError,
 } from '../domain/errors';
-import type { GenerateRequest, Provider } from './provider';
+import type { AiTask, Provider } from './provider';
 
 // Structurally the shared pino logger: one fields object, no message string. 4.1 passes `logger`.
 export interface GenerationLog {
@@ -106,21 +106,22 @@ function classify(
 
 async function* runAttempts(
   provider: Provider,
-  request: GenerateRequest,
+  task: AiTask,
+  signal: AbortSignal,
   link: AbortLink,
   tally: Tally,
 ): AsyncGenerator<TreeOp, void, undefined> {
   for (;;) {
     tally.attempts += 1;
     try {
-      for await (const op of provider.streamOps({ ...request, signal: link.signal })) {
+      for await (const op of provider.streamOps(task, link.signal)) {
         tally.ops += 1;
         yield op;
       }
       tally.outcome = 'done';
       return;
     } catch (error) {
-      const verdict = classify(error, tally, request.signal, link);
+      const verdict = classify(error, tally, signal, link);
       if (verdict === 'retry') continue;
       tally.outcome = verdict;
       if (verdict === 'aborted') return;
@@ -131,26 +132,28 @@ async function* runAttempts(
 
 // Wraps provider attempts with the D5 retry rule, the total time limit, the caller's abort and
 // one `ai.generate` log entry per exit. Returns normally on success and on client abort (the
-// caller tells them apart by `request.signal.aborted`); throws GenerationError otherwise.
+// caller tells them apart by `signal.aborted`); throws GenerationError otherwise.
 // Port precondition: a provider rejects promptly once its signal aborts, so no timer race here.
 export async function* generate(
   provider: Provider,
-  request: GenerateRequest,
+  task: AiTask,
+  signal: AbortSignal,
   options: GenerateOptions,
 ): AsyncGenerator<TreeOp, void, undefined> {
   const startedAt = Date.now();
   // Stays `aborted` for a pre-aborted request and for a consumer return() mid-stream.
   const tally: Tally = { attempts: 0, ops: 0, outcome: 'aborted' };
   // A listener added to an already aborted signal never fires, so such a call never starts.
-  const link = request.signal.aborted
+  const link = signal.aborted
     ? undefined
-    : linkAbort(request.signal, options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+    : linkAbort(signal, options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
   try {
-    if (link !== undefined) yield* runAttempts(provider, request, link, tally);
+    if (link !== undefined) yield* runAttempts(provider, task, signal, link, tally);
   } finally {
     link?.release();
     options.log.info({
       event: 'ai.generate',
+      mode: task.mode,
       source: options.source ?? 'platform',
       provider: options.providerId,
       model: options.model,

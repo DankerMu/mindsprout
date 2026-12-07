@@ -6,16 +6,13 @@ import type {
   BetaMessageStreamParams,
   BetaRawMessageStreamEvent,
   BetaStopReason,
-  BetaTool,
   BetaToolResultBlockParam,
 } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import type { NodeId } from '../../acl/map';
-import { buildGenerateRequest, GENERATE_TOOL_DEFINITION } from '../../application/generate-prompt';
-import { createOpAssembler } from '../../application/op-assembler';
 import type {
+  AiTask,
   ConnectionCheck,
   ConnectionResult,
-  GenerateRequest,
   Provider,
 } from '../../application/provider';
 import { runTurnLoop, type TurnEnd, type TurnItem } from '../../application/turn-loop';
@@ -24,7 +21,6 @@ import {
   ProviderRefusedError,
   ProviderTransportError,
 } from '../../domain/errors';
-import { PRODUCTION_CAPS } from '../../domain/generate-tool';
 import { connectionResult } from './connection-result';
 import { createUserFetch } from './user-transport';
 
@@ -51,18 +47,9 @@ const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
 const SDK_ANTHROPIC_VERSION = '2026-10-21';
 const MAX_TOKENS_PER_TURN = 8000;
 
-// The shared definition (D6), mapped to `input_schema`, plus the D4 transport flags.
-const GENERATE_TOOL: BetaTool = {
-  name: GENERATE_TOOL_DEFINITION.name,
-  description: GENERATE_TOOL_DEFINITION.description,
-  input_schema: GENERATE_TOOL_DEFINITION.inputSchema,
-  strict: true,
-  eager_input_streaming: true,
-};
-
 function requestBody(
   model: string,
-  system: string,
+  task: AiTask,
   messages: readonly BetaMessageParam[],
 ): BetaMessageStreamParams {
   return {
@@ -71,9 +58,17 @@ function requestBody(
     // The SDK sends `betas` as the anthropic-beta header, never in the body.
     betas: [FALLBACK_BETA],
     fallbacks: 'default',
-    output_config: { effort: 'medium' },
-    system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
-    tools: [GENERATE_TOOL],
+    output_config: { effort: task.effort },
+    system: [{ type: 'text', text: task.system, cache_control: { type: 'ephemeral' } }],
+    tools: [
+      {
+        name: task.tool.name,
+        description: task.tool.description,
+        input_schema: task.tool.inputSchema,
+        strict: true,
+        eager_input_streaming: true,
+      },
+    ],
     tool_choice: { type: 'auto' },
     messages: [...messages],
   };
@@ -238,15 +233,12 @@ async function* streamTurn(
   }
 }
 
-// One attempt's `runTurn`: the history starts from the topic alone and grows by the assistant
-// turn and its acks after every tool_use turn.
-function attemptTurns(client: Anthropic, model: string, request: GenerateRequest) {
-  const prompt = buildGenerateRequest(request.topic);
-  const history: BetaMessageParam[] = [...prompt.messages];
+function attemptTurns(client: Anthropic, model: string, task: AiTask, signal: AbortSignal) {
+  const history: BetaMessageParam[] = [{ role: 'user', content: task.user }];
   return async function* runTurn(): AsyncGenerator<TurnItem, TurnEnd, undefined> {
     const turn: TurnInputs = { json: new Map(), inputs: new Map(), unfinished: false };
-    const body = requestBody(model, prompt.system, history);
-    const { end, content } = yield* streamTurn(client, body, request.signal, turn);
+    const body = requestBody(model, task, history);
+    const { end, content } = yield* streamTurn(client, body, signal, turn);
     if (end === 'tool-use') history.push(...acknowledged(content, turn));
     return end;
   };
@@ -370,14 +362,13 @@ export function createAnthropicProvider(options: AnthropicProviderOptions): Prov
       : {}),
   });
   return {
-    streamOps(request: GenerateRequest) {
+    streamOps(task, signal) {
       return runTurnLoop({
-        request,
+        signal,
         idFactory,
-        createAssembler: (ids) =>
-          createOpAssembler({ rootId: request.rootId, idFactory: ids, caps: PRODUCTION_CAPS }),
-        maxTurns: 4,
-        runTurn: attemptTurns(client, model, request),
+        createAssembler: task.createAssembler,
+        maxTurns: task.maxTurns,
+        runTurn: attemptTurns(client, model, task, signal),
       });
     },
   };

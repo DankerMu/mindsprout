@@ -8,19 +8,17 @@ import {
   jsonSchema,
   streamText,
   type FinishReason,
-  type JSONSchema7,
   type LanguageModel,
   type ModelMessage,
   type TextStreamPart,
   type ToolModelMessage,
+  type ToolSet,
 } from 'ai';
 import type { NodeId } from '../../acl/map';
-import { buildGenerateRequest, GENERATE_TOOL_DEFINITION } from '../../application/generate-prompt';
-import { createOpAssembler } from '../../application/op-assembler';
 import type {
+  AiTask,
   ConnectionCheck,
   ConnectionResult,
-  GenerateRequest,
   Provider,
 } from '../../application/provider';
 import { runTurnLoop, type TurnEnd, type TurnItem } from '../../application/turn-loop';
@@ -29,7 +27,6 @@ import {
   ProviderRefusedError,
   ProviderTransportError,
 } from '../../domain/errors';
-import { PRODUCTION_CAPS } from '../../domain/generate-tool';
 import { connectionResult } from './connection-result';
 import { createUserFetch } from './user-transport';
 
@@ -55,29 +52,13 @@ interface OpenAICompatibleProviderOptions extends OpenAICompatibleOptions {
 const MAX_OUTPUT_TOKENS_PER_TURN = 8000;
 const CONNECTION_TIMEOUT_MS = 15_000;
 
-// The shared schema (D6), with its two readonly `required` arrays copied because JSONSchema7
-// types them as mutable; every other part is referenced unchanged.
-const { inputSchema } = GENERATE_TOOL_DEFINITION;
-const { children } = inputSchema.properties;
-const GENERATE_TOOL_SCHEMA: JSONSchema7 = {
-  ...inputSchema,
-  required: [...inputSchema.required],
-  properties: {
-    ...inputSchema.properties,
-    children: { ...children, items: { ...children.items, required: [...children.items.required] } },
-  },
-};
-
 // No `execute`: the SDK runs nothing and adds no tool result. No `validate`: the assembler's zod
 // parse is the only validation. No `strict`: the request carries the schema as is.
-const TOOLS = {
-  [GENERATE_TOOL_DEFINITION.name]: {
-    description: GENERATE_TOOL_DEFINITION.description,
-    inputSchema: jsonSchema(GENERATE_TOOL_SCHEMA),
-  },
-};
+function toolsFor({ name, description, inputSchema }: AiTask['tool']): ToolSet {
+  return { [name]: { description, inputSchema: jsonSchema(inputSchema) } };
+}
 
-type Part = TextStreamPart<typeof TOOLS>;
+type Part = TextStreamPart<ToolSet>;
 
 interface ToolCall {
   toolCallId: string;
@@ -180,6 +161,7 @@ interface TurnOutcome {
 async function streamTurn(
   model: LanguageModel,
   instructions: string,
+  tools: ToolSet,
   history: ModelMessage[],
   signal: AbortSignal,
 ): Promise<TurnOutcome> {
@@ -190,7 +172,7 @@ async function streamTurn(
       model,
       instructions,
       messages: [...history],
-      tools: TOOLS,
+      tools,
       maxOutputTokens: MAX_OUTPUT_TOKENS_PER_TURN,
       // Each SDK retry is another billed request; generate (D5) owns the single retry.
       maxRetries: 0,
@@ -214,13 +196,12 @@ async function streamTurn(
   return { end, calls: turn.calls };
 }
 
-// One attempt's `runTurn`: the history starts from the topic alone. A turn yields its buffered
-// inputs only after its verdict, so a failed turn yields no op (D5 can still retry).
-function attemptTurns(model: LanguageModel, request: GenerateRequest) {
-  const prompt = buildGenerateRequest(request.topic);
-  const history: ModelMessage[] = [...prompt.messages];
+// A turn yields its buffered inputs only after its verdict, so a failed turn yields no op.
+function attemptTurns(model: LanguageModel, task: AiTask, signal: AbortSignal) {
+  const history: ModelMessage[] = [{ role: 'user', content: task.user }];
+  const tools = toolsFor(task.tool);
   return async function* runTurn(): AsyncGenerator<TurnItem, TurnEnd, undefined> {
-    const { end, calls } = await streamTurn(model, prompt.system, history, request.signal);
+    const { end, calls } = await streamTurn(model, task.system, tools, history, signal);
     for (const { input } of calls) yield { type: 'tool-input', input };
     return end;
   };
@@ -311,14 +292,13 @@ export function createOpenAICompatibleProvider({
       : {}),
   });
   return {
-    streamOps(request: GenerateRequest) {
+    streamOps(task, signal) {
       return runTurnLoop({
-        request,
+        signal,
         idFactory,
-        createAssembler: (ids) =>
-          createOpAssembler({ rootId: request.rootId, idFactory: ids, caps: PRODUCTION_CAPS }),
-        maxTurns: 4,
-        runTurn: attemptTurns(chatModel, request),
+        createAssembler: task.createAssembler,
+        maxTurns: task.maxTurns,
+        runTurn: attemptTurns(chatModel, task, signal),
       });
     },
   };

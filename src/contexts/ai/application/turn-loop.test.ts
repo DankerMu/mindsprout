@@ -66,7 +66,7 @@ function loop(
   let issued = 0;
   const signal = options.signal ?? new AbortController().signal;
   return runTurnLoop({
-    request: { topic: 'topic', rootId: ROOT_ID, signal },
+    signal,
     idFactory: () => `s${String((issued += 1))}`,
     createAssembler: (idFactory) =>
       createOpAssembler({ rootId: ROOT_ID, idFactory, caps: options.caps ?? PRODUCTION_CAPS }),

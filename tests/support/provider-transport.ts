@@ -1,5 +1,6 @@
 import type { TreeOp } from '../../src/contexts/ai/acl/map';
-import type { GenerateRequest, Provider } from '../../src/contexts/ai/application/provider';
+import { generateTask } from '../../src/contexts/ai/application/generate-prompt';
+import type { AiTask, Provider } from '../../src/contexts/ai/application/provider';
 
 // Generic provider adapter test helpers: an id counter, a drain helper, a request
 // builder, a tool-call builder and the injected per-turn fetch transport. Each adapter test keeps
@@ -29,12 +30,18 @@ export function call(parentId: string, ...ids: string[]): ToolCall {
   return { parentId, children: ids.map((id) => ({ id, text: `节点 ${id}` })) };
 }
 
-export function streamOps(provider: Provider, input: GenerateRequest): AsyncIterable<TreeOp> {
-  return provider.streamOps(input);
+type AttemptInput = readonly [task: AiTask, signal: AbortSignal];
+
+export function streamOps(provider: Provider, input: AttemptInput): AsyncIterable<TreeOp> {
+  return provider.streamOps(...input);
 }
 
-export function request(topic: string, signal: AbortSignal = new AbortController().signal) {
-  return { topic, rootId: ROOT_ID, signal };
+export function request(
+  topic: string,
+  signal: AbortSignal = new AbortController().signal,
+  rootId = ROOT_ID,
+): AttemptInput {
+  return [generateTask(topic, rootId), signal];
 }
 
 // Drains an attempt, keeping the ops emitted before it settled and how it settled.
