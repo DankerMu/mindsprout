@@ -1,14 +1,14 @@
 import { nanoid } from 'nanoid';
 import { createStore, type StoreApi } from 'zustand/vanilla';
-import { GenerateError, TreeOpError } from '../../domain/errors';
 import type { GenerateInput, AiSource } from '../../domain/generate-source';
 import type { MapRepository } from '../../domain/map-repository';
 import type { TreeOp } from '../../domain/tree-op';
 import type { MindMap, NodeId } from '../../domain/types';
 import { GroupCancelledError, History } from '../history/history';
 import { renameMetadata } from '../rename-map';
+import { createAiSession, type AiSessionFlags } from './ai-session';
 import { createAutosave, type Autosave } from './autosave';
-import { generationNotice, SESSION_EXPIRED } from './generation-notice';
+import { SESSION_EXPIRED } from './generation-notice';
 import {
   findNode,
   prune,
@@ -106,27 +106,11 @@ const EMPTY_SLICE: SelectionSlice = Object.freeze({
 });
 
 const CREATION_LABEL = 'add node';
-const GENERATE_LABEL = 'generate';
-// The title MapLibrary gives a new map; only this title is replaced by the topic.
-const DEFAULT_TITLE = '新导图';
 // UTF-16 code units of the trimmed topic (spec "Invalid topic cannot be submitted"). The topic
 // form reads it too, so its disabled Generate and this refusal share one limit.
 export const TOPIC_MAX_LENGTH = 200;
 
 const SAVE_FAILED = '保存失败';
-
-type SessionFlags = Partial<Pick<EditorState, 'generating' | 'aiUnavailable' | 'notice'>>;
-
-// One generation. The object itself is the session token.
-interface GenerationSession {
-  readonly controller: AbortController;
-  readonly topic: string;
-  readonly rootId: NodeId;
-  // Source ops dispatched; the root-text update_node is not counted.
-  opsApplied: number;
-  // The title this session replaced with the topic; null while it replaced none.
-  renamedFrom: string | null;
-}
 
 // Feeds the autosave every stable map the store publishes; repeated failures do not republish notices.
 function attachAutosave(
@@ -169,11 +153,6 @@ export function createEditorStore(
   let history = new History();
   // The selection createNode replaced; restored when the creation is abandoned.
   let beforeCreation: SelectionSnapshot = EMPTY_SLICE;
-  // The active generation session; null while none runs.
-  let session: GenerationSession | null = null;
-  // The last notice a generation set: the next generation clears it at start, never a save notice.
-  let generationNoticeShown: string | null = null;
-
   return createStore<EditorState>()((set, get, api) => {
     const autosave =
       options.repository === undefined ? undefined : attachAutosave(api, options.repository, now);
@@ -239,7 +218,7 @@ export function createEditorStore(
     const commit = (
       map: MindMap,
       changes: Partial<SelectionSlice> = {},
-      flags: SessionFlags = {},
+      flags: AiSessionFlags = {},
     ): void => {
       const { selectedIds, primaryId, editing, menuTargetId } = get();
       set({
@@ -326,83 +305,19 @@ export function createEditorStore(
       return { map, source, input: { topic: trimmed, rootId: root.id } };
     };
 
-    const generationFlags = (notice: string | null): SessionFlags => {
-      generationNoticeShown = notice;
-      return { notice };
-    };
-
-    // The session's own dispatch: the same apply and History as dispatch, without the lock.
-    const sessionDispatch = (op: TreeOp): void => {
-      apply(requireMap('generate'), (current) => history.dispatch(current, op));
-    };
-
-    // Ends the active session: closes its group and clears the lock in one publication.
-    const endSession = (flags: SessionFlags = {}): void => {
-      session = null;
-      history.endGroup();
-      commit(requireMap('generate'), {}, { generating: false, ...flags });
-    };
-
-    // History has already reverted and closed the group, so no endGroup. Abort first: the loop
-    // leaves (and the source's return() runs) only after this returns.
-    const rejectSession = (active: GenerationSession): void => {
-      active.controller.abort();
-      session = null;
-      const { renamedFrom, topic } = active;
-      if (renamedFrom !== null && requireMap('generate').title === topic) get().rename(renamedFrom);
-      set({ generating: false, ...generationFlags(generationNotice('invalid-output', 0)) });
-    };
-
-    // First op: the root text, then the default title (metadata, not an undo step), inside the group.
-    const growRoot = (active: GenerationSession): void => {
-      sessionDispatch({ op: 'update_node', id: active.rootId, text: active.topic });
-      if (requireMap('generate').title !== DEFAULT_TITLE) return;
-      active.renamedFrom = DEFAULT_TITLE;
-      get().rename(active.topic);
-    };
-
-    // Returns false when the reducer rejected the op and the session ended.
-    const receive = (active: GenerationSession, op: TreeOp): boolean => {
-      try {
-        if (active.opsApplied === 0) growRoot(active);
-        sessionDispatch(op);
-      } catch (error) {
-        if (!(error instanceof TreeOpError)) throw error;
-        rejectSession(active);
-        return false;
-      }
-      active.opsApplied += 1;
-      return true;
-    };
-
-    // A GenerateError picks the notice; anything else is a defect and is rethrown.
-    const failSession = (active: GenerationSession, error: unknown): void => {
-      if (!(error instanceof GenerateError)) {
-        endSession();
-        throw error;
-      }
-      if (error.code === 'ai-unavailable') endSession({ aiUnavailable: true });
-      else
-        endSession(generationFlags(generationNotice(error.code, active.opsApplied, error.source)));
-    };
-
-    // Every path acts only while `active` is still the session: after Stop, load or a newer
-    // session, late ops, returns and errors are ignored (leaving the loop runs the source's return()).
-    const runSession = async (
-      active: GenerationSession,
-      source: AiSource,
-      input: GenerateInput,
-    ): Promise<void> => {
-      try {
-        for await (const op of source.generate(input, active.controller.signal)) {
-          if (session !== active || !receive(active, op)) return;
-        }
-      } catch (error) {
-        if (session === active) failSession(active, error);
-        return;
-      }
-      if (session === active) endSession();
-    };
+    const aiSession = createAiSession({
+      requireMap,
+      getHistory: () => history,
+      apply,
+      commit: (map, flags) => {
+        commit(map, {}, flags);
+      },
+      setFlags: set,
+      rename: (title) => {
+        get().rename(title);
+      },
+      currentNotice: () => get().notice,
+    });
 
     return {
       map: null,
@@ -417,8 +332,7 @@ export function createEditorStore(
       // Not an edit: a pending save of the previous map starts first, then map is the baseline.
       // A running generation is aborted and its session left inactive; aiUnavailable is kept.
       load(map) {
-        session?.controller.abort();
-        session = null;
+        aiSession.invalidate();
         autosave?.rebase(map);
         history = new History();
         set({
@@ -631,32 +545,14 @@ export function createEditorStore(
         return autosave?.flush() ?? Promise.resolve();
       },
 
-      // Not async: a refusal throws before the first await. The group opens before any state
-      // changes, so a group-open refusal from History leaves no lock behind.
+      // Not async: refusals throw synchronously before the session starts.
       generate(topic) {
         const { map, source, input } = requireCanGenerate(topic);
-        history.beginGroup(GENERATE_LABEL);
-        const active: GenerationSession = {
-          controller: new AbortController(),
-          ...input,
-          opsApplied: 0,
-          renamedFrom: null,
-        };
-        session = active;
-        const { notice } = get();
-        commit(
-          map,
-          {},
-          { generating: true, notice: notice === generationNoticeShown ? null : notice },
-        );
-        return runSession(active, source, input);
+        return aiSession.generate(map, source, input);
       },
 
-      // Synchronous, so unmount and pagehide can stop and then flush the stable partial map.
       stopGeneration() {
-        if (session === null) return;
-        session.controller.abort();
-        endSession();
+        aiSession.stop();
       },
     };
   });
