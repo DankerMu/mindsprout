@@ -42,6 +42,12 @@ describe('generationNotice (spec "Failure notices use fixed texts")', () => {
     expect(generationNotice('provider-settings-unavailable', 3, 'user')).toBe(text);
   });
 
+  it('quota-exceeded has one exact notice without a prefix or user-source suffix', () => {
+    const text = '今日平台 AI 次数已用完，请明天再试，或到设置页配置自己的模型';
+    expect(generationNotice('quota-exceeded', 0)).toBe(text);
+    expect(generationNotice('quota-exceeded', 3, 'user')).toBe(text);
+  });
+
   it('a user source appends the settings hint after either failure prefix', () => {
     const suffix = '（使用的是你在设置页配置的模型，请检查设置）';
     expect(generationNotice('provider-error', 0, 'user')).toBe(

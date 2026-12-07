@@ -226,17 +226,20 @@ Minimal mergeable slice: 4.1 - the extraction preserves behaviour and is proven 
   - Risk packs: Public API / CLI / script entry — selected, the exported port and implementing/fake classes are renamed; Config / project setup — not selected, no configuration; File IO / path safety / overwrite — not selected, no file IO; Schema / columns / units / field names — not selected, no wire or persisted shape changes; Auth / permissions / secrets — not selected, no auth or secrets; Concurrency / shared state / ordering — not selected, no state or ordering logic changes; Resource limits / large input / discovery — not selected, no limits change; Legacy compatibility / examples — selected, `generate` remains the only method and all existing behavior/assertions stay unchanged; Release / packaging / dependency compatibility — not selected, no dependencies; Error handling / rollback / partial outputs — not selected, error logic is untouched and covered by unchanged suites; Documentation / migration notes — selected, CONTEXT names `AiSource` and `pnpm docs:check` must pass.
   - Docs: the CONTEXT map row (`AiSource`).
   - Verify: every existing unit and e2e test passes with its assertions unchanged, and `grep -r GenerateSource src tests` finds nothing (exit 1 expected). `pnpm typecheck`, `pnpm boundaries`, and `pnpm docs:check` pass. The domain type test proves `keyof AiSource` is exactly `'generate'`; unchanged HTTP/editor tests prove streaming, errors, and session wiring; e2e generation evidence includes screenshots and zero console errors. The diff contains only mechanical renames plus the CONTEXT row, with no assertion edits.
-- [ ] 5.2 Add `grow` to `AiSource` and to its HTTP adapter (design D9).
-  - Share one SSE reader between the methods.
-  - Map 429 to `quota-exceeded` for both methods. Map 413 to `too-large` for `grow` only.
-  - `grow` builds `roots` from `id`, `text` and `children` only.
-  - Every fake source gains `grow`.
-  - Generate's notice mapping handles `quota-exceeded`.
+- [x] 5.2 Add `grow` to `AiSource` and to its HTTP adapter (design D9).
+  - Map owns `GrowAction` and `GrowInput` (`action`, `targetId`, `title`, `roots: readonly MindNode[]`); `AiSource` exposes exactly `generate | grow`. Intentionally update the old exact-key type assertion; legacy compatibility means existing Generate behavior, not a one-method port. `pnpm typecheck` and `pnpm boundaries` prove structural implementers and map/ai ownership.
+  - Share one SSE reader and one non-200 mapper between the methods; only the 413 outcome is method-specific.
+  - Map 429 to `quota-exceeded` for both methods. Map 413 to `too-large` for `grow` only; Generate 413 remains `provider-error`.
+  - `grow` recursively builds `roots` from `id`, `text` and `children` only, preserving forest/child order and dropping notes, colours, collapsed flags and positions at every depth. Its exact-body test also pins `/api/ai/grow`, POST, JSON content type, session binding and the caller signal.
+  - Every fake source gains a functional, scriptable `grow`; the shared fake keeps existing Generate run indexing/controls and uses a separate Grow run list rather than duplicating queue machinery. Update the inline throwing source literal too.
+  - Generate's `quota-exceeded` notice is exactly `今日平台 AI 次数已用完，请明天再试，或到设置页配置自己的模型`, with no generation prefix or user-source suffix. A store scenario proves unchanged map/title/history, session unlock, no ai-unavailable latch, and a second submission is accepted. Do not add Grow's `too-large` notice here.
   - Verify (unit, fetch faked):
-    - node-grow "Notes stay private" at the adapter.
-    - topic-generation "Quota exceeded".
-    - Generate's 413 still maps to `provider-error`.
-    - Every existing generate-source test stays green.
+    - node-grow "Notes stay private": decorated primary descendants and floating roots produce one strict equality assertion on the entire parsed request body; a substring-only note assertion is insufficient.
+    - topic-generation "Quota exceeded": exact pure notice plus the store-visible unchanged-state/retry scenario above.
+    - Status matrix: Grow 429 → `quota-exceeded`, Generate 429 → `quota-exceeded`, Grow 413 → `too-large`, Generate 413 → `provider-error`.
+    - One positive Grow SSE case yields ops and completes on `done`, including a split frame; keep existing Generate framing, abort, network, 401 and 503 assertions unchanged rather than duplicating the matrix.
+    - Every existing generate-source behavior test stays green.
+  - Fixture triage (#461): issue type `feature`; fixture level `expanded`; upstream suggested group-level `expanded` (override reason: this slice itself changes the shared AiSource port, HTTP/SSE seam and privacy projection). Blast radius: private notes/presentation fields sent to the route/model, SSE regressions, wrong quota/too-large behavior, or fake-source drift. Governing invariant: map owns the Grow port, both methods share framing/status machinery, only id/text/children cross the wire recursively, and legacy Generate behavior remains unchanged except 429/quota notice. Selected risk packs: public-port integration, data privacy, legacy error compatibility. Sibling surfaces: domain types, HTTP serializer/reader/mapper, Generate notice/store, shared and inline fakes. Evidence floor: exact recursive body, four-status matrix, positive split-frame Grow SSE, exact pure+store quota scenario, scriptable fakes, existing Generate tests, full per-file coverage, typecheck and boundaries. Non-goals: Grow notices/session and routes/providers.
 - [ ] 5.3 Move the AI session machinery out of `editor-store.ts` into `editor-store/ai-session.ts`, with no behaviour change (design D9). This covers the session token, the lock, the group, and the receive, reject, fail and end paths.
   - Verify:
     - Every existing editor-store and generation test keeps its assertions: topic-generation "Undo completed generation", "Stop", "Mid-stream error" and "Reducer rejection".

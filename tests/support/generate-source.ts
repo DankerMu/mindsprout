@@ -1,8 +1,12 @@
-import type { GenerateInput, AiSource } from '../../src/contexts/map/domain/generate-source';
+import type {
+  GenerateInput,
+  GrowInput,
+  AiSource,
+} from '../../src/contexts/map/domain/generate-source';
 import type { TreeOp } from '../../src/contexts/map/domain/tree-op';
 
 // Test-driven AiSource for the editor store generate tests ("Issue #308 Fixture Triage").
-// Each generate() call starts one FakeRun whose async generator yields only what the test queues,
+// Each generate() or grow() call starts one FakeRun whose async generator yields queued items,
 // with an explicit handshake and no reliance on a count of microtask flushes:
 // - push(op) settles on the consumer's next pull (the op was dispatched) or when the generator's
 //   finally runs because the consumer called return() (the op was rejected or dropped);
@@ -15,15 +19,15 @@ type Item =
   | { kind: 'finish' }
   | { kind: 'fail'; error: unknown };
 
-export class FakeRun {
-  readonly input: GenerateInput;
+export class FakeRun<Input = GenerateInput> {
+  readonly input: Input;
   readonly signal: AbortSignal;
   // signal.aborted when the consumer's return() ran the finally; null until a return() happens.
   abortedAtReturn: boolean | null = null;
   readonly #queue: Item[] = [];
   #wake: (() => void) | undefined;
 
-  constructor(input: GenerateInput, signal: AbortSignal) {
+  constructor(input: Input, signal: AbortSignal) {
     this.input = input;
     this.signal = signal;
   }
@@ -82,6 +86,7 @@ export class FakeRun {
 
 export class FakeAiSource implements AiSource {
   readonly runs: FakeRun[] = [];
+  readonly growRuns: FakeRun<GrowInput>[] = [];
 
   generate(input: GenerateInput, signal: AbortSignal): AsyncIterable<TreeOp> {
     const run = new FakeRun(input, signal);
@@ -89,9 +94,21 @@ export class FakeAiSource implements AiSource {
     return run.ops();
   }
 
+  grow(input: GrowInput, signal: AbortSignal): AsyncIterable<TreeOp> {
+    const run = new FakeRun(input, signal);
+    this.growRuns.push(run);
+    return run.ops();
+  }
+
   run(index: number): FakeRun {
     const run = this.runs[index];
     if (run === undefined) throw new Error(`expected generate call #${String(index)}`);
+    return run;
+  }
+
+  growRun(index: number): FakeRun<GrowInput> {
+    const run = this.growRuns[index];
+    if (run === undefined) throw new Error(`expected grow call #${String(index)}`);
     return run;
   }
 }
