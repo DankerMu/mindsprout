@@ -4,6 +4,7 @@ import postgres, { type Sql, type TransactionSql } from 'postgres';
 import { describe, expect, it } from 'vitest';
 import { migrateDatabase } from '../../scripts/db-migrate.mjs';
 import { withScratchDatabase } from '../../scripts/test-database.mjs';
+import { PostgresAiQuotaStore } from '../../src/contexts/account/infrastructure/ai-quota-store';
 
 interface UsageRow {
   userId: string;
@@ -12,7 +13,9 @@ interface UsageRow {
   calls: number;
 }
 
-async function withUsageDatabase(run: (database: { owner: Sql; app: Sql }) => Promise<void>) {
+async function withUsageDatabase(
+  run: (database: { owner: Sql; app: Sql; databaseUrl: string }) => Promise<void>,
+) {
   await withScratchDatabase(async ({ databaseUrl, migrationDatabaseUrl }) => {
     await migrateDatabase({
       migrationsDir: resolve('db/migrations'),
@@ -21,7 +24,7 @@ async function withUsageDatabase(run: (database: { owner: Sql; app: Sql }) => Pr
     const owner = postgres(migrationDatabaseUrl, { max: 1 });
     const app = postgres(databaseUrl, { max: 1 });
     try {
-      await run({ owner, app });
+      await run({ owner, app, databaseUrl });
     } finally {
       await Promise.all([app.end(), owner.end()]);
     }
@@ -223,6 +226,132 @@ describe('ai-daily-quota', () => {
         });
       }
       expect(await usageFor(app, alice)).toHaveLength(0);
+    });
+  });
+});
+
+describe('quota consumption', () => {
+  const today = new Date('2026-12-06T12:00:00Z');
+  const day = '2026-12-06';
+
+  it('Last call of the day', async () => {
+    await withUsageDatabase(async ({ owner, app }) => {
+      const userId = await createUser(owner);
+      await insertUsage(app, userId, day, 'generate', 2);
+      const store = new PostgresAiQuotaStore(app);
+      await expect(store.consumeAiQuota(userId, 'generate', 3, today)).resolves.toBe('counted');
+      expect(await usageFor(app, userId)).toEqual([{ userId, day, mode: 'generate', calls: 3 }]);
+    });
+  });
+
+  it.each([
+    ['Over the limit', 3, 0, 'grow'],
+    ['Modes share one limit', 2, 1, 'generate'],
+  ] as const)('%s', async (_, generate, grow, mode) => {
+    await withUsageDatabase(async ({ owner, app }) => {
+      const userId = await createUser(owner);
+      await insertUsage(app, userId, day, 'generate', generate);
+      if (grow) await insertUsage(app, userId, day, 'grow', grow);
+      const before = await usageFor(app, userId);
+      const store = new PostgresAiQuotaStore(app);
+      await expect(store.consumeAiQuota(userId, mode, 3, today)).resolves.toBe('exceeded');
+      expect(await usageFor(app, userId)).toEqual(before);
+    });
+  });
+
+  it('Concurrent last call', async () => {
+    await withUsageDatabase(async ({ owner, app, databaseUrl }) => {
+      const userId = await createUser(owner);
+      await insertUsage(app, userId, day, 'generate', 2);
+      const other = postgres(databaseUrl, { max: 1 });
+      let results: Promise<PromiseSettledResult<string>[]> | undefined;
+      try {
+        const [[a], [b]] = await Promise.all([
+          app<[{ pid: number }]>`select pg_backend_pid() as pid`,
+          other<[{ pid: number }]>`select pg_backend_pid() as pid`,
+        ]);
+        expect(a.pid).not.toBe(b.pid);
+        await owner.begin(async (holder) => {
+          await holder`select pg_advisory_xact_lock(hashtext(${`ai_usage:${userId}`}))`;
+          results = Promise.allSettled([
+            new PostgresAiQuotaStore(app).consumeAiQuota(userId, 'generate', 3, today),
+            new PostgresAiQuotaStore(other).consumeAiQuota(userId, 'grow', 3, today),
+          ]);
+          await expect
+            .poll(
+              async () => {
+                const [row] = await holder<[{ waiters: number }]>`
+              select count(distinct w.pid)::int as waiters from pg_locks w
+              join pg_locks h using (locktype, database, classid, objid, objsubid)
+              where h.pid = pg_backend_pid() and h.granted and h.locktype = 'advisory'
+                and w.pid in (${a.pid}, ${b.pid}) and not w.granted`;
+                return row.waiters;
+              },
+              { timeout: 4000 },
+            )
+            .toBe(2);
+        });
+        expect(await results).toEqual(
+          expect.arrayContaining([
+            { status: 'fulfilled', value: 'counted' },
+            { status: 'fulfilled', value: 'exceeded' },
+          ]),
+        );
+        const rows = await usageFor(app, userId);
+        expect(rows.reduce((sum, row) => sum + row.calls, 0)).toBe(3);
+      } finally {
+        await results;
+        await other.end();
+      }
+    });
+  });
+
+  it('Midnight in Shanghai', async () => {
+    await withUsageDatabase(async ({ owner, app }) => {
+      const userId = await createUser(owner);
+      const store = new PostgresAiQuotaStore(app);
+      await expect(
+        store.consumeAiQuota(userId, 'grow', 1, new Date('2026-12-06T15:59Z')),
+      ).resolves.toBe('counted');
+      await expect(
+        store.consumeAiQuota(userId, 'grow', 1, new Date('2026-12-06T16:00Z')),
+      ).resolves.toBe('counted');
+      expect(await usageFor(app, userId)).toEqual([
+        { userId, day, mode: 'grow', calls: 1 },
+        { userId, day: '2026-12-07', mode: 'grow', calls: 1 },
+      ]);
+    });
+  });
+
+  it('UTC midnight is not a boundary', async () => {
+    await withUsageDatabase(async ({ owner, app }) => {
+      const userId = await createUser(owner);
+      const store = new PostgresAiQuotaStore(app);
+      await expect(
+        store.consumeAiQuota(userId, 'generate', 1, new Date('2026-12-06T23:59Z')),
+      ).resolves.toBe('counted');
+      await expect(
+        store.consumeAiQuota(userId, 'grow', 1, new Date('2026-12-07T00:01Z')),
+      ).resolves.toBe('exceeded');
+      expect(await usageFor(app, userId)).toEqual([
+        { userId, day: '2026-12-07', mode: 'generate', calls: 1 },
+      ]);
+    });
+  });
+
+  it('leaves another user’s persisted rows untouched', async () => {
+    await withUsageDatabase(async ({ owner, app }) => {
+      const alice = await createUser(owner);
+      const bob = await createUser(owner);
+      await insertUsage(app, alice, day, 'generate', 7);
+      const store = new PostgresAiQuotaStore(app);
+      await expect(store.consumeAiQuota(bob, 'generate', 1, today)).resolves.toBe('counted');
+      expect(
+        await owner`select user_id, day::text, mode, calls from ai_usage order by calls`,
+      ).toEqual([
+        { user_id: bob, day, mode: 'generate', calls: 1 },
+        { user_id: alice, day, mode: 'generate', calls: 7 },
+      ]);
     });
   });
 });

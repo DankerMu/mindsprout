@@ -16,6 +16,8 @@ const mocks = vi.hoisted(() => ({
   forUser: vi.fn(),
   providerStore: vi.fn(),
   providerForUser: vi.fn(),
+  quotaStore: vi.fn(),
+  consumeQuota: vi.fn(),
   secretCipher: vi.fn(),
   hasher: vi.fn(),
   tokens: vi.fn(),
@@ -41,6 +43,9 @@ vi.mock('@/contexts/account/infrastructure/map-store', () => ({
 }));
 vi.mock('@/contexts/account/infrastructure/provider-settings-store', () => ({
   PostgresProviderSettingsStore: mocks.providerStore,
+}));
+vi.mock('@/contexts/account/infrastructure/ai-quota-store', () => ({
+  PostgresAiQuotaStore: mocks.quotaStore,
 }));
 vi.mock('@/contexts/account/infrastructure/secret-cipher', () => ({
   AesGcmSecretCipher: mocks.secretCipher,
@@ -96,6 +101,9 @@ beforeEach(() => {
   mocks.providerStore.mockImplementation(function () {
     return { forUser: mocks.providerForUser };
   });
+  mocks.quotaStore.mockImplementation(function () {
+    return { consumeAiQuota: mocks.consumeQuota };
+  });
   mocks.hasher.mockImplementation(function () {
     return { hash: mocks.hash, verify: mocks.verify };
   });
@@ -112,6 +120,21 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllEnvs();
+});
+
+it('forwards each quota request’s mode, limit and timestamp through one lazy store', async () => {
+  const { consumeAiQuota } = await import('./account-services');
+  const at = new Date('2026-12-06T16:00:00Z');
+  mocks.consumeQuota.mockResolvedValueOnce('counted').mockResolvedValueOnce('exceeded');
+  expect(mocks.quotaStore).not.toHaveBeenCalled();
+  await expect(consumeAiQuota('alice', 'grow', 3, at)).resolves.toBe('counted');
+  await expect(consumeAiQuota('bob', 'generate', 9, now)).resolves.toBe('exceeded');
+  expect(mocks.consumeQuota).toHaveBeenNthCalledWith(1, 'alice', 'grow', 3, at);
+  expect(mocks.consumeQuota).toHaveBeenNthCalledWith(2, 'bob', 'generate', 9, now);
+  expect(mocks.consumeQuota.mock.calls[0]?.[3]).toBe(at);
+  expect(mocks.consumeQuota.mock.calls[1]?.[3]).toBe(now);
+  expect(mocks.quotaStore).toHaveBeenCalledExactlyOnceWith(mocks.sql);
+  expect(mocks.postgres).toHaveBeenCalledOnce();
 });
 
 describe('request session composition', () => {

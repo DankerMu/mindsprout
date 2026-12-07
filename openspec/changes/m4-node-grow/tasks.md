@@ -160,7 +160,7 @@ Minimal mergeable slice: 2.1 - the schema and the renderer are pure and stay unu
     - Rows with `calls = 0` or an unknown mode are rejected.
     - An actual-0003 forced-failure case modeled on db-migrate "Actual 0002" injects a migration-record failure and proves no `ai_usage` table, policy, grants, or 0003 migration record survives while 0001/0002 remain applied.
     - Run the new integration file red against pre-migration source and green after; the complete `pnpm test:integration` proves migration atomicity and no regression, and `pnpm docs:check` passes.
-- [ ] 3.3 Add the ledger (design D7):
+- [x] 3.3 Add the ledger (design D7):
   - the `consumeAiQuota(userId, mode, limit, at)` application port in `account/application`;
   - its Postgres store in `account/infrastructure`, which uses the RLS transaction, the per-user advisory transaction lock, the Asia/Shanghai day and the conditional upsert;
   - its exposure to the composition root through `src/app/server/account-services.ts`.
@@ -168,6 +168,7 @@ Minimal mergeable slice: 2.1 - the schema and the renderer are pure and stay unu
   - Verify (integration):
     - ai-daily-quota "Last call of the day", "Over the limit" (at the ledger), "Modes share one limit", "Concurrent last call" (parallel consumes on two connections), "Midnight in Shanghai" and "UTC midnight is not a boundary" (with `at` injected).
     - Another user's count is never touched.
+  - Fixture triage (#460): issue type `feature`; fixture level `expanded`; upstream suggested `expanded` (agree: RLS spend bound and concurrent transaction). Blast radius: cross-user quota mutation or excess calls admitted by races/day-boundary errors. Governing invariant: one RLS transaction binds the signed-in user, serializes that user across modes, sums the injected timestamp's Asia/Shanghai day, and increments only below the limit. Selected risk packs: auth/RLS isolation, transaction/concurrency integrity, limit/timezone correctness, integration evidence. Sibling surfaces: application port, Postgres store, composition root, existing migration/RLS schema; route admission/429/fail-open are non-goals until 4.2. Evidence floor: rigorous mocked-sql order/failure tests, exact composition-root delegation, and real Postgres counted/exceeded/shared-mode/concurrent/timezone/isolation cases with controlled overlap.
 
 Suggested fixture level: expanded - Critical Path (`db/migrations/`, `src/contexts/account/`). This covers RLS isolation and a spend bound that is a first-deployment prerequisite.
 Minimal mergeable slice: 3.1 - the env field is self-contained. 3.2 is green alone through the migration integration tests, and 3.3 builds the ledger on top.
