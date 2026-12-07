@@ -134,12 +134,14 @@ Minimal mergeable slice: 2.1 - the schema and the renderer are pure and stay unu
 
 ## 3. Daily quota ledger (account)
 
-- [ ] 3.1 Add `AI_DAILY_QUOTA` to `src/shared/env.ts`: a positive integer, default 200, with an empty value counting as unset (design D7).
+- [x] 3.1 Add `AI_DAILY_QUOTA` to `src/shared/env.ts`: a positive integer, default 200, with an empty value counting as unset (design D7).
+  - Fixture triage (#456): issue type `feature`; fixture level `expanded`; upstream suggested `expanded` (agree: production configuration for a spend bound); blast radius is silently disabling quota enforcement or leaking a malformed configured value into logs. Governing invariant: unset or empty yields numeric 200, every positive integer is preserved, and every other value fails loading with `AI_DAILY_QUOTA` in the error but never the input value. Sibling surfaces: `emptyAsUnset`, env schema/type inference, `EnvConfigError`, verbatim `.env.example` loading, and the later admission consumer (4.2, non-goal). Evidence floor: new env tests red before and green after, the complete existing env test file, and typecheck.
+  - Risk packs: Public API / CLI / script entry — selected, parsed `Env` gains a numeric field; Config / project setup — selected, exact default and validation; File IO / path safety / overwrite — not selected, only the existing example-file read test; Schema / columns / units / field names — selected, positive integer request-count unit; Auth / permissions / secrets — selected, validation errors name the field but never echo its value; Concurrency / shared state / ordering — not selected, immutable config parsing; Resource limits / large input / discovery — selected, the configured bound must never silently default on invalid input; Legacy compatibility / examples — selected, existing environment cases and verbatim example keep passing; Release / packaging / dependency compatibility — not selected, no dependencies; Error handling / rollback / partial outputs — selected, fail-loud invalid values with safe field-only messages; Documentation / migration notes — selected, `.env.example` documents the default and remains loadable.
   - Docs: `.env.example`.
   - Verify (unit):
-    - ai-daily-quota "Default".
-    - ai-daily-quota "Invalid value": `0`, `-1` and `ten` throw an error naming the variable.
-    - The verbatim `.env.example` still loads.
+    - ai-daily-quota "Default": missing and empty both return numeric 200; a positive integer string returns that number.
+    - ai-daily-quota "Invalid value": `0`, `-1`, `1.5`, and `ten` throw an error naming `AI_DAILY_QUOTA`, never the input value; run these tests red before the schema change and green after.
+    - The verbatim `.env.example` still loads, and `pnpm vitest run src/shared/env.test.ts` plus `pnpm typecheck` pass.
 - [ ] 3.2 Add migration `db/migrations/0003_ai_usage.sql` (design D7). It creates the table and its checks, the forced RLS policy `ai_usage_owner`, and grants of SELECT, INSERT and UPDATE to `mindsprout_app`.
   - Docs: TECH §3 documents `ai_usage`, replacing the planned columns, and its RLS and grants paragraph.
   - Verify (integration):
