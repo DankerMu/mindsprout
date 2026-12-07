@@ -6,12 +6,7 @@ import type {
   BetaStopReason,
 } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  describeProviderContract,
-  PROVIDER_SCENARIOS,
-  type ProviderHarness,
-  type ProviderScenarioName,
-} from '../../../../../tests/support/provider-contract';
+import { describeRealProviderContract } from '../../../../../tests/support/provider-contract';
 import {
   attempt,
   call,
@@ -85,13 +80,18 @@ function messageStart(): StreamEvent {
 
 // A tool_use block whose input arrives as `partial_json` chunks (eager input streaming starts the
 // block with an empty `input`); `json` is split so the adapter must accumulate it.
-function rawToolUse(index: number, id: string, json: string): StreamEvent[] {
+function rawToolUse(
+  index: number,
+  id: string,
+  json: string,
+  name: string = TOOL_NAME,
+): StreamEvent[] {
   const cut = Math.floor(json.length / 2);
   return [
     {
       type: 'content_block_start',
       index,
-      content_block: { type: 'tool_use', id, name: TOOL_NAME, input: {} },
+      content_block: { type: 'tool_use', id, name, input: {} },
     },
     ...[json.slice(0, cut), json.slice(cut)].map((chunk): StreamEvent => ({
       type: 'content_block_delta',
@@ -355,26 +355,19 @@ describe('Claude connection check', () => {
   });
 });
 
-// Contract harness: canonical inputs become one tool_use block per call, a tool-use end becomes
-// `tool_use` and a natural end `end_turn`.
-function claudeHarness(scenario: ProviderScenarioName): ProviderHarness {
-  const wire = transport((turn) => {
-    const canonical = PROVIDER_SCENARIOS[scenario][turn - 1];
-    if (canonical === undefined) throw new Error(`turn ${String(turn)} is not in ${scenario}`);
-    if (canonical === 'stall') return 'stall';
-    const blocks = canonical.calls.map((input, index) =>
-      toolUse(index, `toolu_${String(turn)}_${String(index)}`, input),
-    );
-    return turnOf(blocks, canonical.end === 'tool-use' ? 'tool_use' : 'end_turn');
-  }, respond);
-  return {
-    provider: providerOver(wire.fetch),
-    turnsRequested: () => wire.sent.length,
-    waiting: wire.waiting,
-  };
-}
-
-describeProviderContract('anthropic', claudeHarness);
+describeRealProviderContract<Reply>({
+  name: 'anthropic',
+  protocol: 'claude',
+  model: MODEL,
+  stall: 'stall',
+  respond,
+  providerOver,
+  encode: (calls, end) =>
+    turnOf(
+      calls.map(({ name, args }, index) => rawToolUse(index, `toolu_${String(index)}`, args, name)),
+      end === 'tool-use' ? 'tool_use' : 'end_turn',
+    ),
+});
 
 const ROOT_CALL = call('root', 'a', 'b');
 const ROOT_USE = toolUse(0, 'toolu_root', ROOT_CALL);

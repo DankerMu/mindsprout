@@ -78,13 +78,13 @@ const UNFINISHED_INPUT = 'Claude tool input is unfinished or not valid JSON';
 
 // One turn's tool inputs by content index. `json` holds the `partial_json` text of each open
 // tool_use block; `inputs` the strict parse of each stopped one. The SDK's `block.input` is never
-// read: it is a partial-JSON parse that silently completes truncated input. `unfinished` marks a
-// stopped block whose input failed the strict parse; the verdict on it waits for the stop reason,
-// because a refusal cuts the block it interrupts.
+// read: it is a partial-JSON parse that silently completes truncated input. An invalid tool
+// name or stopped input waits for the stop reason because a refusal cuts the block it interrupts.
 interface TurnInputs {
   json: Map<number, string>;
   inputs: Map<number, unknown>;
-  unfinished: boolean;
+  toolName: string;
+  invalid?: string;
 }
 
 // D3/D4 turn-end mapping, in order. A refusal wins over an unfinished input: a decline while a
@@ -92,7 +92,8 @@ interface TurnInputs {
 // the message end is unfinished too. Claude has no content-filter stop reason.
 function turnEnd(reason: BetaStopReason | null, turn: TurnInputs): TurnEnd {
   if (reason === 'refusal') throw new ProviderRefusedError('Claude refused the request');
-  if (turn.unfinished || turn.json.size > 0) throw new ProviderOutputError(UNFINISHED_INPUT);
+  if (turn.invalid !== undefined) throw new ProviderOutputError(turn.invalid);
+  if (turn.json.size > 0) throw new ProviderOutputError(UNFINISHED_INPUT);
   if (reason === 'tool_use') return 'tool-use';
   if (reason === 'end_turn' || reason === 'stop_sequence' || reason === 'max_tokens') {
     return 'natural';
@@ -109,12 +110,19 @@ function parseStrict(json: string): { input: unknown } | undefined {
   }
 }
 
-function startBlock(index: number, type: string, turn: TurnInputs): void {
+function startBlock(
+  event: Extract<BetaRawMessageStreamEvent, { type: 'content_block_start' }>,
+  turn: TurnInputs,
+): void {
   // Only a refusal may end a turn with an unfinished input, and nothing follows it on the stream.
-  if (turn.unfinished) throw new ProviderOutputError(UNFINISHED_INPUT);
-  if (type === 'tool_use') turn.json.set(index, '');
+  if (turn.invalid !== undefined) throw new ProviderOutputError(turn.invalid);
+  const block = event.content_block;
+  if (block.type === 'tool_use') {
+    if (block.name === turn.toolName) turn.json.set(event.index, '');
+    else turn.invalid = 'Claude called an unknown tool';
+  }
   // An emitted op cannot be withdrawn, so a fallback hop after one ends the attempt.
-  if (type === 'fallback' && turn.inputs.size > 0) {
+  if (block.type === 'fallback' && turn.inputs.size > 0) {
     throw new ProviderTransportError('Claude fell back after a tool input was yielded');
   }
 }
@@ -125,7 +133,7 @@ function stopBlock(index: number, turn: TurnInputs): TurnItem | undefined {
   turn.json.delete(index);
   const parsed = parseStrict(json);
   if (parsed === undefined) {
-    turn.unfinished = true;
+    turn.invalid = UNFINISHED_INPUT;
     return undefined;
   }
   turn.inputs.set(index, parsed.input);
@@ -135,7 +143,7 @@ function stopBlock(index: number, turn: TurnInputs): TurnItem | undefined {
 // Returns the tool input completed by `event`, if any.
 function acceptEvent(event: BetaRawMessageStreamEvent, turn: TurnInputs): TurnItem | undefined {
   if (event.type === 'content_block_start') {
-    startBlock(event.index, event.content_block.type, turn);
+    startBlock(event, turn);
   } else if (event.type === 'content_block_delta' && event.delta.type === 'input_json_delta') {
     const json = turn.json.get(event.index);
     if (json !== undefined) turn.json.set(event.index, json + event.delta.partial_json);
@@ -236,7 +244,11 @@ async function* streamTurn(
 function attemptTurns(client: Anthropic, model: string, task: AiTask, signal: AbortSignal) {
   const history: BetaMessageParam[] = [{ role: 'user', content: task.user }];
   return async function* runTurn(): AsyncGenerator<TurnItem, TurnEnd, undefined> {
-    const turn: TurnInputs = { json: new Map(), inputs: new Map(), unfinished: false };
+    const turn: TurnInputs = {
+      json: new Map(),
+      inputs: new Map(),
+      toolName: task.tool.name,
+    };
     const body = requestBody(model, task, history);
     const { end, content } = yield* streamTurn(client, body, signal, turn);
     if (end === 'tool-use') history.push(...acknowledged(content, turn));

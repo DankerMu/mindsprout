@@ -165,7 +165,7 @@ When the target's text is one of these reserved values, it SHALL override the sc
 
 - `mock:invalid-first`: invalid output on every attempt.
 - `mock:refused`: a refusal.
-- `mock:error-after-1`: exactly one op, then a transport error. For condense, that op is the `update_node` of `c1` to `精简 1`, and every other child is kept unchanged.
+- `mock:error-after-1`: a transport error follows the call. Expand, examples and reframe emit exactly one op first. For condense, every other child is kept unchanged: when c1 differs from `精简 1`, exactly one `update_node` sets it to `精简 1` first; when c1 is already `精简 1`, no op is emitted and the transport error follows the ordinary pre-first-op retry rule.
 - `mock:keep-all`: condense keeps every child unchanged.
 
 #### Scenario: Deterministic expand
@@ -175,8 +175,13 @@ When the target's text is one of these reserved values, it SHALL override the sc
 
 #### Scenario: Scripted error after one op
 
-- **WHEN** the mock runs `expand` or `condense` on a target whose text is `mock:error-after-1`
+- **WHEN** the mock runs `expand` or `condense` on a target whose text is `mock:error-after-1`, and condense c1 differs from `精简 1`
 - **THEN** exactly one op is emitted before a `provider-error`
+
+#### Scenario: Scripted error with unchanged condense text
+
+- **WHEN** the mock runs `condense` on `mock:error-after-1` and c1 is already `精简 1`
+- **THEN** no op is emitted and the transport error follows the ordinary pre-first-op retry rule before the terminal `provider-error`
 
 ## MODIFIED Requirements
 

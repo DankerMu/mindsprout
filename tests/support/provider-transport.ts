@@ -1,6 +1,8 @@
 import type { TreeOp } from '../../src/contexts/ai/acl/map';
 import { generateTask } from '../../src/contexts/ai/application/generate-prompt';
+import { growTask } from '../../src/contexts/ai/application/grow-prompt';
 import type { AiTask, Provider } from '../../src/contexts/ai/application/provider';
+import type { GrowAction } from '../../src/contexts/ai/domain/ai-mode';
 
 // Generic provider adapter test helpers: an id counter, a drain helper, a request
 // builder, a tool-call builder and the injected per-turn fetch transport. Each adapter test keeps
@@ -44,6 +46,39 @@ export function request(
   return [generateTask(topic, rootId), signal];
 }
 
+export function growRequest(
+  action: GrowAction,
+  signal: AbortSignal = new AbortController().signal,
+  subject = '生长目标',
+  childTexts: readonly string[] = ['旧 1', '旧 2', '旧 3', '旧 4'],
+): AttemptInput {
+  return [
+    growTask(action, {
+      action,
+      targetId: 'grow-target',
+      title: '契约导图',
+      roots: [
+        {
+          id: 'grow-root',
+          text: '根节点',
+          children: [
+            {
+              id: 'grow-target',
+              text: subject,
+              children: childTexts.map((text, index) => ({
+                id: `n${String(index + 1)}`,
+                text,
+                children: [],
+              })),
+            },
+          ],
+        },
+      ],
+    }),
+    signal,
+  ];
+}
+
 // Drains an attempt, keeping the ops emitted before it settled and how it settled.
 export async function attempt(ops: AsyncIterable<TreeOp>) {
   const emitted: TreeOp[] = [];
@@ -56,7 +91,7 @@ export async function attempt(ops: AsyncIterable<TreeOp>) {
 }
 
 // An adapter's wire answer for one turn; a stalled body calls `started` once it waits on `signal`.
-type Respond<Reply> = (
+export type Respond<Reply> = (
   answer: Reply,
   signal: AbortSignal | undefined,
   started: () => void,

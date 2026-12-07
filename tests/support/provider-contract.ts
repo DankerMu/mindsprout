@@ -1,8 +1,22 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { parseTreeOp, type TreeOp } from '../../src/contexts/ai/acl/map';
-import type { Provider } from '../../src/contexts/ai/application/provider';
+import { GenerationError, generate } from '../../src/contexts/ai/application/generate';
+import type { AiTask, Provider } from '../../src/contexts/ai/application/provider';
 import type { TurnEnd } from '../../src/contexts/ai/application/turn-loop';
-import { call, request as providerRequest, streamOps, type ToolCall } from './provider-transport';
+import type { GrowAction } from '../../src/contexts/ai/domain/ai-mode';
+import {
+  attempt,
+  call,
+  growRequest,
+  request as providerRequest,
+  sentAt,
+  sequence,
+  streamOps,
+  transport,
+  type Respond,
+  type SentRequest,
+  type ToolCall,
+} from './provider-transport';
 
 // Shared Provider contract (design "Sketch seams under test", proposal "Issue #300 Fixture
 // Triage"). Every adapter runs it unchanged: its harness encodes the canonical per-turn inputs
@@ -10,11 +24,14 @@ import { call, request as providerRequest, streamOps, type ToolCall } from './pr
 // `waiting` once a stalled turn's transport is waiting. A stalled transport settles only through
 // the signal the adapter passed to it, so a dropped signal fails as a hang.
 
-// One model turn: completed add_children inputs in order, then how the turn ended. `stall` is a
-// turn whose request never answers until its own signal aborts.
-type CanonicalTurn = { calls: ToolCall[]; end: TurnEnd } | 'stall';
+// One model turn: completed tool inputs in order, then how the turn ended. `stall` is a turn
+// whose request never answers until its own signal aborts.
+type CanonicalTurn<Input = unknown> = { toolName?: string; calls: Input[]; end: TurnEnd } | 'stall';
 
-export type ProviderScenarioName = 'skeleton' | 'endless' | 'natural' | 'stalled';
+type GenerateProviderScenarioName = 'skeleton' | 'endless' | 'natural' | 'stalled';
+const GROW_ACTIONS = ['expand', 'examples', 'reframe', 'condense'] as const;
+type GrowProviderScenarioName = `grow-${GrowAction}`;
+export type ProviderScenarioName = GenerateProviderScenarioName | GrowProviderScenarioName;
 
 export interface ProviderHarness {
   provider: Provider;
@@ -22,20 +39,54 @@ export interface ProviderHarness {
   turnsRequested(): number;
   // Resolves once a stalled turn's transport is waiting on the signal.
   waiting: Promise<void>;
+  wire: 'script' | { protocol: 'claude' | 'openai'; model: string; sent: readonly SentRequest[] };
+}
+
+function expectGrowWire(wire: ProviderHarness['wire'], task: AiTask): void {
+  if (wire === 'script') return;
+  const { body } = sentAt(wire.sent, 1);
+  const common = { model: wire.model, max_tokens: 8000, stream: true };
+  const user = { role: 'user', content: task.user };
+  const { name, description, inputSchema } = task.tool;
+  if (wire.protocol === 'claude') {
+    expect(body).toStrictEqual({
+      ...common,
+      fallbacks: 'default',
+      output_config: { effort: 'low' },
+      system: [{ type: 'text', text: task.system, cache_control: { type: 'ephemeral' } }],
+      tools: [
+        { name, description, input_schema: inputSchema, strict: true, eager_input_streaming: true },
+      ],
+      tool_choice: { type: 'auto' },
+      messages: [user],
+    });
+  } else {
+    expect(body).toStrictEqual({
+      ...common,
+      messages: [{ role: 'system', content: task.system }, user],
+      tools: [{ type: 'function', function: { name, description, parameters: inputSchema } }],
+      tool_choice: 'auto',
+    });
+  }
 }
 
 const ROOT_ID = 'contract-root';
 const SETTLE_MS = 1000;
 
+function growTurn(toolName: string, input: unknown): CanonicalTurn[] {
+  return [{ toolName, calls: [input], end: 'tool-use' }];
+}
+
 const FIRST_LEVEL = ['n1', 'n2', 'n3', 'n4'];
-const SKELETON_ROOT_TURN: CanonicalTurn = {
+const SKELETON_ROOT_TURN: CanonicalTurn<ToolCall> = {
   calls: [call('root', ...FIRST_LEVEL)],
   end: 'tool-use',
 };
 
 // Each turn after the expected stop is a valid call, so an adapter that overruns shows an extra
-// op and an extra turn request instead of a script error.
-export const PROVIDER_SCENARIOS: Readonly<Record<ProviderScenarioName, readonly CanonicalTurn[]>> =
+// op and an extra turn request instead of a script error. Grow uses the same canonical transport
+// path, with one complete first call and no model-selected child ids.
+const GENERATE_SCENARIOS: Record<GenerateProviderScenarioName, readonly CanonicalTurn<ToolCall>[]> =
   {
     // Turn 2 completes the skeleton on a tool-use end: only the `complete` stop prevents turn 3.
     skeleton: [
@@ -62,9 +113,53 @@ export const PROVIDER_SCENARIOS: Readonly<Record<ProviderScenarioName, readonly 
     stalled: [SKELETON_ROOT_TURN, 'stall'],
   };
 
-function temporaryIds(scenario: ProviderScenarioName): Set<string> {
+export const PROVIDER_SCENARIOS: Record<ProviderScenarioName, readonly CanonicalTurn[]> = {
+  ...GENERATE_SCENARIOS,
+  'grow-expand': growTurn('add_children', { children: [{ text: '扩展一' }, { text: '扩展二' }] }),
+  'grow-examples': growTurn('add_children', { children: [{ text: '例子一' }, { text: '例子二' }] }),
+  'grow-reframe': growTurn('replace_children', {
+    children: [{ text: '重构一' }, { text: '重构二' }],
+  }),
+  'grow-condense': growTurn('keep_children', {
+    keep: [
+      { id: 'c3', text: '新 3' },
+      { id: 'c1', text: '新 1' },
+    ],
+  }),
+};
+
+function expectedPair(
+  op: 'add_children' | 'replace_children',
+  first: string,
+  second: string,
+): TreeOp[] {
+  return [
+    {
+      op,
+      parentId: 'grow-target',
+      children: [
+        { id: 'srv-1', text: first },
+        { id: 'srv-2', text: second },
+      ],
+    },
+  ];
+}
+
+const GROW_EXPECTED: Readonly<Record<GrowAction, readonly TreeOp[]>> = {
+  expand: expectedPair('add_children', '扩展一', '扩展二'),
+  examples: expectedPair('add_children', '例子一', '例子二'),
+  reframe: expectedPair('replace_children', '重构一', '重构二'),
+  condense: [
+    { op: 'update_node', id: 'n1', text: '新 1' },
+    { op: 'update_node', id: 'n3', text: '新 3' },
+    { op: 'delete_node', id: 'n2' },
+    { op: 'delete_node', id: 'n4' },
+  ],
+};
+
+function temporaryIds(scenario: GenerateProviderScenarioName): Set<string> {
   const ids = new Set(['root']);
-  for (const turn of PROVIDER_SCENARIOS[scenario]) {
+  for (const turn of GENERATE_SCENARIOS[scenario]) {
     if (turn === 'stall') continue;
     for (const { children } of turn.calls) for (const child of children) ids.add(child.id);
   }
@@ -161,5 +256,148 @@ export function describeProviderContract(
       await expect(within(pending, 'the aborted attempt')).rejects.toBe(reason);
       expect(harness.turnsRequested()).toBe(2);
     });
+  });
+
+  describe(`${name} satisfies the Grow Provider contract`, () => {
+    it.each(GROW_ACTIONS)('Same Grow contract for every adapter: %s', async (action) => {
+      const scenario: GrowProviderScenarioName = `grow-${action}`;
+      const harness = makeHarness(scenario);
+
+      const input = growRequest(action);
+      const ops = await collect(streamOps(harness.provider, input));
+
+      for (const op of ops) expect(parseTreeOp(op)).toStrictEqual(op);
+      expect(ops).toStrictEqual(GROW_EXPECTED[action]);
+      expect(harness.turnsRequested()).toBe(1);
+      expectGrowWire(harness.wire, input[0]);
+    });
+  });
+}
+
+interface RawCall {
+  name: string;
+  args: string;
+}
+
+function rawCall(input: unknown, name = 'add_children'): RawCall {
+  return { name, args: JSON.stringify(input) };
+}
+
+const FIRST_RAW_OP: TreeOp = {
+  op: 'add_children',
+  parentId: 'grow-target',
+  children: [{ id: 'srv-1', text: '首轮' }],
+};
+
+// Raw wire failures cannot be represented by the canonical completed-input script. Each real
+// adapter supplies only its wire encoding and injected transport; these assertions and the
+// generate() retry boundary stay shared.
+function describeRawGrowContract(
+  name: string,
+  profile: 'buffered' | 'streaming',
+  wire: (turns: readonly RawCall[][]) => { provider: Provider; sent: readonly SentRequest[] },
+): void {
+  const first = rawCall({ children: [{ text: '首轮' }] });
+  async function run(action: GrowAction, ...turns: RawCall[][]) {
+    const { provider, sent } = wire(turns);
+    const ops = generate(provider, ...growRequest(action), {
+      providerId: name,
+      model: 'fixture',
+      log: { info: vi.fn() },
+    });
+    const result = await attempt(ops);
+    return { ...result, requests: sent.length };
+  }
+  describe(`${name} satisfies the raw Grow later-call contract`, () => {
+    it('ignores a complete later same-tool input with an unknown field', async () => {
+      const result = await run('expand', [
+        first,
+        rawCall({ children: [{ text: '忽略' }], unknown: true }),
+      ]);
+
+      expect(result.emitted).toStrictEqual([FIRST_RAW_OP]);
+      expect(result.error).toBeUndefined();
+      expect(result.requests).toBe(1);
+    });
+
+    const invalid = rawCall({ keep: [{ id: 'c9' }] }, 'keep_children');
+    const rescue = rawCall({ keep: [{ id: 'c1' }] }, 'keep_children');
+    const retry = rawCall(
+      { keep: [{ id: 'c1' }, { id: 'c2' }, { id: 'c3', text: '重试成功' }, { id: 'c4' }] },
+      'keep_children',
+    );
+    it.each([
+      ['invalid-first', [invalid, rescue]],
+      ['no-call', []],
+    ] as const)(
+      'One request per attempt: %s cannot be rescued and a fresh attempt succeeds',
+      async (_, calls) => {
+        const result = await run('condense', [...calls], [retry]);
+
+        expect(result.emitted).toStrictEqual([{ op: 'update_node', id: 'n3', text: '重试成功' }]);
+        expect(result.error).toBeUndefined();
+        expect(result.requests).toBe(2);
+      },
+    );
+
+    it.each([
+      ['truncated-later', { name: 'add_children', args: '{"children":[{"text":"截断"}' }],
+      ['unknown-tool-later', rawCall({ children: [{ text: '未知工具' }] }, 'unknown_tool')],
+    ] as const)(
+      'Unfinished later call: %s keeps the protocol-specific prefix and retry count',
+      async (_, later) => {
+        const badTurn = [first, later];
+        const result = await run('expand', badTurn, badTurn);
+        expect(result.emitted).toStrictEqual(profile === 'buffered' ? [] : [FIRST_RAW_OP]);
+        expect(result.error).toBeInstanceOf(GenerationError);
+        expect(result.error).toMatchObject({ code: 'invalid-output' });
+        expect(result.requests).toBe(profile === 'buffered' ? 2 : 1);
+      },
+    );
+  });
+}
+
+interface RealHarness<Reply> {
+  name: string;
+  protocol: 'claude' | 'openai';
+  model: string;
+  stall: Reply;
+  respond: Respond<Reply>;
+  providerOver: (fetch: typeof globalThis.fetch) => Provider;
+  encode: (calls: readonly RawCall[], end: TurnEnd) => Reply;
+}
+
+export function describeRealProviderContract<Reply>({
+  name,
+  protocol,
+  model,
+  stall,
+  respond,
+  providerOver,
+  encode,
+}: RealHarness<Reply>): void {
+  describeProviderContract(name, (scenario) => {
+    const wire = transport((n) => {
+      const turn = PROVIDER_SCENARIOS[scenario][n - 1];
+      if (turn === undefined) throw new Error(`turn ${String(n)} is not in ${scenario}`);
+      if (turn === 'stall') return stall;
+      return encode(
+        turn.calls.map((input) => rawCall(input, turn.toolName)),
+        turn.end,
+      );
+    }, respond);
+    return {
+      provider: providerOver(wire.fetch),
+      turnsRequested: () => wire.sent.length,
+      waiting: wire.waiting,
+      wire: { protocol, model, sent: wire.sent },
+    };
+  });
+  describeRawGrowContract(name, protocol === 'claude' ? 'streaming' : 'buffered', (turns) => {
+    const replies = turns.map((calls) =>
+      encode(calls, calls.length === 0 ? 'natural' : 'tool-use'),
+    );
+    const wire = sequence(replies, respond);
+    return { provider: providerOver(wire.fetch), sent: wire.sent };
   });
 }

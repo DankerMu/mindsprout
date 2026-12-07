@@ -8,11 +8,14 @@ import {
 import {
   attempt,
   counterIds,
+  growRequest,
   request,
   ROOT_ID,
   streamOps,
 } from '../../../../../tests/support/provider-transport';
 import type { TreeOp } from '../../acl/map';
+import { GenerationError, generate } from '../../application/generate';
+import type { GrowAction } from '../../domain/ai-mode';
 import {
   ProviderOutputError,
   ProviderRefusedError,
@@ -42,6 +45,7 @@ function mockHarness(scenario: ProviderScenarioName): ProviderHarness {
     provider: createMockProvider({ idFactory: counterIds('srv-'), delayMs: 0, script }),
     turnsRequested: () => turns,
     waiting,
+    wire: 'script',
   };
 }
 
@@ -100,7 +104,7 @@ describe('mock provider: default script', () => {
   });
 
   it('ends turns 1 and 2 on tool use with a natural turn 3 available, so `complete` stops it', () => {
-    const script = mockScriptFor('学习 TypeScript');
+    const script = mockScriptFor(request('学习 TypeScript')[0]);
 
     expect([script(1).end, script(2).end]).toStrictEqual(['tool-use', 'tool-use']);
     expect(script(3)).toStrictEqual({ steps: [], end: 'natural' });
@@ -154,6 +158,125 @@ describe('mock provider: reserved topics', () => {
   });
 });
 
+const OLD_CHILDREN = ['旧 1', '旧 2', '旧 3'];
+const DEFAULT_CONDENSE: TreeOp[] = [
+  { op: 'update_node', id: 'n1', text: '精简 1' },
+  { op: 'delete_node', id: 'n2' },
+  { op: 'delete_node', id: 'n3' },
+];
+const CHILD_ACTIONS = [
+  ['expand', 'add_children', ['展开 1', '展开 2', '展开 3']],
+  ['examples', 'add_children', ['例子 1', '例子 2']],
+  ['reframe', 'replace_children', ['角度 1', '角度 2', '角度 3']],
+] as const;
+
+function growChildOp(
+  op: 'add_children' | 'replace_children',
+  texts: readonly string[],
+  start = 1,
+): TreeOp {
+  return {
+    op,
+    parentId: 'grow-target',
+    children: texts.map((text, i) => ({ id: `id-${String(start + i)}`, text })),
+  };
+}
+
+async function scriptedGrow(action: GrowAction, subject: string, childTexts = OLD_CHILDREN) {
+  const provider = createMockProvider({ idFactory: counterIds('id-'), delayMs: 0 });
+  const attempts = vi.spyOn(provider, 'streamOps');
+  const input = growRequest(action, undefined, subject, childTexts);
+  const result = await attempt(
+    generate(provider, ...input, { providerId: 'mock', model: 'mock', log: { info: vi.fn() } }),
+  );
+  return { ...result, attempts: attempts.mock.calls.length };
+}
+
+describe('mock provider: Grow scripts selected by action and subject', () => {
+  it.each(CHILD_ACTIONS)('plays the default %s script', async (action, op, texts) => {
+    const result = await scriptedGrow(action, '普通目标');
+    expect(result.error).toBeUndefined();
+    expect(result.emitted).toStrictEqual([growChildOp(op, texts)]);
+    expect(result.attempts).toBe(1);
+  });
+
+  it('Deterministic expand: two runs have identical texts and disjoint server ids', async () => {
+    const provider = createMockProvider({ idFactory: counterIds('id-'), delayMs: 0 });
+    const input = growRequest('expand');
+    for (const start of [1, 4]) {
+      const result = await attempt(streamOps(provider, input));
+      expect(result).toStrictEqual({
+        emitted: [growChildOp('add_children', ['展开 1', '展开 2', '展开 3'], start)],
+        error: undefined,
+      });
+    }
+  });
+
+  it('default condense updates c1 and deletes c2 and c3 in order', async () => {
+    const result = await scriptedGrow('condense', '普通目标');
+    expect(result.error).toBeUndefined();
+    expect(result.emitted).toStrictEqual(DEFAULT_CONDENSE);
+  });
+
+  it.each(CHILD_ACTIONS)('Scripted error after one op: %s', async (action, op, texts) => {
+    const result = await scriptedGrow(action, 'mock:error-after-1');
+    expect(result.emitted).toStrictEqual([growChildOp(op, texts)]);
+    expect(result.error).toBeInstanceOf(GenerationError);
+    expect(result.error).toMatchObject({ code: 'provider-error' });
+    expect(result.attempts).toBe(1);
+  });
+
+  it.each([
+    ['旧 1', [{ op: 'update_node', id: 'n1', text: '精简 1' }], 1],
+    ['精简 1', [], 2],
+  ] as const)(
+    'condense error-after-1 with c1=%s keeps all other aliases',
+    async (first, ops, attempts) => {
+      const result = await scriptedGrow('condense', 'mock:error-after-1', [first, '旧 2', '旧 3']);
+      expect(result.emitted).toStrictEqual(ops);
+      expect(result.error).toBeInstanceOf(GenerationError);
+      expect(result.error).toMatchObject({ code: 'provider-error' });
+      expect(result.attempts).toBe(attempts);
+    },
+  );
+
+  it('keep-all completes successfully without emitting or retrying', async () => {
+    const result = await scriptedGrow('condense', 'mock:keep-all', [
+      '[c99]',
+      '乙',
+      '丙',
+      '丁',
+      '戊',
+    ]);
+    expect(result.error).toBeUndefined();
+    expect(result.emitted).toStrictEqual([]);
+    expect(result.attempts).toBe(1);
+  });
+
+  it.each([
+    ['mock:invalid-first', 'invalid-output', 2],
+    ['mock:refused', 'refused', 1],
+  ] as const)('%s overrides the Grow action', async (subject, code, attempts) => {
+    const result = await scriptedGrow('expand', subject);
+    expect(result.emitted).toStrictEqual([]);
+    expect(result.error).toMatchObject({ code });
+    expect(result.attempts).toBe(attempts);
+  });
+
+  it('Grow error-after-2 and Generate error-after-1 select ordinary defaults', async () => {
+    const grow = await scriptedGrow('expand', 'mock:error-after-2');
+    expect(grow.error).toBeUndefined();
+    expect(grow.emitted).toStrictEqual([
+      growChildOp('add_children', ['展开 1', '展开 2', '展开 3']),
+    ]);
+    const provider = createMockProvider({ idFactory: counterIds('id-'), delayMs: 0 });
+    const ordinary = await attempt(streamOps(provider, request('普通主题')));
+    const otherMode = await attempt(streamOps(provider, request('mock:error-after-1')));
+    expect(otherMode.error).toBeUndefined();
+    expect(shapeOf(otherMode.emitted)).toStrictEqual(shapeOf(ordinary.emitted));
+  });
+});
+
 describe('mock provider: per-op delay', () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -179,6 +302,36 @@ describe('mock provider: per-op delay', () => {
     await vi.advanceTimersByTimeAsync(1);
     await second;
     expect(settled).toBe(2);
+  });
+
+  it('paces each condense update and delete at its own 150 ms boundary', async () => {
+    vi.useFakeTimers();
+    const provider = createMockProvider({ idFactory: counterIds('id-'), delayMs: 150 });
+    const input = growRequest('condense', undefined, '普通目标', OLD_CHILDREN);
+    const seen: TreeOp[] = [];
+    const draining = (async () => {
+      for await (const op of streamOps(provider, input)) seen.push(op);
+    })();
+    for (let emitted = 0; emitted < DEFAULT_CONDENSE.length; emitted += 1) {
+      await vi.advanceTimersByTimeAsync(149);
+      expect(seen).toStrictEqual(DEFAULT_CONDENSE.slice(0, emitted));
+      await vi.advanceTimersByTimeAsync(1);
+      expect(seen).toStrictEqual(DEFAULT_CONDENSE.slice(0, emitted + 1));
+    }
+    await draining;
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('finishes keep-all at time zero without an op delay', async () => {
+    vi.useFakeTimers();
+    const provider = createMockProvider({ idFactory: counterIds('id-'), delayMs: 150 });
+    const input = growRequest('condense', undefined, 'mock:keep-all', OLD_CHILDREN);
+    const settled = vi.fn();
+    const draining = attempt(streamOps(provider, input)).then(settled);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled).toHaveBeenCalledWith({ emitted: [], error: undefined });
+    await draining;
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('rejects with signal.reason on an abort during the delay, without waiting it out', async () => {
