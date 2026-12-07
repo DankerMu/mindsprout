@@ -14,10 +14,16 @@ function encodeOutlineText(text: string): string {
     .replaceAll(']', '\\x5D');
 }
 
+interface OutlineTarget {
+  text: string;
+  children: { id: string; text: string }[];
+}
+
 export interface RenderedOutline {
   text: string;
   aliases: string[];
   aliasToId: Map<string, string>;
+  target: OutlineTarget | undefined;
 }
 
 interface PendingNode {
@@ -49,12 +55,20 @@ function pushChildren(
   }, pending);
 }
 
-function recordAliases(node: OutlineNode, aliases: string[], aliasToId: Map<string, string>): void {
-  node.children.forEach((child, index) => {
-    const childAlias = `c${String(index + 1)}`;
-    aliases.push(childAlias);
-    aliasToId.set(childAlias, child.id);
-  });
+function recordTarget(
+  node: OutlineNode,
+  aliases: string[],
+  aliasToId: Map<string, string>,
+): OutlineTarget {
+  return {
+    text: node.text,
+    children: node.children.map((child, index) => {
+      const alias = `c${String(index + 1)}`;
+      aliases.push(alias);
+      aliasToId.set(alias, child.id);
+      return { id: child.id, text: child.text };
+    }),
+  };
 }
 
 // A depth prefix, rather than indentation, keeps both rendering work and output linear at any depth.
@@ -66,6 +80,7 @@ export function renderOutline(
   const lines = [`Map title: ${encodeOutlineText(title)}`, OUTLINE_LEGEND];
   const aliases: string[] = [];
   const aliasToId = new Map<string, string>();
+  let target: OutlineTarget | undefined;
   const pending: PendingNode[] = [];
   pushRoots(pending, roots);
 
@@ -76,9 +91,9 @@ export function renderOutline(
     const targetMarker = isTarget ? ' <<TARGET>>' : '';
     lines.push(`${String(depth)} ${aliasPrefix}${encodeOutlineText(node.text)}${targetMarker}`);
 
-    if (isTarget) recordAliases(node, aliases, aliasToId);
+    if (isTarget) target = recordTarget(node, aliases, aliasToId);
     pushChildren(pending, node, depth, isTarget);
   }
 
-  return { text: lines.join('\n'), aliases, aliasToId };
+  return { text: lines.join('\n'), aliases, aliasToId, target };
 }
