@@ -101,7 +101,9 @@ Minimal mergeable slice: 1.1 - the unions, the assembler and loop generalisation
 
 ## 2. Grow tasks (ai)
 
-- [ ] 2.1 Add the Grow request schema (`ai/domain`) and the outline renderer (`ai/application`) (design D3).
+- [x] 2.1 Add the Grow request schema (`ai/domain`) and the outline renderer (`ai/application`) (design D3).
+  - Fixture triage (#459): issue type `feature`; fixture level `expanded`; upstream suggested `expanded` (agree: strict parser plus unbounded-depth input); blast radius is stack exhaustion, quadratic prompt growth, cross-node id confusion, or private fields reaching the model. Governing invariant: every strict valid forest is processed iteratively in stable depth-first order, and only title/text/target markers/direct-child aliases reach the outline. Sibling surfaces: strict node/forest schemas, GrowAction union, target/condense refinement, iterative renderer, alias list/map, and later Grow task/route consumers (2.2/4.4, non-goals). Evidence floor: all named schema/outline cases plus 20000-level valid/invalid inputs red before and green after, paired tests, typecheck and boundaries.
+  - Risk packs: Public API / CLI / script entry — selected, new `growRequestSchema` and `renderOutline` contracts; Config / project setup — not selected, no configuration; File IO / path safety / overwrite — not selected, in-memory input only; Schema / columns / units / field names — selected, exact four-field request, strict nodes, unique ids, target and condense rules; Auth / permissions / secrets — selected, notes, real ids, positions, colours and collapsed flags never enter model context; Concurrency / shared state / ordering — selected, primary-first depth-first order and direct-child alias order/map identity are deterministic; Resource limits / large input / discovery — selected, 20000-level validation/rendering is iterative and linear with no depth limit or truncation; Legacy compatibility / examples — not selected, new pure code has no existing caller and Generate remains untouched; Release / packaging / dependency compatibility — not selected, no dependencies; Error handling / rollback / partial outputs — selected, unknown targets, duplicate ids, unknown fields and invalid condense return validation failure without stack errors; Documentation / migration notes — not selected, TECH Grow context wording belongs to 2.2.
   - The schema is strict. It requires `action`, `targetId`, `title` and `roots` of `{ id, text, children }`, unique non-empty ids, and an existing target. For condense, the target needs at least two children. There is no depth limit, and validation is iterative.
   - `renderOutline(title, roots, targetId)` renders, iteratively:
     - the title line and the legend;
@@ -111,8 +113,9 @@ Minimal mergeable slice: 1.1 - the unions, the assembler and loop generalisation
   - `renderOutline` returns the alias list and the alias-to-id map.
   - Verify (unit):
     - ai-provider "Outline content" and "Deep chain renders linearly".
-    - Schema cases for ai-grow-api "Unknown target", "Duplicate id", "Note field sent" and "Condense on one child".
-    - A valid 20000-level body parses without throwing, and the same body with a duplicate id at the deepest level is rejected without throwing (the schema half of "Deep valid nesting" and "Deep invalid nesting").
+    - Schema cases for ai-grow-api "Unknown target", "Duplicate id", "Note field sent" and "Condense on one child"; empty roots, empty ids, unknown request/node fields, and invalid actions are also rejected.
+    - A valid 20000-level body parses successfully without throwing or truncation; the same body with a duplicate id at the deepest level returns `safeParse.success === false` without throwing (the schema half of "Deep valid nesting" and "Deep invalid nesting").
+    - Outline oracles pin `Map title:`, one legend line, root depth 0, primary-before-floating depth-first lines, ` <<TARGET>>`, ordered `[cN]` prefixes and matching aliases/aliasToId entries, with no real ids, notes, positions, colours or collapsed flags. The 20000-node outline is shorter than 320000 characters.
 - [ ] 2.2 Add the Grow tools, assemblers and instructions, and `growTask(action, input)` (design D4, D5).
   - The tools are `add_children` (with no `parentId`), `replace_children` and `keep_children`, defined beside the Generate tool.
   - There are four constant instructions. A Grow task uses 1 turn and effort `low`.
