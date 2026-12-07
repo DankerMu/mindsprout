@@ -27,10 +27,10 @@ interface PendingNode {
 }
 
 function pushRoots(pending: PendingNode[], roots: readonly OutlineNode[]): void {
-  for (let index = roots.length - 1; index >= 0; index -= 1) {
-    const root = roots[index];
-    if (root !== undefined) pending.push({ node: root, depth: 0, alias: undefined });
-  }
+  roots.reduceRight((stack, root) => {
+    stack.push({ node: root, depth: 0, alias: undefined });
+    return stack;
+  }, pending);
 }
 
 function pushChildren(
@@ -39,25 +39,22 @@ function pushChildren(
   depth: number,
   isTarget: boolean,
 ): void {
-  for (let index = node.children.length - 1; index >= 0; index -= 1) {
-    const child = node.children[index];
-    if (child === undefined) continue;
-    pending.push({
+  node.children.reduceRight((stack, child, index) => {
+    stack.push({
       node: child,
       depth: depth + 1,
       alias: isTarget ? `c${String(index + 1)}` : undefined,
     });
-  }
+    return stack;
+  }, pending);
 }
 
 function recordAliases(node: OutlineNode, aliases: string[], aliasToId: Map<string, string>): void {
-  for (let index = 0; index < node.children.length; index += 1) {
-    const child = node.children[index];
-    if (child === undefined) continue;
+  node.children.forEach((child, index) => {
     const childAlias = `c${String(index + 1)}`;
     aliases.push(childAlias);
     aliasToId.set(childAlias, child.id);
-  }
+  });
 }
 
 // A depth prefix, rather than indentation, keeps both rendering work and output linear at any depth.
@@ -72,9 +69,7 @@ export function renderOutline(
   const pending: PendingNode[] = [];
   pushRoots(pending, roots);
 
-  while (pending.length > 0) {
-    const current = pending.pop();
-    if (current === undefined) break;
+  for (let current = pending.pop(); current !== undefined; current = pending.pop()) {
     const { node, depth, alias } = current;
     const isTarget = node.id === targetId;
     const aliasPrefix = alias === undefined ? '' : `[${alias}] `;
