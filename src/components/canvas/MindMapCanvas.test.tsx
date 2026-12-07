@@ -15,7 +15,7 @@ import {
   sizedWrapperEntry,
   viewportTransform,
 } from '../../../tests/support/canvas';
-import { FakeGenerateSource } from '../../../tests/support/generate-source';
+import { FakeAiSource } from '../../../tests/support/generate-source';
 import { mapOf, node } from '../../../tests/support/map-domain';
 import { RecordingRepository } from '../../../tests/support/map-repository-stub';
 import { createEditorStore } from '../../contexts/map/application/editor-store/editor-store';
@@ -445,7 +445,7 @@ describe('MindMapCanvas view', () => {
   });
 
   it('pans and zooms while a generation runs, and the generation continues', async () => {
-    const source = new FakeGenerateSource();
+    const source = new FakeAiSource();
     const store = createEditorStore({ generateSource: source });
     store.getState().load(mapOf(node('r')));
     function Canvas() {

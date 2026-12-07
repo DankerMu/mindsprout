@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 import { failOnConsoleNoise } from '../../../tests/support/canvas';
-import { FakeGenerateSource } from '../../../tests/support/generate-source';
+import { FakeAiSource } from '../../../tests/support/generate-source';
 import { mapOf, node, sampleMap } from '../../../tests/support/map-domain';
 import { RecordingRepository } from '../../../tests/support/map-repository-stub';
 import { AUTOSAVE_DELAY_MS } from '../../contexts/map/application/editor-store/autosave';
@@ -134,7 +134,7 @@ describe('EditorSession', () => {
   });
 
   it('gives the store the generate source it is handed', async () => {
-    const source = new FakeGenerateSource();
+    const source = new FakeAiSource();
     const probe: Probe = { states: [] };
     function ProbeChild() {
       probe.states.push(useEditorStore((state) => state));
@@ -190,7 +190,7 @@ describe('leaving during a generation', () => {
   it.each(['unmount', 'pagehide'])(
     'aborts the generation and puts the partial map at once on %s',
     async (leave) => {
-      const source = new FakeGenerateSource();
+      const source = new FakeAiSource();
       const repository = new RecordingRepository();
       let store!: StoreApi<EditorState>;
       function Probe() {

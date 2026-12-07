@@ -7,7 +7,7 @@ import {
   StorageUnauthorizedError,
   UnsupportedSchemaVersionError,
 } from '../../../contexts/map/domain/errors';
-import type { GenerateSource } from '../../../contexts/map/domain/generate-source';
+import type { AiSource } from '../../../contexts/map/domain/generate-source';
 import type { MapRepository } from '../../../contexts/map/domain/map-repository';
 import type { MindMap } from '../../../contexts/map/domain/types';
 import { useMapRepository } from '../../providers/MapRepositoryProvider';
@@ -29,7 +29,7 @@ function StoredMap({
   id: string;
   repository: MapRepository;
   header?: ReactNode;
-  generateSource?: GenerateSource;
+  generateSource?: AiSource;
 }) {
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' });
   useEffect(() => {

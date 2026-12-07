@@ -13,8 +13,8 @@ import { CredentialsForm } from '../../components/account/CredentialsForm';
 import { SessionMenu } from '../../components/account/SessionMenu';
 import { MapLibraryClient } from '../MapLibraryClient';
 import { StorageUnauthorizedError } from '../../contexts/map/domain/errors';
-import type { GenerateSource } from '../../contexts/map/domain/generate-source';
-import { HttpGenerateSource } from '../../contexts/map/infrastructure/ai/http-generate-source';
+import type { AiSource } from '../../contexts/map/domain/generate-source';
+import { HttpAiSource } from '../../contexts/map/infrastructure/ai/http-generate-source';
 import { HttpMapRepository } from '../../contexts/map/infrastructure/persistence/http-map-repository';
 import {
   MapRepositoryProvider,
@@ -75,7 +75,7 @@ it('shares the HTTP repository promise and stored maps across replay and remount
 });
 
 // Runs one generation to its end over a stub that answers /api/ai/generate with a bare done frame.
-async function drainGenerate(source: GenerateSource | undefined): Promise<void> {
+async function drainGenerate(source: AiSource | undefined): Promise<void> {
   if (source === undefined) throw new Error('the session has no generate source');
   const signal = new AbortController().signal;
   for await (const op of source.generate({ topic: '主题', rootId: 'r' }, signal)) {
@@ -108,7 +108,7 @@ it('rebinds the document repository only when the account binding changes', asyn
   expect(new Headers(server.requests[0]?.init?.headers).get('x-mindsprout-session-binding')).toBe(
     'Qm9i',
   );
-  expect(bob.generateSource).toBeInstanceOf(HttpGenerateSource);
+  expect(bob.generateSource).toBeInstanceOf(HttpAiSource);
   expect(bob.generateSource).not.toBe(alice.generateSource);
   await drainGenerate(bob.generateSource);
   expect(generateHeaders).toStrictEqual(['Qm9i']);

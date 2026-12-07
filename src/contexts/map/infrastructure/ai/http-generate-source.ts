@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { SESSION_BINDING_HEADER } from '@/shared/session-binding';
 import { GenerateError } from '../../domain/errors';
-import type { GenerateInput, GenerateSource } from '../../domain/generate-source';
+import type { GenerateInput, AiSource } from '../../domain/generate-source';
 import { parseTreeOp, type TreeOp } from '../../domain/tree-op';
 
 type BodyReader = ReadableStreamDefaultReader<Uint8Array>;
@@ -137,7 +137,7 @@ async function* readOps(reader: BodyReader, signal: AbortSignal): AsyncGenerator
   }
 }
 
-export class HttpGenerateSource implements GenerateSource {
+export class HttpAiSource implements AiSource {
   constructor(
     private readonly fetchGenerate: typeof fetch = globalThis.fetch.bind(globalThis),
     private readonly binding?: string,
