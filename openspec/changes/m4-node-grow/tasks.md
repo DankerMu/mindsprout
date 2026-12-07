@@ -257,13 +257,11 @@ Minimal mergeable slice: 4.1 - the extraction preserves behaviour and is proven 
     - Every existing editor-store and generation test keeps its assertions: topic-generation "Undo completed generation", "Stop", "Mid-stream error" and "Reducer rejection".
     - `editor-store.ts` no longer contains AI session-token, AI group or AI reject logic, and these exist only in `ai-session.ts`; no parallel token/finalizer path remains.
     - `pnpm vitest related --run src/contexts/map/application/editor-store/editor-store.ts src/contexts/map/application/editor-store/ai-session.ts` and per-file coverage pass; `pnpm verify-ui "topic-generation"` passes all seven scenarios with the prescribed screenshots and zero console errors.
-- [ ] 5.4 Add the Grow notices: a pure function beside `generation-notice.ts` (design D9). It covers:
-  - the table;
-  - the `生长失败：` and `生长中断：` prefixes;
-  - the user-source suffix;
-  - the `ai-unavailable`, `provider-settings-unavailable`, `quota-exceeded`, `too-large` and `unauthenticated` texts;
-  - the keep-all text.
-  - Verify (unit): every text in node-grow "Grow notices use fixed texts" and "Condense that keeps everything changes nothing" is produced exactly, for both prefixes and with and without the suffix.
+- [x] 5.4 Add the Grow notices: a pure function beside `generation-notice.ts` (design D9), with a separate exported keep-all text constant and no session consumer. Expected test strings are independent spec literals, never production constants or concatenation logic.
+  - Generic table matrix: `timeout`=`生成超时，请重试`, `provider-error`=`AI 服务出错，请稍后重试`, `invalid-output`=`AI 返回的内容无法使用，请重试`, `refused`=`AI 拒绝了这个请求，请换一个节点`, `network`=`网络连接失败，请检查网络后重试`, and Grow-only `too-large`=`导图太大，无法发送给 AI`. Every code uses `生长失败：` at zero ops and `生长中断：` at positive ops (include >1); user source appends exactly `（使用的是你在设置页配置的模型，请检查设置）`, while platform/omitted source has no suffix. Assert full strings for both prefixes with and without the suffix.
+  - Fixed server-answer matrix, independent of zero/positive ops and user/non-user source wherever accepted: `ai-unavailable`=`生长失败：AI 未配置`; `provider-settings-unavailable`=`生长失败：自定义模型配置无法使用，请到设置页重新填写 Key 或清除配置`; `quota-exceeded`=`今日平台 AI 次数已用完，请明天再试，或到设置页配置自己的模型`; `unauthenticated`=`登录已过期，请在新标签页重新登录后继续编辑`.
+  - Keep-all is exactly `精简完成：没有可精简的内容`, with no Grow failure prefix or provider suffix. Map/undo assertions, submenu disabling, navigation and session integration remain 5.5/5.6 non-goals.
+  - Fixture triage (#465): issue type `feature`; fixture level `compact`; upstream suggested group-level `expanded` (override: one pure leaf function/constant and paired tests, no shared state/IO/route). Blast radius: wrong fixed text or prefix/suffix leakage into later sessions. Governing invariant: only the six generic codes vary by ops/source; special server answers and keep-all remain complete fixed strings. Selected risk packs: fixed-text legacy compatibility only. Sibling surfaces: generation-notice as reference, later Grow session consumers (non-goal). Evidence floor: the three full-string matrices above, per-file coverage, typecheck/boundaries.
 - [ ] 5.5 Add the Grow session core in `editor-store/grow.ts` (design D9). It covers:
   - the refusals;
   - applying the streamed ops;
