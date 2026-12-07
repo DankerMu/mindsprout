@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 import { EnvConfigError, httpBaseUrlSchema, loadEnv } from './env';
 
 const AI_KEYS = [
@@ -46,6 +46,8 @@ describe('loadEnv', () => {
     expect(env.NODE_ENV).toBe('development');
     expect(env.LOG_LEVEL).toBe('info');
     expect(env.DATABASE_URL).toBeUndefined();
+    expectTypeOf(env.AI_DAILY_QUOTA).toEqualTypeOf<number>();
+    expect(env.AI_DAILY_QUOTA).toBe(200);
   });
 
   it('accepts a valid database url and explicit log level', () => {
@@ -64,6 +66,16 @@ describe('loadEnv', () => {
   });
 });
 
+describe('Daily AI quota', () => {
+  it.each([
+    ['', 200],
+    ['1', 1],
+    ['250', 250],
+  ] as const)('loads "%s" as %i', (value, expected) => {
+    expect(loadEnv({ AI_DAILY_QUOTA: value }).AI_DAILY_QUOTA).toBe(expected);
+  });
+});
+
 describe('AI not configured', () => {
   it('loads an environment without AI variables', () => {
     expect(loadEnv({}).AI_PROVIDER).toBeUndefined();
@@ -73,7 +85,7 @@ describe('AI not configured', () => {
     expect(loadEnv({ AI_PROVIDER: '' }).AI_PROVIDER).toBeUndefined();
   });
 
-  it('treats every empty AI variable as unset', () => {
+  it('treats every empty optional AI variable as unset', () => {
     const env = loadEnv(Object.fromEntries(AI_KEYS.map((key) => [key, ''])));
 
     for (const key of AI_KEYS) expect(env[key]).toBeUndefined();
@@ -103,8 +115,9 @@ describe('Shared HTTP base URL', () => {
 describe('Example environment loads', () => {
   const example = parseEnv(readFileSync(new URL('../../.env.example', import.meta.url), 'utf8'));
 
-  it('declares every AI variable empty and drops OLLAMA_BASE_URL', () => {
+  it('declares optional AI variables empty, the daily quota at its default and no OLLAMA_BASE_URL', () => {
     for (const key of AI_KEYS) expect(example[key]).toBe('');
+    expect(example.AI_DAILY_QUOTA).toBe('200');
     expect(example).not.toHaveProperty('OLLAMA_BASE_URL');
   });
 
@@ -113,6 +126,7 @@ describe('Example environment loads', () => {
 
     expect(env.AI_PROVIDER).toBeUndefined();
     expect(env.PROVIDER_KEY_ENCRYPTION_SECRET).toBeUndefined();
+    expect(env.AI_DAILY_QUOTA).toBe(200);
   });
 
   it('fails naming the key when only AI_PROVIDER=anthropic is filled in', () => {
@@ -278,6 +292,18 @@ describe('EnvConfigError', () => {
     }
     throw new Error('expected loadEnv to throw');
   }
+
+  it.each(['0', '-1', '1.5', 'ten', '1.0000000000000001'])(
+    'rejects invalid daily quota %s without exposing its value',
+    (value) => {
+      const error = loadFailure({ AI_DAILY_QUOTA: value });
+      expect(error).toBeInstanceOf(EnvConfigError);
+      expect((error as EnvConfigError).fields).toEqual(['AI_DAILY_QUOTA']);
+      expect((error as EnvConfigError).message).toContain('AI_DAILY_QUOTA');
+      expect((error as EnvConfigError).message).not.toContain(value);
+      expect(JSON.stringify(error)).not.toContain(value);
+    },
+  );
 
   it('names the invalid fields in issue order, once each, with the message unchanged', () => {
     const error = loadFailure({
