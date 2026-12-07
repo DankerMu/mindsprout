@@ -90,6 +90,23 @@ export async function attempt(ops: AsyncIterable<TreeOp>) {
   }
 }
 
+// Attributes injected fetches to each public streamOps invocation. generate() retries serially,
+// so the next attempt's starting offset closes the previous attempt's request count.
+export function trackAttemptRequests(provider: Provider, sent: readonly SentRequest[]) {
+  const offsets: number[] = [];
+  return {
+    provider: {
+      streamOps(task: AiTask, signal: AbortSignal): AsyncIterable<TreeOp> {
+        offsets.push(sent.length);
+        return provider.streamOps(task, signal);
+      },
+    } satisfies Provider,
+    requests(): number[] {
+      return offsets.map((offset, index) => (offsets[index + 1] ?? sent.length) - offset);
+    },
+  };
+}
+
 // An adapter's wire answer for one turn; a stalled body calls `started` once it waits on `signal`.
 export type Respond<Reply> = (
   answer: Reply,

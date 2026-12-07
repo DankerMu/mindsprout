@@ -78,13 +78,15 @@ const UNFINISHED_INPUT = 'Claude tool input is unfinished or not valid JSON';
 
 // One turn's tool inputs by content index. `json` holds the `partial_json` text of each open
 // tool_use block; `inputs` the strict parse of each stopped one. The SDK's `block.input` is never
-// read: it is a partial-JSON parse that silently completes truncated input. An invalid tool
-// name or stopped input waits for the stop reason because a refusal cuts the block it interrupts.
+// read: it is a partial-JSON parse that silently completes truncated input. Unknown tools are
+// deferred to the stop reason and suppress every later tool input. Unfinished input still aborts
+// when another block starts; only a terminal refusal can supersede either invalidity.
 interface TurnInputs {
   json: Map<number, string>;
   inputs: Map<number, unknown>;
   toolName: string;
-  invalid?: string;
+  unfinished: boolean;
+  unknownTool: boolean;
 }
 
 // D3/D4 turn-end mapping, in order. A refusal wins over an unfinished input: a decline while a
@@ -92,8 +94,8 @@ interface TurnInputs {
 // the message end is unfinished too. Claude has no content-filter stop reason.
 function turnEnd(reason: BetaStopReason | null, turn: TurnInputs): TurnEnd {
   if (reason === 'refusal') throw new ProviderRefusedError('Claude refused the request');
-  if (turn.invalid !== undefined) throw new ProviderOutputError(turn.invalid);
-  if (turn.json.size > 0) throw new ProviderOutputError(UNFINISHED_INPUT);
+  if (turn.unknownTool) throw new ProviderOutputError('Claude called an unknown tool');
+  if (turn.unfinished || turn.json.size > 0) throw new ProviderOutputError(UNFINISHED_INPUT);
   if (reason === 'tool_use') return 'tool-use';
   if (reason === 'end_turn' || reason === 'stop_sequence' || reason === 'max_tokens') {
     return 'natural';
@@ -115,11 +117,11 @@ function startBlock(
   turn: TurnInputs,
 ): void {
   // Only a refusal may end a turn with an unfinished input, and nothing follows it on the stream.
-  if (turn.invalid !== undefined) throw new ProviderOutputError(turn.invalid);
+  if (turn.unfinished) throw new ProviderOutputError(UNFINISHED_INPUT);
   const block = event.content_block;
-  if (block.type === 'tool_use') {
+  if (block.type === 'tool_use' && !turn.unknownTool) {
     if (block.name === turn.toolName) turn.json.set(event.index, '');
-    else turn.invalid = 'Claude called an unknown tool';
+    else turn.unknownTool = true;
   }
   // An emitted op cannot be withdrawn, so a fallback hop after one ends the attempt.
   if (block.type === 'fallback' && turn.inputs.size > 0) {
@@ -133,7 +135,7 @@ function stopBlock(index: number, turn: TurnInputs): TurnItem | undefined {
   turn.json.delete(index);
   const parsed = parseStrict(json);
   if (parsed === undefined) {
-    turn.invalid = UNFINISHED_INPUT;
+    turn.unfinished = true;
     return undefined;
   }
   turn.inputs.set(index, parsed.input);
@@ -248,6 +250,8 @@ function attemptTurns(client: Anthropic, model: string, task: AiTask, signal: Ab
       json: new Map(),
       inputs: new Map(),
       toolName: task.tool.name,
+      unfinished: false,
+      unknownTool: false,
     };
     const body = requestBody(model, task, history);
     const { end, content } = yield* streamTurn(client, body, signal, turn);

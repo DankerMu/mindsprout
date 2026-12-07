@@ -434,6 +434,24 @@ describe('generate', () => {
     const logged = inspect(log.info.mock.calls, { depth: null });
     for (const secret of [PRIVATE_TITLE, PRIVATE_NODE, key]) expect(logged).not.toContain(secret);
   });
+
+  it('logs successful Grow completion without private emitted text or credentials', async () => {
+    const key = 'fixture-credential-grow-success';
+    const emitted: TreeOp = {
+      op: 'add_children',
+      parentId: ROOT_ID,
+      children: [{ id: 'private-op', text: `${PRIVATE_TITLE} ${PRIVATE_NODE} ${key}` }],
+    };
+    const fake = fakeProvider(emits(emitted));
+
+    const result = await drain(generate(fake.provider, GROW_TASK, callerSignal(), options()));
+
+    expect(result).toStrictEqual({ ops: [emitted], error: undefined });
+    expectLogged(1, 1, 'done', 0, 'platform', 'grow');
+    expect(log.info.mock.calls[0]).toHaveLength(1);
+    const logged = inspect(log.info.mock.calls, { depth: null });
+    for (const secret of [PRIVATE_TITLE, PRIVATE_NODE, key]) expect(logged).not.toContain(secret);
+  });
 });
 
 describe('GenerationLog', () => {

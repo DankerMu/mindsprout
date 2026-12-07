@@ -362,10 +362,14 @@ describeRealProviderContract<Reply>({
   stall: 'stall',
   respond,
   providerOver,
-  encode: (calls, end) =>
+  encode: (content, end) =>
     turnOf(
-      calls.map(({ name, args }, index) => rawToolUse(index, `toolu_${String(index)}`, args, name)),
-      end === 'tool-use' ? 'tool_use' : 'end_turn',
+      content.map((item, index) =>
+        'text' in item
+          ? textBlock(index, item.text)
+          : rawToolUse(index, `toolu_${String(index)}`, item.args, item.name),
+      ),
+      end === 'refusal' ? 'refusal' : end === 'tool-use' ? 'tool_use' : 'end_turn',
     ),
 });
 

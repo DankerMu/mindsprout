@@ -181,10 +181,15 @@ for (const withKey of [true, false]) {
     stall: { stall: true },
     respond,
     providerOver: (fetch) => providerOver(fetch, withKey),
-    encode: (calls, end) =>
+    encode: (content, end) =>
       turnSse(
-        calls.map(({ name, args }, index) => ({ id: `call_${String(index)}`, args, name })),
-        end === 'tool-use' ? 'tool_calls' : 'stop',
+        content.flatMap((item, index) =>
+          'text' in item ? [] : [{ id: `call_${String(index)}`, args: item.args, name: item.name }],
+        ),
+        end === 'refusal' ? 'content_filter' : end === 'tool-use' ? 'tool_calls' : 'stop',
+        {
+          lead: content.flatMap((item) => ('text' in item ? [{ content: item.text }] : [])),
+        },
       ),
   });
 }

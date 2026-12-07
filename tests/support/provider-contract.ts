@@ -12,6 +12,7 @@ import {
   sentAt,
   sequence,
   streamOps,
+  trackAttemptRequests,
   transport,
   type Respond,
   type SentRequest,
@@ -279,14 +280,29 @@ interface RawCall {
   args: string;
 }
 
+type RawContent = RawCall | { text: string };
+interface RawTurn {
+  content: readonly RawContent[];
+  end: TurnEnd | 'refusal';
+}
+
 function rawCall(input: unknown, name = 'add_children'): RawCall {
   return { name, args: JSON.stringify(input) };
+}
+
+function rawTurn(end: RawTurn['end'], ...content: RawContent[]): RawTurn {
+  return { content, end };
 }
 
 const FIRST_RAW_OP: TreeOp = {
   op: 'add_children',
   parentId: 'grow-target',
   children: [{ id: 'srv-1', text: '首轮' }],
+};
+const RETRY_RAW_OP: TreeOp = {
+  op: 'add_children',
+  parentId: 'grow-target',
+  children: [{ id: 'srv-1', text: '重试成功' }],
 };
 
 // Raw wire failures cannot be represented by the canonical completed-input script. Each real
@@ -295,29 +311,32 @@ const FIRST_RAW_OP: TreeOp = {
 function describeRawGrowContract(
   name: string,
   profile: 'buffered' | 'streaming',
-  wire: (turns: readonly RawCall[][]) => { provider: Provider; sent: readonly SentRequest[] },
+  wire: (turns: readonly RawTurn[]) => { provider: Provider; sent: readonly SentRequest[] },
 ): void {
   const first = rawCall({ children: [{ text: '首轮' }] });
-  async function run(action: GrowAction, ...turns: RawCall[][]) {
+  const unknown = rawCall({ children: [{ text: '未知工具' }] }, 'unknown_tool');
+  const retryTurn = rawTurn('tool-use', rawCall({ children: [{ text: '重试成功' }] }));
+  async function run(action: GrowAction, ...turns: RawTurn[]) {
     const { provider, sent } = wire(turns);
-    const ops = generate(provider, ...growRequest(action), {
+    const tracked = trackAttemptRequests(provider, sent);
+    const ops = generate(tracked.provider, ...growRequest(action), {
       providerId: name,
       model: 'fixture',
       log: { info: vi.fn() },
     });
     const result = await attempt(ops);
-    return { ...result, requests: sent.length };
+    return { ...result, requests: tracked.requests() };
   }
   describe(`${name} satisfies the raw Grow later-call contract`, () => {
     it('ignores a complete later same-tool input with an unknown field', async () => {
-      const result = await run('expand', [
-        first,
-        rawCall({ children: [{ text: '忽略' }], unknown: true }),
-      ]);
+      const result = await run(
+        'expand',
+        rawTurn('tool-use', first, rawCall({ children: [{ text: '忽略' }], unknown: true })),
+      );
 
       expect(result.emitted).toStrictEqual([FIRST_RAW_OP]);
       expect(result.error).toBeUndefined();
-      expect(result.requests).toBe(1);
+      expect(result.requests).toStrictEqual([1]);
     });
 
     const invalid = rawCall({ keep: [{ id: 'c9' }] }, 'keep_children');
@@ -327,33 +346,81 @@ function describeRawGrowContract(
       'keep_children',
     );
     it.each([
-      ['invalid-first', [invalid, rescue]],
-      ['no-call', []],
+      ['invalid-first', rawTurn('tool-use', invalid, rescue)],
+      ['no-call', rawTurn('natural')],
     ] as const)(
       'One request per attempt: %s cannot be rescued and a fresh attempt succeeds',
-      async (_, calls) => {
-        const result = await run('condense', [...calls], [retry]);
+      async (_, turn) => {
+        const result = await run('condense', turn, rawTurn('tool-use', retry));
 
         expect(result.emitted).toStrictEqual([{ op: 'update_node', id: 'n3', text: '重试成功' }]);
         expect(result.error).toBeUndefined();
-        expect(result.requests).toBe(2);
+        expect(result.requests).toStrictEqual([1, 1]);
       },
     );
 
     it.each([
       ['truncated-later', { name: 'add_children', args: '{"children":[{"text":"截断"}' }],
-      ['unknown-tool-later', rawCall({ children: [{ text: '未知工具' }] }, 'unknown_tool')],
+      ['unknown-tool-later', unknown],
     ] as const)(
       'Unfinished later call: %s keeps the protocol-specific prefix and retry count',
       async (_, later) => {
-        const badTurn = [first, later];
+        const badTurn = rawTurn('tool-use', first, later);
         const result = await run('expand', badTurn, badTurn);
         expect(result.emitted).toStrictEqual(profile === 'buffered' ? [] : [FIRST_RAW_OP]);
         expect(result.error).toBeInstanceOf(GenerationError);
         expect(result.error).toMatchObject({ code: 'invalid-output' });
-        expect(result.requests).toBe(profile === 'buffered' ? 2 : 1);
+        expect(result.requests).toStrictEqual(profile === 'buffered' ? [1, 1] : [1]);
       },
     );
+
+    if (profile === 'streaming') {
+      it.each([
+        ['text', rawTurn('refusal', unknown, { text: '后续说明' })],
+        [
+          'recognized unfinished input',
+          rawTurn('refusal', unknown, {
+            name: 'add_children',
+            args: '{"children":[{"text":"截断"}',
+          }),
+        ],
+      ] as const)(
+        'unknown tool then %s then refusal emits nothing and never retries',
+        async (_, turn) => {
+          const result = await run('expand', turn, retryTurn);
+
+          expect(result.emitted).toStrictEqual([]);
+          expect(result.error).toBeInstanceOf(GenerationError);
+          expect(result.error).toMatchObject({ code: 'refused' });
+          expect(result.requests).toStrictEqual([1]);
+        },
+      );
+
+      it('valid op then unknown tool then text then refusal preserves the prefix', async () => {
+        const result = await run(
+          'expand',
+          rawTurn('refusal', first, unknown, { text: '后续说明' }),
+          retryTurn,
+        );
+
+        expect(result.emitted).toStrictEqual([FIRST_RAW_OP]);
+        expect(result.error).toBeInstanceOf(GenerationError);
+        expect(result.error).toMatchObject({ code: 'refused' });
+        expect(result.requests).toStrictEqual([1]);
+      });
+
+      it('unknown tool suppresses a later valid input and a fresh retry succeeds', async () => {
+        const result = await run(
+          'expand',
+          rawTurn('tool-use', unknown, rawCall({ children: [{ text: '不能补救' }] })),
+          retryTurn,
+        );
+
+        expect(result.emitted).toStrictEqual([RETRY_RAW_OP]);
+        expect(result.error).toBeUndefined();
+        expect(result.requests).toStrictEqual([1, 1]);
+      });
+    }
   });
 }
 
@@ -364,7 +431,7 @@ interface RealHarness<Reply> {
   stall: Reply;
   respond: Respond<Reply>;
   providerOver: (fetch: typeof globalThis.fetch) => Provider;
-  encode: (calls: readonly RawCall[], end: TurnEnd) => Reply;
+  encode: (content: readonly RawContent[], end: RawTurn['end']) => Reply;
 }
 
 export function describeRealProviderContract<Reply>({
@@ -394,9 +461,7 @@ export function describeRealProviderContract<Reply>({
     };
   });
   describeRawGrowContract(name, protocol === 'claude' ? 'streaming' : 'buffered', (turns) => {
-    const replies = turns.map((calls) =>
-      encode(calls, calls.length === 0 ? 'natural' : 'tool-use'),
-    );
+    const replies = turns.map(({ content, end }) => encode(content, end));
     const wire = sequence(replies, respond);
     return { provider: providerOver(wire.fetch), sent: wire.sent };
   });

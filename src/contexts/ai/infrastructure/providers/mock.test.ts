@@ -263,7 +263,7 @@ describe('mock provider: Grow scripts selected by action and subject', () => {
     expect(result.attempts).toBe(attempts);
   });
 
-  it('Grow error-after-2 and Generate error-after-1 select ordinary defaults', async () => {
+  it('separates Grow and Generate reserved-text defaults', async () => {
     const grow = await scriptedGrow('expand', 'mock:error-after-2');
     expect(grow.error).toBeUndefined();
     expect(grow.emitted).toStrictEqual([
@@ -271,9 +271,12 @@ describe('mock provider: Grow scripts selected by action and subject', () => {
     ]);
     const provider = createMockProvider({ idFactory: counterIds('id-'), delayMs: 0 });
     const ordinary = await attempt(streamOps(provider, request('普通主题')));
-    const otherMode = await attempt(streamOps(provider, request('mock:error-after-1')));
-    expect(otherMode.error).toBeUndefined();
-    expect(shapeOf(otherMode.emitted)).toStrictEqual(shapeOf(ordinary.emitted));
+    expect(ordinary.error).toBeUndefined();
+    for (const subject of ['mock:error-after-1', 'mock:keep-all']) {
+      const otherMode = await attempt(streamOps(provider, request(subject)));
+      expect(otherMode.error).toBeUndefined();
+      expect(shapeOf(otherMode.emitted)).toStrictEqual(shapeOf(ordinary.emitted));
+    }
   });
 });
 
