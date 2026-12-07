@@ -6,6 +6,12 @@ import type {
   BetaStopReason,
 } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  CITATION,
+  COMPACTION,
+  compactionBlock,
+  textBlock,
+} from '../../../../../tests/support/anthropic-sse';
 import { describeRealProviderContract } from '../../../../../tests/support/provider-contract';
 import {
   attempt,
@@ -104,18 +110,6 @@ function rawToolUse(
 
 function toolUse(index: number, id: string, input: ToolCall): StreamEvent[] {
   return rawToolUse(index, id, JSON.stringify(input));
-}
-
-function textBlock(index: number, text: string): StreamEvent[] {
-  return [
-    {
-      type: 'content_block_start',
-      index,
-      content_block: { type: 'text', text: '', citations: null },
-    },
-    { type: 'content_block_delta', index, delta: { type: 'text_delta', text } },
-    { type: 'content_block_stop', index },
-  ];
 }
 
 // A server-side fallback boundary: a start/stop pair with no deltas (BetaFallbackBlock).
@@ -655,7 +649,7 @@ describe('Claude adapter: tool input and fallback', () => {
     expect(wire.sent).toHaveLength(1);
   });
 
-  // The SDK rejects this at block stop with a message quoting the raw JSON.
+  // Extra closing input can never become valid with more data, so the adapter rejects at block stop.
   const MALFORMED = rawToolUse(
     0,
     'toolu_bad',
@@ -734,12 +728,13 @@ describe('Claude adapter: tool input and fallback', () => {
       [
         turnOf(
           [
-            textBlock(0, '主模型的话'),
+            textBlock(0, '主模型的话', CITATION),
             thinkingBlock(1, '', 'sig-primary'),
             redactedThinkingBlock(2, 'redacted-primary'),
             fallbackBlock(3),
-            thinkingBlock(4, '换模型后继续', 'sig-fallback'),
-            toolUse(5, 'toolu_after', ROOT_CALL),
+            compactionBlock(4),
+            thinkingBlock(5, '换模型后继续', 'sig-fallback'),
+            toolUse(6, 'toolu_after', ROOT_CALL),
           ],
           'tool_use',
         ),
@@ -757,8 +752,9 @@ describe('Claude adapter: tool input and fallback', () => {
       {
         role: 'assistant',
         content: [
-          { type: 'text', text: '主模型的话', citations: null },
+          { type: 'text', text: '主模型的话', citations: [CITATION] },
           FALLBACK_BLOCK,
+          COMPACTION,
           { type: 'thinking', thinking: '换模型后继续', signature: 'sig-fallback' },
           { type: 'tool_use', id: 'toolu_after', name: TOOL_NAME, input: ROOT_CALL },
         ],

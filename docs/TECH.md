@@ -181,14 +181,14 @@ interface Provider {
 
 ### 5.2 Claude 直连要点
 
-- 每轮一次 `client.beta.messages.stream()`（`fallbacks: "default"` 只在 beta 端点可用，请求带 `anthropic-beta: server-side-fallback-2026-07-01` 头），通过 SSE 把 op 推给前端
+- 每轮一次 `client.beta.messages.create({ ...body, stream: true })`，直接消费原始 `BetaRawMessageStreamEvent` SSE（`fallbacks: "default"` 只在 beta 端点可用，请求带 `anthropic-beta: server-side-fallback-2026-07-01` 头），通过 SSE 把 op 推给前端。工具输入由适配器严格 `JSON.parse`，实际 `message_delta.stop_reason` 决定轮末结果，避免 SDK 的部分 JSON 解析抢先截断后续事件
 - Generate 工具结果循环：若 `tool_use` 后继续请求下一轮，先回放本轮的 assistant 内容，其中每个工具输入换成严格 `JSON.parse` 的结果，并按回退回放规则处理（`fallback` 块留在原位，最后一个 `fallback` 块之前的 `thinking`、`redacted_thinking`、`connector_text` 块丢弃）；再对每次调用回一个内容为 `ok` 的 `tool_result`。是否继续由任务的轮数上限和装配器决定
 - 自适应思考（省略 `thinking` 参数即可），`output_config.effort` 来自任务的 `effort`，Generate 为 `medium`
 - 任务的 `tool` 映射为 Claude 工具，`strict: true` 保证参数结构合法；初始 user 消息取自任务的 `user`，Generate 只传主题
 - 当前模型不支持强制 `tool_choice`，用 `auto` 加系统提示明确要求"只通过工具修改导图"
 - 开启服务端 `fallbacks: "default"`，避免偶发拒答导致整次失败；工具调用块尚未关闭时的拒答不会回退，直接作为拒答返回
 - 对任务的 `system` 设置 `cache_control` 断点，稳定前缀吃缓存
-- 失败映射，按以下顺序判定：`stop_reason: refusal` 为 `ProviderRefusedError`（即使本轮有未完成的工具输入，或已产出 op）；否则本轮有未完成的工具输入（严格解析失败，或块到消息结束都未关闭）为 `ProviderOutputError`；`tool_use` 交给轮次循环判断是否继续；`end_turn`、`stop_sequence`，以及输入全部完整的 `max_tokens` 为自然结束；其他值或缺失（`pause_turn`、`model_context_window_exceeded` 等）为 `ProviderTransportError`。SDK 报告的工具输入 JSON 解析错误为 `ProviderOutputError`，其余 SDK 错误（HTTP 状态、连接等）为 `ProviderTransportError`，客户端中止由轮次循环归一为 `signal.reason`；错误消息固定，不带 `cause`，从不包含模型 JSON、响应体、Key 或请求 id
+- 失败映射，按以下顺序判定：`stop_reason: refusal` 为 `ProviderRefusedError`（即使本轮有未完成的工具输入，或已产出 op）；否则本轮有未完成的工具输入（严格解析失败，或块到消息结束都未关闭）为 `ProviderOutputError`；`tool_use` 交给轮次循环判断是否继续；`end_turn`、`stop_sequence`，以及输入全部完整的 `max_tokens` 为自然结束；其他值或缺失（`pause_turn`、`model_context_window_exceeded` 等）为 `ProviderTransportError`。其余 SDK 错误（HTTP 状态、连接等）为 `ProviderTransportError`，客户端中止由轮次循环归一为 `signal.reason`；错误消息固定，不带 `cause`，从不包含模型 JSON、响应体、Key 或请求 id
 - 客户端 `maxRetries: 0`：适配器从不重试，HTTP 错误只请求一次，唯一一次重试由 `generate()` 负责
 
 ### 5.3 OpenAI 兼容与开源模型要点

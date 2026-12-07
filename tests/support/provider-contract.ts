@@ -375,6 +375,14 @@ function describeRawGrowContract(
     );
 
     if (profile === 'streaming') {
+      const hardMalformed: RawCall = {
+        name: 'add_children',
+        args: '{"children":[{"text":"leak-marker"}]}}',
+      };
+      const malformedUnknown: RawCall = {
+        name: 'unknown_tool',
+        args: '{"children":[{"text":"leak-marker"}]}}',
+      };
       it.each([
         ['text', rawTurn('refusal', unknown, { text: '后续说明' })],
         [
@@ -384,6 +392,8 @@ function describeRawGrowContract(
             args: '{"children":[{"text":"截断"}',
           }),
         ],
+        ['recognized hard-malformed input', rawTurn('refusal', unknown, hardMalformed)],
+        ['hard-malformed unknown tool', rawTurn('refusal', malformedUnknown)],
       ] as const)(
         'unknown tool then %s then refusal emits nothing and never retries',
         async (_, turn) => {
@@ -396,18 +406,20 @@ function describeRawGrowContract(
         },
       );
 
-      it('valid op then unknown tool then text then refusal preserves the prefix', async () => {
-        const result = await run(
-          'expand',
-          rawTurn('refusal', first, unknown, { text: '后续说明' }),
-          retryTurn,
-        );
+      it.each([
+        ['text', { text: '后续说明' } as const],
+        ['hard-malformed input', hardMalformed],
+      ])(
+        'valid op then unknown tool then %s then refusal preserves the prefix',
+        async (_, later) => {
+          const result = await run('expand', rawTurn('refusal', first, unknown, later), retryTurn);
 
-        expect(result.emitted).toStrictEqual([FIRST_RAW_OP]);
-        expect(result.error).toBeInstanceOf(GenerationError);
-        expect(result.error).toMatchObject({ code: 'refused' });
-        expect(result.requests).toStrictEqual([1]);
-      });
+          expect(result.emitted).toStrictEqual([FIRST_RAW_OP]);
+          expect(result.error).toBeInstanceOf(GenerationError);
+          expect(result.error).toMatchObject({ code: 'refused' });
+          expect(result.requests).toStrictEqual([1]);
+        },
+      );
 
       it('unknown tool suppresses a later valid input and a fresh retry succeeds', async () => {
         const result = await run(

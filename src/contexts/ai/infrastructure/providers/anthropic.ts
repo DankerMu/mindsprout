@@ -1,11 +1,14 @@
-import Anthropic, { AnthropicError, APIError, type ClientOptions } from '@anthropic-ai/sdk';
+import Anthropic, { APIError, type ClientOptions } from '@anthropic-ai/sdk';
 import type {
   BetaContentBlock,
   BetaContentBlockParam,
   BetaMessageParam,
   BetaMessageStreamParams,
+  BetaRawContentBlockDelta,
   BetaRawMessageStreamEvent,
   BetaStopReason,
+  BetaTextBlock,
+  BetaThinkingBlock,
   BetaToolResultBlockParam,
 } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import type { NodeId } from '../../acl/map';
@@ -24,8 +27,8 @@ import {
 import { connectionResult } from './connection-result';
 import { createUserFetch } from './user-transport';
 
-// The Claude adapter (design D3, D4): one `client.beta.messages.stream` per turn, driven by the
-// shared turn loop. Every failure becomes a provider error with a fixed message and no cause
+// The Claude adapter (design D3, D4): one raw `client.beta.messages.create` stream per turn,
+// driven by the shared turn loop. Every failure becomes a provider error with a fixed message and no cause
 // (proposal "Issue #303 Fixture Triage").
 
 interface AnthropicOptions {
@@ -103,11 +106,41 @@ function turnEnd(reason: BetaStopReason | null, turn: TurnInputs): TurnEnd {
   throw new ProviderTransportError('Claude turn ended with an unsupported stop reason');
 }
 
+// Skips a quoted string so its brackets never enter the container stack.
+function jsonStringEnd(json: string, start: number): number {
+  let escaped = false;
+  for (let index = start + 1; index < json.length; index += 1) {
+    const char = json[index];
+    if (escaped) escaped = false;
+    else if (char === '\\') escaped = true;
+    else if (char === '"') return index;
+  }
+  return json.length;
+}
+
+// Detects only container errors that more input cannot fix. Other parse failures may be truncated,
+// so they remain pending until a following block or the actual terminal stop reason.
+function hasMismatchedJsonContainer(json: string): boolean {
+  const open: string[] = [];
+  for (let index = 0; index < json.length; index += 1) {
+    const char = json[index];
+    if (char === '"') index = jsonStringEnd(json, index);
+    else if (char === '{' || char === '[') open.push(char);
+    else if (char === '}' || char === ']') {
+      const expected = char === '}' ? '{' : '[';
+      if (open.pop() !== expected) return true;
+    }
+  }
+  return false;
+}
+
 function parseStrict(json: string): { input: unknown } | undefined {
   try {
     return { input: JSON.parse(json) as unknown };
   } catch {
-    // Swallows the SyntaxError: its message quotes the model output. turnEnd gives the verdict.
+    // Swallows the SyntaxError: its message quotes the model output. A definite structural error
+    // keeps the existing immediate abort; a possible prefix waits for turnEnd's verdict.
+    if (hasMismatchedJsonContainer(json)) throw new ProviderOutputError(UNFINISHED_INPUT);
     return undefined;
   }
 }
@@ -186,14 +219,8 @@ function acknowledged(content: readonly BetaContentBlock[], turn: TurnInputs): B
   ];
 }
 
-// The SDK's own error for tool input its partial parser rejects at block stop
-// (BetaMessageStream `#toolInputParseError`, SDK pinned at 1.13.0). Its message quotes the raw
-// model JSON, so only this prefix is read.
-const SDK_INPUT_PARSE_ERROR = 'Unable to parse tool parameter JSON from model';
-
 // SDK messages quote response bodies, request ids and model output, so no SDK error is forwarded
-// or kept as a cause. Every APIError (HTTP status, connection, user abort) is a transport error;
-// the turn loop turns an abort into signal.reason.
+// or kept as a cause. The turn loop turns an abort into signal.reason.
 function classified(error: unknown): Error {
   if (
     error instanceof ProviderOutputError ||
@@ -202,14 +229,53 @@ function classified(error: unknown): Error {
   ) {
     return error;
   }
-  if (
-    error instanceof AnthropicError &&
-    !(error instanceof APIError) &&
-    error.message.startsWith(SDK_INPUT_PARSE_ERROR)
-  ) {
-    return new ProviderOutputError('Claude tool input is not valid JSON');
-  }
   return new ProviderTransportError('Claude request failed');
+}
+
+// Only replay state lives here. Tool inputs intentionally stay out of content until acknowledged()
+// substitutes the adapter's strict parse; the SDK never partially parses them on this raw stream.
+function applyTextDelta(block: BetaTextBlock, delta: BetaRawContentBlockDelta): BetaTextBlock {
+  if (delta.type === 'text_delta') return { ...block, text: block.text + delta.text };
+  if (delta.type === 'citations_delta') {
+    return { ...block, citations: [...(block.citations ?? []), delta.citation] };
+  }
+  return block;
+}
+
+function applyThinkingDelta(
+  block: BetaThinkingBlock,
+  delta: BetaRawContentBlockDelta,
+): BetaThinkingBlock {
+  if (delta.type === 'thinking_delta') {
+    return { ...block, thinking: block.thinking + delta.thinking };
+  }
+  if (delta.type === 'signature_delta') return { ...block, signature: delta.signature };
+  return block;
+}
+
+function accumulateDelta(
+  event: Extract<BetaRawMessageStreamEvent, { type: 'content_block_delta' }>,
+  content: BetaContentBlock[],
+): void {
+  const block = content[event.index];
+  if (block === undefined) return;
+  if (block.type === 'text') {
+    content[event.index] = applyTextDelta(block, event.delta);
+  } else if (block.type === 'thinking') {
+    content[event.index] = applyThinkingDelta(block, event.delta);
+  } else if (block.type === 'compaction' && event.delta.type === 'compaction_delta') {
+    content[event.index] = {
+      ...block,
+      content: event.delta.content,
+      encrypted_content: event.delta.encrypted_content,
+    };
+  }
+}
+
+function accumulateContent(event: BetaRawMessageStreamEvent, content: BetaContentBlock[]): void {
+  if (event.type === 'content_block_start') {
+    content[event.index] = { ...event.content_block };
+  } else if (event.type === 'content_block_delta') accumulateDelta(event, content);
 }
 
 interface TurnOutcome {
@@ -217,28 +283,32 @@ interface TurnOutcome {
   content: BetaContentBlock[];
 }
 
-// Streams one request. The stream is iterated as soon as it is created, so the SDK always has an
-// error listener; a consumer stop at a yield closes the iterator, which aborts the request. The
-// final message rethrows errors the event iterator swallows, and its stop reason gives the turn
-// verdict. Every error aborts the request first: an error the SDK reports itself (such as
-// malformed tool input at block stop) rejects the iterator without closing it, and the body would
-// keep streaming.
+// Raw events arrive before SDK tool-input parsing. Creation and iteration failures share the safe
+// classification; iteration failures also abort the wire. A consumer return closes the raw
+// iterator, whose own cleanup aborts an unfinished request.
 async function* streamTurn(
   client: Anthropic,
   body: BetaMessageStreamParams,
   signal: AbortSignal,
   turn: TurnInputs,
 ): AsyncGenerator<TurnItem, TurnOutcome, undefined> {
-  const stream = client.beta.messages.stream(body, { signal });
+  const content: BetaContentBlock[] = [];
+  let stopReason: BetaStopReason | null = null;
   try {
-    for await (const event of stream) {
-      const item = acceptEvent(event, turn);
-      if (item !== undefined) yield item;
+    const stream = await client.beta.messages.create({ ...body, stream: true }, { signal });
+    try {
+      for await (const event of stream) {
+        accumulateContent(event, content);
+        if (event.type === 'message_delta') stopReason = event.delta.stop_reason;
+        const item = acceptEvent(event, turn);
+        if (item !== undefined) yield item;
+      }
+      return { end: turnEnd(stopReason, turn), content };
+    } catch (error) {
+      stream.controller.abort();
+      throw error;
     }
-    const message = await stream.finalMessage();
-    return { end: turnEnd(message.stop_reason, turn), content: message.content };
   } catch (error) {
-    stream.abort();
     throw classified(error);
   }
 }
