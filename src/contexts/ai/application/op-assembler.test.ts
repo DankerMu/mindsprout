@@ -15,15 +15,13 @@ function setup(caps: GenerationCaps = PRODUCTION_CAPS) {
     idFactory: () => `s${String((issued += 1))}`,
     caps,
   });
-  const offer = (parentId: string, ...ids: string[]): TreeOp | undefined => {
-    const op = assembler.assemble({
+  const offer = (parentId: string, ...ids: string[]): TreeOp[] => {
+    const ops = assembler.assemble({
       parentId,
       children: ids.map((id) => ({ id, text: `text ${id}` })),
     });
-    if (op !== undefined) {
-      expect(parseTreeOp(op)).toStrictEqual(op);
-    }
-    return op;
+    for (const op of ops) expect(parseTreeOp(op)).toStrictEqual(op);
+    return ops;
   };
   return { assembler, offer };
 }
@@ -38,19 +36,22 @@ function addChildren(parentId: string, children: [id: string, text: string][]): 
 
 describe('op assembler: temporary ids', () => {
   it('Model temporary ids are replaced: root maps to the primary root, a to its server id', () => {
-    const { offer } = setup();
+    const { assembler, offer } = setup();
 
+    expect(assembler.accepted).toBe(0);
     const first = offer('root', 'a', 'b');
+    expect(assembler.accepted).toBe(1);
     const second = offer('a', 'c');
+    expect(assembler.accepted).toBe(2);
 
-    expect(first).toStrictEqual(
+    expect(first).toStrictEqual([
       addChildren(ROOT_ID, [
         ['s1', 'text a'],
         ['s2', 'text b'],
       ]),
-    );
-    expect(second).toStrictEqual(addChildren('s1', [['s3', 'text c']]));
-    expect(first && 'index' in first).toBe(false);
+    ]);
+    expect(second).toStrictEqual([addChildren('s1', [['s3', 'text c']])]);
+    expect(first[0]).not.toHaveProperty('index');
     const ids = JSON.stringify([first, second]);
     expect(ids).not.toContain('"a"');
     expect(ids).not.toContain('"b"');
@@ -61,17 +62,18 @@ describe('op assembler: temporary ids', () => {
     const { assembler } = setup();
     const text = '一'.repeat(41);
 
-    expect(assembler.assemble({ parentId: 'root', children: [{ id: 'a', text }] })).toStrictEqual(
+    expect(assembler.assemble({ parentId: 'root', children: [{ id: 'a', text }] })).toStrictEqual([
       addChildren(ROOT_ID, [['s1', text]]),
-    );
+    ]);
   });
 
   it('Unknown parent is invalid output', () => {
-    const { offer } = setup();
+    const { assembler, offer } = setup();
     offer('root', 'a');
 
     expect(() => offer('never-introduced', 'x')).toThrow(ProviderOutputError);
     expect(() => offer(ROOT_ID, 'x')).toThrow(ProviderOutputError);
+    expect(assembler.accepted).toBe(1);
   });
 
   it('Duplicate temporary id is invalid output when the id was emitted', () => {
@@ -98,11 +100,13 @@ describe('op assembler: temporary ids', () => {
   });
 
   it('a rejected call changes no state', () => {
-    const { offer } = setup();
+    const { assembler, offer } = setup();
     offer('root', 'a');
 
     expect(() => offer('root', 'b', 'a')).toThrow(ProviderOutputError);
-    expect(offer('root', 'b')).toStrictEqual(addChildren(ROOT_ID, [['s2', 'text b']]));
+    expect(assembler.accepted).toBe(1);
+    expect(offer('root', 'b')).toStrictEqual([addChildren(ROOT_ID, [['s2', 'text b']])]);
+    expect(assembler.accepted).toBe(2);
   });
 });
 
@@ -116,6 +120,7 @@ describe('op assembler: malformed tool input', () => {
     const { assembler } = setup();
 
     expect(() => assembler.assemble(input)).toThrow(ProviderOutputError);
+    expect(assembler.accepted).toBe(0);
   });
 
   it('uses a fixed message per failure, never echoing model output', () => {
@@ -135,25 +140,26 @@ describe('op assembler: malformed tool input', () => {
 
 describe('op assembler: truncation', () => {
   it('Third level dropped: children of a depth-2 parent emit no op and generation continues', () => {
-    const { offer } = setup();
+    const { assembler, offer } = setup();
     offer('root', 'a');
     offer('a', 'b');
 
-    expect(offer('b', 'c')).toBeUndefined();
-    expect(offer('a', 'd')).toStrictEqual(addChildren('s1', [['s3', 'text d']]));
+    expect(offer('b', 'c')).toStrictEqual([]);
+    expect(assembler.accepted).toBe(3);
+    expect(offer('a', 'd')).toStrictEqual([addChildren('s1', [['s3', 'text d']])]);
   });
 
   it('drops by the injected depth cap', () => {
     const { offer } = setup({ depth: 1, perParent: 7, total: 60 });
     offer('root', 'a');
 
-    expect(offer('a', 'b')).toBeUndefined();
+    expect(offer('a', 'b')).toStrictEqual([]);
   });
 
   it('Per-parent overflow truncated: of 9 root children across calls only the first 7 emit', () => {
     const { offer } = setup();
 
-    expect(offer('root', 'a', 'b', 'c', 'd', 'e')).toStrictEqual(
+    expect(offer('root', 'a', 'b', 'c', 'd', 'e')).toStrictEqual([
       addChildren(ROOT_ID, [
         ['s1', 'text a'],
         ['s2', 'text b'],
@@ -161,24 +167,26 @@ describe('op assembler: truncation', () => {
         ['s4', 'text d'],
         ['s5', 'text e'],
       ]),
-    );
-    expect(offer('root', 'f', 'g', 'h', 'i')).toStrictEqual(
+    ]);
+    expect(offer('root', 'f', 'g', 'h', 'i')).toStrictEqual([
       addChildren(ROOT_ID, [
         ['s6', 'text f'],
         ['s7', 'text g'],
       ]),
-    );
-    expect(offer('root', 'j')).toBeUndefined();
+    ]);
+    expect(offer('root', 'j')).toStrictEqual([]);
   });
 
   it('Children of a truncated node dropped, transitively, and generation completes normally', () => {
     const { assembler, offer } = setup();
     offer('root', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h');
 
-    expect(offer('h', 'x')).toBeUndefined();
-    expect(offer('x', 'y')).toBeUndefined();
+    expect(offer('h', 'x')).toStrictEqual([]);
+    expect(assembler.accepted).toBe(2);
+    expect(offer('x', 'y')).toStrictEqual([]);
+    expect(assembler.accepted).toBe(3);
     for (const parent of ['a', 'b', 'c', 'd', 'e', 'f', 'g']) {
-      expect(offer(parent, `${parent}1`)).toBeDefined();
+      expect(offer(parent, `${parent}1`)).toHaveLength(1);
     }
     expect(assembler.complete).toBe(true);
   });
@@ -189,18 +197,22 @@ describe('op assembler: truncation', () => {
     const ops = [offer('root', 'a', 'b', 'c'), offer('a', 'd', 'e', 'f'), offer('b', 'g', 'h')];
 
     expect(ops).toStrictEqual([
-      addChildren(ROOT_ID, [
-        ['s1', 'text a'],
-        ['s2', 'text b'],
-        ['s3', 'text c'],
-      ]),
-      addChildren('s1', [
-        ['s4', 'text d'],
-        ['s5', 'text e'],
-      ]),
-      undefined,
+      [
+        addChildren(ROOT_ID, [
+          ['s1', 'text a'],
+          ['s2', 'text b'],
+          ['s3', 'text c'],
+        ]),
+      ],
+      [
+        addChildren('s1', [
+          ['s4', 'text d'],
+          ['s5', 'text e'],
+        ]),
+      ],
+      [],
     ]);
-    expect(offer('f', 'z')).toBeUndefined();
+    expect(offer('f', 'z')).toStrictEqual([]);
   });
 });
 
@@ -231,7 +243,7 @@ describe('op assembler: complete', () => {
     const { assembler, offer } = setup({ depth: 2, perParent: 7, total: 2 });
     offer('root', 'a', 'b');
 
-    expect(offer('a', 'a1')).toBeUndefined();
+    expect(offer('a', 'a1')).toStrictEqual([]);
     expect(assembler.complete).toBe(false);
   });
 });

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { TreeOp } from '../acl/map';
 import { ProviderOutputError, ProviderTransportError } from '../domain/errors';
 import { type GenerationCaps, PRODUCTION_CAPS } from '../domain/generate-tool';
+import { createOpAssembler } from './op-assembler';
 import { runTurnLoop, type TurnEnd, type TurnItem } from './turn-loop';
 
 const ROOT_ID = 'primary-root';
@@ -67,9 +68,10 @@ function loop(
   return runTurnLoop({
     request: { topic: 'topic', rootId: ROOT_ID, signal },
     idFactory: () => `s${String((issued += 1))}`,
-    caps: options.caps ?? PRODUCTION_CAPS,
+    createAssembler: (idFactory) =>
+      createOpAssembler({ rootId: ROOT_ID, idFactory, caps: options.caps ?? PRODUCTION_CAPS }),
     runTurn,
-    ...(options.maxTurns === undefined ? {} : { maxTurns: options.maxTurns }),
+    maxTurns: options.maxTurns ?? 4,
   });
 }
 
@@ -189,13 +191,14 @@ describe('turn loop: zero ops', () => {
     expect(fake.calls).toStrictEqual([1, 2, 3, 4]);
   });
 
-  it('counts ops, not inputs: calls that all truncate to no op reject ProviderOutputError', async () => {
-    // depth 0 admits no child at all, so every valid call assembles to undefined.
-    const fake = script([{ inputs: [call('root', 'a'), call('root', 'b')], end: 'natural' }]);
+  it('an accepted call that yields no op ends the attempt normally', async () => {
+    // depth 0 admits no child at all, so the valid call is accepted but assembles to no ops.
+    const fake = script([{ inputs: [call('root', 'a')], end: 'natural' }]);
 
     const attempt = loop(fake.runTurn, { caps: { depth: 0, perParent: 7, total: 60 } });
 
-    await expect(collect(attempt)).rejects.toBeInstanceOf(ProviderOutputError);
+    await expect(collect(attempt)).resolves.toEqual([]);
+    expect(fake.calls).toStrictEqual([1]);
   });
 
   it('skips a truncated call and yields the next op', async () => {

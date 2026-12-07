@@ -11,6 +11,7 @@ import {
 } from '../domain/errors';
 import { PRODUCTION_CAPS } from '../domain/generate-tool';
 import { type GenerationLog, GenerationError, generate } from './generate';
+import { createOpAssembler } from './op-assembler';
 import type { GenerateRequest, Provider } from './provider';
 import { runTurnLoop } from './turn-loop';
 
@@ -91,7 +92,9 @@ const noToolCall: Attempt = (request) =>
   runTurnLoop({
     request,
     idFactory: () => 'unused-id',
-    caps: PRODUCTION_CAPS,
+    createAssembler: (idFactory) =>
+      createOpAssembler({ rootId: request.rootId, idFactory, caps: PRODUCTION_CAPS }),
+    maxTurns: 4,
     runTurn: () => ({ next: () => Promise.resolve({ done: true, value: 'natural' }) }),
   });
 

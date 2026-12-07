@@ -1,4 +1,5 @@
 import type { NodeId } from '../../acl/map';
+import { createOpAssembler } from '../../application/op-assembler';
 import type { ConnectionCheck, GenerateRequest, Provider } from '../../application/provider';
 import { runTurnLoop, type TurnEnd, type TurnItem } from '../../application/turn-loop';
 import { ProviderRefusedError, ProviderTransportError } from '../../domain/errors';
@@ -167,7 +168,9 @@ export function createMockProvider({ idFactory, delayMs, script }: MockProviderO
       return runTurnLoop({
         request,
         idFactory,
-        caps: PRODUCTION_CAPS,
+        createAssembler: (ids) =>
+          createOpAssembler({ rootId: request.rootId, idFactory: ids, caps: PRODUCTION_CAPS }),
+        maxTurns: 4,
         runTurn: (turn) => playTurn(turns(turn), request.signal, delayMs),
       });
     },
