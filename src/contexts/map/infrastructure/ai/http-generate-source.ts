@@ -1,12 +1,21 @@
 import { z } from 'zod';
 import { SESSION_BINDING_HEADER } from '@/shared/session-binding';
 import { GenerateError } from '../../domain/errors';
-import type { GenerateInput, AiSource } from '../../domain/generate-source';
+import type { GenerateInput, GrowInput, AiSource } from '../../domain/generate-source';
 import { parseTreeOp, type TreeOp } from '../../domain/tree-op';
+import type { MindNode } from '../../domain/types';
 
 type BodyReader = ReadableStreamDefaultReader<Uint8Array>;
+type SourceMethod = 'generate' | 'grow';
+
+interface GrowOutline {
+  id: string;
+  text: string;
+  children: GrowOutline[];
+}
 
 const GENERATE_PATH = '/api/ai/generate';
+const GROW_PATH = '/api/ai/grow';
 const FRAME_END = '\n\n';
 // Exactly the two lines `frame()` in the route writes. `[^\n]`, not `.`: JSON.stringify leaves
 // U+2028 and U+2029 raw, and `.` stops at them.
@@ -68,8 +77,18 @@ async function unavailableErrorCode(
   }
 }
 
-function responseReader(response: Response): BodyReader {
+function outlineOf(node: MindNode): GrowOutline {
+  return {
+    id: node.id,
+    text: node.text,
+    children: node.children.map(outlineOf),
+  };
+}
+
+function responseReader(response: Response, method: SourceMethod): BodyReader {
   if (response.status === 401) throw new GenerateError('unauthenticated');
+  if (response.status === 429) throw new GenerateError('quota-exceeded');
+  if (response.status === 413 && method === 'grow') throw new GenerateError('too-large');
   if (response.status !== 200 || response.body === null) throw new GenerateError('provider-error');
   return response.body.getReader();
 }
@@ -139,12 +158,32 @@ async function* readOps(reader: BodyReader, signal: AbortSignal): AsyncGenerator
 
 export class HttpAiSource implements AiSource {
   constructor(
-    private readonly fetchGenerate: typeof fetch = globalThis.fetch.bind(globalThis),
+    private readonly fetchSource: typeof fetch = globalThis.fetch.bind(globalThis),
     private readonly binding?: string,
   ) {}
 
   async *generate(input: GenerateInput, signal: AbortSignal): AsyncGenerator<TreeOp, void> {
-    const response = await this.request(input, signal);
+    const body = JSON.stringify({ topic: input.topic, rootId: input.rootId });
+    yield* this.stream(GENERATE_PATH, 'generate', body, signal);
+  }
+
+  async *grow(input: GrowInput, signal: AbortSignal): AsyncGenerator<TreeOp, void> {
+    const body = JSON.stringify({
+      action: input.action,
+      targetId: input.targetId,
+      title: input.title,
+      roots: input.roots.map(outlineOf),
+    });
+    yield* this.stream(GROW_PATH, 'grow', body, signal);
+  }
+
+  private async *stream(
+    path: string,
+    method: SourceMethod,
+    body: string,
+    signal: AbortSignal,
+  ): AsyncGenerator<TreeOp, void> {
+    const response = await this.request(path, body, signal);
     if (response === undefined) return;
     if (response.status === 503) {
       const code = await unavailableErrorCode(response, signal);
@@ -155,7 +194,7 @@ export class HttpAiSource implements AiSource {
     // Abort wins over any status, even from a fetch that ignores the signal. The listener is
     // added in this same synchronous run, so no abort falls between the check and it.
     if (signal.aborted) return;
-    const reader = responseReader(response);
+    const reader = responseReader(response, method);
     const cancel = (): void => {
       // Swallows the stored error `cancel()` rejects with on an already-errored stream.
       reader.cancel().catch(() => undefined);
@@ -173,14 +212,17 @@ export class HttpAiSource implements AiSource {
   }
 
   // Returns undefined when the fetch rejected because `signal` aborted.
-  private async request(input: GenerateInput, signal: AbortSignal): Promise<Response | undefined> {
+  private async request(
+    path: string,
+    body: string,
+    signal: AbortSignal,
+  ): Promise<Response | undefined> {
     const headers = new Headers({ 'Content-Type': 'application/json' });
     if (this.binding !== undefined) headers.set(SESSION_BINDING_HEADER, this.binding);
-    const body = JSON.stringify({ topic: input.topic, rootId: input.rootId });
     try {
       // An already-aborted signal never fetches; the signal is checked again if fetch rejects.
       if (signal.aborted) return undefined;
-      return await this.fetchGenerate(GENERATE_PATH, { method: 'POST', headers, body, signal });
+      return await this.fetchSource(path, { method: 'POST', headers, body, signal });
     } catch {
       if (signal.aborted) return undefined;
       throw new GenerateError('network');

@@ -9,7 +9,11 @@ export const SESSION_EXPIRED = '登录已过期，请在新标签页重新登录
 const FAILURE_TEXTS: Record<
   Exclude<
     GenerateErrorCode,
-    'ai-unavailable' | 'provider-settings-unavailable' | 'unauthenticated'
+    | 'ai-unavailable'
+    | 'provider-settings-unavailable'
+    | 'quota-exceeded'
+    | 'too-large'
+    | 'unauthenticated'
   >,
   string
 > = {
@@ -32,7 +36,12 @@ export function generationNotice(
   if (code === 'provider-settings-unavailable') {
     return '生成失败：自定义模型配置无法使用，请到设置页重新填写 Key 或清除配置';
   }
+  if (code === 'quota-exceeded') {
+    return '今日平台 AI 次数已用完，请明天再试，或到设置页配置自己的模型';
+  }
   if (code === 'unauthenticated') return SESSION_EXPIRED;
+  // Grow-only: Generate never emits this code and has no too-large notice.
+  if (code === 'too-large') return null;
   return `${opsApplied === 0 ? '生成失败：' : '生成中断：'}${FAILURE_TEXTS[code]}${
     source === 'user' ? USER_SOURCE_SUFFIX : ''
   }`;

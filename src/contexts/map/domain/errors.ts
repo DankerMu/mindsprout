@@ -46,6 +46,8 @@ export type GenerateErrorCode =
   | 'refused'
   | 'ai-unavailable'
   | 'provider-settings-unavailable'
+  | 'quota-exceeded'
+  | 'too-large'
   | 'unauthenticated'
   | 'network';
 

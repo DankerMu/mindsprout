@@ -1,14 +1,66 @@
 import { setImmediate as drainMacrotask } from 'node:timers/promises';
 import { describe, expect, it, vi } from 'vitest';
 import { GenerateError } from '../../domain/errors';
+import type { GrowInput } from '../../domain/generate-source';
 import type { TreeOp } from '../../domain/tree-op';
 import { HttpAiSource } from './http-generate-source';
 
 const INPUT = { topic: '  读书要点 ', rootId: 'r' };
+const GROW_INPUT: GrowInput = {
+  action: 'expand',
+  targetId: 'target',
+  title: '  私密导图  ',
+  roots: [
+    {
+      id: 'r',
+      text: 'Root',
+      note: 'private root note',
+      color: 'red',
+      collapsed: true,
+      children: [
+        {
+          id: 'target',
+          text: 'Target',
+          note: 'private target note',
+          color: 'blue',
+          children: [
+            {
+              id: 'leaf',
+              text: 'Leaf',
+              note: 'private leaf note',
+              collapsed: true,
+              position: { x: 1, y: 2 },
+              children: [],
+            },
+          ],
+        },
+        { id: 'sibling', text: 'Sibling', note: 'private sibling note', children: [] },
+      ],
+    },
+    {
+      id: 'floating',
+      text: 'Floating',
+      position: { x: 10, y: 20 },
+      children: [
+        {
+          id: 'floating-child',
+          text: 'Floating child',
+          note: 'private floating note',
+          color: 'purple',
+          children: [],
+        },
+      ],
+    },
+  ],
+};
 const SENTINEL = 'server-diagnostic-307';
 const op1: TreeOp = { op: 'add_children', parentId: 'r', children: [{ id: 'a', text: '要点' }] };
 // U+2028 stays raw in JSON.stringify output; it must not end a frame line.
-const op2: TreeOp = { op: 'add_children', parentId: 'a', children: [{ id: 'b', text: 'x y' }] };
+const op2: TreeOp = {
+  op: 'add_children',
+  parentId: 'a',
+  children: [{ id: 'b', text: 'x\u2028y' }],
+};
 const encoder = new TextEncoder();
 const frame = (event: string, data: unknown): string =>
   `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
@@ -63,6 +115,16 @@ async function run(source: HttpAiSource, signal: AbortSignal, onOp?: () => void)
   }
 }
 
+async function runGrow(source: HttpAiSource, signal: AbortSignal) {
+  const ops: TreeOp[] = [];
+  try {
+    for await (const op of source.grow(GROW_INPUT, signal)) ops.push(op);
+    return { ops, error: undefined };
+  } catch (error) {
+    return { ops, error };
+  }
+}
+
 const sourceOf = (body: FakeBody): HttpAiSource =>
   new HttpAiSource(() => Promise.resolve(new Response(body.stream)));
 
@@ -102,6 +164,64 @@ describe('HTTP generate source request', () => {
       expect(init?.signal).toBe(signal);
     },
   );
+});
+
+describe('HTTP grow source request', () => {
+  it('POSTs only recursive id/text/children outlines with the session binding and caller signal', async () => {
+    const fetchGrow = vi.fn<typeof fetch>(() =>
+      Promise.resolve(new Response(new FakeBody([DONE]).stream)),
+    );
+    const { signal } = new AbortController();
+    await runGrow(new HttpAiSource(fetchGrow, 'binding-461'), signal);
+
+    expect(fetchGrow).toHaveBeenCalledOnce();
+    const [url, init] = fetchGrow.mock.calls[0] ?? [];
+    expect(url).toBe('/api/ai/grow');
+    expect(init?.method).toBe('POST');
+    const body = init?.body;
+    if (typeof body !== 'string') throw new Error('expected a serialized body');
+    expect(JSON.parse(body)).toStrictEqual({
+      action: 'expand',
+      targetId: 'target',
+      title: '  私密导图  ',
+      roots: [
+        {
+          id: 'r',
+          text: 'Root',
+          children: [
+            {
+              id: 'target',
+              text: 'Target',
+              children: [{ id: 'leaf', text: 'Leaf', children: [] }],
+            },
+            { id: 'sibling', text: 'Sibling', children: [] },
+          ],
+        },
+        {
+          id: 'floating',
+          text: 'Floating',
+          children: [{ id: 'floating-child', text: 'Floating child', children: [] }],
+        },
+      ],
+    });
+    const headers = new Headers(init?.headers);
+    expect(headers.get('content-type')).toBe('application/json');
+    expect(headers.get('x-mindsprout-session-binding')).toBe('binding-461');
+    expect(init?.signal).toBe(signal);
+  });
+});
+
+describe('HTTP grow source frames', () => {
+  it('yields ops across a split frame and completes on done', async () => {
+    const first = frame('op', op1);
+    const splitAt = first.indexOf('data:') + 10;
+    const body = new FakeBody([
+      first.slice(0, splitAt),
+      first.slice(splitAt) + frame('op', op2) + DONE,
+    ]);
+    const { ops, error } = await runGrow(sourceOf(body), new AbortController().signal);
+    expect({ ops, error }).toStrictEqual({ ops: [op1, op2], error: undefined });
+  });
 });
 
 describe('HTTP generate source frames', () => {
@@ -262,6 +382,22 @@ describe('HTTP generate source status', () => {
   it('maps a fetch rejection to network', async () => {
     const source = new HttpAiSource(() => Promise.reject(new TypeError('Failed to fetch')));
     expect(codeOf((await run(source, new AbortController().signal)).error)).toBe('network');
+  });
+});
+
+describe('HTTP source status matrix', () => {
+  it.each([
+    ['grow', 429, 'quota-exceeded'],
+    ['generate', 429, 'quota-exceeded'],
+    ['grow', 413, 'too-large'],
+    ['generate', 413, 'provider-error'],
+  ] as const)('maps %s HTTP %i to %s', async (method, status, code) => {
+    const fetchSource = vi.fn<typeof fetch>(() => Promise.resolve(new Response(null, { status })));
+    const source = new HttpAiSource(fetchSource);
+    const signal = new AbortController().signal;
+    const { ops, error } =
+      method === 'generate' ? await run(source, signal) : await runGrow(source, signal);
+    expect({ ops, code: codeOf(error) }).toStrictEqual({ ops: [], code });
   });
 });
 

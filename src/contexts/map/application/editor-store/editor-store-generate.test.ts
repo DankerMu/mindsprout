@@ -399,6 +399,27 @@ describe('failure notices (spec "Failure notices use fixed texts")', () => {
     expect(g.store.getState().canUndo).toBe(false);
   });
 
+  it('Quota exceeded: unchanged state, no unavailable latch, and another submit', async () => {
+    const g = setup(emptyMap('原计划'));
+    g.store.getState().dispatch(rootText('已有历史'));
+    const before = currentMap(g.store);
+    const first = start(g);
+    first.run.fail(new GenerateError('quota-exceeded'));
+    await first.done;
+
+    const state = g.store.getState();
+    expect(state.map).toBe(before);
+    expect(state.map?.title).toBe('原计划');
+    expect(state).toMatchObject({ canUndo: true, canRedo: false, aiUnavailable: false });
+    expectEnded(g.store, '今日平台 AI 次数已用完，请明天再试，或到设置页配置自己的模型');
+
+    const second = start(g);
+    expect(g.source.runs).toHaveLength(2);
+    expect(g.store.getState().generating).toBe(true);
+    second.run.finish();
+    await second.done;
+  });
+
   it('User provider error: the fixed failure notice ends with the settings hint', async () => {
     const g = setup();
     const { done, run } = start(g);
@@ -633,6 +654,9 @@ describe('defects', () => {
     const defect = new Error('sync defect');
     const throwing: AiSource = {
       generate: () => {
+        throw defect;
+      },
+      grow: () => {
         throw defect;
       },
     };
