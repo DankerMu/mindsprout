@@ -14,7 +14,7 @@ function encodeOutlineText(text: string): string {
     .replaceAll(']', '\\x5D');
 }
 
-export interface OutlineTarget {
+interface OutlineTarget {
   text: string;
   children: { id: string; text: string }[];
 }

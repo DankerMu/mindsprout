@@ -244,6 +244,7 @@ describe('Grow assembler malformed first calls', () => {
     ['an unknown nested field', { keep: [{ id: 'c1', extra: true }] }],
     ['a Grow parentId', { parentId: 'target', keep: [{ id: 'c1' }] }],
     ['an unknown alias', { keep: [{ id: 'c9' }] }],
+    ['a bracketed alias', { keep: [{ id: '[c1]' }] }],
     ['a duplicate alias', { keep: [{ id: 'c1' }, { id: 'c1', text: 'new' }] }],
   ];
 
@@ -308,6 +309,15 @@ describe('condense assembler (ai-provider)', () => {
   it('completes the real turn loop normally with an accepted zero-op keep-all call', async () => {
     const { stream, turns } = realLoop('condense', [
       { keep: [{ id: 'c1' }, { id: 'c2', text: 'old two' }, { id: 'c3' }, { id: 'c4' }] },
+    ]);
+
+    await expect(drain(stream)).resolves.toStrictEqual({ ops: [], error: undefined });
+    expect(turns).toStrictEqual([1]);
+  });
+
+  it('completes the real turn loop normally when alias-only entries keep every child', async () => {
+    const { stream, turns } = realLoop('condense', [
+      { keep: [{ id: 'c1' }, { id: 'c2' }, { id: 'c3' }, { id: 'c4' }] },
     ]);
 
     await expect(drain(stream)).resolves.toStrictEqual({ ops: [], error: undefined });

@@ -87,13 +87,14 @@ export const GROW_SYSTEM_PROMPTS = {
   ),
   condense: growInstruction(
     'keep_children',
-    'Keep the essential children, drop redundant or overlapping ones, and optionally shorten kept texts. Refer to children only by their `[cN]` alias.',
+    'Keep the essential children, drop redundant or overlapping ones, and optionally shorten kept texts. Refer to children only by their `[cN]` alias: outline `[c1]` maps to wire `"id":"c1"` without brackets.',
   ),
   examples: growInstruction('add_children', 'Give 2–4 concrete, specific examples of the target.'),
 } as const satisfies Record<GrowAction, string>;
 
 export function growTask(action: GrowAction, input: GrowRequest): AiTask {
-  const outline = renderOutline(input.title, input.roots, input.targetId);
+  const targetId = input.targetId;
+  const outline = renderOutline(input.title, input.roots, targetId);
   const target = outline.target;
   if (target === undefined) throw new Error('Grow target must exist in the outline');
 
@@ -106,7 +107,7 @@ export function growTask(action: GrowAction, input: GrowRequest): AiTask {
     createAssembler: (idFactory) =>
       createGrowAssembler({
         action,
-        targetId: input.targetId,
+        targetId,
         currentChildren: target.children,
         idFactory,
       }),

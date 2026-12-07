@@ -85,6 +85,7 @@ describe('Grow instructions (ai-provider "Grow instruction content")', () => {
         'drop redundant or overlapping ones',
         'optionally shorten kept texts',
         'only by their `[cN]` alias',
+        'outline `[c1]` maps to wire `"id":"c1"` without brackets',
       ],
     ],
     ['examples', ['2–4 concrete, specific examples of the target']],
@@ -130,6 +131,34 @@ describe('growTask', () => {
     expect(() => growTask('expand', { ...REQUEST, targetId: 'missing-target' })).toThrow(
       'Grow target must exist in the outline',
     );
+  });
+
+  it('keeps the original target when the request changes before assembler creation', () => {
+    const request: GrowRequest = { ...REQUEST, action: 'reframe' };
+    const task = growTask('reframe', request);
+    request.targetId = 'private-primary';
+
+    const assembler = task.createAssembler(() => 'fresh-id');
+
+    expect(assembler.assemble({ children: [{ text: 'new child' }] })).toStrictEqual([
+      {
+        op: 'replace_children',
+        parentId: 'private-floating-target',
+        children: [{ id: 'fresh-id', text: 'new child' }],
+      },
+    ]);
+    expect(assembler.accepted).toBe(1);
+  });
+
+  it('condenses the floating target by aliases in current-child order', () => {
+    const task = growTask('condense', { ...REQUEST, action: 'condense' });
+    const assembler = task.createAssembler(() => 'unused-server-id');
+
+    expect(assembler.assemble({ keep: [{ id: 'c1', text: 'new' }, { id: 'c3' }] })).toStrictEqual([
+      { op: 'update_node', id: 'private-n1', text: 'new' },
+      { op: 'delete_node', id: 'private-n2' },
+    ]);
+    expect(assembler.accepted).toBe(1);
   });
 
   it('creates independent first-call assemblers for separate attempts', () => {
