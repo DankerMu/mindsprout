@@ -1,7 +1,7 @@
 import { nanoid } from 'nanoid';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { GenerateError, TreeOpError } from '../../domain/errors';
-import type { GenerateInput, GenerateSource } from '../../domain/generate-source';
+import type { GenerateInput, AiSource } from '../../domain/generate-source';
 import type { MapRepository } from '../../domain/map-repository';
 import type { TreeOp } from '../../domain/tree-op';
 import type { MindMap, NodeId } from '../../domain/types';
@@ -159,7 +159,7 @@ export function createEditorStore(
     now?: () => Date;
     newId?: () => NodeId;
     repository?: MapRepository;
-    generateSource?: GenerateSource;
+    generateSource?: AiSource;
   } = {},
 ): StoreApi<EditorState> {
   const now = options.now ?? (() => new Date());
@@ -304,7 +304,7 @@ export function createEditorStore(
     // Refusals of generate, in order; none of them changes state (design D9).
     const requireCanGenerate = (
       topic: string,
-    ): { map: MindMap; source: GenerateSource; input: GenerateInput } => {
+    ): { map: MindMap; source: AiSource; input: GenerateInput } => {
       const map = requireMap('generate');
       const source = options.generateSource;
       if (source === undefined) {
@@ -390,7 +390,7 @@ export function createEditorStore(
     // session, late ops, returns and errors are ignored (leaving the loop runs the source's return()).
     const runSession = async (
       active: GenerationSession,
-      source: GenerateSource,
+      source: AiSource,
       input: GenerateInput,
     ): Promise<void> => {
       try {

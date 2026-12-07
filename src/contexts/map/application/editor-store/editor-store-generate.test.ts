@@ -7,7 +7,7 @@ import {
   scriptedIds,
   type Store,
 } from '../../../../../tests/support/editor-store';
-import { FakeGenerateSource, type FakeRun } from '../../../../../tests/support/generate-source';
+import { FakeAiSource, type FakeRun } from '../../../../../tests/support/generate-source';
 import {
   entriesOf,
   mapOf,
@@ -17,7 +17,7 @@ import {
 } from '../../../../../tests/support/map-domain';
 import { RecordingRepository } from '../../../../../tests/support/map-repository-stub';
 import { GenerateError, type GenerateErrorCode } from '../../domain/errors';
-import type { GenerateSource } from '../../domain/generate-source';
+import type { AiSource } from '../../domain/generate-source';
 import type { TreeOp } from '../../domain/tree-op';
 import type { MindMap, NodeId } from '../../domain/types';
 import {
@@ -31,7 +31,7 @@ import {
 
 // "Issue #308 Fixture Triage" and spec topic-generation: the store's generate(topic) action, its
 // session and the generating lock, through the createEditorStore public API over the real History
-// and applyOp, with the test-driven FakeGenerateSource (tests/support/generate-source.ts). Expected
+// and applyOp, with the test-driven FakeAiSource (tests/support/generate-source.ts). Expected
 // maps come from the checked applyOp helper; notice texts are copied from the spec table.
 
 const DEFAULT_TITLE = '新导图';
@@ -77,12 +77,12 @@ function otherMap(): MindMap {
 
 interface Generating {
   store: Store;
-  source: FakeGenerateSource;
+  source: FakeAiSource;
   before: MindMap;
 }
 
 function setup(map: MindMap = emptyMap(), repository?: RecordingRepository): Generating {
-  const source = new FakeGenerateSource();
+  const source = new FakeAiSource();
   const store = createEditorStore({
     now: () => new Date(NOW),
     newId: scriptedIds('n1'),
@@ -631,7 +631,7 @@ describe('defects', () => {
 
   it('takes the defect path when the source throws synchronously', async () => {
     const defect = new Error('sync defect');
-    const throwing: GenerateSource = {
+    const throwing: AiSource = {
       generate: () => {
         throw defect;
       },

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 import { nodeWrapper, renderedPosition, viewportTransform } from '../../../tests/support/canvas';
 import { measure, move, start, stop } from '../../../tests/support/canvas-drag';
-import { FakeGenerateSource } from '../../../tests/support/generate-source';
+import { FakeAiSource } from '../../../tests/support/generate-source';
 import { mapOf, node } from '../../../tests/support/map-domain';
 import { RecordingRepository } from '../../../tests/support/map-repository-stub';
 import type { EditorState } from '../../contexts/map/application/editor-store/editor-store';
@@ -43,7 +43,7 @@ afterEach(() => {
 });
 
 function editor() {
-  const source = new FakeGenerateSource();
+  const source = new FakeAiSource();
   let store!: StoreApi<EditorState>;
   function Probe() {
     store = useEditorStoreApi();

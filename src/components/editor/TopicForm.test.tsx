@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 import { failOnConsoleNoise, nodeWrapper } from '../../../tests/support/canvas';
-import { FakeGenerateSource } from '../../../tests/support/generate-source';
+import { FakeAiSource } from '../../../tests/support/generate-source';
 import { mapOf, node } from '../../../tests/support/map-domain';
 import { RecordingRepository } from '../../../tests/support/map-repository-stub';
 import type { EditorState } from '../../contexts/map/application/editor-store/editor-store';
@@ -45,7 +45,7 @@ afterEach(() => {
 });
 
 function editor(map: MindMap = NEW_MAP) {
-  const source = new FakeGenerateSource();
+  const source = new FakeAiSource();
   let store!: StoreApi<EditorState>;
   function Probe() {
     store = useEditorStoreApi();

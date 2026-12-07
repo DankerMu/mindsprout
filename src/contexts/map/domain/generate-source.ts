@@ -15,6 +15,6 @@ export interface GenerateInput {
  * - it returns normally because `signal` aborted (Stop or leave), whatever else happened;
  * - it throws one `GenerateError` whose code picks the notice.
  */
-export interface GenerateSource {
+export interface AiSource {
   generate(input: GenerateInput, signal: AbortSignal): AsyncIterable<TreeOp>;
 }

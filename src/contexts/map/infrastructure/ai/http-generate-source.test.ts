@@ -2,7 +2,7 @@ import { setImmediate as drainMacrotask } from 'node:timers/promises';
 import { describe, expect, it, vi } from 'vitest';
 import { GenerateError } from '../../domain/errors';
 import type { TreeOp } from '../../domain/tree-op';
-import { HttpGenerateSource } from './http-generate-source';
+import { HttpAiSource } from './http-generate-source';
 
 const INPUT = { topic: '  读书要点 ', rootId: 'r' };
 const SENTINEL = 'server-diagnostic-307';
@@ -50,7 +50,7 @@ class FakeBody {
   }
 }
 
-async function run(source: HttpGenerateSource, signal: AbortSignal, onOp?: () => void) {
+async function run(source: HttpAiSource, signal: AbortSignal, onOp?: () => void) {
   const ops: TreeOp[] = [];
   try {
     for await (const op of source.generate(INPUT, signal)) {
@@ -63,8 +63,8 @@ async function run(source: HttpGenerateSource, signal: AbortSignal, onOp?: () =>
   }
 }
 
-const sourceOf = (body: FakeBody): HttpGenerateSource =>
-  new HttpGenerateSource(() => Promise.resolve(new Response(body.stream)));
+const sourceOf = (body: FakeBody): HttpAiSource =>
+  new HttpAiSource(() => Promise.resolve(new Response(body.stream)));
 
 async function drain(steps: Step[], stopAfterFirstOp = false) {
   const body = new FakeBody(steps);
@@ -88,7 +88,7 @@ describe('HTTP generate source request', () => {
         Promise.resolve(new Response(new FakeBody([DONE]).stream)),
       );
       const { signal } = new AbortController();
-      await run(new HttpGenerateSource(fetchGenerate, binding), signal);
+      await run(new HttpAiSource(fetchGenerate, binding), signal);
       expect(fetchGenerate).toHaveBeenCalledOnce();
       const [url, init] = fetchGenerate.mock.calls[0] ?? [];
       expect(url).toBe('/api/ai/generate');
@@ -210,10 +210,7 @@ describe('HTTP generate source status', () => {
     const body = new FakeBody([text]);
     const response = new Response(body.stream, { status });
     fetchGenerate.mockResolvedValue(response);
-    const { ops, error } = await run(
-      new HttpGenerateSource(fetchGenerate),
-      new AbortController().signal,
-    );
+    const { ops, error } = await run(new HttpAiSource(fetchGenerate), new AbortController().signal);
     expect({ ops, code: codeOf(error) }).toStrictEqual({ ops: [], code });
     expect(response.bodyUsed).toBe(false);
     expect(body.pulls).toBe(0);
@@ -225,7 +222,7 @@ describe('HTTP generate source status', () => {
       { status: 503 },
     );
     const { ops, error } = await run(
-      new HttpGenerateSource(() => Promise.resolve(response)),
+      new HttpAiSource(() => Promise.resolve(response)),
       new AbortController().signal,
     );
     expect({ ops, code: codeOf(error) }).toStrictEqual({
@@ -242,7 +239,7 @@ describe('HTTP generate source status', () => {
     ['a null body', null],
   ])('keeps a 503 with %s as ai-unavailable', async (_, text) => {
     const { ops, error } = await run(
-      new HttpGenerateSource(() => Promise.resolve(new Response(text, { status: 503 }))),
+      new HttpAiSource(() => Promise.resolve(new Response(text, { status: 503 }))),
       new AbortController().signal,
     );
     expect({ ops, code: codeOf(error) }).toStrictEqual({ ops: [], code: 'ai-unavailable' });
@@ -251,19 +248,19 @@ describe('HTTP generate source status', () => {
   it('keeps a 503 as ai-unavailable when reading its body fails', async () => {
     const body = new FakeBody([new Error('response-broke-307')]);
     const { ops, error } = await run(
-      new HttpGenerateSource(() => Promise.resolve(new Response(body.stream, { status: 503 }))),
+      new HttpAiSource(() => Promise.resolve(new Response(body.stream, { status: 503 }))),
       new AbortController().signal,
     );
     expect({ ops, code: codeOf(error) }).toStrictEqual({ ops: [], code: 'ai-unavailable' });
   });
 
   it('maps a 200 without a body to provider-error', async () => {
-    const source = new HttpGenerateSource(() => Promise.resolve(new Response(null)));
+    const source = new HttpAiSource(() => Promise.resolve(new Response(null)));
     expect(codeOf((await run(source, new AbortController().signal)).error)).toBe('provider-error');
   });
 
   it('maps a fetch rejection to network', async () => {
-    const source = new HttpGenerateSource(() => Promise.reject(new TypeError('Failed to fetch')));
+    const source = new HttpAiSource(() => Promise.reject(new TypeError('Failed to fetch')));
     expect(codeOf((await run(source, new AbortController().signal)).error)).toBe('network');
   });
 });
@@ -310,7 +307,7 @@ describe('HTTP generate source connection loss', () => {
 describe('HTTP generate source abort', () => {
   it('does not fetch for an already-aborted signal', async () => {
     const fetchGenerate = vi.fn<typeof fetch>();
-    expect(await run(new HttpGenerateSource(fetchGenerate), AbortSignal.abort())).toStrictEqual({
+    expect(await run(new HttpAiSource(fetchGenerate), AbortSignal.abort())).toStrictEqual({
       ops: [],
       error: undefined,
     });
@@ -350,7 +347,7 @@ describe('HTTP generate source abort', () => {
         }),
     );
     const controller = new AbortController();
-    const running = run(new HttpGenerateSource(fetchGenerate), controller.signal);
+    const running = run(new HttpAiSource(fetchGenerate), controller.signal);
     expect(fetchGenerate).toHaveBeenCalledOnce();
     controller.abort();
     resolve(respond());
@@ -359,7 +356,7 @@ describe('HTTP generate source abort', () => {
 
   it('ends normally when fetch rejects with AbortError after Stop', async () => {
     const controller = new AbortController();
-    const source = new HttpGenerateSource(
+    const source = new HttpAiSource(
       (_url, init) =>
         new Promise<Response>((_resolve, reject) => {
           init?.signal?.addEventListener('abort', () => {
@@ -376,7 +373,7 @@ describe('HTTP generate source abort', () => {
     const body = new FakeBody([HANG]);
     const controller = new AbortController();
     const running = run(
-      new HttpGenerateSource(() => Promise.resolve(new Response(body.stream, { status: 503 }))),
+      new HttpAiSource(() => Promise.resolve(new Response(body.stream, { status: 503 }))),
       controller.signal,
     );
     await drainMacrotask();
@@ -391,7 +388,7 @@ describe('HTTP generate source abort', () => {
       const body = new FakeBody([HANG]);
       const controller = new AbortController();
       const running = run(
-        new HttpGenerateSource(() => Promise.resolve(new Response(body.stream, { status: 503 }))),
+        new HttpAiSource(() => Promise.resolve(new Response(body.stream, { status: 503 }))),
         controller.signal,
       );
       await drainMacrotask();

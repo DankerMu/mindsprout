@@ -15,16 +15,16 @@ import {
   resumeFromPublicAuth,
   SessionNavigationScope,
 } from '../../components/account/session-navigation';
-import type { GenerateSource } from '../../contexts/map/domain/generate-source';
+import type { AiSource } from '../../contexts/map/domain/generate-source';
 import type { MapRepository } from '../../contexts/map/domain/map-repository';
-import { HttpGenerateSource } from '../../contexts/map/infrastructure/ai/http-generate-source';
+import { HttpAiSource } from '../../contexts/map/infrastructure/ai/http-generate-source';
 import { HttpMapRepository } from '../../contexts/map/infrastructure/persistence/http-map-repository';
 import { readCookie, SESSION_BINDING_COOKIE } from '../../shared/session-binding';
 
 // The injected open path (tests) composes no generate source.
 interface ReadyRepository {
   repository: MapRepository;
-  generateSource?: GenerateSource;
+  generateSource?: AiSource;
 }
 
 export type RepositoryState =
@@ -54,7 +54,7 @@ export function openSessionRepository(): Promise<ReadyRepository> {
       promise: new Promise((resolve) => {
         resolve({
           repository: new HttpMapRepository(undefined, bound),
-          generateSource: new HttpGenerateSource(undefined, bound),
+          generateSource: new HttpAiSource(undefined, bound),
         });
       }),
     };

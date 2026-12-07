@@ -1,7 +1,7 @@
-import type { GenerateInput, GenerateSource } from '../../src/contexts/map/domain/generate-source';
+import type { GenerateInput, AiSource } from '../../src/contexts/map/domain/generate-source';
 import type { TreeOp } from '../../src/contexts/map/domain/tree-op';
 
-// Test-driven GenerateSource for the editor store generate tests ("Issue #308 Fixture Triage").
+// Test-driven AiSource for the editor store generate tests ("Issue #308 Fixture Triage").
 // Each generate() call starts one FakeRun whose async generator yields only what the test queues,
 // with an explicit handshake and no reliance on a count of microtask flushes:
 // - push(op) settles on the consumer's next pull (the op was dispatched) or when the generator's
@@ -80,7 +80,7 @@ export class FakeRun {
   }
 }
 
-export class FakeGenerateSource implements GenerateSource {
+export class FakeAiSource implements AiSource {
   readonly runs: FakeRun[] = [];
 
   generate(input: GenerateInput, signal: AbortSignal): AsyncIterable<TreeOp> {

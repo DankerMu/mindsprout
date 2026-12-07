@@ -5,7 +5,7 @@ import { failOnConsoleNoise } from '../../../tests/support/canvas';
 import { mapOf, node } from '../../../tests/support/map-domain';
 import { MapFetch } from '../../../tests/support/map-fetch';
 import type { MapRepository } from '../../contexts/map/domain/map-repository';
-import { HttpGenerateSource } from '../../contexts/map/infrastructure/ai/http-generate-source';
+import { HttpAiSource } from '../../contexts/map/infrastructure/ai/http-generate-source';
 import { HttpMapRepository } from '../../contexts/map/infrastructure/persistence/http-map-repository';
 import { InMemoryMapRepository } from '../../../tests/support/in-memory-map-repository';
 import {
@@ -170,7 +170,7 @@ describe('MapRepositoryProvider', () => {
     expect(lastRepository(seen)).toBe(session.repository);
     expect(session.repository).toBeInstanceOf(HttpMapRepository);
     expect(seen.at(-1)).toStrictEqual({ status: 'ready', ...session });
-    expect(session.generateSource).toBeInstanceOf(HttpGenerateSource);
+    expect(session.generateSource).toBeInstanceOf(HttpAiSource);
   });
 
   it('throws when useMapRepository is used outside the provider', () => {

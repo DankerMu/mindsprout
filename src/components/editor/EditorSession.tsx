@@ -7,7 +7,7 @@ import {
   createEditorStore,
   type EditorState,
 } from '../../contexts/map/application/editor-store/editor-store';
-import type { GenerateSource } from '../../contexts/map/domain/generate-source';
+import type { AiSource } from '../../contexts/map/domain/generate-source';
 import type { MapRepository } from '../../contexts/map/domain/map-repository';
 import type { MindMap } from '../../contexts/map/domain/types';
 
@@ -29,7 +29,7 @@ export function EditorSession({
 }: {
   map: MindMap;
   repository: MapRepository;
-  generateSource?: GenerateSource;
+  generateSource?: AiSource;
   children: ReactNode;
 }) {
   const [store] = useState(() => {
