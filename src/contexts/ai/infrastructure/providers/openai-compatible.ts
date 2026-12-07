@@ -16,6 +16,7 @@ import {
 } from 'ai';
 import type { NodeId } from '../../acl/map';
 import { buildGenerateRequest, GENERATE_TOOL_DEFINITION } from '../../application/generate-prompt';
+import { createOpAssembler } from '../../application/op-assembler';
 import type {
   ConnectionCheck,
   ConnectionResult,
@@ -314,7 +315,9 @@ export function createOpenAICompatibleProvider({
       return runTurnLoop({
         request,
         idFactory,
-        caps: PRODUCTION_CAPS,
+        createAssembler: (ids) =>
+          createOpAssembler({ rootId: request.rootId, idFactory: ids, caps: PRODUCTION_CAPS }),
+        maxTurns: 4,
         runTurn: attemptTurns(chatModel, request),
       });
     },

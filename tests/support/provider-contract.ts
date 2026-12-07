@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseTreeOp, type TreeOp } from '../../src/contexts/ai/acl/map';
 import type { Provider } from '../../src/contexts/ai/application/provider';
 import type { TurnEnd } from '../../src/contexts/ai/application/turn-loop';
-import { call, type ToolCall } from './provider-transport';
+import { call, streamOps, type ToolCall } from './provider-transport';
 
 // Shared Provider contract (design "Sketch seams under test", proposal "Issue #300 Fixture
 // Triage"). Every adapter runs it unchanged: its harness encodes the canonical per-turn inputs
@@ -110,7 +110,7 @@ export function describeProviderContract(
     it('skeleton: 5 valid ops with fresh distinct ids, stopped by `complete` after 2 turns', async () => {
       const harness = makeHarness('skeleton');
 
-      const ops = await collect(harness.provider.streamOps(request()));
+      const ops = await collect(streamOps(harness.provider, request()));
 
       expect(ops).toHaveLength(5);
       for (const op of ops) expect(parseTreeOp(op)).toStrictEqual(op);
@@ -131,7 +131,7 @@ export function describeProviderContract(
     it('endless: the turn limit stops after 4 turns, keeps 4 ops and ends normally', async () => {
       const harness = makeHarness('endless');
 
-      const ops = await collect(harness.provider.streamOps(request()));
+      const ops = await collect(streamOps(harness.provider, request()));
 
       expect(ops).toHaveLength(4);
       expect(harness.turnsRequested()).toBe(4);
@@ -140,7 +140,7 @@ export function describeProviderContract(
     it('natural: a natural end stops after 1 turn and keeps its op', async () => {
       const harness = makeHarness('natural');
 
-      const ops = await collect(harness.provider.streamOps(request()));
+      const ops = await collect(streamOps(harness.provider, request()));
 
       expect(ops).toHaveLength(1);
       expect(harness.turnsRequested()).toBe(1);
@@ -149,7 +149,7 @@ export function describeProviderContract(
     it('stalled: an abort while the transport waits rejects with signal.reason', async () => {
       const harness = makeHarness('stalled');
       const controller = new AbortController();
-      const ops = harness.provider.streamOps(request(controller.signal))[Symbol.asyncIterator]();
+      const ops = streamOps(harness.provider, request(controller.signal))[Symbol.asyncIterator]();
 
       const first = await within(ops.next(), 'the first op');
       expect(first.done).toBe(false);

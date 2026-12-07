@@ -11,6 +11,7 @@ import type {
 } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import type { NodeId } from '../../acl/map';
 import { buildGenerateRequest, GENERATE_TOOL_DEFINITION } from '../../application/generate-prompt';
+import { createOpAssembler } from '../../application/op-assembler';
 import type {
   ConnectionCheck,
   ConnectionResult,
@@ -373,7 +374,9 @@ export function createAnthropicProvider(options: AnthropicProviderOptions): Prov
       return runTurnLoop({
         request,
         idFactory,
-        caps: PRODUCTION_CAPS,
+        createAssembler: (ids) =>
+          createOpAssembler({ rootId: request.rootId, idFactory: ids, caps: PRODUCTION_CAPS }),
+        maxTurns: 4,
         runTurn: attemptTurns(client, model, request),
       });
     },

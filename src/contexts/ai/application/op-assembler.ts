@@ -6,10 +6,11 @@ import { type GenerationCaps, generateToolInputSchema } from '../domain/generate
 const ROOT_ALIAS = 'root';
 
 export interface OpAssembler {
-  // One complete tool input, already JSON-parsed by the adapter. Returns the op to emit, or
-  // undefined when no child survives truncation. Throws ProviderOutputError on invalid output.
-  assemble(input: unknown): TreeOp | undefined;
-  // At least one first-level node exists and every one of them has an emitted child.
+  // A valid tool input can emit zero or more ops. Invalid input throws ProviderOutputError.
+  assemble(input: unknown): TreeOp[];
+  // Number of validated calls, including ones that emitted nothing.
+  readonly accepted: number;
+  // No further model turn is needed after the current one.
   readonly complete: boolean;
 }
 
@@ -34,6 +35,7 @@ export function createOpAssembler({ rootId, idFactory, caps }: OpAssemblerOption
   // A dropped node's descendants are dropped too, so this set alone answers "under a dropped id".
   const dropped = new Set<string>();
   let total = 0;
+  let accepted = 0;
 
   function parseCall(input: unknown) {
     const result = generateToolInputSchema.safeParse(input);
@@ -82,15 +84,22 @@ export function createOpAssembler({ rootId, idFactory, caps }: OpAssemblerOption
       const call = parseCall(input);
       const parent = resolveParent(call.parentId);
       assertFresh(call.children.map((child) => child.id));
+      const ops: TreeOp[] = [];
       if (parent === undefined) {
         for (const child of call.children) dropped.add(child.id);
-        return undefined;
+      } else {
+        const children = call.children
+          .map((child) => admit(parent, child))
+          .filter((child) => child !== undefined);
+        if (children.length > 0) {
+          ops.push(parseTreeOp({ op: 'add_children', parentId: parent.serverId, children }));
+        }
       }
-      const children = call.children
-        .map((child) => admit(parent, child))
-        .filter((child) => child !== undefined);
-      if (children.length === 0) return undefined;
-      return parseTreeOp({ op: 'add_children', parentId: parent.serverId, children });
+      accepted += 1;
+      return ops;
+    },
+    get accepted() {
+      return accepted;
     },
     get complete() {
       const firstLevel = [...emitted.values()].filter((node) => node.depth === 1);

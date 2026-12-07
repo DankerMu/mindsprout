@@ -7,6 +7,7 @@ import {
   request,
   sentAt,
   sequence,
+  streamOps,
   transport,
 } from '../../../../../tests/support/provider-transport';
 import { GenerationError, generate } from '../../application/generate';
@@ -285,8 +286,8 @@ describe('Claude connection check: wire and outcomes', () => {
       const platformWire = replies(failure());
 
       const [user, platform] = await Promise.all([
-        attempt(generationOver(userWire.fetch, true).streamOps(request('user topic'))),
-        attempt(generationOver(platformWire.fetch).streamOps(request('platform topic'))),
+        attempt(streamOps(generationOver(userWire.fetch, true), request('user topic'))),
+        attempt(streamOps(generationOver(platformWire.fetch), request('platform topic'))),
       ]);
 
       expect(user.error).toBeInstanceOf(ProviderTransportError);
@@ -304,7 +305,7 @@ describe('Claude connection check: wire and outcomes', () => {
       const wire = replies(failure());
 
       const result = await attempt(
-        generationOver(wire.fetch, true).streamOps(request('user topic')),
+        streamOps(generationOver(wire.fetch, true), request('user topic')),
       );
 
       expect(result.error).toBeInstanceOf(ProviderTransportError);
@@ -322,7 +323,7 @@ describe('Claude connection check: wire and outcomes', () => {
         return observer.fetch(input, init);
       };
 
-      const result = await attempt(generationOver(fetch, true).streamOps(request('user topic')));
+      const result = await attempt(streamOps(generationOver(fetch, true), request('user topic')));
 
       expect(result.error).toBeInstanceOf(ProviderTransportError);
       expect((result.error as Error).message).toBe('Claude request failed');
@@ -338,7 +339,7 @@ describe('Claude connection check: wire and outcomes', () => {
       const observer = observeRedirect(wire.fetch);
 
       const result = await attempt(
-        generationOver(observer.fetch).streamOps(request('platform topic')),
+        streamOps(generationOver(observer.fetch), request('platform topic')),
       );
 
       expect(result.error).toBeInstanceOf(ProviderTransportError);
@@ -376,7 +377,7 @@ describe('Claude connection check: wire and outcomes', () => {
       );
 
       const result = await attempt(
-        generationOver(wire.fetch, true).streamOps(request('user topic')),
+        streamOps(generationOver(wire.fetch, true), request('user topic')),
       );
 
       expect(result.error).toBeInstanceOf(ProviderTransportError);
@@ -433,7 +434,7 @@ describe('Claude connection check: wire and outcomes', () => {
       );
 
       const result = await attempt(
-        generationOver(wire.fetch, true).streamOps(request('user topic')),
+        streamOps(generationOver(wire.fetch, true), request('user topic')),
       );
 
       expect(result.error).toBeUndefined();
@@ -558,9 +559,9 @@ describe('Claude connection check: wire and outcomes', () => {
       const wire = replies(
         new Response(body, { headers: { 'content-type': 'text/event-stream' } }),
       );
-      const iterator = generationOver(wire.fetch, true)
-        .streamOps(request('user topic'))
-        [Symbol.asyncIterator]();
+      const iterator = streamOps(generationOver(wire.fetch, true), request('user topic'))[
+        Symbol.asyncIterator
+      ]();
 
       try {
         const first = await iterator.next();
