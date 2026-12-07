@@ -56,7 +56,11 @@ const GROW_INPUT: GrowInput = {
 const SENTINEL = 'server-diagnostic-307';
 const op1: TreeOp = { op: 'add_children', parentId: 'r', children: [{ id: 'a', text: '要点' }] };
 // U+2028 stays raw in JSON.stringify output; it must not end a frame line.
-const op2: TreeOp = { op: 'add_children', parentId: 'a', children: [{ id: 'b', text: 'x y' }] };
+const op2: TreeOp = {
+  op: 'add_children',
+  parentId: 'a',
+  children: [{ id: 'b', text: 'x\u2028y' }],
+};
 const encoder = new TextEncoder();
 const frame = (event: string, data: unknown): string =>
   `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
