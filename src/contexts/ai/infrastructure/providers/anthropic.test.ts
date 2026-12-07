@@ -10,7 +10,9 @@ import {
   CITATION,
   COMPACTION,
   compactionBlock,
+  rawToolUse,
   textBlock,
+  toolUse,
 } from '../../../../../tests/support/anthropic-sse';
 import { describeRealProviderContract } from '../../../../../tests/support/provider-contract';
 import {
@@ -21,7 +23,6 @@ import {
   sentAt,
   sequence,
   streamOps,
-  type ToolCall,
   transport,
 } from '../../../../../tests/support/provider-transport';
 import {
@@ -82,34 +83,6 @@ function messageStart(): StreamEvent {
       },
     },
   };
-}
-
-// A tool_use block whose input arrives as `partial_json` chunks (eager input streaming starts the
-// block with an empty `input`); `json` is split so the adapter must accumulate it.
-function rawToolUse(
-  index: number,
-  id: string,
-  json: string,
-  name: string = TOOL_NAME,
-): StreamEvent[] {
-  const cut = Math.floor(json.length / 2);
-  return [
-    {
-      type: 'content_block_start',
-      index,
-      content_block: { type: 'tool_use', id, name, input: {} },
-    },
-    ...[json.slice(0, cut), json.slice(cut)].map((chunk): StreamEvent => ({
-      type: 'content_block_delta',
-      index,
-      delta: { type: 'input_json_delta', partial_json: chunk },
-    })),
-    { type: 'content_block_stop', index },
-  ];
-}
-
-function toolUse(index: number, id: string, input: ToolCall): StreamEvent[] {
-  return rawToolUse(index, id, JSON.stringify(input));
 }
 
 // A server-side fallback boundary: a start/stop pair with no deltas (BetaFallbackBlock).
@@ -244,6 +217,21 @@ async function oneTurn(reply: Reply) {
   const wire = sequence([reply, ROOT_TURN], respond);
   const result = await attempt(streamOps(providerOver(wire.fetch), request(TOPIC)));
   return { ...result, wire };
+}
+
+async function bounded<T>(pending: Promise<T>, abort: () => void): Promise<T> {
+  vi.useFakeTimers();
+  const settled = vi.fn();
+  void pending.then(settled, settled);
+  try {
+    await vi.advanceTimersByTimeAsync(250);
+    expect(settled, 'open malformed turn did not settle in 250 ms').toHaveBeenCalledTimes(1);
+    return await pending;
+  } finally {
+    abort();
+    await pending.catch(() => undefined);
+    vi.useRealTimers();
+  }
 }
 
 function consoleSpies() {
@@ -672,6 +660,25 @@ describe('Claude adapter: tool input and fallback', () => {
       expect(result.wire.sent).toHaveLength(1);
     },
   );
+
+  it('settles balanced illegal token input on an open body within 250 ms without leaking it', async () => {
+    const controller = new AbortController();
+    const malformed = rawToolUse(0, 'toolu_balanced', '{"parentId":"root","children":truX}');
+    const wire = sequence([{ open: [messageStart(), ...malformed] }, ROOT_TURN], respond);
+    const pending = attempt(streamOps(providerOver(wire.fetch), request(TOPIC, controller.signal)));
+
+    const result = await bounded(pending, () => {
+      controller.abort();
+    });
+
+    expect(result.emitted).toStrictEqual([]);
+    expect(result.error).toBeInstanceOf(ProviderOutputError);
+    const error = result.error as Error;
+    expect(`${error.message}\n${String(error.stack)}`).not.toContain('truX');
+    expect(error.cause).toBeUndefined();
+    expect(sentAt(wire.sent, 1).signal?.aborted).toBe(true);
+    expect(wire.sent).toHaveLength(1);
+  });
 
   it('replays a fallback-first turn with the fallback block in place and acks only the later call', async () => {
     const wire = sequence(

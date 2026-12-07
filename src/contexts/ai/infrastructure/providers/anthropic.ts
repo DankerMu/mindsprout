@@ -1,4 +1,5 @@
 import Anthropic, { APIError, type ClientOptions } from '@anthropic-ai/sdk';
+import { partialParse } from '@anthropic-ai/sdk/_vendor/partial-json-parser/parser';
 import type {
   BetaContentBlock,
   BetaContentBlockParam,
@@ -106,41 +107,18 @@ function turnEnd(reason: BetaStopReason | null, turn: TurnInputs): TurnEnd {
   throw new ProviderTransportError('Claude turn ended with an unsupported stop reason');
 }
 
-// Skips a quoted string so its brackets never enter the container stack.
-function jsonStringEnd(json: string, start: number): number {
-  let escaped = false;
-  for (let index = start + 1; index < json.length; index += 1) {
-    const char = json[index];
-    if (escaped) escaped = false;
-    else if (char === '\\') escaped = true;
-    else if (char === '"') return index;
-  }
-  return json.length;
-}
-
-// Detects only container errors that more input cannot fix. Other parse failures may be truncated,
-// so they remain pending until a following block or the actual terminal stop reason.
-function hasMismatchedJsonContainer(json: string): boolean {
-  const open: string[] = [];
-  for (let index = 0; index < json.length; index += 1) {
-    const char = json[index];
-    if (char === '"') index = jsonStringEnd(json, index);
-    else if (char === '{' || char === '[') open.push(char);
-    else if (char === '}' || char === ']') {
-      const expected = char === '}' ? '{' : '[';
-      if (open.pop() !== expected) return true;
-    }
-  }
-  return false;
-}
-
 function parseStrict(json: string): { input: unknown } | undefined {
   try {
     return { input: JSON.parse(json) as unknown };
   } catch {
-    // Swallows the SyntaxError: its message quotes the model output. A definite structural error
-    // keeps the existing immediate abort; a possible prefix waits for turnEnd's verdict.
-    if (hasMismatchedJsonContainer(json)) throw new ProviderOutputError(UNFINISHED_INPUT);
+    // The explicitly exported vendored parser preserves the pinned SDK's fatal/non-truncated
+    // classification. Its value is discarded: JSON.parse remains the only acceptance path.
+    try {
+      partialParse(json);
+    } catch {
+      // Swallows the parser error and raw JSON; the fixed provider error is the only surface.
+      throw new ProviderOutputError(UNFINISHED_INPUT);
+    }
     return undefined;
   }
 }

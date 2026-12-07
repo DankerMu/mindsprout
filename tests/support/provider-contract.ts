@@ -383,6 +383,7 @@ function describeRawGrowContract(
         name: 'unknown_tool',
         args: '{"children":[{"text":"leak-marker"}]}}',
       };
+      const balancedUnknown: RawCall = { name: 'unknown_tool', args: '{"children":truX}' };
       it.each([
         ['text', rawTurn('refusal', unknown, { text: '后续说明' })],
         [
@@ -394,6 +395,7 @@ function describeRawGrowContract(
         ],
         ['recognized hard-malformed input', rawTurn('refusal', unknown, hardMalformed)],
         ['hard-malformed unknown tool', rawTurn('refusal', malformedUnknown)],
+        ['balanced illegal unknown tool', rawTurn('refusal', balancedUnknown)],
       ] as const)(
         'unknown tool then %s then refusal emits nothing and never retries',
         async (_, turn) => {
@@ -407,19 +409,17 @@ function describeRawGrowContract(
       );
 
       it.each([
-        ['text', { text: '后续说明' } as const],
-        ['hard-malformed input', hardMalformed],
-      ])(
-        'valid op then unknown tool then %s then refusal preserves the prefix',
-        async (_, later) => {
-          const result = await run('expand', rawTurn('refusal', first, unknown, later), retryTurn);
+        ['text', rawTurn('refusal', first, unknown, { text: '后续说明' })],
+        ['hard-malformed input', rawTurn('refusal', first, unknown, hardMalformed)],
+        ['balanced illegal unknown tool', rawTurn('refusal', first, balancedUnknown)],
+      ])('valid op followed by %s then refusal preserves the prefix', async (_, turn) => {
+        const result = await run('expand', turn, retryTurn);
 
-          expect(result.emitted).toStrictEqual([FIRST_RAW_OP]);
-          expect(result.error).toBeInstanceOf(GenerationError);
-          expect(result.error).toMatchObject({ code: 'refused' });
-          expect(result.requests).toStrictEqual([1]);
-        },
-      );
+        expect(result.emitted).toStrictEqual([FIRST_RAW_OP]);
+        expect(result.error).toBeInstanceOf(GenerationError);
+        expect(result.error).toMatchObject({ code: 'refused' });
+        expect(result.requests).toStrictEqual([1]);
+      });
 
       it('unknown tool suppresses a later valid input and a fresh retry succeeds', async () => {
         const result = await run(
