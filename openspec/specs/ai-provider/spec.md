@@ -403,11 +403,13 @@ Each action SHALL emit only the following ops, all of which pass the TreeOp sche
 - **`expand`:** one `add_children` on the target, without an index. It carries the call's first 7 children, each with non-empty text and a fresh server id.
 - **`examples`:** the same, with at most the first 4 children.
 - **`reframe`:** one `replace_children` on the target. It carries the call's first 7 children, each with non-empty text and a fresh server id.
-- **`condense`:** for each kept child whose given text differs from its current text, one `update_node` setting that text, in child order. Then one `delete_node` for each child that was not kept, in child order.
+- **`condense`:** for each kept child whose given text differs both from its current text and from that current text's exact outline-encoded form, one `update_node` setting the given text, in child order. Then one `delete_node` for each child that was not kept, in child order.
   - A call that keeps every child with unchanged text SHALL emit no op and SHALL end the attempt normally.
   - A call SHALL be invalid output if it keeps no child, names an alias that is not one of the target's children, names the same alias twice, or gives empty text.
 
 The instructions' child counts (3–7, and 2–4 for examples) are targets for the model. The server SHALL accept any call with at least one child.
+
+Tool argument `text` values are unencoded plain text. No action SHALL decode, repair, or rewrite them. The condense exact-encoded-echo comparison only suppresses an update and never changes emitted text.
 
 #### Scenario: Expand truncates at seven
 
@@ -448,6 +450,16 @@ The instructions' child counts (3–7, and 2–4 for examples) are targets for t
 
 - **WHEN** the model keeps every child without new text
 - **THEN** the attempt emits no op and ends normally, without retry
+
+#### Scenario: Condense ignores exact outline-encoded echoes
+
+- **WHEN** current child texts independently contain `<`, `>`, `[`, `]`, backslash, CR, or LF, and the model keeps every child with text exactly equal to that child's outline-encoded form
+- **THEN** the attempt emits no `update_node` or `delete_node` and ends normally without decoding or rewriting the returned text
+
+#### Scenario: Condense updates genuinely shortened text
+
+- **WHEN** a child's current text is `A > B` and the model keeps that child with text `A`, which differs from both the raw and outline-encoded forms
+- **THEN** the attempt emits `update_node` with text exactly `A`
 
 #### Scenario: No tool call
 
@@ -492,7 +504,8 @@ Each action SHALL have one fixed instruction that never varies between requests.
 - each child is a short phrase of at most 40 characters, with no paragraphs;
 - write in the language of the map;
 - do not repeat a node that already exists in the outline;
-- how to read the outline.
+- how to read the outline;
+- tool `text` arguments are unencoded plain text, and copying outline text restores the original characters instead of copying outline escape sequences.
 
 Each instruction SHALL also state its action's content rule:
 
@@ -506,7 +519,7 @@ Real adapters SHALL send the identical instruction and tool definition for the s
 #### Scenario: Grow instruction content
 
 - **WHEN** each Grow instruction is inspected
-- **THEN** it states the shared constraints and its action's content rule
+- **THEN** it states the shared constraints, including unencoded plain-text tool arguments, and its action's content rule
 
 #### Scenario: Same Grow instruction for real adapters
 
