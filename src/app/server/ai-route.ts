@@ -1,9 +1,12 @@
 import type { ZodType } from 'zod';
-import { requireJson, requireUser } from '@/app/server/account-services';
+import { consumeAiQuota, requireJson, requireUser } from '@/app/server/account-services';
 import { type AiServiceForResult, aiServiceFor } from '@/app/server/ai-services';
 import { readBoundedBody } from '@/app/server/request-body';
+import type { ConsumeAiQuota } from '@/contexts/account/application/ai-quota';
 import type { AiTask } from '@/contexts/ai/application/provider';
 import { GenerationError, generate } from '@/contexts/ai/application/generate';
+import { loadEnv } from '@/shared/env';
+import { logger } from '@/shared/logger';
 
 type ResolvedAiService = Extract<AiServiceForResult, { kind: 'service' }>;
 
@@ -15,11 +18,20 @@ interface AdmittedAiRequest<Body> {
 interface AdmitAiRequestOptions<Body> {
   schema: ZodType<Body>;
   maxBytes: number;
+  mode: Parameters<ConsumeAiQuota>[1];
+}
+
+function warnQuotaFailure(error: unknown): void {
+  // Allow-list the diagnostic: ledger errors can contain SQL, user content or credentials.
+  logger.warn({
+    event: 'ai.quota.failed',
+    errorName: error instanceof Error ? error.name : typeof error,
+  });
 }
 
 export async function admitAiRequest<Body>(
   request: Request,
-  { schema, maxBytes }: AdmitAiRequestOptions<Body>,
+  { schema, maxBytes, mode }: AdmitAiRequestOptions<Body>,
 ): Promise<Response | AdmittedAiRequest<Body>> {
   const unsupported = requireJson(request);
   if (unsupported) return unsupported;
@@ -39,6 +51,17 @@ export async function admitAiRequest<Body>(
   const resolved = await aiServiceFor(user.id);
   if (resolved.kind !== 'service') {
     return Response.json({ error: resolved.kind }, { status: 503 });
+  }
+  if (resolved.source === 'platform') {
+    const limit = loadEnv(process.env).AI_DAILY_QUOTA;
+    try {
+      const result = await consumeAiQuota(user.id, mode, limit, new Date());
+      if (result === 'exceeded') {
+        return Response.json({ error: 'quota-exceeded' }, { status: 429 });
+      }
+    } catch (error) {
+      warnQuotaFailure(error);
+    }
   }
   return { body: body.data, resolved };
 }

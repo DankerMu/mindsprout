@@ -487,3 +487,15 @@ header "Content-Type" == "text/event-stream"
 header "Cache-Control" == "no-store"
 body matches /^(event: op\ndata: \{[^\n]*\}\n\n){5}event: done\ndata: \{\}\n\n$/
 body contains "要点 4.3"
+
+# AI_DAILY_QUOTA=1 makes the same fresh user's second valid request exceed the shared daily limit.
+POST {{base_url}}/api/ai/generate
+Content-Type: application/json
+{
+  "topic": "smoke generate",
+  "rootId": "root"
+}
+
+HTTP 429
+[Asserts]
+body == "{\"error\":\"quota-exceeded\"}"

@@ -74,7 +74,7 @@ decisions/          decision records (four-zone lifecycle)   docs/ PRD, TECH, en
 | Context | Path                    | Owns                                                         | Anti-corruption to       |
 | ------- | ----------------------- | ------------------------------------------------------------ | ------------------------ |
 | map     | `src/contexts/map/`     | MindMap, MindNode, TreeOp reducer, undo grouping             | ai, export               |
-| ai      | `src/contexts/ai/`      | Provider port, adapters, prompt assembly, router, quota      | map (emits TreeOps only) |
+| ai      | `src/contexts/ai/`      | Provider port, adapters, prompt assembly, router             | map (emits TreeOps only) |
 | account | `src/contexts/account/` | identity, encrypted user keys, RLS persistence, quota ledger | map, ai                  |
 | export  | `src/contexts/export/`  | PNG/SVG/Markdown/OPML serialisers                            | map (read-only)          |
 
