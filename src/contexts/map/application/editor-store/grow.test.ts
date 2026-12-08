@@ -104,8 +104,14 @@ const reframeExpected = mapOf(
   ),
   node('f', [node('fc')], { position: { x: 10, y: 20 } }),
 );
+const condenseBefore = mapOf(
+  node('r', [node('a', [node('aa1'), node('aa2')]), bWithSubtree, cWithSubtree], {
+    text: '目标',
+  }),
+  node('f', [node('fc')], { position: { x: 10, y: 20 } }),
+);
 const condenseExpected = mapOf(
-  node('r', [node('a', [node('aa')], { text: '精简 A' }), cWithSubtree], { text: '目标' }),
+  node('r', [node('a', [node('aa1'), node('aa2')], { text: '精简 1' })], { text: '目标' }),
   node('f', [node('fc')], { position: { x: 10, y: 20 } }),
 );
 
@@ -119,10 +125,15 @@ const ACTION_CASES = [
         children: [
           { id: 'g1', text: '展开 1' },
           { id: 'g2', text: '展开 2' },
+          { id: 'g3', text: '展开 3' },
         ],
       },
     ],
-    [node('g1', [], { text: '展开 1' }), node('g2', [], { text: '展开 2' })],
+    [
+      node('g1', [], { text: '展开 1' }),
+      node('g2', [], { text: '展开 2' }),
+      node('g3', [], { text: '展开 3' }),
+    ],
   ),
   appendCase(
     'examples',
@@ -157,10 +168,11 @@ const ACTION_CASES = [
   },
   {
     action: 'condense' as const,
-    before: reframeBefore,
+    before: condenseBefore,
     ops: [
-      { op: 'update_node', id: 'a', text: '精简 A' },
+      { op: 'update_node', id: 'a', text: '精简 1' },
       { op: 'delete_node', id: 'b' },
+      { op: 'delete_node', id: 'c' },
     ] satisfies TreeOp[],
     expected: condenseExpected,
     roundTrip: true,
@@ -256,14 +268,14 @@ describe('Grow actions through the editor store', () => {
 });
 
 describe('ordered Grow refusals and the shared AI lock', () => {
-  it('refuses no-source before an open edit or missing target, changing nothing', () => {
+  it('refuses no-source before an open edit and existing non-condensable target', () => {
     const store = createEditorStore();
-    store.getState().load(reframeBefore);
+    store.getState().load(mapOf(node('r')));
     store.getState().startEdit('r');
 
     expectStoreError(
       expectUnchanged(store, (state) => {
-        void state.grow('condense', 'missing');
+        void state.grow('condense', 'r');
       }),
       'no-source',
     );
@@ -276,6 +288,19 @@ describe('ordered Grow refusals and the shared AI lock', () => {
     expectStoreError(
       expectUnchanged(growing.store, (state) => {
         void state.grow('expand', 'missing');
+      }),
+      'already-editing',
+    );
+    expect(growing.source.growRuns).toHaveLength(0);
+  });
+
+  it('refuses an open edit before an existing one-child Condense target', () => {
+    const growing = setup(mapOf(node('r', [node('a')])));
+    growing.store.getState().startEdit('r');
+
+    expectStoreError(
+      expectUnchanged(growing.store, (state) => {
+        void state.grow('condense', 'r');
       }),
       'already-editing',
     );
@@ -320,6 +345,28 @@ describe('ordered Grow refusals and the shared AI lock', () => {
       'generating',
     );
     expect(growing.source.growRuns).toHaveLength(1);
+    run.finish();
+    await done;
+  });
+
+  it.each([
+    { label: 'missing target', targetId: 'missing' },
+    { label: 'existing zero-child target', targetId: 'leaf' },
+    { label: 'existing one-child target', targetId: 'parent' },
+  ])('refuses Condense on $label during Grow without another request', async ({ targetId }) => {
+    const growing = setup(
+      mapOf(node('r', [node('leaf'), node('parent', [node('child')]), node('other')])),
+    );
+    const { done, run } = start(growing);
+
+    expectStoreError(
+      expectUnchanged(growing.store, (state) => {
+        void state.grow('condense', targetId);
+      }),
+      'generating',
+    );
+    expect(growing.source.growRuns).toHaveLength(1);
+    expect(growing.source.runs).toHaveLength(0);
     run.finish();
     await done;
   });
