@@ -1,5 +1,5 @@
 import { mkdirSync } from 'node:fs';
-import { expect, type Page } from '@playwright/test';
+import { expect, type Page, type Request } from '@playwright/test';
 import type { MindMap, MindNode } from '../src/contexts/map/domain/types';
 import { item, nodeAt, open, redo, undo } from './support/context-menu';
 import { collectExpectedResponses } from './support/expected-responses';
@@ -186,6 +186,7 @@ async function expectSettledGrow(
 ): Promise<MindNode[]> {
   for (const text of texts) await expect(node(page, text)).toBeVisible();
   await expect(stop(page)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '关闭提示', exact: true })).toHaveCount(0);
   const oldTarget = requireNode(map.roots, targetId);
   const expectedTexts = [
     ...(mode === 'append' ? oldTarget.children.map((child) => child.text) : []),
@@ -309,8 +310,30 @@ test.describe('node-grow', () => {
     await expect(stop(page)).toHaveCount(0);
     await expect(undo(page)).toBeDisabled();
     await expect(redo(page)).toBeDisabled();
-    expect(await readRecord(page, map.id)).toEqual(envelopeOf(map).value);
     await capture(page, 'keep-all');
+
+    const writes = new Map<Request, 'started' | 'finished' | 'failed'>();
+    const failures: string[] = [];
+    const isMapWrite = (request: Request) =>
+      new URL(request.url()).pathname === `/api/maps/${map.id}` && request.method() === 'PUT';
+    page.on('request', (request) => {
+      if (isMapWrite(request)) writes.set(request, 'started');
+    });
+    page.on('requestfinished', (request) => {
+      if (isMapWrite(request)) writes.set(request, 'finished');
+    });
+    page.on('requestfailed', (request) => {
+      if (!isMapWrite(request)) return;
+      writes.set(request, 'failed');
+      failures.push(request.failure()?.errorText ?? 'unknown map PUT failure');
+    });
+    await page.getByRole('link', { name: '返回导图列表', exact: true }).click();
+    await expect(page.getByTestId('app-ready')).toBeVisible();
+    await expect
+      .poll(() => [...writes.values()].filter((status) => status === 'started').length)
+      .toBe(0);
+    expect(failures).toEqual([]);
+    expect(await readRecord(page, map.id)).toEqual(envelopeOf(map).value);
   });
 
   test('Floating root', async ({ page }) => {
