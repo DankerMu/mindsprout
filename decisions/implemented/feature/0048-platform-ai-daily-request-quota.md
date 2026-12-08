@@ -2,7 +2,7 @@
 id: 0048
 title: Platform AI requests share a fail-open daily quota
 kind: feature
-status: proposed
+status: implemented
 date: 2026-12-06
 ---
 
@@ -30,6 +30,6 @@ Platform-source Generate and Grow calls spend the platform provider key, but the
 ## Consequences
 
 - A ledger outage temporarily removes the platform spend bound. The warn event makes that interval observable; tightening this availability choice requires a new decision.
-- The quota complements generation caps and the 120-second limit in [decision 0045](../../implemented/feature/0045-generation-time-limit-120s.md); it does not change their per-request behaviour.
-- When implemented, this supplies the daily-quota deployment prerequisite named by [decision 0044](../../implemented/architecture/0044-user-supplied-provider-settings.md). It does not change user-provider resolution, user-provider live acceptance or the independent response-byte bound.
+- The quota complements generation caps and the 120-second limit in [decision 0045](0045-generation-time-limit-120s.md); it does not change their per-request behaviour.
+- This supplies the daily-quota deployment prerequisite named by [decision 0044](../architecture/0044-user-supplied-provider-settings.md). It does not change user-provider resolution, user-provider live acceptance or the independent response-byte bound.
 - Users have no remaining-quota display or endpoint, and no paid tier is introduced. Those product questions remain open.
