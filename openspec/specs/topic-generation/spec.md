@@ -8,7 +8,13 @@ Let a user turn an empty map into a streamed skeleton from one topic, applied th
 
 ### Requirement: Topic input appears only on an empty map
 
-The editor SHALL show a topic input with a Generate action while the map is empty: the primary root has no children and the map has no floating roots. Generate SHALL be enabled only when the trimmed topic is 1–200 UTF-16 code units long and no generation is running. While a generation runs, the input SHALL be read-only and Generate SHALL NOT be offered. The form SHALL disappear as soon as the map is no longer empty. A Stop control, separate from the form, SHALL be visible for the whole generation, including after the first op. Manual editing of an empty map SHALL remain available while no generation runs.
+The editor SHALL show a topic input with a Generate action while the map is empty, meaning the primary root has no children and the map has no floating roots.
+
+- **Enablement.** Generate SHALL be enabled only when the trimmed topic is 1–200 UTF-16 code units long and no generation or Grow session is running.
+- **While a session runs.** The input SHALL be read-only and Generate SHALL NOT be offered.
+- **Leaving the empty state.** The form SHALL disappear as soon as the map is no longer empty.
+- **Stop.** A Stop control, separate from the form, SHALL be visible for the whole generation, including after the first op.
+- **Manual editing.** Manual editing of an empty map SHALL remain available while no session runs.
 
 #### Scenario: New map
 
@@ -29,6 +35,11 @@ The editor SHALL show a topic input with a Generate action while the map is empt
 
 - **WHEN** the user submits a topic and submits again before the first op arrives
 - **THEN** exactly one request is sent
+
+#### Scenario: Grow on an empty root
+
+- **WHEN** the user runs 展开 on the primary root of an empty map
+- **THEN** Generate is not offered while that session runs, and the form disappears once the first children appear
 
 ### Requirement: Nothing changes before the first op
 
@@ -102,6 +113,7 @@ The following server answers have their own handling, and in each of them the ma
 
 - `ai-unavailable`: the form SHALL show `AI 未配置` for the rest of the editor visit (until the user leaves the editor).
 - `provider-settings-unavailable`: the editor SHALL show the notice `生成失败：自定义模型配置无法使用，请到设置页重新填写 Key 或清除配置`. The topic form SHALL stay available.
+- `quota-exceeded`: the editor SHALL show the notice `今日平台 AI 次数已用完，请明天再试，或到设置页配置自己的模型`. The topic form SHALL stay available.
 - `unauthenticated`: the editor SHALL show the session-expiry notice `登录已过期，请在新标签页重新登录后继续编辑` without navigating.
 
 #### Scenario: AI unavailable
@@ -113,6 +125,11 @@ The following server answers have their own handling, and in each of them the ma
 
 - **WHEN** the user submits a topic and the server answers 503 `provider-settings-unavailable`
 - **THEN** the notice reads `生成失败：自定义模型配置无法使用，请到设置页重新填写 Key 或清除配置`, the map is unchanged, and the topic form can be submitted again
+
+#### Scenario: Quota exceeded
+
+- **WHEN** the user submits a topic and the server answers 429 `quota-exceeded`
+- **THEN** the notice reads `今日平台 AI 次数已用完，请明天再试，或到设置页配置自己的模型`, the map, title and undo history are unchanged, and the topic form can be submitted again
 
 #### Scenario: User provider error
 

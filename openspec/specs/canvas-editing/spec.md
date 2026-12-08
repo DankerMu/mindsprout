@@ -193,12 +193,31 @@ A group drop on empty canvas SHALL detach each top-most tree node as its own flo
 
 ### Requirement: Context menu
 
-Right-click on a node SHALL open a menu with: 添加子节点, 添加兄弟节点, 重命名, 删除, 折叠/展开, 设置颜色 (six tokens plus 无颜色), 编辑备注, 脱离为浮动节点. 添加兄弟节点 and 脱离为浮动节点 SHALL be disabled on every root (primary or floating); 删除 SHALL be disabled on the primary root only. The menu SHALL be built from a registry so later features can add items. The six color choices SHALL display 红 / 橙 / 黄 / 绿 / 蓝 / 紫 as their accessible names and include an `aria-hidden` swatch matching the corresponding node color in light and dark themes; English tokens remain internal values.
+Right-click on a node SHALL open a menu with these nine items:
+
+- 添加子节点
+- 添加兄弟节点
+- 重命名
+- 删除
+- 折叠/展开
+- 设置颜色, with six tokens plus 无颜色
+- 编辑备注
+- 脱离为浮动节点
+- AI 生长, a submenu whose items and enablement are defined by `node-grow`
+
+Some items are disabled on roots:
+
+- 添加兄弟节点 and 脱离为浮动节点 SHALL be disabled on every root, primary or floating.
+- 删除 SHALL be disabled on the primary root only.
+
+The menu SHALL be built from a registry so later features can add items.
+
+The six colour choices SHALL display 红 / 橙 / 黄 / 绿 / 蓝 / 紫 as their accessible names. Each SHALL include an `aria-hidden` swatch that matches the corresponding node colour in light and dark themes. The English tokens remain internal values.
 
 #### Scenario: Menu on the primary root
 
 - **WHEN** the user right-clicks the primary root
-- **THEN** the menu shows all eight items with 添加兄弟节点, 删除 and 脱离为浮动节点 disabled
+- **THEN** the menu shows all nine items, with 添加兄弟节点, 删除 and 脱离为浮动节点 disabled
 
 #### Scenario: Menu on a floating root
 
@@ -213,7 +232,7 @@ Right-click on a node SHALL open a menu with: 添加子节点, 添加兄弟节�
 #### Scenario: Localized swatches match node colors
 
 - **WHEN** the color submenu is opened in light or dark mode
-- **THEN** every color choice has its Chinese accessible name and an `aria-hidden` swatch whose computed background matches the corresponding node token in that theme
+- **THEN** every colour choice has its Chinese accessible name and an `aria-hidden` swatch whose computed background matches the corresponding node token in that theme
 
 #### Scenario: Clear a color from the menu
 
