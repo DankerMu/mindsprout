@@ -44,7 +44,7 @@ The owner's Stage 1 grill (2026-12-06, 23 branches) fixed the shape:
 - **Generate API (modified `ai-generate-api`).** It adds the 429 `quota-exceeded` answer.
 - **Editor notices (modified `topic-generation`).** Generate shows a fixed notice for 429.
 - **Context menu (modified `canvas-editing`).** The menu has nine items, including the `AI 生长` submenu.
-- **Live acceptance (modified `ai-live-acceptance`).** `pnpm e2e:live` makes one generation and then one 展开. The owner runs it once per protocol. The user-provider live mode is unchanged.
+- **Live acceptance (modified `ai-live-acceptance`).** `pnpm e2e:live` makes one generation and then one 展开. The owner runs it once per protocol. The user-provider live mode is unchanged. Follow-up #499 makes the persisted target actionable on dense generated maps before the menu opens, with a deterministic no-paid regression; the first 6.2 attempts exposed this harness defect and cannot be reused as provider evidence.
 - **Documentation.**
   - PRD 0.6: §4 says node-level Grow sees the whole map; §9 records the quota answer.
   - TECH §3: the `ai_usage` table.

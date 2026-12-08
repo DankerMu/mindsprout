@@ -342,6 +342,23 @@ Fixture triage (#473):
 
 - [ ] 6.2 Owner acceptance gate, not an agent issue. The owner runs `pnpm e2e:live` twice against dmxapi with `deepseek-v4.1-flash-1017`: once with `AI_PROVIDER=openai-compatible` and once with `AI_PROVIDER=anthropic`. Each run is one generation plus one 展开.
   - Verify: ai-live-acceptance "Live run over the OpenAI-compatible protocol" and "Live run with the platform default" pass. The first-node, completion and 展开 timings are recorded in the Epic.
+- [x] 6.3 Make dense generated targets actionable before live Grow (#499, discovered by the first 6.2 attempts; merge before any new paid attempt).
+  - Reproduce the pre-menu right-click stall with no paid/provider request using the recovered 50-node envelope, then prove the same failure with an independent sanitized fixture suitable for permanent default-E2E coverage.
+  - Apply an existing user-facing canvas actionability convention, preferably `适应画布`, only after the exact fixture proves RED→GREEN. Keep the live response waiters armed before the action and `GROW_BUDGET_MS = 115_000` unchanged.
+  - Permanent default-E2E regression opens the dense target's context menu and asserts zero `/api/ai/grow` requests. `e2e/support/context-menu.ts` may hold a shared fitted-open helper only if both the live spec and regression use it; do not change product/provider behavior.
+  - Verify the focused dense regression, `CI=false AI_PROVIDER=mock pnpm e2e:live`, complete default `pnpm e2e`, scoped static checks and OpenSpec strict. No paid/user live run or deadline weakening.
+
+Fixture triage (#499):
+
+- Issue type `bugfix`; fixture level `expanded` (no upstream level; shared paid live entrypoint plus large-input asynchronous viewport evidence).
+- Blast radius: another false live acceptance failure, unplanned paid retries, a test-only workaround that bypasses the real menu, or regressions in existing context-menu/canvas conventions.
+- Governing invariant: the persisted target's real context menu must open through user-facing canvas behavior before any Grow request; test evidence must never represent a pre-menu stall as a provider timeout.
+- Must preserve: existing generation/Grow oracles and run size, waiter-before-action ordering, 115-second budget, no-retry guard, default mock-only verification, and all product/provider behavior.
+- Must add: deterministic no-paid RED direct-right-click reproduction on the recovered 50-node map and a sanitized permanent equivalent; RED→GREEN proof for the selected existing canvas convention; default-E2E menu-open/zero-Grow-request regression; normal mock live generation + 展开 green.
+- Sibling surfaces: live spec, existing `open`/fit helpers, node-grow default browser spec, viewport/layout motion conventions and response-noise collection. Shared helper changes require callers to use the same convention rather than a second implementation.
+- Selected risk packs: asynchronous browser/viewport evidence, large input/discovery, paid billing/key safety, canonicality.
+- Evidence floor: exact RED error at the direct right-click with zero Grow network; identical sanitized fixture GREEN after the fix with menu visible and zero Grow network; focused and complete mock E2E pass; mock live rehearsal passes through 展开; static/OpenSpec checks pass; no paid call.
+- Non-goals: provider/Grow API/product changes, OpenAI root-cause claims from its overwritten trace, paid retries, timeout increases, DOM-dispatch bypasses or generated-id golden assertions beyond the captured target identity.
 
 Suggested fixture level: expanded - gate integrity (`AGENTS.md`, `constraints.yaml`, the e2e live configuration) and the only path that spends a real key.
 Minimal mergeable slice: 6.1 - the spec and rule-source change can be proven by the keyless rehearsal. 6.2 is evidence only.

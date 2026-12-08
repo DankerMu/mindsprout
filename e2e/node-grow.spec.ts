@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { expect, type Page, type Request } from '@playwright/test';
 import type { MindMap, MindNode } from '../src/contexts/map/domain/types';
-import { item, nodeAt, open, redo, undo } from './support/context-menu';
+import { item, nodeAt, open, openFitted, redo, undo } from './support/context-menu';
 import { collectExpectedResponses } from './support/expected-responses';
 import { envelopeOf, readRecord, seedRecords } from './support/seed';
 import { test } from './support/session';
@@ -9,6 +9,16 @@ import { test } from './support/session';
 const EVIDENCE = '.run/ui-evidence';
 const EXPAND_TEXTS = ['展开 1', '展开 2', '展开 3'];
 const REFRAME_TEXTS = ['角度 1', '角度 2', '角度 3'];
+const DENSE_TARGET_ID = 'C88rm41cQi6gX7x_073nt';
+const DENSE_BRANCHES = [
+  { textLength: 7, childTextLengths: [26, 10, 21, 9, 10, 9] },
+  { textLength: 6, childTextLengths: [18, 7, 9, 9, 11, 12, 18] },
+  { textLength: 4, childTextLengths: [7, 8, 9, 7, 13, 9] },
+  { textLength: 6, childTextLengths: [12, 18, 13, 12, 9, 9] },
+  { textLength: 6, childTextLengths: [24, 20, 10, 9, 10] },
+  { textLength: 6, childTextLengths: [18, 16, 14, 9, 8, 8] },
+  { textLength: 7, childTextLengths: [12, 9, 9, 10, 8, 10] },
+] as const;
 mkdirSync(EVIDENCE, { recursive: true });
 
 type GrowMode = 'append' | 'replace';
@@ -38,6 +48,24 @@ function mapOf(id: string, roots: MindNode[]): MindMap {
     updatedAt: '2026-12-08T00:00:00.000Z',
     roots,
   };
+}
+
+function denseMap(): MindMap {
+  return mapOf('dense-menu', [
+    {
+      id: 'dense-root',
+      text: '根'.repeat(13),
+      children: DENSE_BRANCHES.map((branch, branchIndex) => ({
+        id: branchIndex === 0 ? DENSE_TARGET_ID : `dense-branch-${String(branchIndex)}`,
+        text: '枝'.repeat(branch.textLength),
+        children: branch.childTextLengths.map((textLength, childIndex) => ({
+          id: `dense-leaf-${String(branchIndex)}-${String(childIndex)}`,
+          text: '叶'.repeat(textLength),
+          children: [],
+        })),
+      })),
+    },
+  ]);
 }
 
 function expandableMap(id: string): MindMap {
@@ -219,6 +247,57 @@ test.describe('node-grow', () => {
   });
   test.afterEach(async () => {
     expect(await noise()).toEqual([]);
+  });
+
+  test('Dense target menu opens without starting Grow', async ({ page }) => {
+    const map = denseMap();
+    const targetId = DENSE_TARGET_ID;
+    expect(map.roots).toHaveLength(1);
+    expect(map.roots[0]?.children).toHaveLength(7);
+    expect(idsOf(map.roots)).toHaveLength(50);
+    expect(map.roots[0]?.children.map((child) => child.children.length)).toEqual([
+      6, 7, 6, 6, 5, 6, 6,
+    ]);
+
+    const growRequests: Request[] = [];
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname === '/api/ai/grow' && request.method() === 'POST')
+        growRequests.push(request);
+    });
+    await seedRecords(page, [envelopeOf(map)]);
+    await page.goto(`/maps/${map.id}`);
+    await expect(page.getByTestId('map-editor-ready')).toBeVisible();
+
+    const viewport = page.locator('.react-flow__viewport');
+    await expect
+      .poll(() =>
+        viewport.evaluate(
+          (element) => new DOMMatrixReadOnly(getComputedStyle(element).transform).a,
+        ),
+      )
+      .toBe(0.25);
+    const canvas = await page.locator('.react-flow').boundingBox();
+    if (canvas === null) throw new Error('Missing dense-map canvas');
+    await page.mouse.move(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2);
+    await page.mouse.wheel(0, -1000);
+    await expect
+      .poll(() =>
+        viewport.evaluate(
+          (element) => new DOMMatrixReadOnly(getComputedStyle(element).transform).a,
+        ),
+      )
+      .toBe(1);
+    await expect(nodeAt(page, targetId)).not.toBeInViewport();
+
+    page.setDefaultTimeout(5000);
+    try {
+      await openFitted(page, targetId);
+    } catch (error) {
+      expect(growRequests).toHaveLength(0);
+      throw error;
+    }
+    expect(growRequests).toHaveLength(0);
+    await capture(page, 'dense-menu');
   });
 
   test('Expand appends', async ({ page }) => {
