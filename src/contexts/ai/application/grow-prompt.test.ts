@@ -70,6 +70,12 @@ describe('Grow instructions (ai-provider "Grow instruction content")', () => {
     }
   });
 
+  it.each(ACTIONS)('%s requires unencoded plain-text tool arguments', (action) => {
+    expect(GROW_SYSTEM_PROMPTS[action]).toContain(
+      'Tool `text` arguments are unencoded plain text; when copying outline text, restore the original characters instead of copying outline escape sequences.',
+    );
+  });
+
   it.each([
     ['expand', ['3–7 mutually exclusive children that break down the target']],
     [

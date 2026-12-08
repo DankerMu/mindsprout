@@ -294,6 +294,37 @@ describe('condense assembler (ai-provider)', () => {
     expect(assembler.accepted).toBe(1);
   });
 
+  it.each([
+    ['<', 'A < B', 'A \\x3C B'],
+    ['>', 'A > B', 'A \\x3E B'],
+    ['[', 'A [ B', 'A \\x5B B'],
+    [']', 'A ] B', 'A \\x5D B'],
+    ['backslash', 'A \\ B', 'A \\\\ B'],
+    ['CR', 'A\rB', 'A\\rB'],
+    ['LF', 'A\nB', 'A\\nB'],
+  ] as const)(
+    'treats an exact outline-encoded %s echo as unchanged',
+    (_character, raw, encoded) => {
+      const { assembler } = setup('condense', [{ id: 'n1', text: raw }]);
+
+      const ops = assembler.assemble({ keep: [{ id: 'c1', text: encoded }] });
+
+      expect(ops).toStrictEqual([]);
+      expect(assembler.accepted).toBe(1);
+      expect(assembler.complete).toBe(true);
+    },
+  );
+
+  it('updates genuinely shortened text that differs from both raw and encoded forms', () => {
+    const { assembler } = setup('condense', [{ id: 'n1', text: 'A > B' }]);
+
+    const ops = assembler.assemble({ keep: [{ id: 'c1', text: 'A' }] });
+
+    expect(ops).toStrictEqual([{ op: 'update_node', id: 'n1', text: 'A' }]);
+    expect(assembler.accepted).toBe(1);
+    expect(assembler.complete).toBe(true);
+  });
+
   it('Condense keeps everything', () => {
     const { assembler } = setup('condense');
 

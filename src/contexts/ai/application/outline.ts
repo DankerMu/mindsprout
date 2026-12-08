@@ -3,7 +3,7 @@ import type { OutlineNode } from '../domain/grow-request';
 const OUTLINE_LEGEND =
   'Legend: <depth> [cN] <text>; outline text encoding: \\\\=backslash, \\r=CR, \\n=LF, \\x3C=<, \\x3E=>, \\x5B=[, \\x5D=]; cN aliases are direct children of the target; <<TARGET>> marks the target.';
 
-function encodeOutlineText(text: string): string {
+export function encodeOutlineText(text: string): string {
   return text
     .replaceAll('\\', '\\\\')
     .replaceAll('\r', '\\r')

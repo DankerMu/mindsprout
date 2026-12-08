@@ -3,6 +3,7 @@ import type { GrowAction } from '../domain/ai-mode';
 import { ProviderOutputError } from '../domain/errors';
 import { growChildrenToolInputSchema, keepChildrenToolInputSchema } from '../domain/grow-tool';
 import type { OpAssembler } from './op-assembler';
+import { encodeOutlineText } from './outline';
 
 export interface GrowCurrentChild {
   id: NodeId;
@@ -60,7 +61,7 @@ function assembleCondense(input: unknown, currentChildren: readonly GrowCurrentC
       continue;
     }
     const text = keptTextByAlias.get(alias);
-    if (text !== undefined && text !== child.text) {
+    if (text !== undefined && text !== child.text && text !== encodeOutlineText(child.text)) {
       updates.push(parseTreeOp({ op: 'update_node', id: child.id, text }));
     }
   }

@@ -69,6 +69,7 @@ Protocol:
 - Write every child in the language of the map.
 - Do not repeat a node that already exists anywhere in the outline.
 - Read the outline as \`<depth> [cN] <text>\`: depth is a decimal number, cN aliases name only the target's direct children, and \`<<TARGET>>\` marks the target. The first line names the map title and the Legend line defines text encoding.
+- Tool \`text\` arguments are unencoded plain text; when copying outline text, restore the original characters instead of copying outline escape sequences.
 
 Content:
 - ${contentRule}`;
