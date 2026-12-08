@@ -77,6 +77,25 @@ async function timed(
   return ms;
 }
 
+async function withinGrowBudget<T>(pending: Promise<T>, start: number, label: string): Promise<T> {
+  const remaining = Math.max(1, GROW_BUDGET_MS - (Date.now() - start));
+  let timer: NodeJS.Timeout | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(
+        new Error(
+          `${label} deadline exceeded after ${String(Date.now() - start)} ms (budget ${String(GROW_BUDGET_MS)} ms)`,
+        ),
+      );
+    }, remaining);
+  });
+  try {
+    return await Promise.race([pending, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function expand(
   page: Page,
   mapId: string,
@@ -110,7 +129,7 @@ async function expand(
 
   const savedGrow = await growSaved;
   expect(savedGrow.ok()).toBe(true);
-  await savedGrow.finished();
+  await withinGrowBudget(savedGrow.finished(), growStart, 'Grow save body');
   const growEnvelope = JSON.parse(savedGrow.request().postData() ?? '') as {
     map: { roots: readonly TreeNode[] };
   };
