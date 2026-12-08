@@ -8,6 +8,7 @@ import {
 import { FakeAiSource, type FakeRun } from '../../../../../tests/support/generate-source';
 import { entriesOf, mapOf, node } from '../../../../../tests/support/map-domain';
 import { RecordingRepository } from '../../../../../tests/support/map-repository-stub';
+import { GenerateError } from '../../domain/errors';
 import type { GrowAction, GrowInput } from '../../domain/generate-source';
 import type { TreeOp } from '../../domain/tree-op';
 import type { MindMap, MindNode, NodeId } from '../../domain/types';
@@ -65,6 +66,53 @@ function expectInput(run: FakeRun<GrowInput>, action: GrowAction, before: MindMa
 function expectStoreError(error: unknown, code: EditorStoreErrorCode): void {
   expect(error).toBeInstanceOf(EditorStoreError);
   expect((error as EditorStoreError).code).toBe(code);
+}
+
+function expectPreOpUnchanged(
+  growing: Growing,
+  notice: string | null,
+  aiUnavailable = false,
+): void {
+  expect(currentMap(growing.store)).toBe(growing.before);
+  expect(growing.store.getState()).toMatchObject({
+    canUndo: false,
+    canRedo: false,
+    groupOpen: false,
+    generating: false,
+    aiUnavailable,
+    notice,
+  });
+}
+
+function expectOneStepRoundTrip(store: Store, before: MindMap, after: MindMap): void {
+  store.getState().undo();
+  expect(currentMap(store)).toStrictEqual(before);
+  expect(store.getState()).toMatchObject({ canUndo: false, canRedo: true });
+  store.getState().redo();
+  expect(currentMap(store)).toStrictEqual(after);
+  expect(store.getState()).toMatchObject({ canUndo: true, canRedo: false });
+}
+
+function sessionMap(title: string, target: MindNode, floatingText = 'F'): MindMap {
+  return {
+    ...mapOf(target, node('f', [node('fc')], { text: floatingText, position: { x: 10, y: 20 } })),
+    title,
+  };
+}
+
+function expectClosed(
+  store: Store,
+  canUndo: boolean,
+  canRedo: boolean,
+  notice: string | null,
+): void {
+  expect(store.getState()).toMatchObject({
+    canUndo,
+    canRedo,
+    groupOpen: false,
+    generating: false,
+    notice,
+  });
 }
 
 function appendCase(
@@ -464,6 +512,245 @@ describe('ordered Grow refusals and the shared AI lock', () => {
     run.finish();
     await done;
   });
+});
+
+describe('Grow endings before the first op', () => {
+  const before = sessionMap(
+    '导图',
+    node('r', [node('a', [node('aa')]), node('b', [node('bb')])], {
+      text: '目标',
+      collapsed: true,
+    }),
+  );
+
+  it.each(['Stop', 'completion'] as const)(
+    '%s of an empty non-condense session changes nothing and never saves',
+    async (ending) => {
+      vi.useFakeTimers();
+      const repository = new RecordingRepository();
+      const growing = setup(before, repository);
+      const { done, run } = start(growing);
+
+      if (ending === 'Stop') {
+        growing.store.getState().stopGeneration();
+        expect(run.signal.aborted).toBe(true);
+      }
+      run.finish();
+      await done;
+      await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS * 2);
+
+      expectPreOpUnchanged(growing, null);
+      expect(repository.puts).toStrictEqual([]);
+    },
+  );
+
+  it('invalid-output leaves a collapsed target and History untouched', async () => {
+    const growing = setup(before);
+    const { done, run } = start(growing);
+
+    run.fail(new GenerateError('invalid-output'));
+    await done;
+
+    expectPreOpUnchanged(growing, '生长失败：AI 返回的内容无法使用，请重试');
+  });
+
+  it.each([
+    { code: 'refused', notice: '生长失败：AI 拒绝了这个请求，请换一个节点' },
+    {
+      code: 'quota-exceeded',
+      notice: '今日平台 AI 次数已用完，请明天再试，或到设置页配置自己的模型',
+    },
+    { code: 'too-large', notice: '生长失败：导图太大，无法发送给 AI' },
+    { code: 'timeout', notice: '生长失败：生成超时，请重试' },
+    {
+      code: 'provider-settings-unavailable',
+      notice: '生长失败：自定义模型配置无法使用，请到设置页重新填写 Key 或清除配置',
+    },
+    {
+      code: 'unauthenticated',
+      notice: '登录已过期，请在新标签页重新登录后继续编辑',
+    },
+    { code: 'ai-unavailable', notice: '生长失败：AI 未配置' },
+  ] as const)(
+    '$code uses its exact fixed answer without changing the session map',
+    async ({ code, notice }) => {
+      const growing = setup(before);
+      const { done, run } = start(growing);
+
+      run.fail(new GenerateError(code));
+      await done;
+
+      expectPreOpUnchanged(growing, notice, code === 'ai-unavailable');
+    },
+  );
+
+  it('appends the exact user-source suffix to a pre-op provider error', async () => {
+    const growing = setup(before);
+    const { done, run } = start(growing);
+
+    run.fail(new GenerateError('provider-error', 'user'));
+    await done;
+
+    expectPreOpUnchanged(
+      growing,
+      '生长失败：AI 服务出错，请稍后重试（使用的是你在设置页配置的模型，请检查设置）',
+    );
+  });
+});
+
+describe('Grow interruption and Stop after destructive ops', () => {
+  it('keeps the exact partial Condense forest as one undo step after provider-error', async () => {
+    const before = sessionMap(
+      '精简标题',
+      node(
+        'r',
+        [node('a', [node('aa1'), node('aa2')]), node('b', [node('bb')]), node('c', [node('cc')])],
+        { text: '目标', collapsed: true },
+      ),
+    );
+    const partial = sessionMap(
+      '精简标题',
+      node(
+        'r',
+        [node('a', [node('aa1'), node('aa2')], { text: '精简 1' }), node('c', [node('cc')])],
+        { text: '目标' },
+      ),
+    );
+    const growing = setup(before);
+    const { done, run } = start(growing, 'condense');
+
+    await pushAll(run, [
+      { op: 'update_node', id: 'a', text: '精简 1' },
+      { op: 'delete_node', id: 'b' },
+    ]);
+    run.fail(new GenerateError('provider-error'));
+    await done;
+
+    expect(currentMap(growing.store)).toStrictEqual(partial);
+    expectClosed(growing.store, true, false, '生长中断：AI 服务出错，请稍后重试');
+    expectOneStepRoundTrip(growing.store, before, partial);
+  });
+
+  it('Stop keeps one Reframe undo step and a late GenerateError changes nothing', async () => {
+    const before = sessionMap(
+      '角度标题',
+      node('r', [node('a', [node('aa')]), node('b', [node('bb')]), node('c', [node('cc')])], {
+        text: '目标',
+        collapsed: true,
+      }),
+    );
+    const partial = sessionMap(
+      '角度标题',
+      node('r', [node('g1', [], { text: '新角度 1' }), node('g2', [], { text: '新角度 2' })], {
+        text: '目标',
+      }),
+    );
+    const growing = setup(before);
+    const { done, run } = start(growing, 'reframe');
+    await run.push({
+      op: 'replace_children',
+      parentId: 'r',
+      children: [
+        { id: 'g1', text: '新角度 1' },
+        { id: 'g2', text: '新角度 2' },
+      ],
+    });
+
+    growing.store.getState().stopGeneration();
+    const stopped = currentMap(growing.store);
+    expect(stopped).toStrictEqual(partial);
+    expect(run.signal.aborted).toBe(true);
+    expectClosed(growing.store, true, false, null);
+
+    run.fail(new GenerateError('provider-error'));
+    await done;
+
+    expect(currentMap(growing.store)).toBe(stopped);
+    expectClosed(growing.store, true, false, null);
+    expectOneStepRoundTrip(growing.store, before, partial);
+  });
+});
+
+describe('Grow reducer rejection after destructive prefixes', () => {
+  function rejectionMap(floatingText: string): MindMap {
+    return sessionMap(
+      '原始标题',
+      node('r', [node('a', [node('aa')]), node('b', [node('bb')]), node('c', [node('cc')])], {
+        text: '目标',
+        collapsed: true,
+      }),
+      floatingText,
+    );
+  }
+
+  const initial = rejectionMap('浮动前');
+  const edited = rejectionMap('浮动后');
+  const invalid: TreeOp = { op: 'update_node', id: 'missing', text: '无效' };
+
+  it.each([
+    {
+      action: 'reframe' as const,
+      redoable: false,
+      prefix: {
+        op: 'replace_children',
+        parentId: 'r',
+        children: [
+          { id: 'g1', text: '新角度 1' },
+          { id: 'g2', text: '新角度 2' },
+        ],
+      } satisfies TreeOp,
+      partial: sessionMap(
+        '原始标题',
+        node('r', [node('g1', [], { text: '新角度 1' }), node('g2', [], { text: '新角度 2' })], {
+          text: '目标',
+        }),
+        '浮动后',
+      ),
+    },
+    {
+      action: 'condense' as const,
+      redoable: true,
+      prefix: { op: 'delete_node', id: 'b' } satisfies TreeOp,
+      partial: sessionMap(
+        '原始标题',
+        node('r', [node('a', [node('aa')]), node('c', [node('cc')])], { text: '目标' }),
+        '浮动前',
+      ),
+    },
+  ])(
+    '$action restores the exact pre-session map and prior History after an invalid op',
+    async ({ action, redoable, prefix, partial }) => {
+      const growing = setup(initial);
+      growing.store.getState().dispatch({ op: 'update_node', id: 'f', text: '浮动后' });
+      if (redoable) growing.store.getState().undo();
+      const before = redoable ? initial : edited;
+      const { done, run } = start(growing, action);
+
+      await run.push(prefix);
+      expect(currentMap(growing.store)).toStrictEqual(partial);
+      expect(growing.store.getState()).toMatchObject({ generating: true, groupOpen: true });
+
+      await run.push(invalid);
+      expect(run.signal.aborted).toBe(true);
+      expect(run.abortedAtReturn).toBe(true);
+      await done;
+
+      expect(currentMap(growing.store)).toStrictEqual(before);
+      expectClosed(growing.store, !redoable, redoable, '生长失败：AI 返回的内容无法使用，请重试');
+
+      if (redoable) {
+        growing.store.getState().redo();
+        expect(currentMap(growing.store)).toStrictEqual(edited);
+        growing.store.getState().undo();
+        expect(currentMap(growing.store)).toStrictEqual(initial);
+      } else {
+        growing.store.getState().undo();
+        expect(currentMap(growing.store)).toStrictEqual(initial);
+        growing.store.getState().redo();
+        expect(currentMap(growing.store)).toStrictEqual(edited);
+      }
+    },
+  );
 });
 
 describe('Grow autosave', () => {
