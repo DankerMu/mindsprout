@@ -324,7 +324,7 @@ Minimal mergeable slice: 5.1 - the rename is mechanical and green alone. 5.2 and
   - Verify:
     - (rehearsal) `AI_PROVIDER=mock pnpm e2e:live` passes, including the 展开 step.
     - The default `pnpm e2e` still collects no live spec and reports no skipped test (ai-live-acceptance "Default e2e").
-    - `grep -rn "one test + one generation" AGENTS.md CONTEXT.md constraints.yaml e2e/ decisions/implemented/ | grep -v "one test + one generation + one 展开"` finds nothing outside decision 0039's own history; excluding the amended phrase is necessary because it contains the old needle.
+    - `grep -rn "one test + one generation" AGENTS.md CONTEXT.md constraints.yaml e2e/ decisions/implemented/ | perl -pe 's/one test \+ one generation \+ one 展开//g' | grep "one test + one generation"` finds nothing outside decision 0039's own history; the match-level exclusion removes only the amended phrase, and verification includes a same-line positive control plus an amended-only negative control.
     - `pnpm test:guardrails`, `pnpm docs:check` and `pnpm decisions:check` pass.
 
 Fixture triage (#473):
@@ -340,7 +340,7 @@ Fixture triage (#473):
 - Evidence floor: `AI_PROVIDER=mock pnpm e2e:live` includes generation + 展开 and prints all three timings; default `pnpm e2e` semantically collects neither live spec and reports zero skips; exact stale-phrase grep is supplemental and limited to decision 0039 history; `pnpm test:guardrails`, `pnpm docs:check`, `pnpm decisions:check`, scoped static checks and OpenSpec strict pass.
 - Non-goals: no real-key run in 6.1, no extra Grow action/protocol/model, no user-provider Grow, no new Grow latency threshold, no production/provider changes.
 
-- [ ] 6.2 Owner acceptance gate, not an agent issue. The owner runs `pnpm e2e:live` twice against dmxapi with `deepseek-v4.1-flash-1017`: once with `AI_PROVIDER=openai-compatible` and once with `AI_PROVIDER=anthropic`. Each run is one generation plus one 展开.
+- [x] 6.2 Owner acceptance gate, not an agent issue. The owner runs `pnpm e2e:live` twice against dmxapi with `deepseek-v4.1-flash-1017`: once with `AI_PROVIDER=openai-compatible` and once with `AI_PROVIDER=anthropic`. Each run is one generation plus one 展开.
   - Verify: ai-live-acceptance "Live run over the OpenAI-compatible protocol" and "Live run with the platform default" pass. The first-node, completion and 展开 timings are recorded in the Epic.
 - [x] 6.3 Make dense generated targets actionable before live Grow (#499, discovered by the first 6.2 attempts; merge before any new paid attempt).
   - Reproduce the pre-menu right-click stall with no paid/provider request using the recovered 50-node envelope, then prove the same failure with an independent sanitized fixture suitable for permanent default-E2E coverage.
@@ -379,10 +379,10 @@ Minimal mergeable slice: 6.1 - the spec and rule-source change can be proven by 
   - TECH §9: the M4 row drops 上下文裁剪.
   - TECH §10: drop the user-key quota question.
   - Verify: `pnpm decisions:check` and `pnpm docs:check` pass. Content evidence names the supersession-search result and both reciprocal links; `grep -n '换角度' openspec/glossary.md` returns no match, while the **Grow** and **GrowAction** entries use `换个角度`.
-- [ ] 7.2 Move 0047, 0048 and 0049 to `decisions/implemented/` together with the live evidence.
+- [x] 7.2 Move 0047, 0048 and 0049 to `decisions/implemented/` together with the live evidence.
   - Verify:
     - `pnpm decisions:check` and `pnpm docs:check` pass.
-    - A grep over `docs/`, `README.md`, `CONTEXT.md` and `AGENTS.md` finds none of `不传整棵树`, `不是整棵树`, `计划在 M4`, `Lands in M4`, `上下文裁剪` and `配额边界`. `grep -rn "one test + one generation" AGENTS.md CONTEXT.md constraints.yaml e2e/ decisions/implemented/` finds nothing outside decision 0039's own history.
+    - A grep over `docs/`, `README.md`, `CONTEXT.md` and `AGENTS.md` finds none of `不传整棵树`, `不是整棵树`, `计划在 M4`, `Lands in M4`, `上下文裁剪` and `配额边界`. `grep -rn "one test + one generation" AGENTS.md CONTEXT.md constraints.yaml e2e/ decisions/implemented/ | perl -pe 's/one test \+ one generation \+ one 展开//g' | grep "one test + one generation"` finds nothing outside decision 0039's own history; the match-level exclusion removes only the amended phrase, and verification includes a same-line positive control plus an amended-only negative control.
 
 Suggested fixture level: none - documentation and decision records only; the checks are the docs and decisions gates.
 Minimal mergeable slice: 7.1 - the proposed records and the vocabulary merge alone. 7.2 waits for the live evidence.

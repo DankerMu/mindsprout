@@ -2,7 +2,7 @@
 id: 0047
 title: Grow tasks use whole-map context and prompt-target counts
 kind: architecture
-status: proposed
+status: implemented
 date: 2026-12-06
 ---
 
@@ -42,7 +42,7 @@ The provider pipeline is shaped around one-shot Generate: a topic in, a fixed to
 
 ## Consequences
 
-- [Decision 0002](../../implemented/architecture/0002-multi-provider-ai-layer.md) remains the multi-provider transport boundary and [decision 0003](../../implemented/architecture/0003-treeop-single-mutation-protocol.md) remains the only mutation protocol. The task generalises the provider request without adding a second output channel.
+- [Decision 0002](0002-multi-provider-ai-layer.md) remains the multi-provider transport boundary and [decision 0003](0003-treeop-single-mutation-protocol.md) remains the only mutation protocol. The task generalises the provider request without adding a second output channel.
 - The AI context owns tasks, instructions, tools, assemblers and outline rendering; provider adapters consume tasks without learning map semantics. Generate behaviour stays unchanged apart from shared task plumbing.
-- Whole-map prompts increase token exposure per call. The request byte bound and [proposed decision 0048](../feature/0048-platform-ai-daily-request-quota.md) bound size and call volume; notes are never included.
+- Whole-map prompts increase token exposure per call. The request byte bound and [decision 0048](../feature/0048-platform-ai-daily-request-quota.md) bound size and call volume; notes are never included.
 - `reframe` and `condense` can remove subtrees, but their TreeOp inverses restore them in the session's single undo unit. A keep-all-unchanged `condense` completes with no op and no history entry.
