@@ -17,6 +17,8 @@ export type CanvasSelection = Pick<
   | 'selectAll'
   | 'clearSelection'
   | 'generating'
+  | 'aiUnavailable'
+  | 'grow'
 >;
 
 export type CanvasHistory = Pick<
@@ -50,6 +52,32 @@ export function handleHistoryKey(
   event.preventDefault();
   if (event.shiftKey) controls.redo();
   else controls.undo();
+}
+
+function isGrowKey(event: KeyboardEvent): boolean {
+  return (
+    event.key === 'Enter' &&
+    (event.ctrlKey || event.metaKey) &&
+    !event.altKey &&
+    !event.shiftKey &&
+    !event.repeat
+  );
+}
+
+export function handleGrowKey(
+  event: KeyboardEvent,
+  map: MindMap,
+  selection: CanvasSelection,
+  controls: Pick<EditorState, 'grow'> | undefined,
+): void {
+  if (!isGrowKey(event)) return;
+  if (controls === undefined || selection.generating || selection.aiUnavailable) return;
+  if (selectionBlocked(selection, event.target, isCompositionKey(event))) return;
+  if (selection.selectedIds.length !== 1) return;
+  const id = selection.selectedIds[0];
+  if (id === undefined || !visibleIds(map).includes(id)) return;
+  event.preventDefault();
+  void controls.grow('expand', id);
 }
 
 function firstChild(map: MindMap, id: NodeId): NodeId | undefined {

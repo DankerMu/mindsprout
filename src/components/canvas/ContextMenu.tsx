@@ -148,6 +148,14 @@ function navigateMenu(menu: HTMLElement, key: string): void {
   else buttons[next]?.focus();
 }
 
+function MenuShortcut({ text }: { text: string }) {
+  return (
+    <span aria-hidden="true" style={{ float: 'right', marginLeft: 24 }}>
+      {text}
+    </span>
+  );
+}
+
 function ContextMenu({
   session,
   current,
@@ -270,11 +278,7 @@ function ContextMenu({
             style={{ textAlign: 'left', padding: '6px 12px' }}
           >
             {entry.label}
-            {entry.shortcut !== undefined && (
-              <span aria-hidden="true" style={{ float: 'right', marginLeft: 24 }}>
-                {entry.shortcut}
-              </span>
-            )}
+            {entry.shortcut !== undefined && <MenuShortcut text={entry.shortcut} />}
           </button>
           {'children' in entry && submenu === entry.id && (
             <div role="menu" aria-label={entry.label} style={{ display: 'grid', paddingLeft: 12 }}>
@@ -300,6 +304,7 @@ function ContextMenu({
                     />
                   )}
                   {child.label}
+                  {child.shortcut !== undefined && <MenuShortcut text={child.shortcut} />}
                 </button>
               ))}
             </div>

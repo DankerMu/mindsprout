@@ -83,10 +83,12 @@ test.describe('node context menu', () => {
   });
 
   test('Menu on the primary root', async ({ page }) => {
+    await page.setViewportSize({ width: 640, height: 480 });
+    await page.getByRole('button', { name: '适应画布' }).click();
     await nodeAt(page, 'a').click();
     await open(page, 'r');
     const menu = page.getByRole('menu', { name: '节点菜单', exact: true });
-    await expect(menu.getByRole('menuitem')).toHaveCount(8);
+    await expect(menu.getByRole('menuitem')).toHaveCount(9);
     for (const [index, label] of [
       '添加子节点',
       '添加兄弟节点',
@@ -96,6 +98,7 @@ test.describe('node context menu', () => {
       '设置颜色',
       '编辑备注',
       '脱离为浮动节点',
+      'AI 生长',
     ].entries())
       await expect(menu.getByRole('menuitem').nth(index)).toHaveAccessibleName(label);
     await expect(menu.getByRole('menuitem', { disabled: true })).toHaveCount(3);
@@ -103,6 +106,25 @@ test.describe('node context menu', () => {
       await expect(item(page, label)).toBeDisabled();
     await expect(item(page, '编辑备注')).toBeEnabled();
     await expect(nodeAt(page, 'a')).toHaveClass(/selected/);
+    await item(page, 'AI 生长').click();
+    const growMenu = page.getByRole('menu', { name: 'AI 生长', exact: true });
+    const growItems = growMenu.getByRole('menuitem');
+    await expect(growItems).toHaveCount(4);
+    for (const [index, label] of ['展开', '换个角度', '精简', '举例'].entries())
+      await expect(growItems.nth(index)).toHaveAccessibleName(label);
+    await expect(growItems.nth(0).locator('span[aria-hidden="true"]')).toHaveText('Ctrl/Cmd+Enter');
+    for (const name of ['节点菜单', 'AI 生长']) {
+      const box = await page.getByRole('menu', { name, exact: true }).boundingBox();
+      if (box === null) throw new Error(`missing menu geometry for ${name}`);
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.y).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(640);
+      expect(box.y + box.height).toBeLessThanOrEqual(480);
+    }
+    await page.screenshot({ path: `${EVIDENCE}/grow-menu-primary-root.png` });
+    await page.keyboard.press('Escape');
+    await expect(growMenu).toHaveCount(0);
+    await expect(menu).toBeVisible();
     await item(page, '编辑备注').click();
     await expect(page.getByRole('menu')).toHaveCount(0);
     await expect(page.locator('.react-flow__node.selected')).toHaveCount(1);

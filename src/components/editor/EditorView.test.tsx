@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 import type { EditorState } from '../../contexts/map/application/editor-store/editor-store';
 import { failOnConsoleNoise, nodeWrapper } from '../../../tests/support/canvas';
+import { FakeAiSource } from '../../../tests/support/generate-source';
 import { mapOf, node } from '../../../tests/support/map-domain';
 import { httpRepository, MapFetch } from '../../../tests/support/map-fetch';
 import { RecordingRepository } from '../../../tests/support/map-repository-stub';
@@ -187,7 +188,7 @@ describe('EditorView', () => {
   });
 });
 
-function creationEditor() {
+function creationEditor(source?: FakeAiSource) {
   let store: StoreApi<EditorState> | undefined;
   const repository = new RecordingRepository();
   function Probe() {
@@ -199,7 +200,11 @@ function creationEditor() {
     node('f', [], { position: { x: 700, y: 200 } }),
   );
   render(
-    <EditorSession map={map} repository={repository}>
+    <EditorSession
+      map={map}
+      repository={repository}
+      {...(source === undefined ? {} : { generateSource: source })}
+    >
       <Probe />
       <EditorView />
       <button type="button">目的地</button>
@@ -397,12 +402,43 @@ describe('keyboard creation through EditorSession', () => {
       const { state } = creationEditor();
       fireEvent.click(nodeWrapper('a'));
       const before = state();
-      for (const key of ['Tab', 'Enter']) {
+      const keys = flag === 'ctrlKey' || flag === 'metaKey' ? ['Tab'] : ['Tab', 'Enter'];
+      for (const key of keys) {
         expect(fireEvent.keyDown(screen.getByRole('region'), { key, [flag]: true })).toBe(true);
         expect(state()).toBe(before);
       }
     },
   );
+
+  it.each([
+    ['CtrlKey', 'ctrlKey'],
+    ['MetaKey', 'metaKey'],
+  ] as const)('%s+Enter expands the selected node through the real editor', async (_name, flag) => {
+    const source = new FakeAiSource();
+    const { state, map } = creationEditor(source);
+    fireEvent.click(nodeWrapper('a'));
+    expect(fireEvent.keyDown(screen.getByRole('region'), { key: 'Enter', [flag]: true })).toBe(
+      false,
+    );
+    expect(source.growRuns).toHaveLength(1);
+    const run = source.growRun(0);
+    expect(run.input).toStrictEqual({
+      action: 'expand',
+      targetId: 'a',
+      title: map.title,
+      roots: map.roots,
+    });
+    expect(state().map).toBe(map);
+    expect(state()).toMatchObject({ generating: true, groupOpen: true, canUndo: false });
+    run.finish();
+    await act(async () => {
+      await vi.waitFor(() => {
+        expect(state().generating).toBe(false);
+      });
+    });
+    expect(state()).toMatchObject({ generating: false, groupOpen: false, canUndo: false });
+    expect(state().map).toBe(map);
+  });
 
   it('does not create on WebKit composition-ending Enter', () => {
     const { state } = creationEditor();

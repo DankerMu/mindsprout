@@ -101,6 +101,18 @@ it('names each color in Chinese and keeps its swatch decorative', () => {
   expect(clear.childElementCount).toBe(0);
 });
 
+it('shows the Grow child shortcut without adding it to the accessible name', () => {
+  setup();
+  open('a');
+  fireEvent.click(item('AI 生长'));
+  const grow = within(screen.getByRole('menu', { name: 'AI 生长' }));
+  const expand = grow.getByRole('menuitem', { name: '展开' });
+  const shortcut = within(expand).getByText('Ctrl/Cmd+Enter');
+  expect(shortcut.getAttribute('aria-hidden')).toBe('true');
+  expect(shortcut.style.float).toBe('right');
+  expect(shortcut.style.marginLeft).toBe('24px');
+});
+
 it('applies blue to the complete nested selection in one undoable history group', () => {
   const initial = mapOf(
     node('r', [
@@ -476,7 +488,7 @@ it('navigates enabled items, activates with Space once and expands without reord
   expect(state().map).toBe(MAP);
   open('a');
   fireEvent.keyDown(item('添加子节点'), { key: 'End' });
-  expect(document.activeElement).toBe(item('脱离为浮动节点'));
+  expect(document.activeElement).toBe(item('AI 生长'));
   const collapse = item('折叠');
   collapse.focus();
   fireEvent.keyDown(collapse, { key: ' ', repeat: true });

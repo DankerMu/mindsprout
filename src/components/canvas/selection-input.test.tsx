@@ -1,13 +1,17 @@
 import type { StoreApi } from 'zustand/vanilla';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { FakeAiSource } from '../../../tests/support/generate-source';
 import { mapOf, node } from '../../../tests/support/map-domain';
 import {
   createEditorStore,
   type EditorState,
 } from '../../contexts/map/application/editor-store/editor-store';
+import { GenerateError } from '../../contexts/map/domain/errors';
+import type { MindMap } from '../../contexts/map/domain/types';
 import {
   handleCreationKey,
   handleDeletionKey,
+  handleGrowKey,
   handleHistoryKey,
   handleSelectionKey,
 } from './selection-input';
@@ -285,4 +289,203 @@ describe('canvas deletion controls', () => {
       );
     },
   );
+});
+
+function growLoaded(map: MindMap = MAP) {
+  const source = new FakeAiSource();
+  const store = createEditorStore({ generateSource: source });
+  store.getState().load(map);
+  return { store, source };
+}
+
+function growPress(
+  store: StoreApi<EditorState>,
+  options: KeyboardEventInit = { ctrlKey: true },
+  map: MindMap = MAP,
+) {
+  const event = new KeyboardEvent('keydown', {
+    key: 'Enter',
+    cancelable: true,
+    ...options,
+  });
+  handleGrowKey(event, map, store.getState(), store.getState());
+  return event;
+}
+
+function expectGrowRefused(
+  event: KeyboardEvent,
+  before: EditorState,
+  store: StoreApi<EditorState>,
+  source: FakeAiSource,
+  expectedRuns = 0,
+) {
+  expect(event.defaultPrevented).toBe(false);
+  expect(store.getState()).toBe(before);
+  expect(source.growRuns).toHaveLength(expectedRuns);
+}
+
+describe('canvas Grow controls', () => {
+  it.each([
+    ['Ctrl', { ctrlKey: true }],
+    ['Meta', { metaKey: true }],
+  ] as const)('%s+Enter expands exactly one selected visible node', async (_name, options) => {
+    const { store, source } = growLoaded();
+    store.getState().select('a');
+    const event = growPress(store, options);
+    expect(event.defaultPrevented).toBe(true);
+    const run = source.growRun(0);
+    expect(run.input).toStrictEqual({
+      action: 'expand',
+      targetId: 'a',
+      title: MAP.title,
+      roots: MAP.roots,
+    });
+    expect(store.getState()).toMatchObject({ generating: true, canUndo: false });
+    expect(store.getState().map).toBe(MAP);
+    run.finish();
+    await vi.waitFor(() => {
+      expect(store.getState().generating).toBe(false);
+    });
+  });
+
+  it.each([
+    { label: 'zero', selectedIds: [] },
+    { label: 'two', selectedIds: ['a', 'b'] },
+  ])('leaves Ctrl+Enter native with $label selection and sends no request', ({ selectedIds }) => {
+    const { store, source } = growLoaded();
+    store.getState().setSelection(selectedIds);
+    const before = store.getState();
+    expectGrowRefused(growPress(store), before, store, source);
+  });
+
+  it('leaves Ctrl+Enter native during inline editing', () => {
+    const { store, source } = growLoaded();
+    store.getState().select('a');
+    store.getState().startEdit('a');
+    const before = store.getState();
+    expectGrowRefused(growPress(store), before, store, source);
+  });
+
+  it('rejects a stale selection when its node is hidden or missing from the displayed map', () => {
+    const hidden = growLoaded();
+    hidden.store.getState().dispatch({ op: 'update_node', id: 'b', collapsed: false });
+    hidden.store.getState().select('hidden');
+    const missing = growLoaded();
+    missing.store.getState().select('a');
+    for (const [{ store, source }, map] of [
+      [hidden, MAP],
+      [missing, mapOf(node('r'))],
+    ] as const) {
+      const before = store.getState();
+      expectGrowRefused(growPress(store, undefined, map), before, store, source);
+    }
+  });
+
+  it.each(['isComposing', 'keyCode'])('leaves Ctrl+Enter native during IME %s', (ime) => {
+    const { store, source } = growLoaded();
+    store.getState().select('a');
+    const before = store.getState();
+    const event = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      ctrlKey: true,
+      cancelable: true,
+      isComposing: ime === 'isComposing',
+    });
+    if (ime === 'keyCode') Object.defineProperty(event, 'keyCode', { value: 229 });
+    handleGrowKey(event, MAP, before, before);
+    expectGrowRefused(event, before, store, source);
+  });
+
+  it.each(['input', 'textarea', 'select', 'div'])(
+    'leaves Ctrl+Enter native for %s event targets and focus',
+    (tag) => {
+      const { store, source } = growLoaded();
+      store.getState().select('a');
+      const before = store.getState();
+      const field = document.createElement(tag);
+      if (tag === 'div') field.setAttribute('contenteditable', 'true');
+      field.tabIndex = 0;
+      document.body.append(field);
+      const target = tag === 'div' ? field.appendChild(document.createElement('span')) : field;
+      const targeted = new KeyboardEvent('keydown', {
+        key: 'Enter',
+        ctrlKey: true,
+        cancelable: true,
+        bubbles: true,
+      });
+      field.addEventListener(
+        'keydown',
+        (event) => {
+          handleGrowKey(event, MAP, before, before);
+        },
+        { once: true },
+      );
+      target.dispatchEvent(targeted);
+      expectGrowRefused(targeted, before, store, source);
+      field.focus();
+      expectGrowRefused(growPress(store), before, store, source);
+      field.remove();
+    },
+  );
+
+  it.each([
+    ['Alt', { ctrlKey: true, altKey: true }],
+    ['Shift', { ctrlKey: true, shiftKey: true }],
+    ['repeat', { ctrlKey: true, repeat: true }],
+    ['no modifier', {}],
+    ['another key', { key: 'a', ctrlKey: true }],
+  ])('leaves %s Enter/native key behavior unchanged', (_name, options) => {
+    const { store, source } = growLoaded();
+    store.getState().select('a');
+    const before = store.getState();
+    expectGrowRefused(growPress(store, options), before, store, source);
+  });
+
+  it('leaves Ctrl+Enter native without Grow controls', () => {
+    const { store, source } = growLoaded();
+    store.getState().select('a');
+    const before = store.getState();
+    const event = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      ctrlKey: true,
+      cancelable: true,
+    });
+    handleGrowKey(event, MAP, before, undefined);
+    expectGrowRefused(event, before, store, source);
+  });
+
+  it.each(['generate', 'grow'] as const)(
+    'leaves Ctrl+Enter native during an active %s session',
+    async (mode) => {
+      const generating = mode === 'generate';
+      const { store, source } = growLoaded(generating ? mapOf(node('r')) : MAP);
+      store.getState().select('r');
+      const done = generating
+        ? store.getState().generate('主题')
+        : store.getState().grow('expand', 'r');
+      const before = store.getState();
+      if (before.map === null) throw new Error('missing map');
+      expectGrowRefused(
+        growPress(store, undefined, before.map),
+        before,
+        store,
+        source,
+        generating ? 0 : 1,
+      );
+      if (generating) source.run(0).finish();
+      else source.growRun(0).finish();
+      await done;
+    },
+  );
+
+  it('leaves Ctrl+Enter native after AI becomes unavailable', async () => {
+    const { store, source } = growLoaded();
+    store.getState().select('a');
+    const done = store.getState().grow('expand', 'a');
+    source.growRun(0).fail(new GenerateError('ai-unavailable'));
+    await done;
+    const before = store.getState();
+    expect(before.aiUnavailable).toBe(true);
+    expectGrowRefused(growPress(store), before, store, source, 1);
+  });
 });
