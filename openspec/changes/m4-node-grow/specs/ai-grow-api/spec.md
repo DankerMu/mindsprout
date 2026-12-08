@@ -163,7 +163,7 @@ When the client disconnects before the terminal event, the server SHALL abort th
 - 503 with the codes `ai-unavailable` and `provider-settings-unavailable`;
 - the event-stream response, described the same way as Generate's.
 
-`smoke/api.hurl` SHALL exercise the 401, 400 and mock-provider 200 cases. The key-route inventory in `constraints.yaml` SHALL list the route as covered by smoke.
+`smoke/api.hurl` SHALL exercise the 401, 400 and mock-provider 200 cases. Under the shared `AI_DAILY_QUOTA=1` smoke server, the 200 case SHALL use a distinct freshly registered Grow user so a prior Generate user's exhausted budget cannot mask the success path; its earlier 401 and 400 requests SHALL remain uncounted. The key-route inventory in `constraints.yaml` SHALL list the route as covered by smoke.
 
 #### Scenario: Contract snapshot
 
@@ -172,5 +172,5 @@ When the client disconnects before the terminal event, the server SHALL abort th
 
 #### Scenario: Smoke against the verification server
 
-- **WHEN** `pnpm smoke` runs against the server started by `pnpm dev:bg`
-- **THEN** the grow 200 case streams from the mock provider and no real provider is called
+- **WHEN** `pnpm smoke` runs against the server started with `AI_DAILY_QUOTA=1 pnpm dev:bg`, and a distinct fresh Grow user posts the 401, 400 and then first valid `expand` request
+- **THEN** the 401 and 400 cases remain uncounted, and the grow 200 case streams from the mock provider with no real provider call

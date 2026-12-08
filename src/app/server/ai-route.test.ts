@@ -44,18 +44,18 @@ function post(
   });
 }
 
-async function admit(request: Request) {
-  return admitAiRequest(request, { schema, maxBytes: 16384, mode: 'generate' });
+async function admitForMode(request: Request, mode: 'generate' | 'grow') {
+  return admitAiRequest(request, { schema, maxBytes: 16384, mode });
 }
 
-async function admitError(request: Request): Promise<Response> {
-  const admitted = await admit(request);
+async function admitErrorForMode(request: Request, mode: 'generate' | 'grow'): Promise<Response> {
+  const admitted = await admitForMode(request, mode);
   if (!(admitted instanceof Response)) throw new Error('expected admission to fail');
   return admitted;
 }
 
-async function admitSuccess(request: Request) {
-  const admitted = await admit(request);
+async function admitSuccessForMode(request: Request, mode: 'generate' | 'grow') {
+  const admitted = await admitForMode(request, mode);
   if (admitted instanceof Response) throw new Error('expected admission to succeed');
   return admitted;
 }
@@ -88,7 +88,9 @@ function expectNoProviderWork(): void {
   expect(mocks.info).not.toHaveBeenCalled();
 }
 
-describe('admitAiRequest checks', () => {
+describe.each(['generate', 'grow'] as const)('admitAiRequest %s checks', (mode) => {
+  const admitError = (request: Request) => admitErrorForMode(request, mode);
+
   it('Form-encoded body: 415 before session, service or provider', async () => {
     const request = post('topic=x&rootId=r1', {
       contentType: 'application/x-www-form-urlencoded',
@@ -188,7 +190,10 @@ describe('admitAiRequest checks', () => {
   );
 });
 
-describe('admitAiRequest quota', () => {
+describe.each(['generate', 'grow'] as const)('admitAiRequest %s quota', (mode) => {
+  const admitError = (request: Request) => admitErrorForMode(request, mode);
+  const admitSuccess = (request: Request) => admitSuccessForMode(request, mode);
+
   it('Over quota: resolves the provider before consumption and returns exact 429 JSON', async () => {
     mocks.consumeQuota.mockResolvedValue('exceeded');
 
@@ -199,7 +204,7 @@ describe('admitAiRequest quota', () => {
     expect(mocks.aiServiceFor).toHaveBeenCalledExactlyOnceWith('user-id');
     expect(mocks.consumeQuota).toHaveBeenCalledExactlyOnceWith(
       'user-id',
-      'generate',
+      mode,
       3,
       expect.any(Date),
     );
@@ -213,14 +218,14 @@ describe('admitAiRequest quota', () => {
     expect(mocks.warnLog).not.toHaveBeenCalled();
   });
 
-  it('counts an admitted platform-source Generate request once', async () => {
+  it(`counts an admitted platform-source ${mode} request once`, async () => {
     const admitted = await admitSuccess(post(JSON.stringify(VALID)));
 
     expect(admitted.body).toEqual(VALID);
     expect(admitted.resolved.source).toBe('platform');
     expect(mocks.consumeQuota).toHaveBeenCalledExactlyOnceWith(
       'user-id',
-      'generate',
+      mode,
       3,
       expect.any(Date),
     );
@@ -254,7 +259,7 @@ describe('admitAiRequest quota', () => {
     await expect(response.json()).resolves.toEqual({ error: 'quota-exceeded' });
     expect(mocks.consumeQuota).toHaveBeenCalledExactlyOnceWith(
       'admin-id',
-      'generate',
+      mode,
       3,
       expect.any(Date),
     );

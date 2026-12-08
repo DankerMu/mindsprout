@@ -286,8 +286,9 @@ docs/                           PRD、技术与工程文档
 
 - 平台 Key 只在服务端环境变量里，`.env.example` 已给占位；用户 Key 使用本节下述 AES-256-GCM 密文存储
 - 主题生成（`POST /api/ai/generate`）要求登录会话，携带的会话绑定须与会话用户一致；请求体用 Zod 严格校验（topic ≤ 200 个 UTF-16 码元且非空白，rootId 非空）；客户端断开即中止提供方调用；SSE 帧只携带固定的错误信息，不含提供方原文、Key 或主题。提供方解析失败的 503 `ai-unavailable` / `provider-settings-unavailable` 见 §5.1 配置来源；SSE `error` 帧的 `source`（`platform` / `user`）见 [OpenAPI](../schemas/openapi.yaml)
+- 节点生长（`POST /api/ai/grow`）复用主题生成的会话绑定、提供方解析、配额、SSE 与客户端中止边界，不读写已存导图。请求体严格限定为 `action`、`targetId`、`title`、`roots`，节点仅含 `id`、`text`、`children`；全森林节点 id 必须唯一且目标必须存在，精简目标的直接子节点至少为两个。符合规则的嵌套深度不限；未知字段（包括 `note`）与其他无效输入均返回 400。成功与失败日志不含标题、节点文本或 Key
 - 每用户每日平台 AI 请求配额写在 `ai_usage` 表，由 `AI_DAILY_QUOTA` 配置（正整数，默认 200），按 Asia/Shanghai 日历日统计，Generate 与 Grow 共用；仅平台提供方（含平台 mock）计数，用户自配提供方与连接测试不计数，管理员不豁免。请求依次通过 415、401、413、400 与提供方解析检查后，在打开 SSE 或调用提供方前原子计数；超限返回 429 `{ "error": "quota-exceeded" }`，后续失败、中止与内部重试不退还或重复计数。配额账本抛错时请求继续且不计数，仅记录一条不含请求体或用户内容的 `warn` 日志 `ai.quota.failed`
-- JSON 请求体按 Content-Length 和实际读取字节数限长：提供方设置保存与连接测试为 8 KiB，主题生成、注册和登录为 16 KiB，导图写入为 1 MiB；超限返回 413 `too-large`
+- JSON 请求体按 Content-Length 和实际读取字节数限长：提供方设置保存与连接测试为 8 KiB，主题生成、注册和登录为 16 KiB，节点生长与导图写入为 1 MiB；超限返回 413 `too-large`
 - 导图读写全部走 RLS，服务端也不绕过
 - 密码只存 scrypt 哈希；会话为服务端记录，cookie 为 httpOnly；登录限流推迟到首次公网部署前（决策 0023）
 - 用户自定义提供方 Key 仅以 AES-256-GCM 密文存储：每次加密使用新的 12 字节 IV 和 16 字节认证标签，用户 ID 的 UTF-8 字节作为 AAD 绑定所有者；存储格式为 `aes-256-gcm$<iv>$<tag>$<ct>`，IV、标签和密文均为规范填充的标准 Base64；不支持加密密钥轮换

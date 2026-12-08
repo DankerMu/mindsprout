@@ -499,3 +499,70 @@ Content-Type: application/json
 HTTP 429
 [Asserts]
 body == "{\"error\":\"quota-exceeded\"}"
+
+# Grow uses a distinct fresh user so Generate's exhausted budget cannot mask its first valid 200.
+POST {{base_url}}/api/auth/register
+Content-Type: application/json
+{
+  "username": "smoke-grow-{{newUuid}}",
+  "password": "smoke-password"
+}
+
+HTTP 201
+[Captures]
+grow_username: jsonpath "$.username"
+[Asserts]
+jsonpath "$.username" startsWith "smoke-grow-"
+jsonpath "$.isAdmin" == false
+header "Set-Cookie" nth 0 contains "mindsprout_session="
+
+GET {{base_url}}/api/auth/session
+
+HTTP 200
+[Asserts]
+jsonpath "$.username" == "{{grow_username}}"
+jsonpath "$.isAdmin" == false
+
+# The binding-mismatch 401 and invalid-target 400 are uncounted: the first valid request below
+# still succeeds under AI_DAILY_QUOTA=1. dev:bg forces the mock provider; no real provider is used.
+POST {{base_url}}/api/ai/grow
+x-mindsprout-session-binding: not-this-user
+Content-Type: application/json
+{
+  "action": "expand",
+  "targetId": "root",
+  "title": "Smoke grow",
+  "roots": [{"id":"root","text":"Root","children":[]}]
+}
+
+HTTP 401
+[Asserts]
+body == "{\"error\":\"unauthenticated\"}"
+
+POST {{base_url}}/api/ai/grow
+Content-Type: application/json
+{
+  "action": "expand",
+  "targetId": "absent",
+  "title": "Smoke grow",
+  "roots": [{"id":"root","text":"Root","children":[]}]
+}
+
+HTTP 400
+[Asserts]
+body == "{\"error\":\"invalid-input\"}"
+
+POST {{base_url}}/api/ai/grow
+Content-Type: application/json
+{
+  "action": "expand",
+  "targetId": "root",
+  "title": "Smoke grow",
+  "roots": [{"id":"root","text":"Root","children":[]}]
+}
+
+HTTP 200
+[Asserts]
+header "Content-Type" == "text/event-stream"
+header "Cache-Control" == "no-store"
+body matches /^event: op\ndata: \{"op":"add_children","parentId":"root","children":\[\{"id":"[^"]+","text":"展开 1"\},\{"id":"[^"]+","text":"展开 2"\},\{"id":"[^"]+","text":"展开 3"\}\]\}\n\nevent: done\ndata: \{\}\n\n$/
