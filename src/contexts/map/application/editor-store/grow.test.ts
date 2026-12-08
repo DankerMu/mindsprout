@@ -268,14 +268,17 @@ describe('Grow actions through the editor store', () => {
 });
 
 describe('ordered Grow refusals and the shared AI lock', () => {
-  it('refuses no-source before an open edit and existing non-condensable target', () => {
+  it.each([
+    { label: 'missing target', targetId: 'missing', map: reframeBefore },
+    { label: 'existing zero-child target', targetId: 'r', map: mapOf(node('r')) },
+  ])('refuses no-source before an open edit and $label', ({ targetId, map }) => {
     const store = createEditorStore();
-    store.getState().load(mapOf(node('r')));
+    store.getState().load(map);
     store.getState().startEdit('r');
 
     expectStoreError(
       expectUnchanged(store, (state) => {
-        void state.grow('condense', 'r');
+        void state.grow('condense', targetId);
       }),
       'no-source',
     );
