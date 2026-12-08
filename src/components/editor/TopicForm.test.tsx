@@ -167,6 +167,36 @@ describe('topic validity', () => {
   });
 });
 
+describe('Grow on an empty root', () => {
+  it('makes the input read-only, hides 生成 before the first op, then removes the form', async () => {
+    const lock = editor();
+    fireEvent.change(topicInput(), { target: { value: '保留的主题草稿' } });
+    let done!: Promise<void>;
+    await act(async () => {
+      done = lock.state().grow('expand', 'r');
+      await Promise.resolve();
+    });
+
+    expect(lock.state().generating).toBe(true);
+    expect(topicInput().readOnly).toBe(true);
+    expect(topicInput().value).toBe('保留的主题草稿');
+    expect(screen.queryByRole('button', { name: '生成' })).toBeNull();
+    expect(lock.source.growRuns).toHaveLength(1);
+
+    await act(() =>
+      lock.source.growRun(0).push({
+        op: 'add_children',
+        parentId: 'r',
+        children: [{ id: 'grown', text: '第一个子节点' }],
+      }),
+    );
+    expect(formShown()).toBe(false);
+    lock.source.growRun(0).finish();
+    await lock.ended();
+    await done;
+  });
+});
+
 describe('a running generation', () => {
   it('ignores a second submit: one request, no error', async () => {
     const lock = editor();
