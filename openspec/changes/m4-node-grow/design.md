@@ -255,7 +255,7 @@ Each method keeps the existing end contract. The HTTP adapter shares one SSE rea
 
 The adapter builds `roots` from the map, keeping only `id`, `text` and `children`.
 
-**The session module, extracted first.** The session machinery moves out of `editor-store.ts` into `editor-store/ai-session.ts` with no behaviour change: the session token, lock, group, and the receive, reject, fail and end paths. The existing topic-generation store tests and e2e tests prove the move.
+**The session module, extracted first and then generalized for both modes.** `editor-store/ai-session.ts` is the sole owner of the active AI session token, AI History group, shared `generating` lock, and receive/reject/fail/end/Stop/load-invalidation stale checks for Generate and Grow. `grow.ts` supplies only Grow-specific validation, input, first-op expansion and keep-all behavior: no second session instance, token, group owner, finalizer or `growing` flag. Every ordered refusal runs before group creation or source invocation. The 5.3 pending-cleanup race remains binding on the generalized path. The existing topic-generation store tests and e2e tests prove the initial extraction and prevent regression.
 
 **The Grow session** (`editor-store/grow.ts`) uses that module.
 

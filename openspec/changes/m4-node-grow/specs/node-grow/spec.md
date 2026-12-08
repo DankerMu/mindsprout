@@ -72,6 +72,11 @@ The editor SHALL send the map title and every node's id and text in the forest, 
 - **WHEN** the user runs 展开 with the mock on a node with two children
 - **THEN** the node has five children, the first two unchanged and in their old order
 
+#### Scenario: Examples appends
+
+- **WHEN** the user runs 举例 with the mock on a node with two children, the first of which has its own child
+- **THEN** the node has four children, the existing two keep their exact ids, order and subtrees, and the new `例子 1` and `例子 2` children append after them with fresh ids
+
 #### Scenario: Reframe replaces
 
 - **WHEN** the user runs 换个角度 with the mock on a node with three children, one of which has its own child
@@ -139,6 +144,16 @@ At most one AI session, Generate or Grow, SHALL run at a time. While a Grow sess
 
 - **WHEN** a Grow session runs and the user chooses 举例 on another node
 - **THEN** no second request is sent
+
+#### Scenario: Generate refused during Grow
+
+- **WHEN** a Grow session runs and the user attempts to submit Generate
+- **THEN** no Generate request is sent and the map, title, history and session state are unchanged except for the active Grow stream
+
+#### Scenario: Grow refused during Generate
+
+- **WHEN** a Generate session runs and the user attempts Grow on any node
+- **THEN** no Grow request is sent and the map, title, history and session state are unchanged except for the active Generate stream
 
 ### Requirement: Stop, interruption and leaving keep partial Grow results
 

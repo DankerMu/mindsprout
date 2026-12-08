@@ -1,6 +1,6 @@
 import { nanoid } from 'nanoid';
 import { createStore, type StoreApi } from 'zustand/vanilla';
-import type { GenerateInput, AiSource } from '../../domain/generate-source';
+import type { GenerateInput, GrowAction, AiSource } from '../../domain/generate-source';
 import type { MapRepository } from '../../domain/map-repository';
 import type { TreeOp } from '../../domain/tree-op';
 import type { MindMap, NodeId } from '../../domain/types';
@@ -9,6 +9,7 @@ import { renameMetadata } from '../rename-map';
 import { createAiSession, type AiSessionFlags } from './ai-session';
 import { createAutosave, type Autosave } from './autosave';
 import { SESSION_EXPIRED } from './generation-notice';
+import { createGrow } from './grow';
 import {
   findNode,
   prune,
@@ -32,9 +33,9 @@ export { SESSION_EXPIRED } from './generation-notice';
 // Autosave (design D7, "Fixture — issue #13") runs only when a repository is injected: it writes
 // the stable map (state.map observed while no group is open) after a change of identity, treats
 // load as a new baseline, and reports failures through the notice until the stable map saves.
-// Generation (design D9, "Issue #308 Fixture Triage"): one session at a time owns the `generate`
-// group and the `generating` lock; every end path acts only while that session is the active one,
-// so a stopped, reloaded or replaced session never touches a later session's group or notice.
+// AI sessions (design D9): Generate and Grow share one token, History group and `generating`
+// lock; every end path acts only while that session is active, so a stopped, reloaded or replaced
+// session never touches a later session's group or notice.
 
 export type EditorStoreErrorCode =
   | 'no-map'
@@ -45,6 +46,7 @@ export type EditorStoreErrorCode =
   | 'generating'
   | 'not-empty'
   | 'invalid-topic'
+  | 'not-condensable'
   | 'no-source';
 
 export class EditorStoreError extends Error {
@@ -93,6 +95,7 @@ export interface EditorState extends SelectionSlice {
   flush(): Promise<void>;
   // Refusals throw synchronously; the returned promise rejects only for a source defect.
   generate(topic: string): Promise<void>;
+  grow(action: GrowAction, targetId: NodeId): Promise<void>;
   stopGeneration(): void;
 }
 
@@ -318,6 +321,16 @@ export function createEditorStore(
       },
       currentNotice: () => get().notice,
     });
+    const grow = createGrow({
+      requireMap,
+      source: () => options.generateSource,
+      requireNotGenerating,
+      requireIdle,
+      refuse: (code, message): never => {
+        throw new EditorStoreError(code, message);
+      },
+      start: (map, source, input, behavior) => aiSession.grow(map, source, input, behavior),
+    });
 
     return {
       map: null,
@@ -330,7 +343,7 @@ export function createEditorStore(
       ...EMPTY_SLICE,
 
       // Not an edit: a pending save of the previous map starts first, then map is the baseline.
-      // A running generation is aborted and its session left inactive; aiUnavailable is kept.
+      // A running AI session is aborted and left inactive; aiUnavailable is kept.
       load(map) {
         aiSession.invalidate();
         autosave?.rebase(map);
@@ -549,6 +562,10 @@ export function createEditorStore(
       generate(topic) {
         const { map, source, input } = requireCanGenerate(topic);
         return aiSession.generate(map, source, input);
+      },
+
+      grow(action, targetId) {
+        return grow(action, targetId);
       },
 
       stopGeneration() {
