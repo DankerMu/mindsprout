@@ -324,7 +324,7 @@ Minimal mergeable slice: 5.1 - the rename is mechanical and green alone. 5.2 and
   - Verify:
     - (rehearsal) `AI_PROVIDER=mock pnpm e2e:live` passes, including the 展开 step.
     - The default `pnpm e2e` still collects no live spec and reports no skipped test (ai-live-acceptance "Default e2e").
-    - `grep -rn "one test + one generation" AGENTS.md CONTEXT.md constraints.yaml e2e/ decisions/implemented/ | grep -v "one test + one generation + one 展开"` finds nothing outside decision 0039's own history; excluding the amended phrase is necessary because it contains the old needle.
+    - `grep -rn "one test + one generation" AGENTS.md CONTEXT.md constraints.yaml e2e/ decisions/implemented/ | perl -pe 's/one test \+ one generation \+ one 展开//g' | grep "one test + one generation"` finds nothing outside decision 0039's own history; the match-level exclusion removes only the amended phrase, and verification includes a same-line positive control plus an amended-only negative control.
     - `pnpm test:guardrails`, `pnpm docs:check` and `pnpm decisions:check` pass.
 
 Fixture triage (#473):
@@ -382,7 +382,7 @@ Minimal mergeable slice: 6.1 - the spec and rule-source change can be proven by 
 - [x] 7.2 Move 0047, 0048 and 0049 to `decisions/implemented/` together with the live evidence.
   - Verify:
     - `pnpm decisions:check` and `pnpm docs:check` pass.
-    - A grep over `docs/`, `README.md`, `CONTEXT.md` and `AGENTS.md` finds none of `不传整棵树`, `不是整棵树`, `计划在 M4`, `Lands in M4`, `上下文裁剪` and `配额边界`. `grep -rn "one test + one generation" AGENTS.md CONTEXT.md constraints.yaml e2e/ decisions/implemented/ | grep -v "one test + one generation + one 展开"` finds nothing outside decision 0039's own history; excluding the amended phrase is necessary because it contains the old needle.
+    - A grep over `docs/`, `README.md`, `CONTEXT.md` and `AGENTS.md` finds none of `不传整棵树`, `不是整棵树`, `计划在 M4`, `Lands in M4`, `上下文裁剪` and `配额边界`. `grep -rn "one test + one generation" AGENTS.md CONTEXT.md constraints.yaml e2e/ decisions/implemented/ | perl -pe 's/one test \+ one generation \+ one 展开//g' | grep "one test + one generation"` finds nothing outside decision 0039's own history; the match-level exclusion removes only the amended phrase, and verification includes a same-line positive control plus an amended-only negative control.
 
 Suggested fixture level: none - documentation and decision records only; the checks are the docs and decisions gates.
 Minimal mergeable slice: 7.1 - the proposed records and the vocabulary merge alone. 7.2 waits for the live evidence.

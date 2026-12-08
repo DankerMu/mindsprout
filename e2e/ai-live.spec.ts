@@ -4,7 +4,7 @@ import { item, openFitted } from './support/context-menu';
 import { collectExpectedResponses } from './support/expected-responses';
 import { test } from './support/session';
 
-// The live acceptance run (decision 0039 as amended by proposed 0049): only `pnpm e2e:live`
+// The live acceptance run (decision 0039 as amended by 0049): only `pnpm e2e:live`
 // collects this spec, and in that mode it is the only one collected (playwright.config.ts). One
 // test + one generation + one 展开 per run; no retries or --repeat-each. With the owner's key it
 // measures PRD §6 (first node < 8 s) and §8 (three layers < 15 s); a rehearsal with process
@@ -148,7 +148,7 @@ async function expand(
 test('Live generation meets the latency and depth targets', async ({ page }) => {
   if (test.info().retry > 0 || test.info().repeatEachIndex > 0)
     throw new Error(
-      'one test + one generation + one 展开 per run (0039 as amended by proposed 0049): no retries or --repeat-each',
+      'one test + one generation + one 展开 per run (0039 as amended by 0049): no retries or --repeat-each',
     );
   // Keep the original 60 s generation allowance, then allow 115 s for Grow and 5 s for cleanup.
   test.setTimeout(180_000);

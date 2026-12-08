@@ -28,7 +28,7 @@ date: 2026-12-06
 
 ## Consequences
 
-- This record partially amends [decision 0039](0039-opt-in-local-live-ai-acceptance.md) on the platform run size only. Every current rule source states one generation followed by one 展开; 0039 retains its original M3 decision text and the shared CI, mock, retry and user-provider boundaries.
+- This record partially amends [decision 0039](0039-opt-in-local-live-ai-acceptance.md) on the platform run size and the single Grow step's functional acceptance-evidence scope only. Every current rule source states one generation followed by one 展开; 0039 retains its original M3 decision text and the shared CI, mock, retry and user-provider boundaries.
 - The existing CI refusal, mock defaults, evidence requirements and prohibition on retry loops remain in force. Live results provide acceptance evidence, while correctness continues to come from mock and fixture tests.
 - On 2026-12-08 the owner acceptance passed once per protocol with no outer retry. OpenAI-compatible recorded `first-node 2214 ms`, `complete 7374 ms`, `expand 4462 ms`; Anthropic-native recorded `first-node 4257 ms`, `complete 9597 ms`, `expand 4813 ms`. The evidence and the initial dense-target harness failure are linked from [M4 Epic #451](https://github.com/DankerMu/mindsprout/issues/451); the permanent no-paid regression covers that pre-menu actionability failure.
 - The generation latency evidence remains comparable because the new step starts only after generation completes. The expansion's own completion is functional evidence, not a new latency target.
