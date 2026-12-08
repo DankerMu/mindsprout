@@ -295,7 +295,7 @@ verification:
     - path: "/api/admin/*"
       status: "covered by smoke/api.hurl"
     - path: "/api/ai/grow"
-      status: "pending — add to smoke/api.hurl when the route lands (M4)"
+      status: "covered by smoke/api.hurl"
   key_ui_paths:
     - path: "/"
       status: "covered by e2e/smoke.spec.ts"
