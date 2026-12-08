@@ -427,9 +427,11 @@ async function holdNextPut(page: Page, path: string) {
 }
 
 async function login(page: Page, username: string) {
-  await page.getByLabel('用户名').fill(username);
-  await page.getByLabel('密码').fill('pw');
-  await page.getByRole('button', { name: '登录', exact: true }).click();
+  const form = page.getByRole('form', { name: '登录', exact: true });
+  await expect(form).toHaveAttribute('data-hydrated', 'true');
+  await form.getByLabel('用户名').fill(username);
+  await form.getByLabel('密码').fill('pw');
+  await form.getByRole('button', { name: '登录', exact: true }).click();
   await expect(page.getByTestId('session-username')).toHaveText(username);
 }
 
