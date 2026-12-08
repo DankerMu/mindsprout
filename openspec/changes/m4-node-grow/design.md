@@ -298,6 +298,8 @@ The existing menu tests assert eight items with `detach` last (`menu.test.ts`, `
 
 The 展开 step has its own wait budget inside the server's 120 s limit, separate from the generation's 15 s latency assertion.
 
+**Dense-target actionability addendum (#499).** The first 6.2 attempts showed that an ordinary right-click can stall on a dense real-generated map before any menu action or Grow request. The captured Anthropic trace has a right-click `before` with no `after` and no `/api/ai/grow` network event; the OpenAI trace was overwritten, so only its external timeout is known. A deterministic no-paid 50-node fixture must reproduce that pre-menu stall. The live walk adopts an existing user-facing canvas actionability convention, preferably `适应画布`, only after the same fixture proves RED→GREEN. The permanent default-E2E regression opens the dense target's menu without sending Grow; the live spec keeps its response waiters armed before the action and its 115 s budget unchanged. Recovered map text is not committed; the permanent fixture is an independent sanitized equivalent.
+
 **Rule sources.** Decision 0049 amends 0039: a platform live run is one generation plus one 展开. This run size is written into every rule source that states it today:
 
 - AGENTS: the Daily commands row, Important Development Note 5, the verification matrix row and the "What agents may not do" bullet;

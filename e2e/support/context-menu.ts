@@ -55,6 +55,11 @@ export async function open(page: Page, id: string) {
   await expect(page.getByRole('menu')).toBeVisible();
 }
 
+export async function openFitted(page: Page, id: string) {
+  await page.getByRole('button', { name: '适应画布', exact: true }).click();
+  await open(page, id);
+}
+
 export async function roots(page: Page) {
   const record = (await readRecord(page, MAP.id)) as { map: MindMap };
   return record.map.roots;

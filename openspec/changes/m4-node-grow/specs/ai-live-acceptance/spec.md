@@ -25,3 +25,20 @@ A platform live run SHALL make exactly one generation and one 展开; this sets 
 
 - **WHEN** the platform live spec runs with `AI_PROVIDER=openai-compatible`, dmxapi's OpenAI-compatible base URL and `deepseek-v4.1-flash-1017`
 - **THEN** it passes only under the same thresholds and the same 展开 check
+
+## ADDED Requirements
+
+### Requirement: Dense generated targets are actionable before live Grow
+
+The platform live spec SHALL make the persisted first first-level target actionable through an existing user-facing canvas convention before opening its context menu. A deterministic no-paid regression SHALL prove that the convention opens a dense target's context menu without issuing a Grow request. The response waiters SHALL remain armed before the menu action, and the Grow response budget SHALL remain 115 seconds.
+
+#### Scenario: Dense target reproduction
+
+- **GIVEN** a persisted independent fixture with one primary root, seven first-level nodes and 50 total nodes, matching the captured live failure's shape and target id
+- **WHEN** the target actionability preparation and right-click run without any AI/provider request
+- **THEN** the target's context menu opens and no `/api/ai/grow` request is sent
+
+#### Scenario: No paid regression proof
+
+- **WHEN** task 6.3 verifies the actionability fix
+- **THEN** the unfixed direct right-click is RED on the deterministic dense fixture, the chosen convention is GREEN on that same fixture, and no paid provider call is used

@@ -1,6 +1,6 @@
 import { errors, expect, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
-import { item, open } from './support/context-menu';
+import { item, openFitted } from './support/context-menu';
 import { collectExpectedResponses } from './support/expected-responses';
 import { test } from './support/session';
 
@@ -115,7 +115,7 @@ async function expand(
     { timeout: GROW_BUDGET_MS },
   );
   const growStart = Date.now();
-  await open(page, targetId);
+  await openFitted(page, targetId);
   await item(page, 'AI 生长').click();
   await item(page, '展开').click();
   expect((await growResponse).ok()).toBe(true);
