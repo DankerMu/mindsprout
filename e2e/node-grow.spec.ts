@@ -303,15 +303,6 @@ test.describe('node-grow', () => {
       },
     ]);
     await loadMap(page, map);
-    await chooseGrow(page, 'root', '精简');
-    await expect(
-      page.getByRole('alert').getByText('精简完成：没有可精简的内容', { exact: true }),
-    ).toBeVisible();
-    await expect(stop(page)).toHaveCount(0);
-    await expect(undo(page)).toBeDisabled();
-    await expect(redo(page)).toBeDisabled();
-    await capture(page, 'keep-all');
-
     const writes = new Map<Request, 'started' | 'finished' | 'failed'>();
     const failures: string[] = [];
     const isMapWrite = (request: Request) =>
@@ -327,6 +318,15 @@ test.describe('node-grow', () => {
       writes.set(request, 'failed');
       failures.push(request.failure()?.errorText ?? 'unknown map PUT failure');
     });
+    await chooseGrow(page, 'root', '精简');
+    await expect(
+      page.getByRole('alert').getByText('精简完成：没有可精简的内容', { exact: true }),
+    ).toBeVisible();
+    await expect(stop(page)).toHaveCount(0);
+    await expect(undo(page)).toBeDisabled();
+    await expect(redo(page)).toBeDisabled();
+    await capture(page, 'keep-all');
+
     await page.getByRole('link', { name: '返回导图列表', exact: true }).click();
     await expect(page.getByTestId('app-ready')).toBeVisible();
     await expect
