@@ -1,5 +1,6 @@
 import type { StoreApi } from 'zustand/vanilla';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { failOnConsoleNoise } from '../../../tests/support/canvas';
 import { FakeAiSource } from '../../../tests/support/generate-source';
 import { mapOf, node } from '../../../tests/support/map-domain';
 import {
@@ -20,6 +21,8 @@ const MAP = mapOf(
   node('r', [node('a'), node('b', [node('hidden')], { collapsed: true }), node('c')]),
   node('f'),
 );
+
+failOnConsoleNoise();
 
 afterEach(() => {
   document.body.replaceChildren();

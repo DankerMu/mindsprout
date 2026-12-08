@@ -161,6 +161,7 @@ it('enables Grow on leaves and roots, but Condense only with at least two childr
 
 it('disables Grow for multi-selection and guards direct child execution', () => {
   const { ctx, store, source } = setup('a');
+  store.getState().setSelection(['a', 'b']);
   const before = store.getState();
   const submenu = growEntry(ctx());
   expect(submenu.isEnabled(ctx())).toBe(false);
