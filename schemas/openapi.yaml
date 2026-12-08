@@ -275,6 +275,14 @@ paths:
                 $ref: "#/components/schemas/Error"
               example:
                 error: unsupported-media-type
+        "429":
+          description: The signed-in user's platform-source daily quota is exhausted; no provider is called
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: quota-exceeded
         "500":
           description: An unexpected internal failure
           content:

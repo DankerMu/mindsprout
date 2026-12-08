@@ -6,6 +6,7 @@ import type { ProviderSettingsInput } from '@/contexts/account/domain/provider-s
 
 const mocks = vi.hoisted(() => ({
   requireUser: vi.fn(),
+  consumeQuota: vi.fn(),
   providerSettingsForUser: vi.fn(),
   get: vi.fn(),
   clear: vi.fn(),
@@ -22,6 +23,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/app/server/account-services', async (importOriginal) => ({
   ...(await importOriginal<typeof AccountServices>()),
   requireUser: mocks.requireUser,
+  consumeAiQuota: mocks.consumeQuota,
   providerSettingsForUser: mocks.providerSettingsForUser,
 }));
 vi.mock('@/app/server/ai-services', async (importOriginal) => {
@@ -205,6 +207,7 @@ beforeEach(() => {
   vi.stubEnv('PROVIDER_KEY_ENCRYPTION_SECRET', encryptionSecret);
   vi.stubGlobal('fetch', mocks.fetch);
   mocks.requireUser.mockResolvedValue({ id: 'provider-owner' });
+  mocks.consumeQuota.mockResolvedValue('exceeded');
   mocks.resolveTestConfig.mockResolvedValue(validInput);
   mocks.check.mockResolvedValue({ result: 'ok' });
   mocks.connectionCheckFor.mockReturnValue(mocks.check);
@@ -219,6 +222,25 @@ afterEach(() => {
 });
 
 describe('POST /api/settings/provider/test', () => {
+  it('Connection test not counted: an exceeded ledger leaves the normal response unchanged', async () => {
+    const inputRequest = jsonPost(JSON.stringify(validInput));
+
+    const response = await POST(inputRequest);
+
+    expect(response.status).toBe(200);
+    await expect(response.text()).resolves.toBe('{"result":"ok"}');
+    expect(mocks.resolveTestConfig).toHaveBeenCalledExactlyOnceWith(validInput);
+    expect(mocks.connectionCheckFor).toHaveBeenCalledExactlyOnceWith(providerConfig(validInput));
+    expect(mocks.check).toHaveBeenCalledExactlyOnceWith(inputRequest.signal);
+    expect(mocks.consumeQuota).not.toHaveBeenCalled();
+    expect(mocks.infoLog).toHaveBeenCalledExactlyOnceWith({
+      event: 'settings.provider.test',
+      protocol: validInput.protocol,
+      result: 'ok',
+    });
+    expect(mocks.errorLog).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['without', '', true],
     ['without', '', false],

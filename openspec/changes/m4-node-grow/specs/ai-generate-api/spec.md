@@ -8,7 +8,7 @@
 - its JSON error responses: 400, 401, 413, 415, 429 with code `quota-exceeded`, and 503 with codes `ai-unavailable` and `provider-settings-unavailable`;
 - its event-stream response, including the `source` field of `error` events.
 
-`smoke/api.hurl` SHALL exercise the 401, 400 and mock-provider 200 cases. The key-route inventory SHALL mark the route as covered by smoke.
+`smoke/api.hurl` SHALL exercise the 401, 400 and mock-provider 200 cases, followed by a second valid request from the same fresh user answering 429 when the smoke server runs with `AI_DAILY_QUOTA=1`. Both local verification and the CI smoke server startup SHALL supply that limit. The key-route inventory SHALL mark the route as covered by smoke.
 
 #### Scenario: Contract snapshot
 
@@ -17,8 +17,8 @@
 
 #### Scenario: Smoke against the verification server
 
-- **WHEN** `pnpm smoke` runs against the server started by `pnpm dev:bg`, with any local `.env` and any stored user provider configuration
-- **THEN** the 200 case streams from the mock provider and no real provider is called
+- **WHEN** `pnpm smoke` runs against a server started with `AI_DAILY_QUOTA=1 pnpm dev:bg`, with any local `.env` and any stored user provider configuration, in both local verification and CI
+- **THEN** the 401 and blank-topic 400 cases run before the first valid request; that first valid request streams the existing exact mock-provider 200 SSE with no real provider call, and the same fresh user's second valid Generate answers exactly 429 `{ "error": "quota-exceeded" }`
 
 ### Requirement: Success streams op events and exactly one terminal event
 

@@ -6,15 +6,18 @@ import { createMockProvider, type MockScript } from '@/contexts/ai/infrastructur
 
 const mocks = vi.hoisted(() => ({
   requireUser: vi.fn(),
+  consumeQuota: vi.fn(),
   mapsForUser: vi.fn(),
   aiServiceFor: vi.fn(),
   generate: vi.fn(),
   info: vi.fn(),
+  warnLog: vi.fn(),
   errorLog: vi.fn(),
 }));
 vi.mock('@/app/server/account-services', async (importOriginal) => ({
   ...(await importOriginal<typeof AccountServices>()),
   requireUser: mocks.requireUser,
+  consumeAiQuota: mocks.consumeQuota,
   mapsForUser: mocks.mapsForUser,
 }));
 vi.mock('@/app/server/ai-services', () => ({ aiServiceFor: mocks.aiServiceFor }));
@@ -23,7 +26,9 @@ vi.mock('@/contexts/ai/application/generate', async (importOriginal) => ({
   ...(await importOriginal<typeof Generate>()),
   generate: mocks.generate,
 }));
-vi.mock('@/shared/logger', () => ({ logger: { error: mocks.errorLog } }));
+vi.mock('@/shared/logger', () => ({
+  logger: { warn: mocks.warnLog, error: mocks.errorLog },
+}));
 
 import { POST } from './route';
 
@@ -118,10 +123,28 @@ function rootThenWait(onWait: () => void): MockScript {
 beforeEach(async () => {
   const actual = await vi.importActual<typeof Generate>('@/contexts/ai/application/generate');
   mocks.generate.mockImplementation(actual.generate);
+  vi.stubEnv('NODE_ENV', 'test');
+  vi.stubEnv('AI_PROVIDER', 'mock');
+  vi.stubEnv('AI_DAILY_QUOTA', '200');
+  for (const name of [
+    'AI_MODEL',
+    'ANTHROPIC_API_KEY',
+    'ANTHROPIC_BASE_URL',
+    'OPENAI_API_KEY',
+    'OPENAI_BASE_URL',
+    'PROVIDER_KEY_ENCRYPTION_SECRET',
+  ]) {
+    vi.stubEnv(name, '');
+  }
   mocks.requireUser.mockResolvedValue({ id: 'user-id', username: 'alice', isAdmin: false });
+  mocks.consumeQuota.mockResolvedValue('counted');
   useProvider();
 });
-afterEach(() => vi.resetAllMocks());
+afterEach(() => {
+  vi.resetAllMocks();
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
 
 function expectNoProviderWork(): void {
   expect(streamOps).not.toHaveBeenCalled();
@@ -251,8 +274,19 @@ describe('POST /api/ai/generate checks', () => {
 });
 
 describe('POST /api/ai/generate stream', () => {
-  it('Mock generation streams to done', async () => {
+  it('Mock generation streams to done and consumes one configured platform request', async () => {
+    const requestTime = new Date('2026-12-07T01:02:03.000Z');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(requestTime);
+    vi.stubEnv('AI_DAILY_QUOTA', '7');
+    mocks.requireUser.mockResolvedValue({
+      id: 'authenticated-user',
+      username: 'alice',
+      isAdmin: false,
+    });
+
     const response = await POST(post(JSON.stringify(VALID)));
+
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toBe('text/event-stream');
     expect(response.headers.get('cache-control')).toBe('no-store');
@@ -265,7 +299,14 @@ describe('POST /api/ai/generate stream', () => {
     expect(mocks.info).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ event: 'ai.generate', outcome: 'done', ops: 5 }),
     );
-    expect(mocks.aiServiceFor).toHaveBeenCalledExactlyOnceWith('user-id');
+    expect(mocks.aiServiceFor).toHaveBeenCalledExactlyOnceWith('authenticated-user');
+    expect(mocks.consumeQuota).toHaveBeenCalledExactlyOnceWith(
+      'authenticated-user',
+      'generate',
+      7,
+      requestTime,
+    );
+    expect(mocks.warnLog).not.toHaveBeenCalled();
   });
 
   it('User configuration without a platform provider streams with its exact source and log', async () => {
@@ -288,6 +329,7 @@ describe('POST /api/ai/generate stream', () => {
         source: 'user',
       },
     );
+    expect(mocks.consumeQuota).not.toHaveBeenCalled();
   });
 
   it('Error after partial output', async () => {
@@ -302,6 +344,32 @@ describe('POST /api/ai/generate stream', () => {
     );
     expect(text).not.toContain('mock transport failed');
     expect(text).not.toContain('mock:error-after-2');
+  });
+
+  it('Failure not refunded: two invalid-output attempts consume exactly one request', async () => {
+    const response = await POST(
+      post(JSON.stringify({ topic: 'mock:invalid-first', rootId: 'r1' })),
+    );
+
+    expect(response.status).toBe(200);
+    const frames = await readFrames(response);
+    expect(frames).toEqual([
+      {
+        event: 'error',
+        data: '{"code":"invalid-output","message":"The AI provider returned unusable output","source":"platform"}',
+      },
+    ]);
+    expect(streamOps).toHaveBeenCalledTimes(2);
+    expect(mocks.generate).toHaveBeenCalledOnce();
+    expect(mocks.consumeQuota).toHaveBeenCalledExactlyOnceWith(
+      'user-id',
+      'generate',
+      200,
+      expect.any(Date),
+    );
+    expect(mocks.info).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ attempts: 2, ops: 0, outcome: 'invalid-output' }),
+    );
   });
 
   it('Error from a user configuration after partial output', async () => {
