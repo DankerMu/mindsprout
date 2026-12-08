@@ -27,6 +27,7 @@ import { mergeNodeSizes, type NodeMeasurement } from './node-sizes';
 import {
   handleCreationKey,
   handleDeletionKey,
+  handleGrowKey,
   handleHistoryKey,
   handleSelectionKey,
   selectionBlocked,
@@ -305,6 +306,7 @@ function CanvasView({ map, selection, titleEditing, history, deletion, drag, men
             if (event.target instanceof Element && event.target.closest('[role="menu"]')) return;
             if (selection !== undefined && !composing.current) {
               handleSelectionKey(event.nativeEvent, map, selection);
+              handleGrowKey(event.nativeEvent, map, selection, selection);
               handleTitleKey(event.nativeEvent, selection, titleEditing);
               handleCreationKey(event.nativeEvent, map, selection, titleEditing);
               handleHistoryKey(event.nativeEvent, selection, history);

@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { FakeAiSource } from '../../../../../tests/support/generate-source';
 import { mapOf, node, nodeIn } from '../../../../../tests/support/map-domain';
+import { GenerateError } from '../../domain/errors';
+import type { GrowAction } from '../../domain/generate-source';
+import type { MindMap, NodeId } from '../../domain/types';
 import { createEditorStore } from '../editor-store/editor-store';
 import { createMenuRegistry, nodeMenu, type MenuContext } from './menu';
 
@@ -7,10 +11,11 @@ const MAP = mapOf(
   node('r', [node('a', [node('aa')]), node('b'), node('c')]),
   node('f', [node('fc')], { position: { x: 700.25, y: 200.75 } }),
 );
-function setup(target = 'a') {
-  const store = createEditorStore({ newId: () => 'new' });
-  store.getState().load(MAP);
-  store.getState().setSelection(['a', 'b', 'c']);
+function setup(target = 'a', map: MindMap = MAP) {
+  const source = new FakeAiSource();
+  const store = createEditorStore({ newId: () => 'new', generateSource: source });
+  store.getState().load(map);
+  store.getState().setSelection(map === MAP ? ['a', 'b', 'c'] : ['r']);
   const focusRequests: string[] = [];
   const ctx = (): MenuContext => {
     const state = store.getState();
@@ -31,7 +36,19 @@ function setup(target = 'a') {
     if (entry === undefined || !('run' in entry)) throw new Error(`missing menu action ${id}`);
     entry.run(ctx());
   };
-  return { store, ctx, run, focusRequests };
+  return { store, source, ctx, run, focusRequests };
+}
+
+function growEntry(ctx: MenuContext) {
+  const entry = nodeMenu.list(ctx).find((item) => item.id === 'ai-grow');
+  if (entry === undefined || !('children' in entry)) throw new Error('missing AI Grow submenu');
+  return entry;
+}
+
+function growChild(ctx: MenuContext, action: GrowAction) {
+  const child = growEntry(ctx).children.find((entry) => entry.id === action);
+  if (child === undefined) throw new Error(`missing Grow action ${action}`);
+  return child;
 }
 
 describe('node menu registry', () => {
@@ -41,11 +58,13 @@ describe('node menu registry', () => {
       ['f', ['add-sibling', 'detach']],
       ['a', []],
     ] as const) {
-      const { ctx } = setup(target);
+      const { ctx, store } = setup(target);
+      store.getState().setSelection([]);
       const items = nodeMenu.list(ctx());
-      expect(items).toHaveLength(8);
-      expect(items.at(-2)?.id).toBe('edit-note');
-      expect(items.at(-1)?.id).toBe('detach');
+      expect(items).toHaveLength(9);
+      expect(items.at(-3)?.id).toBe('edit-note');
+      expect(items.at(-2)?.id).toBe('detach');
+      expect(items.at(-1)?.id).toBe('ai-grow');
       expect(items.find((item) => item.id === 'edit-note')?.isEnabled(ctx())).toBe(true);
       expect(items.filter((item) => !item.isEnabled(ctx())).map((item) => item.id)).toEqual(
         disabled,
@@ -80,6 +99,149 @@ describe('node menu registry', () => {
       registry.register({ id: 'grow', label: '重复', isEnabled: () => true, run: () => undefined });
     }).toThrow('grow');
   });
+});
+
+it('appends AI Grow with its four actions in specification order', () => {
+  const { ctx, store } = setup('r');
+  store.getState().setSelection(['r']);
+  expect(nodeMenu.list(ctx()).map((item) => item.id)).toEqual([
+    'add-child',
+    'add-sibling',
+    'rename',
+    'delete',
+    'collapse',
+    'color',
+    'edit-note',
+    'detach',
+    'ai-grow',
+  ]);
+  const submenu = growEntry(ctx());
+  expect(submenu.label).toBe('AI 生长');
+  expect(submenu.children.map((child) => [child.id, child.label])).toEqual([
+    ['expand', '展开'],
+    ['reframe', '换个角度'],
+    ['condense', '精简'],
+    ['examples', '举例'],
+  ]);
+  expect(submenu.children.map((child) => child.shortcut)).toEqual([
+    'Ctrl/Cmd+Enter',
+    undefined,
+    undefined,
+    undefined,
+  ]);
+});
+
+it('enables Grow on leaves and roots, but Condense only with at least two children', () => {
+  const leaf = setup('b');
+  leaf.store.getState().setSelection([]);
+  const leafMenu = growEntry(leaf.ctx());
+  expect(leafMenu.isEnabled(leaf.ctx())).toBe(true);
+  expect(
+    Object.fromEntries(leafMenu.children.map((child) => [child.id, child.isEnabled(leaf.ctx())])),
+  ).toEqual({
+    expand: true,
+    reframe: true,
+    condense: false,
+    examples: true,
+  });
+
+  const root = setup('r');
+  root.store.getState().setSelection([]);
+  const rootMenu = growEntry(root.ctx());
+  expect(rootMenu.isEnabled(root.ctx())).toBe(true);
+  expect(rootMenu.children.every((child) => child.isEnabled(root.ctx()))).toBe(true);
+
+  const twoChildren = setup('a');
+  twoChildren.store.getState().setSelection([]);
+  twoChildren.store
+    .getState()
+    .dispatch({ op: 'add_children', parentId: 'a', children: [{ id: 'ab', text: 'AB' }] });
+  expect(growChild(twoChildren.ctx(), 'condense').isEnabled(twoChildren.ctx())).toBe(true);
+});
+
+it('disables Grow for multi-selection and guards direct child execution', () => {
+  const { ctx, store, source } = setup('a');
+  store.getState().setSelection(['a', 'b']);
+  const before = store.getState();
+  const submenu = growEntry(ctx());
+  expect(submenu.isEnabled(ctx())).toBe(false);
+  const expand = growChild(ctx(), 'expand');
+  expect(expand.isEnabled(ctx())).toBe(true);
+  expand.run(ctx());
+  expect(store.getState()).toBe(before);
+  expect(source.growRuns).toHaveLength(0);
+});
+
+it('guards direct Condense execution when the target has fewer than two children', () => {
+  const { ctx, store, source } = setup('b');
+  store.getState().setSelection([]);
+  const before = store.getState();
+  const condense = growChild(ctx(), 'condense');
+  expect(condense.isEnabled(ctx())).toBe(false);
+  condense.run(ctx());
+  expect(store.getState()).toBe(before);
+  expect(source.growRuns).toHaveLength(0);
+});
+
+it.each([
+  ['expand', 'f'],
+  ['reframe', 'a'],
+  ['condense', 'r'],
+  ['examples', 'b'],
+] as const)(
+  'maps %s to the exact Grow input for right-clicked target %s',
+  async (action, target) => {
+    const { ctx, store, source } = setup(target);
+    store.getState().setSelection([target]);
+    growChild(ctx(), action).run(ctx());
+    const run = source.growRun(0);
+    expect(run.input).toStrictEqual({
+      action,
+      targetId: target satisfies NodeId,
+      title: MAP.title,
+      roots: MAP.roots,
+    });
+    expect(store.getState()).toMatchObject({ generating: true, canUndo: false });
+    expect(store.getState().map).toBe(MAP);
+    run.finish();
+    await vi.waitFor(() => {
+      expect(store.getState().generating).toBe(false);
+    });
+  },
+);
+
+it.each(['generate', 'grow'] as const)(
+  'disables Grow and refuses direct execution during an active %s session',
+  async (mode) => {
+    const generating = mode === 'generate';
+    const { ctx, store, source } = setup('r', generating ? mapOf(node('r')) : MAP);
+    store.getState().setSelection(['r']);
+    const done = generating
+      ? store.getState().generate('主题')
+      : store.getState().grow('expand', 'r');
+    const before = store.getState();
+    expect(growEntry(ctx()).isEnabled(ctx())).toBe(false);
+    growChild(ctx(), 'examples').run(ctx());
+    expect(store.getState()).toBe(before);
+    expect(source.growRuns).toHaveLength(generating ? 0 : 1);
+    if (generating) source.run(0).finish();
+    else source.growRun(0).finish();
+    await done;
+  },
+);
+
+it('disables Grow and guards direct execution after AI becomes unavailable', async () => {
+  const { ctx, store, source } = setup('r');
+  store.getState().setSelection(['r']);
+  const done = store.getState().grow('expand', 'r');
+  source.growRun(0).fail(new GenerateError('ai-unavailable'));
+  await done;
+  const before = store.getState();
+  expect(before.aiUnavailable).toBe(true);
+  expect(growEntry(ctx()).isEnabled(ctx())).toBe(false);
+  growChild(ctx(), 'expand').run(ctx());
+  expect(store.getState()).toBe(before);
+  expect(source.growRuns).toHaveLength(1);
 });
 
 it('creates after the targeted sibling, names in one group and renames only the target', () => {

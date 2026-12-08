@@ -10,7 +10,15 @@ export interface MenuContext {
   readonly requestNoteFocus: (target: NodeId) => void;
   readonly actions: Pick<
     EditorState,
-    'createNode' | 'startEdit' | 'select' | 'deleteSelection' | 'dispatch' | 'runGrouped'
+    | 'createNode'
+    | 'startEdit'
+    | 'select'
+    | 'deleteSelection'
+    | 'dispatch'
+    | 'runGrouped'
+    | 'grow'
+    | 'generating'
+    | 'aiUnavailable'
   >;
 }
 
@@ -173,4 +181,45 @@ nodeMenu.register({
       ctx.actions.dispatch({ op: 'move_node', id: ctx.target, newParentId: null, position });
     }
   },
+});
+nodeMenu.register({
+  id: 'ai-grow',
+  label: 'AI 生长',
+  isEnabled: (ctx) =>
+    ctx.selection.length <= 1 && !ctx.actions.generating && !ctx.actions.aiUnavailable,
+  children: [
+    {
+      id: 'expand',
+      label: '展开',
+      shortcut: 'Ctrl/Cmd+Enter',
+      isEnabled: () => true,
+      run: (ctx) => {
+        void ctx.actions.grow('expand', ctx.target);
+      },
+    },
+    {
+      id: 'reframe',
+      label: '换个角度',
+      isEnabled: () => true,
+      run: (ctx) => {
+        void ctx.actions.grow('reframe', ctx.target);
+      },
+    },
+    {
+      id: 'condense',
+      label: '精简',
+      isEnabled: (ctx) => (findNode(ctx.map, ctx.target)?.children.length ?? 0) >= 2,
+      run: (ctx) => {
+        void ctx.actions.grow('condense', ctx.target);
+      },
+    },
+    {
+      id: 'examples',
+      label: '举例',
+      isEnabled: () => true,
+      run: (ctx) => {
+        void ctx.actions.grow('examples', ctx.target);
+      },
+    },
+  ],
 });
