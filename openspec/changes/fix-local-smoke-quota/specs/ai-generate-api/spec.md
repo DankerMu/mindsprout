@@ -19,7 +19,7 @@
 
 #### Scenario: Smoke against the verification server
 
-- **WHEN** `pnpm smoke` runs against a server started with the documented `pnpm dev:bg` command, with any local `.env` and any stored user provider configuration, in both local verification and CI
+- **WHEN** `pnpm smoke` runs against a server started with the documented `pnpm dev:bg` command and its child receives `AI_DAILY_QUOTA=1` because the process value was unset, empty, or explicitly `1`, with any local `.env` and any stored user provider configuration, in both local verification and CI
 - **THEN** the 401 and blank-topic 400 cases run before the first valid request; that first valid request streams the existing exact mock-provider 200 SSE with no real provider call, and the same fresh user's second valid Generate answers exactly 429 `{ "error": "quota-exceeded" }`
 
 #### Scenario: Explicit smoke quota is preserved
