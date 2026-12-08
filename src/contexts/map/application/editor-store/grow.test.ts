@@ -38,7 +38,7 @@ function setup(map: MindMap, repository?: RecordingRepository): Growing {
     ...(repository === undefined ? {} : { repository }),
   });
   store.getState().load(map);
-  return { store, source, before: currentMap(store) };
+  return { store, source, before: structuredClone(currentMap(store)) };
 }
 
 function start(
@@ -73,15 +73,9 @@ function expectPreOpUnchanged(
   notice: string | null,
   aiUnavailable = false,
 ): void {
-  expect(currentMap(growing.store)).toBe(growing.before);
-  expect(growing.store.getState()).toMatchObject({
-    canUndo: false,
-    canRedo: false,
-    groupOpen: false,
-    generating: false,
-    aiUnavailable,
-    notice,
-  });
+  expect(currentMap(growing.store)).toStrictEqual(growing.before);
+  expectClosed(growing.store, false, false, notice);
+  expect(growing.store.getState().aiUnavailable).toBe(aiUnavailable);
 }
 
 function expectOneStepRoundTrip(store: Store, before: MindMap, after: MindMap): void {
@@ -93,11 +87,15 @@ function expectOneStepRoundTrip(store: Store, before: MindMap, after: MindMap): 
   expect(store.getState()).toMatchObject({ canUndo: true, canRedo: false });
 }
 
-function sessionMap(title: string, target: MindNode, floatingText = 'F'): MindMap {
+function forest(title: string, target: MindNode, floatingText = 'F'): MindMap {
   return {
     ...mapOf(target, node('f', [node('fc')], { text: floatingText, position: { x: 10, y: 20 } })),
     title,
   };
+}
+
+function growTarget(children: MindNode[], collapsed = false): MindNode {
+  return node('r', children, { text: '目标', ...(collapsed ? { collapsed: true } : {}) });
 }
 
 function expectClosed(
@@ -115,6 +113,32 @@ function expectClosed(
   });
 }
 
+function priorHistoryMap(floatingText: string): MindMap {
+  return forest(
+    '原始标题',
+    growTarget([node('a', [node('aa')]), node('b', [node('bb')]), node('c', [node('cc')])], true),
+    floatingText,
+  );
+}
+
+const priorInitial = priorHistoryMap('浮动前');
+const priorMiddle = priorHistoryMap('浮动中');
+const priorEdited = priorHistoryMap('浮动后');
+
+function expectOldHistory(store: Store, redo: boolean, initial: MindMap, after: MindMap): void {
+  if (redo) {
+    store.getState().redo();
+    expect(currentMap(store)).toStrictEqual(after);
+    store.getState().undo();
+    expect(currentMap(store)).toStrictEqual(initial);
+  } else {
+    store.getState().undo();
+    expect(currentMap(store)).toStrictEqual(initial);
+    store.getState().redo();
+    expect(currentMap(store)).toStrictEqual(after);
+  }
+}
+
 function appendCase(
   action: 'expand' | 'examples',
   ops: readonly TreeOp[],
@@ -122,35 +146,22 @@ function appendCase(
 ) {
   const a = node('a', [node('aa')], { note: '保留备注' });
   const b = node('b');
-  const before = mapOf(
-    node('r', [a, b], { text: '目标' }),
-    node('f', [node('fc')], { position: { x: 10, y: 20 } }),
-  );
-  const expected = mapOf(
-    node('r', [a, b, ...grown], { text: '目标' }),
-    node('f', [node('fc')], { position: { x: 10, y: 20 } }),
-  );
+  const before = forest('导图', growTarget([a, b]));
+  const expected = forest('导图', growTarget([a, b, ...grown]));
   return { action, before, ops, expected, roundTrip: false };
 }
 
 const aWithSubtree = node('a', [node('aa')]);
 const bWithSubtree = node('b', [node('bb')]);
 const cWithSubtree = node('c', [node('cc')]);
-const reframeBefore = mapOf(
-  node('r', [aWithSubtree, bWithSubtree, cWithSubtree], { text: '目标' }),
-  node('f', [node('fc')], { position: { x: 10, y: 20 } }),
-);
-const reframeExpected = mapOf(
-  node(
-    'r',
-    [
-      node('g1', [], { text: '角度 1' }),
-      node('g2', [], { text: '角度 2' }),
-      node('g3', [], { text: '角度 3' }),
-    ],
-    { text: '目标' },
-  ),
-  node('f', [node('fc')], { position: { x: 10, y: 20 } }),
+const reframeBefore = forest('导图', growTarget([aWithSubtree, bWithSubtree, cWithSubtree]));
+const reframeExpected = forest(
+  '导图',
+  growTarget([
+    node('g1', [], { text: '角度 1' }),
+    node('g2', [], { text: '角度 2' }),
+    node('g3', [], { text: '角度 3' }),
+  ]),
 );
 const condenseBefore = mapOf(
   node('r', [node('a', [node('aa1'), node('aa2')]), bWithSubtree, cWithSubtree], {
@@ -515,12 +526,9 @@ describe('ordered Grow refusals and the shared AI lock', () => {
 });
 
 describe('Grow endings before the first op', () => {
-  const before = sessionMap(
+  const before = forest(
     '导图',
-    node('r', [node('a', [node('aa')]), node('b', [node('bb')])], {
-      text: '目标',
-      collapsed: true,
-    }),
+    growTarget([node('a', [node('aa')]), node('b', [node('bb')])], true),
   );
 
   it.each(['Stop', 'completion'] as const)(
@@ -543,6 +551,33 @@ describe('Grow endings before the first op', () => {
       expect(repository.puts).toStrictEqual([]);
     },
   );
+
+  it.each([
+    { ending: 'completion', notice: null },
+    { ending: 'GenerateError', notice: '生长失败：AI 返回的内容无法使用，请重试' },
+  ] as const)('$ending preserves both prior History stacks', async ({ ending, notice }) => {
+    const growing = setup(structuredClone(priorInitial));
+    growing.store.getState().dispatch({ op: 'update_node', id: 'f', text: '浮动中' });
+    growing.store.getState().dispatch({ op: 'update_node', id: 'f', text: '浮动后' });
+    growing.store.getState().undo();
+    const { done, run } = start(growing);
+
+    if (ending === 'completion') run.finish();
+    else run.fail(new GenerateError('invalid-output'));
+    await done;
+
+    expect(currentMap(growing.store)).toStrictEqual(priorMiddle);
+    expectClosed(growing.store, true, true, notice);
+    for (const [action, expected, canUndo, canRedo] of [
+      ['redo', priorEdited, true, false],
+      ['undo', priorMiddle, true, true],
+      ['undo', priorInitial, false, true],
+    ] as const) {
+      growing.store.getState()[action]();
+      expect(currentMap(growing.store)).toStrictEqual(expected);
+      expect(growing.store.getState()).toMatchObject({ canUndo, canRedo });
+    }
+  });
 
   it('invalid-output leaves a collapsed target and History untouched', async () => {
     const growing = setup(before);
@@ -600,21 +635,19 @@ describe('Grow endings before the first op', () => {
 
 describe('Grow interruption and Stop after destructive ops', () => {
   it('keeps the exact partial Condense forest as one undo step after provider-error', async () => {
-    const before = sessionMap(
+    const before = forest(
       '精简标题',
-      node(
-        'r',
+      growTarget(
         [node('a', [node('aa1'), node('aa2')]), node('b', [node('bb')]), node('c', [node('cc')])],
-        { text: '目标', collapsed: true },
+        true,
       ),
     );
-    const partial = sessionMap(
+    const partial = forest(
       '精简标题',
-      node(
-        'r',
-        [node('a', [node('aa1'), node('aa2')], { text: '精简 1' }), node('c', [node('cc')])],
-        { text: '目标' },
-      ),
+      growTarget([
+        node('a', [node('aa1'), node('aa2')], { text: '精简 1' }),
+        node('c', [node('cc')]),
+      ]),
     );
     const growing = setup(before);
     const { done, run } = start(growing, 'condense');
@@ -632,18 +665,13 @@ describe('Grow interruption and Stop after destructive ops', () => {
   });
 
   it('Stop keeps one Reframe undo step and a late GenerateError changes nothing', async () => {
-    const before = sessionMap(
+    const before = forest(
       '角度标题',
-      node('r', [node('a', [node('aa')]), node('b', [node('bb')]), node('c', [node('cc')])], {
-        text: '目标',
-        collapsed: true,
-      }),
+      growTarget([node('a', [node('aa')]), node('b', [node('bb')]), node('c', [node('cc')])], true),
     );
-    const partial = sessionMap(
+    const partial = forest(
       '角度标题',
-      node('r', [node('g1', [], { text: '新角度 1' }), node('g2', [], { text: '新角度 2' })], {
-        text: '目标',
-      }),
+      growTarget([node('g1', [], { text: '新角度 1' }), node('g2', [], { text: '新角度 2' })]),
     );
     const growing = setup(before);
     const { done, run } = start(growing, 'reframe');
@@ -657,34 +685,20 @@ describe('Grow interruption and Stop after destructive ops', () => {
     });
 
     growing.store.getState().stopGeneration();
-    const stopped = currentMap(growing.store);
-    expect(stopped).toStrictEqual(partial);
+    expect(currentMap(growing.store)).toStrictEqual(partial);
     expect(run.signal.aborted).toBe(true);
     expectClosed(growing.store, true, false, null);
 
     run.fail(new GenerateError('provider-error'));
     await done;
 
-    expect(currentMap(growing.store)).toBe(stopped);
+    expect(currentMap(growing.store)).toStrictEqual(partial);
     expectClosed(growing.store, true, false, null);
     expectOneStepRoundTrip(growing.store, before, partial);
   });
 });
 
 describe('Grow reducer rejection after destructive prefixes', () => {
-  function rejectionMap(floatingText: string): MindMap {
-    return sessionMap(
-      '原始标题',
-      node('r', [node('a', [node('aa')]), node('b', [node('bb')]), node('c', [node('cc')])], {
-        text: '目标',
-        collapsed: true,
-      }),
-      floatingText,
-    );
-  }
-
-  const initial = rejectionMap('浮动前');
-  const edited = rejectionMap('浮动后');
   const invalid: TreeOp = { op: 'update_node', id: 'missing', text: '无效' };
 
   it.each([
@@ -699,11 +713,9 @@ describe('Grow reducer rejection after destructive prefixes', () => {
           { id: 'g2', text: '新角度 2' },
         ],
       } satisfies TreeOp,
-      partial: sessionMap(
+      partial: forest(
         '原始标题',
-        node('r', [node('g1', [], { text: '新角度 1' }), node('g2', [], { text: '新角度 2' })], {
-          text: '目标',
-        }),
+        growTarget([node('g1', [], { text: '新角度 1' }), node('g2', [], { text: '新角度 2' })]),
         '浮动后',
       ),
     },
@@ -711,19 +723,19 @@ describe('Grow reducer rejection after destructive prefixes', () => {
       action: 'condense' as const,
       redoable: true,
       prefix: { op: 'delete_node', id: 'b' } satisfies TreeOp,
-      partial: sessionMap(
+      partial: forest(
         '原始标题',
-        node('r', [node('a', [node('aa')]), node('c', [node('cc')])], { text: '目标' }),
+        growTarget([node('a', [node('aa')]), node('c', [node('cc')])]),
         '浮动前',
       ),
     },
   ])(
     '$action restores the exact pre-session map and prior History after an invalid op',
     async ({ action, redoable, prefix, partial }) => {
-      const growing = setup(initial);
+      const growing = setup(priorInitial);
       growing.store.getState().dispatch({ op: 'update_node', id: 'f', text: '浮动后' });
       if (redoable) growing.store.getState().undo();
-      const before = redoable ? initial : edited;
+      const before = redoable ? priorInitial : priorEdited;
       const { done, run } = start(growing, action);
 
       await run.push(prefix);
@@ -738,17 +750,7 @@ describe('Grow reducer rejection after destructive prefixes', () => {
       expect(currentMap(growing.store)).toStrictEqual(before);
       expectClosed(growing.store, !redoable, redoable, '生长失败：AI 返回的内容无法使用，请重试');
 
-      if (redoable) {
-        growing.store.getState().redo();
-        expect(currentMap(growing.store)).toStrictEqual(edited);
-        growing.store.getState().undo();
-        expect(currentMap(growing.store)).toStrictEqual(initial);
-      } else {
-        growing.store.getState().undo();
-        expect(currentMap(growing.store)).toStrictEqual(initial);
-        growing.store.getState().redo();
-        expect(currentMap(growing.store)).toStrictEqual(edited);
-      }
+      expectOldHistory(growing.store, redoable, priorInitial, priorEdited);
     },
   );
 });
