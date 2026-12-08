@@ -62,7 +62,7 @@ pnpm db:migrate && pnpm build && pnpm start
 
 ## Smoke 顺序
 
-`pnpm smoke` 会注册两个随机用户，并用第二个用户验证普通用户无权执行管理员操作。它不会在成功重置后记录临时密码。
+`pnpm smoke` 会注册三个随机用户，其中第二个用于验证普通用户无权执行管理员操作，第三个用于独立的 Grow 场景。它不会在成功重置后记录临时密码。
 
 在全新的开发数据库上，必须先通过 `/register` 注册开发者自己的 owner 账号，再运行 `pnpm smoke`。否则第一个随机 smoke 用户会成为管理员，后续真实 owner 无法取得管理员身份。E2E 使用独立的 `app_e2e` 和 seeded admin，不能替代开发数据库的 owner 注册。
 

@@ -134,7 +134,7 @@ type TreeOp =
   | { op: 'move_node'; id: NodeId; newParentId: NodeId; index?: number } // 改挂（浮动根挂回树时丢弃 position）
   | { op: 'move_node'; id: NodeId; newParentId: null; position: Position; index?: number } // 脱离为浮动根
   | { op: 'set_root_position'; id: NodeId; position: Position } // 仅浮动根
-  | { op: 'replace_children'; parentId: NodeId; children: NewNode[] }; // 精简/重排用；可复用被替换子树内的 id
+  | { op: 'replace_children'; parentId: NodeId; children: NewNode[] }; // 换个角度用；可复用被替换子树内的 id
 ```
 
 好处：
@@ -174,6 +174,7 @@ interface Provider {
 - **Generate 按父调用**：模型只看到一个工具 `add_children`，每次调用给一个父节点挂一组扁平的子节点，不嵌套；先为 `root` 调用，再在同一轮里为每个一级节点各调用一次
 - **Generate 临时 id 重映射**：模型给每个子节点起临时 id，`root` 指主根。装配器按 Zod 严格校验每个输入（失败为 `ProviderOutputError`，从不修复），把父节点解析为主根或已产出节点的服务端 id，再给子节点换上服务端新生成的 id；未知父节点、重复临时 id 同样拒绝。超出层数 2、每父 7 个或总数 60 的子节点截断丢弃，挂在被丢弃节点下的调用静默丢弃
 - **Generate 确认循环**：需要下一轮时，适配器回放本轮 assistant 消息，并对每次工具调用回一个内容为 `ok` 的工具结果。Generate 的 `maxTurns` 为 4；模型自然结束，或装配器在轮末报告 `complete`（每个一级节点都已有子节点）时停止。轮次计数和停止判断只在共享的 `runTurnLoop` 里实现
+- **Grow 工具与首轮判定**：展开和举例使用不带 `parentId` 的 `add_children`，换个角度使用 `replace_children`，精简使用 `keep_children`；服务端只判定每个模型轮次交付的首个工具调用，首轮无效即拒绝，绝不修复。精简先对保留但文字变化的子节点按当前顺序发 `update_node`，再对未保留项按当前顺序发 `delete_node`；全部保留且文字未变时为零 op（决策 [0047](../decisions/implemented/architecture/0047-grow-task-protocol-and-whole-map-context.md)）
 - **配置来源**：按平台 mock → 用户配置 → 平台提供方 → 不可用的顺序解析。平台 mock 复用缓存服务且不读取用户配置；用户配置每次生成重新构建，不可用时返回 `provider-settings-unavailable`，绝不回退平台；仅在用户无配置时复用缓存的平台服务，平台也未配置则返回 `ai-unavailable`。Key 和 base URL 只在服务端使用；用户 Key 加密存库，解密后的明文不缓存
 - **模型列表与选择器（M3.5 后暂缓）**：`Provider.listModels()` 和模型选择器仅在单个用户需要配置多个模型时恢复
 - **JSON 模式与能力路由（M3.5 后暂缓）**：JSON 模式通道、能力标记（`supportsToolCalling` 等）和按能力选通道的路由，仅在真实用户所需的模型无法调用工具时恢复
@@ -183,7 +184,8 @@ interface Provider {
 
 - 每轮一次 `client.beta.messages.create({ ...body, stream: true })`，直接消费原始 `BetaRawMessageStreamEvent` SSE（`fallbacks: "default"` 只在 beta 端点可用，请求带 `anthropic-beta: server-side-fallback-2026-07-01` 头），通过 SSE 把 op 推给前端。工具输入由适配器严格 `JSON.parse`，实际 `message_delta.stop_reason` 决定轮末结果，避免 SDK 的部分 JSON 解析抢先截断后续事件
 - Generate 工具结果循环：若 `tool_use` 后继续请求下一轮，先回放本轮的 assistant 内容，其中每个工具输入换成严格 `JSON.parse` 的结果，并按回退回放规则处理（`fallback` 块留在原位，最后一个 `fallback` 块之前的 `thinking`、`redacted_thinking`、`connector_text` 块丢弃）；再对每次调用回一个内容为 `ok` 的 `tool_result`。是否继续由任务的轮数上限和装配器决定
-- 自适应思考（省略 `thinking` 参数即可），`output_config.effort` 来自任务的 `effort`，Generate 为 `medium`
+- Grow 只请求一个模型轮次：`maxTurns` 为 1，`tool_use` 后停止，不回放 assistant，不发送 `tool_result` 或其他确认消息
+- 自适应思考（省略 `thinking` 参数即可），`output_config.effort` 来自任务的 `effort`，Generate 为 `medium`，Grow 为 `low`
 - 任务的 `tool` 映射为 Claude 工具，`strict: true` 保证参数结构合法；初始 user 消息取自任务的 `user`，Generate 只传主题
 - 当前模型不支持强制 `tool_choice`，用 `auto` 加系统提示明确要求"只通过工具修改导图"
 - 开启服务端 `fallbacks: "default"`，避免偶发拒答导致整次失败；工具调用块尚未关闭时的拒答不会回退，直接作为拒答返回
@@ -199,6 +201,7 @@ interface Provider {
 - 整轮缓冲：SDK 只在流结束时发出工具调用（紧挨 `finish` 之前），所以适配器读完整轮再判定，不增加延迟。失败的一轮不产出 op，`generate()` 仍可在首个 op 前重试。代价是同一轮内节点不逐个出现，首个节点要等第 1 轮的流结束
 - 轮末判定，按以下顺序：`error` 或 `abort` 片段、迭代时抛错（如响应体中途读取失败）、缺少 `finish` 片段，以及 `finishReason` 为 `error`、`interrupted`、`other`（未知的 `finish_reason`；缺少 `finish_reason` 时 SDK 报 `error`）为 `ProviderTransportError`；`content-filter`（SDK 把带 refusal 的 `stop` 也映射为它）为 `ProviderRefusedError`，即使本轮有无效调用；任一 `invalid` 工具调用（参数截断或不是合法 JSON、工具名未知）为 `ProviderOutputError`；否则按序交出缓冲的工具输入，`tool-calls` 交给轮次循环判断是否继续，`stop` 和 `length` 为自然结束。错误消息固定，不带 `cause`，从不包含响应体、Key、请求 id 或主题
 - Generate 确认循环的历史：`tool-calls` 后若继续请求下一轮，先追加 SDK 返回的 assistant 消息（保留 reasoning 部分，DeepSeek 思考模式的 `reasoning_content` 因此能回传），再追加一条 `role: 'tool'` 消息，按顺序给每次调用一个内容为 `ok` 的结果
+- Grow 只缓冲并判定一个模型轮次：`maxTurns` 为 1，`tool-calls` 后停止，不追加 assistant 或 `tool` 确认消息，也不发起第二轮
 - 开源小模型容易多生成或格式漂移，服务端做三道防线：Zod 校验、超出层数或节点数截断、失败重试一次后向用户报错。仅支持可调用工具的模型
 - Ollama 以 OpenAI 兼容配置接入，Key 可省略；默认自托管地址 `http://localhost:11434/v1`。线上部署不支持连接用户的本地 Ollama；只有 MindSprout 本身自托管在该机器上时才能使用
 
