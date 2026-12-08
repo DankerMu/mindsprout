@@ -313,7 +313,7 @@ Minimal mergeable slice: 5.1 - the rename is mechanical and green alone. 5.2 and
 
 ## 6. Live acceptance
 
-- [ ] 6.1 Extend the platform live spec `e2e/ai-live.spec.ts` (design D11).
+- [x] 6.1 Extend the platform live spec `e2e/ai-live.spec.ts` (design D11).
   - After the generation, it runs 展开 once on the first first-level node, with its own wait budget inside 120 s.
   - Implement decision 0049 in every rule source, each of which then states one generation plus one 展开:
     - AGENTS: the Daily commands row, Important Development Note 5, the verification matrix row and the "What agents may not do" bullet;
@@ -324,8 +324,22 @@ Minimal mergeable slice: 5.1 - the rename is mechanical and green alone. 5.2 and
   - Verify:
     - (rehearsal) `AI_PROVIDER=mock pnpm e2e:live` passes, including the 展开 step.
     - The default `pnpm e2e` still collects no live spec and reports no skipped test (ai-live-acceptance "Default e2e").
-    - `grep -rn "one test + one generation" AGENTS.md CONTEXT.md constraints.yaml e2e/ decisions/implemented/` finds nothing outside decision 0039's own history.
-    - `pnpm test:guardrails` and `pnpm docs:check` pass.
+    - `grep -rn "one test + one generation" AGENTS.md CONTEXT.md constraints.yaml e2e/ decisions/implemented/ | grep -v "one test + one generation + one 展开"` finds nothing outside decision 0039's own history; excluding the amended phrase is necessary because it contains the old needle.
+    - `pnpm test:guardrails`, `pnpm docs:check` and `pnpm decisions:check` pass.
+
+Fixture triage (#473):
+
+- Issue type `feature`; fixture level `expanded` (agree: shared paid-entrypoint and gate-integrity edits across the live spec, AGENTS and constraints).
+- Blast radius: unbounded paid calls, a missing Grow acceptance step, generation latency regressions, accidental live collection in default e2e, or contradictory billing rules.
+- Governing invariant: one platform live run contains exactly one generation followed by one 展开, with no outer retry or `--repeat-each`; the user-provider run remains one connection probe plus one generation with its normal single pre-first-op retry only.
+- Must preserve: first-node <8 s, generation <15 s and exact depth 2 asserted against the pre-Grow generation snapshot; mock-only default verification and zero default skips; live CI refusal; existing generation save evidence and response-noise collection. `e2e/ai-live-user-provider.spec.ts` and every user-live rule clause remain unchanged.
+- Must add: capture `root.children[0].id` and all existing direct-child ids from the successful generation-save payload. Arm the Grow-save waiter before one right-click on that exact node and one `AI 生长 → 展开` selection. After a fresh Grow timestamp, wait for session completion and the subsequent settled successful save; require the same target to retain every old direct child and gain at least one new direct-child id. Notice detection stays active through session end, followed by another zero-notice assertion after saving.
+- Timing/evidence: use a separate Grow budget strictly below 120 s and an overall Playwright timeout sufficient for both phases; print first-node, completion and 展开 timings without adding a Grow latency threshold. Capture a post-Grow screenshot and require final response-noise collection to be empty.
+- Sibling rule surfaces: AGENTS Daily commands/Important Note 5/verification matrix/paid-key prohibition, CONTEXT forbidden logic, constraints live evidence, live-spec header/retry guard, and decision 0002 Consequences cross-link to proposed 0049.
+- Selected risk packs: gate integrity, billing/key safety, asynchronous browser evidence, documentation consistency.
+- Evidence floor: `AI_PROVIDER=mock pnpm e2e:live` includes generation + 展开 and prints all three timings; default `pnpm e2e` semantically collects neither live spec and reports zero skips; exact stale-phrase grep is supplemental and limited to decision 0039 history; `pnpm test:guardrails`, `pnpm docs:check`, `pnpm decisions:check`, scoped static checks and OpenSpec strict pass.
+- Non-goals: no real-key run in 6.1, no extra Grow action/protocol/model, no user-provider Grow, no new Grow latency threshold, no production/provider changes.
+
 - [ ] 6.2 Owner acceptance gate, not an agent issue. The owner runs `pnpm e2e:live` twice against dmxapi with `deepseek-v4.1-flash-1017`: once with `AI_PROVIDER=openai-compatible` and once with `AI_PROVIDER=anthropic`. Each run is one generation plus one 展开.
   - Verify: ai-live-acceptance "Live run over the OpenAI-compatible protocol" and "Live run with the platform default" pass. The first-node, completion and 展开 timings are recorded in the Epic.
 
