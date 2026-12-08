@@ -305,6 +305,27 @@ describe('EnvConfigError', () => {
     },
   );
 
+  it.each([
+    { label: 'LF', value: '1\n', escaped: '1\\n' },
+    { label: 'CR', value: '1\r', escaped: '1\\r' },
+    { label: 'U+2028', value: '1\u2028', escaped: '1\\u2028' },
+    { label: 'U+2029', value: '1\u2029', escaped: '1\\u2029' },
+  ])('rejects daily quota ending in $label without exposing its value', ({ value, escaped }) => {
+    const error = loadFailure({ AI_DAILY_QUOTA: value });
+    expect(error).toBeInstanceOf(EnvConfigError);
+
+    const configError = error as EnvConfigError;
+    const serialized = JSON.stringify(configError);
+    expect(configError.fields).toEqual(['AI_DAILY_QUOTA']);
+    expect(configError.message).toBe(
+      'Invalid environment configuration — AI_DAILY_QUOTA: must be a positive integer',
+    );
+    expect(configError.message).not.toContain(value);
+    expect(configError.message).not.toContain(escaped);
+    expect(serialized).not.toContain(value);
+    expect(serialized).not.toContain(escaped);
+  });
+
   it('names the invalid fields in issue order, once each, with the message unchanged', () => {
     const error = loadFailure({
       AI_PROVIDER: 'openai-compatible',
