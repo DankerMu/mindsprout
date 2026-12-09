@@ -19,7 +19,7 @@ MindSprout is a years-lifecycle product whose code is written mostly by AI agent
 - Engineering constraints run at **L4 maximal** (`constraints.yaml`): 700-line files, complexity 10, 90% per-file coverage, 2% duplication, TDD required, real-DB integration, E2E required, secret scan + SAST blocking, changesets releases, PR diff ≤ 400 lines CI-enforced.
 - The **human gate is functional acceptance**: the owner clicks through / watches the E2E evidence and accepts the feature.
 - **Code review is performed by agents**: every PR gets the `risk-adaptive-cross-review` pass (reviewer + verifier subagents from the `agentic-issue-delivery` pack). Critical paths (`AGENTS.md ## Critical Paths`) require that pass at full depth; elsewhere gray-box review (contracts + runtime evidence) suffices.
-- Branch protection requires the `All checks passed` status check and linear history; it does **not** require a human approving review.
+- Branch protection requires the `All checks passed` status check; it does **not** require a human approving review. It also required linear history until [decision 0052](0052-drop-linear-history-requirement.md) withdrew that requirement.
 
 ## Alternatives considered
 

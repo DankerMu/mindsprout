@@ -28,7 +28,7 @@ Detail relocated from `AGENTS.md ## Enforcement Index`, which keeps the strictne
 | Conventional commits                                    | `commitlint.config.cjs`                                                    | pre-commit hook (`commit-msg`)                                     | block           |
 | Lockfile–manifest consistency                           | `.github/workflows/lockfile-guard.yml` + `scripts/check-lockfile-pairs.sh` | CI `Lockfile–manifest consistency` (separate label-aware workflow) | block           |
 | Agent write-time deny list                              | `.claude/settings.json`                                                    | Claude Code sessions only (pre-commit + CI remain the floor)       | block           |
-| Branch protection (required checks, linear history)     | GitHub classic `main`; all 3 checks pinned to GitHub Actions app `15368`   | server-side                                                        | gate            |
+| Branch protection (required checks, strict up-to-date)  | GitHub classic `main`; all 3 checks pinned to GitHub Actions app `15368`   | server-side for non-administrators; merge procedure for the admin  | gate, non-admin |
 | Guardrail self-test, AGENTS.md liveness                 | `scripts/test-guardrails.sh`, `.github/workflows/weekly.yml`               | `pnpm test:guardrails` + CI each PR + weekly                       | warn            |
 | Mutation testing                                        | `stryker.config.mjs`                                                       | `pnpm mutation` + CI weekly + config PRs                           | warn (advisory) |
 | Function length (200 lines)                             | `constraints.yaml` (`size_limits.max_function_lines`)                      | reviewer agent                                                     | review-only     |
@@ -38,9 +38,10 @@ Detail relocated from `AGENTS.md ## Enforcement Index`, which keeps the strictne
 ## Branch protection (applied)
 
 - Where it lives: GitHub classic branch protection on `main` (rulesets unused).
-- Inspect: `gh api repos/DankerMu/mindsprout/branches/main/protection`; confirm `required_status_checks.checks` contains exactly the three context/`app_id` pairs below, `required_status_checks.strict: true`, and `enforce_admins.enabled: false`.
+- Inspect: `gh api repos/DankerMu/mindsprout/branches/main/protection`; confirm `required_status_checks.checks` contains exactly the three context/`app_id` pairs below, `required_status_checks.strict: true`, `required_linear_history.enabled: false`, and `enforce_admins.enabled: false`.
 - Required checks: `All checks passed`, `Lockfile–manifest consistency`, `PR diff size guard` — all pinned to GitHub Actions (`app_id: 15368`; [decision 0013](../../decisions/implemented/process/0013-pin-required-checks-to-github-actions.md)).
-- Level: gate (applied: strict up-to-date, three required checks, linear history, no force-push or deletion; `enforce_admins: false` — admins can bypass).
+- Level: gate for non-administrators (applied: strict up-to-date, three required checks, no force-push or deletion). Linear history is not required: PRs land as merge commits ([decision 0052](../../decisions/implemented/process/0052-drop-linear-history-requirement.md)).
+- Administrator exemption: `enforce_admins: false`, and the account that performs every routine merge is an administrator, so the server does not stop that account. For it the required checks and the up-to-date rule are review-only: they hold through the merge procedure (the branch is up to date with `main` and all three checks pass on the PR head before `gh pr merge <PR#> --merge`), and merging as administrator to skip either is forbidden. With linear history not required, a merge that follows the procedure needs no exemption.
 
 ## Agent write-time deny list
 

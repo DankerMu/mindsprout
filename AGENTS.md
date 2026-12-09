@@ -178,7 +178,8 @@ Max 10 entries, dated, pruned at milestones. An undated note is unverifiable —
 ### Branch model
 
 - Trunk-based on `main`; feature branches `agent/<issue>-<slug>` (humans: `<author>/<short-slug>`), one task = one branch, rebase before PR.
-- Branch protection on `main`: required status checks `All checks passed`, `Lockfile–manifest consistency`, `PR diff size guard`; `strict`: the branch must be up to date with `main` before merge; linear history; no force-push. Human approving review not required (decision 0001).
+- Branch protection on `main`: required status checks `All checks passed`, `Lockfile–manifest consistency`, `PR diff size guard`; `strict`: the branch must be up to date with `main` before merge; no force-push. Human approving review not required (decision 0001).
+- PRs land as merge commits; linear history is not required (decision 0052). `enforce_admins` is off: the server does not stop the admin account that merges, so before every merge the branch is up to date and the three checks pass; never admin-merge past either.
 - Stacked PRs: use `gh stack` or land sequentially; never delete a branch an open PR bases on. Rewriting pushed history only with `--force-with-lease`, never raw `--force`.
 
 ### Coverage threshold
