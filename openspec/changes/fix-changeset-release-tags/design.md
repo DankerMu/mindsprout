@@ -21,7 +21,7 @@ Required evidence:
 - new version + `Created git tags:` → exactly one `New tag: v<version>` marker and a request file; the workflow-driven action harness pushes to a temporary bare remote, creates a loopback Release, then runs the configured verification step
 - unchanged version + missing remote artifacts → no CLI/API/marker, preventing `v0.2.0` backfill
 - a rollback to a version already present in first-parent package history → explicit historical-version failure before CLI/API/marker/request
-- a version bump whose action selects `runVersion` because a changeset remains → no publish request, followed by nonzero verification rather than a green bypass
+- an action `runVersion` fixture executes the configured version command and moves `HEAD` to its release branch: an unchanged event remains a verification no-op, a changed event with missing artifacts fails against the immutable event tag, and a changed event with both artifacts already present verifies idempotently
 - markerless legacy publish or an omitted workflow verification step → the workflow-driven regression fails
 - workflow concurrency retains multiple pending runs and never cancels active publication
 - either remote artifact present without the other → explicit partial-state failure with no marker/request

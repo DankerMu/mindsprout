@@ -21,7 +21,9 @@ import { parseDocument } from 'yaml';
 const scriptPath = fileURLToPath(new URL('./changesets-release.mjs', import.meta.url));
 const workflowPath = fileURLToPath(new URL('../.github/workflows/release.yml', import.meta.url));
 const currentVersion = '0.3.0';
+const nextVersion = '0.4.0';
 const currentTag = `v${currentVersion}`;
+const versionBranch = 'changeset-release/main';
 const repository = 'acme/mindsprout';
 const dummyToken = 'fixture-release-token-must-not-leak';
 const apiErrorBody = 'fixture-api-error-body-must-not-leak';
@@ -64,11 +66,18 @@ function installFakePnpm(root) {
   writeFileSync(
     executable,
     `#!/usr/bin/env node
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 
 const args = process.argv.slice(2);
 appendFileSync(process.env.FAKE_PNPM_LOG, JSON.stringify(args) + '\\n');
+if (args.join(' ') === 'changeset version') {
+  const manifest = JSON.parse(readFileSync('package.json', 'utf8'));
+  manifest.version = ${JSON.stringify(nextVersion)};
+  writeFileSync('package.json', JSON.stringify(manifest, null, 2) + '\\n');
+  console.log('Changesets CLI 3.0.3 fixture');
+  process.exit(0);
+}
 if (args.join(' ') !== 'exec changeset git-tag') {
   console.error('Unexpected pnpm invocation: ' + args.join(' '));
   process.exit(64);
@@ -171,6 +180,23 @@ async function createFixture(t, options = {}) {
   });
 
   const cwd = createRepository(root, versions);
+  if (options.workflow === true) {
+    mkdirSync(join(cwd, 'scripts'));
+    copyFileSync(scriptPath, join(cwd, 'scripts', 'changesets-release.mjs'));
+    git(cwd, ['add', 'scripts/changesets-release.mjs']);
+  }
+  if (options.remainingChangeset === true) {
+    mkdirSync(join(cwd, '.changeset'));
+    writeFileSync(
+      join(cwd, '.changeset', 'remaining.md'),
+      '---\n"release-fixture": patch\n---\n\nRemaining fixture change.\n',
+    );
+    git(cwd, ['add', '.changeset/remaining.md']);
+  }
+  if (options.workflow === true || options.remainingChangeset === true) {
+    git(cwd, ['commit', '--quiet', '--amend', '--no-edit']);
+  }
+  const eventCommit = git(cwd, ['rev-parse', 'HEAD']);
   const runnerTemp = join(root, 'runner-temp');
   mkdirSync(runnerTemp);
   const fakePnpm = installFakePnpm(root);
@@ -183,6 +209,7 @@ async function createFixture(t, options = {}) {
     RUNNER_TEMP: runnerTemp,
     GITHUB_RUN_ID: runId,
     GITHUB_RUN_ATTEMPT: runAttempt,
+    GITHUB_SHA: eventCommit,
     GITHUB_REPOSITORY: repository,
     GITHUB_TOKEN: dummyToken,
     GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`,
@@ -232,8 +259,8 @@ function requestFiles(fixture) {
   return readdirSync(fixture.runnerTemp).sort();
 }
 
-function assertNoPublication(fixture) {
-  assert.deepEqual(cliCalls(fixture), []);
+function assertNoPublication(fixture, expectedCliCalls = []) {
+  assert.deepEqual(cliCalls(fixture), expectedCliCalls);
   assert.deepEqual(requestFiles(fixture), []);
 }
 
@@ -333,20 +360,71 @@ async function runPublishBranch(fixture, command) {
   return { publish, pushedTags, actionFailure };
 }
 
+async function runVersionBranch(fixture, actionStep) {
+  const switched = await runWorkflowProcess(fixture, 'git', [
+    'switch',
+    '-C',
+    versionBranch,
+    fixture.env.GITHUB_SHA,
+  ]);
+  assert.equal(switched.status, 0, diagnostic(switched));
+
+  const version = await runWorkflowCommand(fixture, actionStep.with.version);
+  assert.equal(version.status, 0, diagnostic(version));
+
+  const staged = await runWorkflowProcess(fixture, 'git', ['add', '--all']);
+  assert.equal(staged.status, 0, diagnostic(staged));
+  const committed = await runWorkflowProcess(fixture, 'git', [
+    'commit',
+    '--quiet',
+    '-m',
+    actionStep.with.commit,
+  ]);
+  assert.equal(committed.status, 0, diagnostic(committed));
+  const pushed = await runWorkflowProcess(fixture, 'git', [
+    'push',
+    'origin',
+    `refs/heads/${versionBranch}:refs/heads/${versionBranch}`,
+  ]);
+  assert.equal(pushed.status, 0, diagnostic(pushed));
+  return version;
+}
+
+function assertVersionBranchTransition(outcome) {
+  const { fixture, bareRepository, version } = outcome;
+  assert.ok(version, 'Changesets action did not execute its version branch');
+  assert.equal(version.status, 0, diagnostic(version));
+  const eventCommit = fixture.env.GITHUB_SHA;
+  const head = git(fixture.cwd, ['rev-parse', 'HEAD']);
+  assert.equal(git(fixture.cwd, ['branch', '--show-current']), versionBranch);
+  assert.notEqual(head, eventCommit);
+  assert.equal(git(fixture.cwd, ['rev-parse', 'HEAD^1']), eventCommit);
+  assert.equal(
+    JSON.parse(readFileSync(join(fixture.cwd, 'package.json'), 'utf8')).version,
+    nextVersion,
+  );
+  assert.equal(git(bareRepository, ['rev-parse', `refs/heads/${versionBranch}`]), head);
+}
+
 async function runWorkflow(t, options = {}) {
-  const fixture = await createFixture(t, { workflow: true });
-  mkdirSync(join(fixture.cwd, 'scripts'));
-  copyFileSync(scriptPath, join(fixture.cwd, 'scripts', 'changesets-release.mjs'));
+  const fixture = await createFixture(t, { ...options, workflow: true });
   const bareRepository = join(fixture.root, 'origin.git');
   git(fixture.root, ['init', '--quiet', '--bare', bareRepository]);
   git(fixture.cwd, ['remote', 'add', 'origin', bareRepository]);
   fixture.state.bareRepository = bareRepository;
+  if (options.eventArtifactsPresent === true) {
+    git(fixture.cwd, ['push', 'origin', `${fixture.env.GITHUB_SHA}:refs/tags/${fixture.tag}`]);
+    fixture.state.release = true;
+  }
 
   const workflow = readReleaseWorkflow();
   options.mutateWorkflow?.(workflow);
   const actionStep = releaseActionStep(workflow);
   let publication = { publish: null, pushedTags: [], actionFailure: null };
-  if (options.remainingChangeset !== true) {
+  let version = null;
+  if (options.remainingChangeset === true) {
+    version = await runVersionBranch(fixture, actionStep);
+  } else {
     publication = await runPublishBranch(fixture, actionStep.with.publish);
   }
   const { publish, pushedTags, actionFailure } = publication;
@@ -356,7 +434,7 @@ async function runWorkflow(t, options = {}) {
   if (!actionFailure && verificationStep) {
     verify = await runWorkflowCommand(fixture, verificationStep.run);
   }
-  return { fixture, bareRepository, publish, pushedTags, verify };
+  return { fixture, bareRepository, publish, pushedTags, verify, version };
 }
 
 function assertWorkflowRelease(outcome) {
@@ -570,14 +648,65 @@ test('the workflow success assertion rejects an omitted verification step', asyn
   assert.throws(() => assertWorkflowRelease(outcome), /omitted post-action verification/);
 });
 
-test('a remaining changeset selects runVersion but cannot bypass remote verification', async (t) => {
-  const outcome = await runWorkflow(t, { remainingChangeset: true });
+test('post-action verification after runVersion is a no-op for an unchanged event', async (t) => {
+  const outcome = await runWorkflow(t, {
+    previousVersion: currentVersion,
+    version: currentVersion,
+    remainingChangeset: true,
+  });
+  assertVersionBranchTransition(outcome);
   assert.equal(outcome.publish, null);
-  assertNoPublication(outcome.fixture);
+  assert.equal(outcome.verify.status, 0, diagnostic(outcome.verify));
+  assertNoMarker(outcome.verify);
+  assertNoPublication(outcome.fixture, [['changeset', 'version']]);
+  assert.deepEqual(outcome.fixture.requests, []);
+  assert.deepEqual(outcome.pushedTags, []);
+  assert.deepEqual(outcome.fixture.createdReleases, []);
+});
+
+test('post-action verification after runVersion rejects missing event artifacts', async (t) => {
+  const outcome = await runWorkflow(t, { remainingChangeset: true });
+  assertVersionBranchTransition(outcome);
+  assert.equal(outcome.publish, null);
+  assertNoPublication(outcome.fixture, [['changeset', 'version']]);
   assert.notEqual(outcome.verify.status, 0, diagnostic(outcome.verify));
   assert.match(outcome.verify.stderr, /remote tag v0\.3\.0 is missing/);
   assert.match(outcome.verify.stderr, /GitHub Release v0\.3\.0 is missing/);
+  assert.ok(!outcome.verify.stderr.includes(`v${nextVersion}`), diagnostic(outcome.verify));
+  assert.deepEqual(
+    outcome.fixture.requests.map((request) => request.url).sort(),
+    [
+      `/repos/${repository}/git/ref/tags/${currentTag}`,
+      `/repos/${repository}/releases/tags/${currentTag}`,
+    ].sort(),
+  );
   assert.deepEqual(outcome.pushedTags, []);
   assert.deepEqual(outcome.fixture.createdReleases, []);
   assert.throws(() => assertWorkflowRelease(outcome));
+});
+
+test('post-action verification after runVersion accepts existing event artifacts', async (t) => {
+  const outcome = await runWorkflow(t, {
+    remainingChangeset: true,
+    eventArtifactsPresent: true,
+  });
+  assertVersionBranchTransition(outcome);
+  assert.equal(outcome.publish, null);
+  assert.equal(outcome.verify.status, 0, diagnostic(outcome.verify));
+  assert.match(outcome.verify.stdout, /Verified remote tag and GitHub Release: v0\.3\.0/);
+  assertNoMarker(outcome.verify);
+  assertNoPublication(outcome.fixture, [['changeset', 'version']]);
+  assert.deepEqual(outcome.pushedTags, []);
+  assert.deepEqual(outcome.fixture.createdReleases, []);
+  assert.deepEqual(
+    outcome.fixture.requests.filter((request) => request.method === 'POST'),
+    [],
+  );
+  assert.deepEqual(
+    outcome.fixture.requests.map((request) => request.url).sort(),
+    [
+      `/repos/${repository}/git/ref/tags/${currentTag}`,
+      `/repos/${repository}/releases/tags/${currentTag}`,
+    ].sort(),
+  );
 });

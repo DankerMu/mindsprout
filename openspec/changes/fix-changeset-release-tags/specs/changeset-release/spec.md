@@ -60,7 +60,7 @@ For a new version with both remote artifacts absent, the workflow SHALL ensure t
 
 ### Requirement: Requested publication is verified remotely
 
-After the pinned action finishes, the workflow SHALL use the recorded request to verify that both the remote tag and GitHub Release exist. A missing artifact or GitHub API failure SHALL make the workflow fail rather than silently succeed. With no publication request, verification SHALL compare current and first-parent versions: equal versions are a no-op, while a changed version SHALL be verified against its current remote tag and Release so an action `runVersion` branch cannot bypass publication successfully. Regression tests SHALL exercise these states and the configured workflow/action handoff using temporary Git and bare repositories plus loopback HTTP fixtures without mutating a real remote repository.
+After the pinned action finishes, the workflow SHALL use the recorded request to verify that both the remote tag and GitHub Release exist. A missing artifact or GitHub API failure SHALL make the workflow fail rather than silently succeed. With no publication request, verification SHALL compare current and first-parent versions: equal versions are a no-op, while a changed version SHALL be verified against its current remote tag and Release so an action `runVersion` branch cannot bypass publication successfully. All version and first-parent history derivation SHALL read the immutable `GITHUB_SHA` Git objects, never the post-action working-tree manifest or mutable `HEAD`, because `runVersion` commits and switches to its release branch. Regression tests SHALL exercise these states and the configured workflow/action handoff using temporary Git and bare repositories plus loopback HTTP fixtures without mutating a real remote repository.
 
 #### Scenario: Completed remote publication verifies
 
@@ -76,6 +76,16 @@ After the pinned action finishes, the workflow SHALL use the recorded request to
 
 - **WHEN** a version-bump merge still contains a changeset, so the action selects `runVersion` and never invokes the publish entry or writes a request
 - **THEN** post-action verification derives the changed version from Git and fails unless both current remote artifacts exist
+
+#### Scenario: Ordinary Version Packages creation remains a no-op after HEAD moves
+
+- **WHEN** an unchanged event contains changesets and the action's `runVersion` branch executes the version command, commits, and switches `HEAD` to a new package version
+- **THEN** requestless verification still compares the immutable event versions and succeeds without a remote API call
+
+#### Scenario: Published event remains idempotent after runVersion moves HEAD
+
+- **WHEN** a changed event already has both remote artifacts and `runVersion` moves `HEAD` to a newer unpublished package version
+- **THEN** requestless verification checks the immutable event tag and succeeds without requiring the newer branch version to be published
 
 #### Scenario: Configured workflow handoff is exercised
 

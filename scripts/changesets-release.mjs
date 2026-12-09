@@ -18,28 +18,27 @@ function parseVersion(source, description) {
   return manifest.version;
 }
 
-function currentVersion() {
-  return parseVersion(readFileSync('package.json', 'utf8'), 'package.json');
-}
-
-function firstParentVersion() {
-  const result = spawnSync('git', ['show', 'HEAD^1:package.json'], {
+function packageVersionAt(revision) {
+  const description = `${revision}:package.json`;
+  const result = spawnSync('git', ['show', description], {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
   });
-  if (result.error) throw new Error('Could not run Git to read the first-parent package version');
-  if (result.status !== 0) throw new Error('Could not read HEAD^1:package.json');
-  return parseVersion(result.stdout, 'HEAD^1:package.json');
+  if (result.error) throw new Error('Could not run Git to read the package version');
+  if (result.status !== 0) throw new Error(`Could not read ${description}`);
+  return parseVersion(result.stdout, description);
 }
 
 function newVersion() {
-  const version = currentVersion();
-  if (version === firstParentVersion()) return null;
+  const eventCommit = requiredEnvironment('GITHUB_SHA');
+  const firstParent = `${eventCommit}^1`;
+  const version = packageVersionAt(eventCommit);
+  if (version === packageVersionAt(firstParent)) return null;
 
   const versionLine = `  "version": ${JSON.stringify(version)}`;
   const result = spawnSync(
     'git',
-    ['log', '--first-parent', '--format=%H', `-S${versionLine}`, 'HEAD^1', '--', 'package.json'],
+    ['log', '--first-parent', '--format=%H', `-S${versionLine}`, firstParent, '--', 'package.json'],
     { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
   );
   if (result.error) throw new Error('Could not run Git to inspect first-parent package history');
