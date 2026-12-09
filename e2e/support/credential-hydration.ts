@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 
 declare global {
   interface Window {
@@ -43,4 +43,21 @@ export async function releaseCredentialHydration(page: Page) {
   await page.evaluate(() => {
     window.credentialHydration.release();
   });
+}
+
+/**
+ * Submits the named credential form through its JSON handler: nothing touches the form until it
+ * carries data-hydrated="true", so the click never reaches the native fallback. Asserts nothing
+ * about the outcome; callers own the URL, session and error assertions.
+ */
+export async function submitCredentials(
+  page: Page,
+  credentials: { action: '登录' | '注册'; username: string; password: string },
+) {
+  const { action, username, password } = credentials;
+  const form = page.getByRole('form', { name: action, exact: true });
+  await expect(form).toHaveAttribute('data-hydrated', 'true');
+  await form.getByLabel('用户名', { exact: true }).fill(username);
+  await form.getByLabel('密码', { exact: true }).fill(password);
+  await form.getByRole('button', { name: action, exact: true }).click();
 }

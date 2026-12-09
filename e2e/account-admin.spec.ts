@@ -5,6 +5,7 @@ import { assertDevelopmentDatabaseSetup } from '../scripts/db-setup.mjs';
 import { deriveTestDatabaseTarget } from '../scripts/test-database.mjs';
 import { createMindMap } from '../src/contexts/map/domain/create-mind-map';
 import { test } from './support/session';
+import { submitCredentials } from './support/credential-hydration';
 import { collectExpectedResponses } from './support/expected-responses';
 import { envelopeOf, seedRecords } from './support/seed';
 
@@ -389,15 +390,14 @@ test.describe('account-admin: one-time reset credential', () => {
           await Promise.all([session401, maps401]);
           await expect(page.getByTestId('login-ready')).toBeVisible();
         }
-        await oldPasswordPage.getByLabel('用户名').fill(username);
-        await oldPasswordPage.getByLabel('密码', { exact: true }).fill(password);
         const login401 = expected401(oldPasswordPage, '/api/auth/login', 'POST');
-        await oldPasswordPage.getByRole('button', { name: '登录', exact: true }).click();
+        await submitCredentials(oldPasswordPage, { action: '登录', username, password });
         await login401;
         await expect(
           oldPasswordPage.getByRole('form', { name: '登录' }).getByRole('alert'),
         ).toHaveText('用户名或密码错误');
         await expect(oldPasswordPage.getByTestId('login-ready')).toBeVisible();
+        // Same hydrated page after the JSON 401: refilling only 密码 proves 用户名 survived it.
         await oldPasswordPage.getByLabel('密码', { exact: true }).fill(temporaryPassword);
         await oldPasswordPage.getByRole('button', { name: '登录', exact: true }).click();
         await expect(oldPasswordPage).toHaveURL('/');
