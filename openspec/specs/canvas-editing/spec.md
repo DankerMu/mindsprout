@@ -199,7 +199,7 @@ Right-click on a node SHALL open a menu with these nine items:
 - 添加兄弟节点
 - 重命名
 - 删除
-- 折叠/展开
+- 折叠子节点/展开子节点
 - 设置颜色, with six tokens plus 无颜色
 - 编辑备注
 - 脱离为浮动节点
@@ -241,11 +241,11 @@ The six colour choices SHALL display 红 / 橙 / 黄 / 绿 / 蓝 / 紫 as their 
 
 ### Requirement: Context menu item scope
 
-重命名, 折叠/展开 and 编辑备注 SHALL act on the right-clicked node only, regardless of the selection; 删除 and 设置颜色 SHALL act on the whole selection when the target is selected.
+重命名, 折叠子节点/展开子节点 and 编辑备注 SHALL act on the right-clicked node only, regardless of the selection; 删除 and 设置颜色 SHALL act on the whole selection when the target is selected.
 
 #### Scenario: Collapse with three nodes selected
 
-- **WHEN** three nodes with children are selected and the user right-clicks one of them and chooses 折叠
+- **WHEN** three nodes with children are selected and the user right-clicks one of them and chooses 折叠子节点
 - **THEN** only the right-clicked node is collapsed, the other two remain expanded, and one undo step was added
 
 ### Requirement: Detach item keeps the node in place
