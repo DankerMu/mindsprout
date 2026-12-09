@@ -57,7 +57,7 @@ describe('context menu through the editor', () => {
     });
     open('a');
     expect(state().selectedIds).toEqual(['a', 'b', 'c']);
-    fireEvent.click(item('折叠'));
+    fireEvent.click(item('折叠子节点'));
     expect(state().map?.roots[0]?.children.map((child) => child.collapsed === true)).toEqual([
       true,
       false,
@@ -479,8 +479,8 @@ it('navigates enabled items, activates with Space once and expands without reord
   item('重命名').focus();
   fireEvent.keyDown(item('重命名'), { key: 'ArrowUp' });
   expect(document.activeElement).toBe(item('添加子节点'));
-  item('折叠').focus();
-  fireEvent.keyDown(item('折叠'), { key: 'Home' });
+  item('折叠子节点').focus();
+  fireEvent.keyDown(item('折叠子节点'), { key: 'Home' });
   expect(document.activeElement).toBe(item('添加子节点'));
   fireEvent.keyDown(item('添加子节点'), { key: 'ArrowDown' });
   expect(document.activeElement).toBe(item('重命名'));
@@ -489,14 +489,14 @@ it('navigates enabled items, activates with Space once and expands without reord
   open('a');
   fireEvent.keyDown(item('添加子节点'), { key: 'End' });
   expect(document.activeElement).toBe(item('AI 生长'));
-  const collapse = item('折叠');
+  const collapse = item('折叠子节点');
   collapse.focus();
   fireEvent.keyDown(collapse, { key: ' ', repeat: true });
   expect(state().map).toBe(MAP);
   fireEvent.keyDown(collapse, { key: ' ' });
   fireEvent.keyUp(collapse, { key: ' ' });
   open('a');
-  fireEvent.click(item('展开'));
+  fireEvent.click(item('展开子节点'));
   expect(['aa', 'ab', 'aba', 'abb'].map((id) => renderedPosition(id))).toEqual(order);
 });
 
