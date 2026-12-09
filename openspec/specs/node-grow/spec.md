@@ -10,6 +10,8 @@ Let a user expand, reframe, condense or exemplify any single node through one un
 
 The node context menu SHALL contain an `AI 生长` submenu with four items, in this order: 展开, 换个角度, 精简, 举例. 展开 SHALL show the shortcut `Ctrl/Cmd+Enter`. Each item SHALL act on the right-clicked node, whether it is a tree node, the primary root or a floating root.
 
+On a collapsed target, the top-level collapse toggle SHALL use the accessible name 展开子节点 while the Grow child remains 展开, so both operations are uniquely locatable. Choosing 展开子节点 SHALL restore existing descendants without starting Grow. Choosing `AI 生长 → 展开` SHALL start exactly one expand session, restore the existing descendants, and append new children under the existing Grow contract.
+
 The submenu SHALL be disabled in any of these cases:
 
 - more than one node is selected;
@@ -42,6 +44,11 @@ The submenu SHALL be disabled in any of these cases:
 
 - **WHEN** an earlier AI request in this editor visit answered `ai-unavailable`
 - **THEN** the `AI 生长` submenu is disabled for the rest of the visit
+
+#### Scenario: Collapsed target distinguishes Grow from expanding children
+
+- **WHEN** a collapsed target with existing descendants exposes both its collapse toggle and the `AI 生长` submenu
+- **THEN** 展开子节点 and 展开 each have exactly one accessible menuitem, choosing 展开子节点 restores the descendants with zero Grow requests, and choosing `AI 生长 → 展开` on the collapsed target starts exactly one successful expand session that restores the descendants and appends the expected new children
 
 ### Requirement: Ctrl/Cmd+Enter expands the selected node
 
