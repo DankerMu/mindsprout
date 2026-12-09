@@ -8,15 +8,14 @@ import {
 import { randomUUID } from 'node:crypto';
 import { createMindMap } from '../src/contexts/map/domain/create-mind-map';
 import { envelopeOf, readRecord, seedRecords } from './support/seed';
+import { submitCredentials } from './support/credential-hydration';
 import { collectExpectedResponses } from './support/expected-responses';
 import { E2E_ADMIN_PASSWORD, E2E_ADMIN_USERNAME } from './support/session';
 
 test('account-auth: Register and land signed in', async ({ page }) => {
   const username = `alice-${randomUUID()}`;
   await page.goto('/register');
-  await page.getByLabel('用户名').fill(username);
-  await page.getByLabel('密码').fill('pw');
-  await page.getByRole('button', { name: '注册' }).click();
+  await submitCredentials(page, { action: '注册', username, password: 'pw' });
   await expect(page).toHaveURL('/');
   await expect(page.getByTestId('app-ready')).toBeVisible();
   await expect(page.getByTestId('session-username')).toHaveText(username);
@@ -48,6 +47,7 @@ test('account-auth: Switching public forms does not submit credentials or create
     path: '.run/ui-evidence/account-auth-login-link.png',
     caret: 'initial',
   });
+  // Filled fields followed by a link prove no submission; no submit means no hydration wait.
   await page.getByLabel('用户名').fill(username);
   await page.getByLabel('密码').fill('pw');
   await register.click();
@@ -61,6 +61,7 @@ test('account-auth: Switching public forms does not submit credentials or create
     path: '.run/ui-evidence/account-auth-register-link.png',
     caret: 'initial',
   });
+  // Filled fields followed by a link prove no submission; no submit means no hydration wait.
   await page.getByLabel('用户名').fill(username);
   await page.getByLabel('密码').fill('pw');
   await login.click();
@@ -80,9 +81,7 @@ test('account-auth: Signed-out visit returns after registration from sign-in', a
   await expect(page).toHaveURL('/login?next=%2F%3Ffrom%3Dfirst-visit%26view%3Dlibrary');
   await page.getByRole('link', { name: '注册', exact: true }).click();
   await expect(page).toHaveURL('/register?next=%2F%3Ffrom%3Dfirst-visit%26view%3Dlibrary');
-  await page.getByLabel('用户名').fill(username);
-  await page.getByLabel('密码').fill('pw');
-  await page.getByRole('button', { name: '注册', exact: true }).click();
+  await submitCredentials(page, { action: '注册', username, password: 'pw' });
 
   await expect(page).toHaveURL(next);
   await expect(page.getByTestId('app-ready')).toBeVisible();
@@ -324,9 +323,7 @@ test('account-auth: Sign in', async ({ page, request }) => {
   });
   expect(registration.status()).toBe(201);
   await page.goto('/login');
-  await page.getByLabel('用户名').fill(username);
-  await page.getByLabel('密码').fill('pw');
-  await page.getByRole('button', { name: '登录' }).click();
+  await submitCredentials(page, { action: '登录', username, password: 'pw' });
   await expect(page).toHaveURL('/');
   await expect(page.getByTestId('app-ready')).toBeVisible();
   const session = await page.request.get('/api/auth/session');
@@ -352,9 +349,7 @@ test('account-auth: Signed-out visit returns after sign-in', async ({ page }) =>
   const username = `return-${randomUUID()}`;
   const password = `pw-${randomUUID()}`;
   await page.goto('/register');
-  await page.getByLabel('用户名').fill(username);
-  await page.getByLabel('密码').fill(password);
-  await page.getByRole('button', { name: '注册' }).click();
+  await submitCredentials(page, { action: '注册', username, password });
   await expect(page).toHaveURL('/');
   await expect(page.getByTestId('app-ready')).toBeVisible();
   const map = createMindMap({
@@ -367,9 +362,7 @@ test('account-auth: Signed-out visit returns after sign-in', async ({ page }) =>
   await page.context().clearCookies();
   await page.goto('/maps/abc');
   await expect(page).toHaveURL('/login?next=%2Fmaps%2Fabc');
-  await page.getByLabel('用户名').fill(username);
-  await page.getByLabel('密码').fill(password);
-  await page.getByRole('button', { name: '登录' }).click();
+  await submitCredentials(page, { action: '登录', username, password });
   await expect(page).toHaveURL('/maps/abc');
   await expect(page.getByTestId('map-editor-ready')).toBeVisible();
   await expect(page.getByTestId('editor-title')).toHaveText('返回我的导图');
@@ -392,9 +385,11 @@ for (const mode of ['login', 'register'] as const) {
       expect(registration.status()).toBe(201);
     }
     await page.goto(`/${mode}?next=${encodeURIComponent('/\n/evil.example/x')}`);
-    await page.getByLabel('用户名').fill(username);
-    await page.getByLabel('密码').fill('pw');
-    await page.getByRole('button', { name: mode === 'login' ? '登录' : '注册' }).click();
+    await submitCredentials(page, {
+      action: mode === 'login' ? '登录' : '注册',
+      username,
+      password: 'pw',
+    });
     await expect(page).toHaveURL('/');
     await expect(page.getByTestId('app-ready')).toBeVisible();
     const session = await page.request.get('/api/auth/session');
@@ -427,11 +422,7 @@ async function holdNextPut(page: Page, path: string) {
 }
 
 async function login(page: Page, username: string) {
-  const form = page.getByRole('form', { name: '登录', exact: true });
-  await expect(form).toHaveAttribute('data-hydrated', 'true');
-  await form.getByLabel('用户名').fill(username);
-  await form.getByLabel('密码').fill('pw');
-  await form.getByRole('button', { name: '登录', exact: true }).click();
+  await submitCredentials(page, { action: '登录', username, password: 'pw' });
   await expect(page.getByTestId('session-username')).toHaveText(username);
 }
 

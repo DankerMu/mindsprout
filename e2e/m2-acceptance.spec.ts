@@ -5,6 +5,7 @@ import type { MindMap } from '../src/contexts/map/domain/types';
 import {
   holdCredentialHydration,
   releaseCredentialHydration,
+  submitCredentials,
   waitForCredentialHydrationWakeup,
 } from './support/credential-hydration';
 import { collectExpectedResponses, type ExpectedResponse } from './support/expected-responses';
@@ -25,12 +26,13 @@ async function screenshot(page: Page, name: string) {
   await page.screenshot({ path: `${EVIDENCE}/m2-acceptance-${name}.png`, fullPage: true });
 }
 
-async function authenticate(page: Page, username: string, action = '登录', password = 'pw') {
-  const form = page.getByRole('form', { name: action, exact: true });
-  await expect(form).toHaveAttribute('data-hydrated', 'true');
-  await form.getByLabel('用户名').fill(username);
-  await form.getByLabel('密码').fill(password);
-  await form.getByRole('button', { name: action, exact: true }).click();
+async function authenticate(
+  page: Page,
+  username: string,
+  action: '登录' | '注册' = '登录',
+  password = 'pw',
+) {
+  await submitCredentials(page, { action, username, password });
   await expect(page).toHaveURL('/');
   await expect(page.getByTestId('app-ready')).toBeVisible();
   await expect(page.getByTestId('session-username')).toHaveText(username);

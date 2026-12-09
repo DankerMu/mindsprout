@@ -35,6 +35,7 @@ async function submitNatively(
   const location = `/${mode}${retryQuery}`;
   await page.goto(formUrl);
   await expect(page.getByRole('form')).toHaveAttribute('action', action);
+  // Submits without waiting for hydration: this journey is the native fallback evidence.
   await page.getByLabel('用户名').fill(username);
   await page.getByLabel('密码').fill(password);
   const navigation = page.waitForRequest((request) => request.isNavigationRequest());
