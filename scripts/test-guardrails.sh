@@ -157,6 +157,9 @@ expect_accept "secret guard (clean tree)" bash scripts/check-secrets.sh
 expect_accept "test-pairing guard (clean tree)" bash scripts/check-test-pairing.sh
 expect_accept "docs gate (clean tree)" node scripts/check-docs.mjs
 expect_accept "decisions gate (clean tree)" node scripts/check-decisions.mjs
+expect_accept --what "the deterministic Changesets release contract" \
+  "changesets release publication contract" \
+  node --test "$repo_root/scripts/changesets-release.test.mjs"
 
 # 1. Naming guard — forbidden suffix.
 echo "guardrail self-test" > "foo_v2.ts"
