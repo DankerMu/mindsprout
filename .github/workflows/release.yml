@@ -8,7 +8,10 @@ permissions:
   contents: write
   pull-requests: write
 
-concurrency: release-${{ github.ref }}
+concurrency:
+  group: release-${{ github.ref }}
+  queue: max
+  cancel-in-progress: false
 
 jobs:
   release:
@@ -28,8 +31,12 @@ jobs:
       - uses: changesets/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d # v1.9.0
         with:
           version: pnpm changeset version
-          publish: pnpm changeset tag
+          publish: node scripts/changesets-release.mjs publish
           commit: "chore(release): Version packages"
           title: "chore(release): Version packages"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Verify remote release publication
+        run: node scripts/changesets-release.mjs verify
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
