@@ -1,0 +1,4 @@
+schema: spec-driven
+created: 2026-12-09
+# ai-daily-quota loses every requirement (design D2); archive deletes its spec.
+retire_capabilities: true
