@@ -435,11 +435,11 @@ Raw tool calls and aliases SHALL never be replayed.
 
 ### Requirement: The Summary task condenses earlier conversation
 
-A Summary request SHALL take the previous summary, if any, and the turns to condense, and carry them in its user turn. It SHALL offer no tools, forward reply text, request exactly one model turn and use effort `low` for a Claude-protocol request. Each turn SHALL cap model output at 8000 tokens. Its result is the reply text.
+A Summary request SHALL take the previous summary, if any, and the turns to condense, and carry them in its user turn. It SHALL offer no tools, forward reply text, request exactly one model turn and use effort `low` for a Claude-protocol request. Each turn SHALL cap model output at 8000 tokens. Its result is the whole reply text of the attempt that ended normally; text of a failed attempt SHALL never be part of it.
 
 Its one fixed instruction SHALL ask the model to keep standing instructions, preferences and decisions, and to drop pleasantries.
 
-The following SHALL be the same as for Generate: the retry rule, abort handling, refusal handling, provider resolution and the user-endpoint response bound.
+The following SHALL be the same as for Generate: abort handling, refusal handling, provider resolution and the user-endpoint response bound. The retry rule is Generate's with the one consequence for Summary that "Failed attempts retry once only before the first op" states: reply text does not block the retry.
 
 #### Scenario: Summary is one turn
 
@@ -467,7 +467,7 @@ For the same request, the mock provider SHALL produce the same events, with fres
 
 - **Import.** The subject SHALL be the first line of the pasted text. The default script SHALL, in scope `map`, set a title, and in either scope add a tree three levels deep below the target over two model turns. In scope `node`, no Import script, default or reserved, SHALL call `set_title`.
 - **Chat.** The subject SHALL be the message. The default script SHALL reply with fixed text and add one child under the first selected node, or under the primary root when nothing is selected. `mock:text-only` SHALL reply with fixed text and call no tool. `mock:edit-all` SHALL emit one `add_children`, one `update_node`, one `delete_node` and one `move_node`, each acting on a first-level node.
-- **Summary.** The script SHALL reply with a fixed summary text. When any condensed turn's user text is `mock:summary-fails`, every attempt SHALL fail with a transport error.
+- **Summary.** The script SHALL reply with a fixed summary text. When any condensed turn's user text is `mock:summary-fails`, every attempt SHALL fail with a transport error before any text. When any condensed turn's user text is `mock:summary-fails-late`, every attempt SHALL emit one text delta and then fail with a transport error.
 
 For Import and Chat, these reserved subjects SHALL override the script:
 
@@ -545,6 +545,11 @@ For Import and Chat, these reserved subjects SHALL override the script:
 - **WHEN** the mock summarises turns one of which has user text `mock:summary-fails`
 - **THEN** every attempt fails with a transport error, so the shared retry fails too, and the request ends with `provider-error` after exactly two provider requests
 
+#### Scenario: Mock summary failure after text
+
+- **WHEN** the mock summarises turns one of which has user text `mock:summary-fails-late`
+- **THEN** every attempt emits one text delta and then fails with a transport error, the request ends with `provider-error` after exactly two provider requests, and no text reaches the request's caller
+
 #### Scenario: Mock usage and activity
 
 - **WHEN** the mock runs any task
@@ -554,7 +559,9 @@ For Import and Chat, these reserved subjects SHALL override the script:
 
 ### Requirement: Failed attempts retry once only before the first op
 
-A transport failure or invalid output SHALL trigger exactly one fresh attempt if nothing has been emitted yet. Emitted means that an `op` or a `text` event reached the caller; `usage` and `activity` events SHALL NOT count. A refusal SHALL never be retried. A failure after the first emitted op or text SHALL end the request with its error and no retry. Client-initiated aborts SHALL never retry. Provider SDK built-in retries SHALL be disabled. The rule SHALL be the same for every mode.
+A transport failure or invalid output SHALL trigger exactly one fresh attempt if nothing has been emitted yet. Emitted means that an `op` or a `text` event reached the caller; `usage` and `activity` events SHALL NOT count. A refusal SHALL never be retried. A failure after the first emitted op or text SHALL end the request with its error and no retry. A request that reaches its time limit SHALL end with `timeout` and no further attempt. Client-initiated aborts SHALL never retry. Provider SDK built-in retries SHALL be disabled.
+
+The rule SHALL be the same for every mode. It has one consequence for Summary, whose reply text is a single result that the server collects and never streams to a client: a Summary request SHALL deliver its text to the caller only after the attempt that produced it has ended normally. A failed Summary attempt has therefore emitted nothing. Its text SHALL be discarded, and a transport failure or invalid output on the first attempt SHALL be retried once, however much text that attempt had produced. Every other text task SHALL deliver text as it arrives.
 
 #### Scenario: Retry succeeds
 
@@ -580,6 +587,26 @@ A transport failure or invalid output SHALL trigger exactly one fresh attempt if
 
 - **WHEN** a Chat attempt emits a `text` event and then fails with a transport error before any op
 - **THEN** the request ends with `provider-error` after exactly one provider request, and the text stands
+
+#### Scenario: Summary retried after partial text
+
+- **WHEN** a Summary request's first attempt produces the text `半截` and then fails with a transport error, and its second attempt answers `完整摘要`
+- **THEN** exactly two provider requests were sent, the caller receives `完整摘要` only, and `半截` reaches no caller
+
+#### Scenario: Summary fails after text on both attempts
+
+- **WHEN** both attempts of a Summary request produce text and then fail with a transport error
+- **THEN** the request ends with `provider-error` after exactly two provider requests, and no text reaches the caller
+
+#### Scenario: Summary refusal is not retried
+
+- **WHEN** the model refuses a Summary request
+- **THEN** the request ends with `refused` after exactly one provider request
+
+#### Scenario: Timeout is not retried
+
+- **WHEN** the first attempt of a Summary request reaches the idle time limit before producing anything
+- **THEN** the request ends with `timeout` after exactly one provider request
 
 #### Scenario: Usage and activity do not block retry
 

@@ -115,7 +115,7 @@ On sending, the input SHALL be emptied and the pending turn SHALL show the messa
 
 ### Requirement: Chat shares the AI session lock
 
-At most one AI session, Generate, Grow, Import or Chat, SHALL run at a time. While a chat session runs, the editor SHALL refuse every tree change other than the session's own ops: creating, deleting, moving, recolouring, editing text or notes, undo and redo. Shortcuts, menus, drag and toolbar controls SHALL do nothing and raise no error. Panning, zooming and selection SHALL remain available. While any AI session runs, the message input, 发送 and 清空对话 SHALL be disabled.
+At most one AI session, Generate, Grow, Import or Chat, SHALL run at a time. While a chat session runs, the editor SHALL refuse every tree change other than the session's own ops: creating, deleting, moving, recolouring, editing text or notes, undo and redo. Shortcuts, menus, drag and toolbar controls SHALL do nothing and raise no error. Panning, zooming and selection SHALL remain available. A Stop control SHALL be visible for the whole session ("Closing the panel leaves the chat session running"). While any AI session runs, the message input, 发送 and 清空对话 SHALL be disabled.
 
 #### Scenario: Edit refused during chat
 
@@ -148,7 +148,7 @@ Everything one chat session changes SHALL form one undo step, labelled `chat`. O
 
 ### Requirement: Stop and leaving keep the applied edits
 
-During a chat session the panel SHALL show a 停止 button. 停止 SHALL abort the request, keep every op already applied as one undo step, keep the partial reply in the list marked `已停止`, show no notice and unlock editing. When nothing had arrived, neither text nor op, the pending turn SHALL be removed from the list and the input SHALL hold the message again. Leaving the editor while a chat session runs, by unmount or pagehide, SHALL abort the request, close the session like 停止, and save through the normal save path.
+During a chat session the panel SHALL show a 停止 button, and the editor header SHALL show its Stop control, which has the same effect ("Closing the panel leaves the chat session running"). 停止 SHALL abort the request, keep every op already applied as one undo step, keep the partial reply in the list marked `已停止`, show no notice and unlock editing. When nothing had arrived, neither text nor op, the pending turn SHALL be removed from the list and the input SHALL hold the message again. Leaving the editor while a chat session runs, by unmount or pagehide, SHALL abort the request, close the session like 停止, and save through the normal save path.
 
 #### Scenario: Stop after an edit
 
@@ -164,6 +164,73 @@ During a chat session the panel SHALL show a 停止 button. 停止 SHALL abort t
 
 - **WHEN** the user navigates to the library after the first chat op was applied and while the session runs
 - **THEN** the request is aborted, and the map reopened later contains the change applied before leaving
+
+### Requirement: Closing the panel leaves the chat session running
+
+Closing the panel with the 对话 button while a chat session runs SHALL neither stop nor fail the session. The request SHALL continue, each `op` SHALL still be applied through the map reducer, and each `text` delta SHALL still be added to the pending reply. The session lock SHALL stay in force.
+
+The editor header's Stop control, the one shown during Generate, Grow and Import sessions (`topic-generation`), SHALL be visible for the whole chat session, whether the panel is open or closed. Pressing it SHALL have exactly the effect of the panel's 停止.
+
+Reopening the panel during the session SHALL show the pending turn with the message and the reply text received so far, and SHALL NOT read the history again. A session that ends while the panel is closed SHALL end as it does with the panel open:
+
+- on `done`, the turn SHALL be listed with its change counts when the panel is next opened;
+- on a failure, the editor SHALL show the notice from "Chat notices use fixed texts" at once, without the panel being open, and the next opening SHALL show what "A failed chat keeps what arrived" defines: the partial reply marked `已中断`, or the message back in the input when nothing had arrived.
+
+#### Scenario: Panel closed mid-session
+
+- **WHEN** the user sends a message, closes the panel after the first text arrived, and the stream then sends one op and `done`
+- **THEN** the op's change appears in the map, editing stays locked until `done`, and the header Stop control is visible until `done`
+
+#### Scenario: Stop with the panel closed
+
+- **WHEN** the user closes the panel during a chat session that has applied one op, and presses the header Stop control
+- **THEN** the request is aborted, the applied change remains as one undo step, editing is unlocked, no notice is shown, and reopening the panel lists the partial reply with `已停止`
+
+#### Scenario: Reopen during the session
+
+- **WHEN** the user closes the panel during a chat session and opens it again before the session ends
+- **THEN** the pending turn shows the message and the reply text received so far, 停止 is shown, and no second history read is sent
+
+#### Scenario: Turn completes while the panel is closed
+
+- **WHEN** a chat session ends with `done` while the panel is closed, and the user opens the panel
+- **THEN** the turn is listed with its reply and its change-count line
+
+#### Scenario: Failure while the panel is closed
+
+- **WHEN** the user sends `mock:error-after-1`, closes the panel at once, and the stream ends with `provider-error` after one op
+- **THEN** the notice `对话中断：AI 服务出错，请稍后重试` is shown while the panel is closed, and reopening the panel lists the turn with `已中断`
+
+### Requirement: Chat edits under a collapsed node expand it
+
+When an `add_children` op arrives whose parent is collapsed, or a `move_node` op whose destination parent is collapsed, the chat session SHALL first expand that parent, inside the turn's undo step, as Import and Grow do for their target (`text-import`, `node-grow`). One undo SHALL restore the collapsed state together with the rest of the turn, and a rolled-back turn ("A rejected chat op rolls the turn back") SHALL restore it too.
+
+Only the node that receives the children SHALL be expanded. A collapsed ancestor above it SHALL stay collapsed, so the added or moved nodes stay hidden until the user expands that ancestor. An `update_node` or `delete_node` op SHALL NOT change any node's collapsed state. The expansion is the editor's own change and never an op of the stream (`ai-chat-api` "Chat ops stay within the chat vocabulary"). It SHALL happen only together with such an op, so a turn without ops still adds no undo step.
+
+#### Scenario: Chat adds under a collapsed node
+
+- **WHEN** a collapsed node with two children is selected and the user sends `你好` with the mock provider
+- **THEN** the node is expanded and shows its two old children and the new child, and one undo removes the new child and collapses the node again
+
+#### Scenario: Chat moves a node into a collapsed node
+
+- **WHEN** a chat op moves node A under a collapsed node B
+- **THEN** B is expanded and shows A, and one undo returns A to its old place and collapses B again
+
+#### Scenario: Collapsed ancestor stays collapsed
+
+- **WHEN** a chat op adds a child under node N, N is expanded, and N's parent P is collapsed
+- **THEN** P stays collapsed, the new child exists in the map and is not shown until the user expands P
+
+#### Scenario: Other ops leave collapse state alone
+
+- **WHEN** a chat turn changes the text of one child of a collapsed node and deletes another, and adds or moves nothing under that node
+- **THEN** the node stays collapsed
+
+#### Scenario: Text-only turn expands nothing
+
+- **WHEN** a collapsed node is selected and a `mock:text-only` turn completes
+- **THEN** the node stays collapsed and undo has nothing new to undo
 
 ### Requirement: A failed chat keeps what arrived
 
@@ -265,7 +332,7 @@ After any AI request in this editor visit answered `ai-unavailable`, the panel S
 
 ### Requirement: 清空对话 clears the map's history after confirmation
 
-The panel SHALL have a 清空对话 button. Pressing it SHALL ask `确定清空这张导图的全部对话记录吗？` with the actions 清空 and 取消. Confirming SHALL clear the map's history (`chat-history`) and, on success, empty the panel's list. Cancelling SHALL change nothing. Clearing SHALL change neither the map nor the undo history. When clearing fails, the panel SHALL show `清空失败，请稍后重试` and keep its list; a 401 SHALL show the session-expiry notice instead.
+The panel SHALL have a 清空对话 button. Pressing it SHALL ask `确定清空这张导图的全部对话记录吗？` with the actions 清空 and 取消. Confirming SHALL send one clear request for the map's history (`chat-history`), with the Session binding and `Content-Type: application/json` as map delete requests carry them, and, on success, empty the panel's list. Cancelling SHALL change nothing. Clearing SHALL change neither the map nor the undo history. When clearing fails, the panel SHALL show `清空失败，请稍后重试` and keep its list; a 401 SHALL show the session-expiry notice instead.
 
 #### Scenario: Clear after confirmation
 

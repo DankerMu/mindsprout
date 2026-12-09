@@ -126,7 +126,7 @@ No daily quota SHALL apply: the route SHALL never answer 429.
 #### Scenario: Chat with AI disabled
 
 - **WHEN** `AI_PROVIDER` is unset, the user has no configuration, and the user posts a valid chat body for their own map
-- **THEN** the response is 503 `ai-unavailable` and no chat history is written
+- **THEN** the response is 503 `ai-unavailable` and no chat history is read or written
 
 #### Scenario: Chat with an unusable user configuration
 
@@ -137,6 +137,25 @@ No daily quota SHALL apply: the route SHALL never answer 429.
 
 - **WHEN** a signed-in user posts 20 valid chat bodies in a row with the mock provider configured
 - **THEN** every response is 200 and none is 429
+
+### Requirement: The stored history is read before the stream opens
+
+After provider resolution and before it answers 200, the route SHALL read once what the request needs from the map's chat history: the model's view (`chat-history`) and the calibration numbers (`ai-context-budget`). When this read fails, the route SHALL answer 500 `{ "error": "internal" }` as JSON and log one `ai.chat.failed` entry (`api-failure-diagnostics`); no provider SHALL be called and nothing SHALL be stored. The route SHALL NOT read the history again inside the stream: after a summary is stored, the request is rebuilt from the summary text the server holds (`ai-context-budget`).
+
+#### Scenario: History read fails
+
+- **WHEN** a signed-in user posts a valid chat body for their own map and the history read fails in the database
+- **THEN** the response is 500 `internal` as JSON, not an event stream, one `ai.chat.failed` entry is logged, and no provider is called
+
+#### Scenario: History read follows provider resolution
+
+- **WHEN** `AI_PROVIDER` is unset, the user has no configuration, and the history read would fail
+- **THEN** the response is 503 `ai-unavailable`, not 500
+
+#### Scenario: One history read per request
+
+- **WHEN** a chat request stores a summary and then sends its chat request to the provider
+- **THEN** the map's history was read exactly once for that request
 
 ### Requirement: Chat streams reply text, ops and exactly one terminal event
 
@@ -208,20 +227,25 @@ Model output that would break these rules SHALL never be repaired. It SHALL fail
 
 The check that the request fits the provider's context length, and the compaction of the stored history, run inside the stream as defined in `ai-context-budget`. Their refusals SHALL be API-visible only as follows:
 
-- When the summary of the stored history fails, the stream SHALL carry no `op` or `text` event and end with `error` `summary-failed`.
+- When the summary of the stored history fails, or succeeds and cannot be stored, the stream SHALL carry no `op` or `text` event and end with `error` `summary-failed`.
 - When the request does not fit after every compaction step, the stream SHALL carry no `op` or `text` event and end with `error` `context-too-large`.
 
-In both cases the chat provider call SHALL NOT be made and no turn SHALL be stored. A successful compaction SHALL NOT change the event stream; it is visible only as a summary entry in the chat history (`chat-history`).
+In both cases the chat provider call SHALL NOT be made and no turn SHALL be stored. A summary that cannot be stored SHALL also be logged as one `warn` entry without content (`ai-context-budget` "A summary request is retried once and fails closed"); it SHALL NOT answer 500, because the 200 stream is already open. A successful compaction SHALL NOT change the event stream; it is visible only as a summary entry in the chat history (`chat-history`).
 
 #### Scenario: Summary fails twice
 
 - **WHEN** a request does not fit with its stored turns and the summary fails on both of its provider calls
 - **THEN** exactly two provider calls were made for the summary, the response is 200, the stream carries exactly one event, `error` `summary-failed`, and the chat history is unchanged
 
+#### Scenario: Summary cannot be stored
+
+- **WHEN** a request needs a summary, the summary call succeeds, and storing the summary fails in the database
+- **THEN** the response is 200, the stream carries exactly one event, `error` `summary-failed`, no chat provider call is made, the chat history is unchanged, and one `warn` log entry is written without the summary text
+
 #### Scenario: Map too large for the context
 
-- **WHEN** a request does not fit even after summary and note hiding
-- **THEN** the stream carries exactly one event, `error` `context-too-large`, no chat provider call is made, and no turn is stored
+- **WHEN** a request does not fit even with hidden notes and without its prior messages
+- **THEN** the stream carries exactly one event, `error` `context-too-large`, no provider call is made for a summary or for the chat, and neither a turn nor a summary is stored
 
 ### Requirement: The client can stop a chat
 
@@ -238,7 +262,7 @@ When the stream ends, the server SHALL store at most one turn in the map's chat 
 
 - `completed` when the stream ended with `done`;
 - `stopped` when the client disconnected before the terminal event, and `failed` when the stream ended with `error`, but in both cases only if at least one `text` or `op` event had been sent;
-- nothing in every other case, including every refusal before the stream and both refusals of "Chat refusals for context are error events".
+- nothing in every other case, including every refusal before the stream, a failed history read ("The stored history is read before the stream opens") and both refusals of "Chat refusals for context are error events".
 
 For a stream that ends with `done` or `error`, the turn SHALL be stored before that terminal event is sent. If storing fails, the route SHALL log one `warn` entry that carries none of the message, reply, map title, node texts or notes, and SHALL still send the terminal event; the turn is then missing from the history and the map is unaffected.
 
@@ -286,11 +310,11 @@ For a stream that ends with `done` or `error`, the turn SHALL be stored before t
 
 ### Requirement: Chat logs carry no conversation or map text
 
-The chat request SHALL be logged by the provider's request log with mode `chat` (`ai-provider`). An unexpected failure SHALL answer 500 `internal` and log one `ai.chat.failed` entry (`api-failure-diagnostics`). No log entry SHALL contain the message, the reply text, the stored history, the summary text, the map title, node texts or notes.
+The chat request SHALL be logged by the provider's request log with mode `chat` (`ai-provider`). An unexpected failure before the stream opens, including a failed map check or history read, SHALL answer 500 `internal` and log one `ai.chat.failed` entry (`api-failure-diagnostics`). Once the 200 stream is open, the route SHALL NOT answer 500: a database failure there has only the outcomes of "Chat refusals for context are error events" (the summary) and "A chat turn is stored when its stream ends" (the turn), each logged as one `warn` entry. No log entry SHALL contain the message, the reply text, the stored history, the summary text, the map title, node texts or notes.
 
 #### Scenario: Chat route logs without content
 
-- **WHEN** a chat request on a map titled `私密计划` with a note `私密备注` sends the message `私密问题` and completes, and a second chat request on the same map fails unexpectedly
+- **WHEN** a chat request on a map titled `私密计划` with a note `私密备注` sends the message `私密问题` and completes, and a second chat request on the same map fails because its history cannot be read
 - **THEN** the first request's log entry carries `mode: "chat"`, the second answers 500 `internal` with one `ai.chat.failed` entry, and no log entry contains `私密计划`, `私密备注`, `私密问题` or any reply text
 
 ### Requirement: Chat published contract matches

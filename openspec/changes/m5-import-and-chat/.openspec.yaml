@@ -1,4 +1,6 @@
 schema: spec-driven
 created: 2026-12-09
-# ai-daily-quota loses every requirement (design D2); archive deletes its spec.
+# ai-daily-quota loses every requirement (design D2). The archive deletes its
+# spec only after task 12.2 removes the one sentence that sits outside any
+# requirement (design D15); with that sentence in place the archive aborts.
 retire_capabilities: true

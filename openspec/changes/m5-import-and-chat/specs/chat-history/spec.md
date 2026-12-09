@@ -125,7 +125,13 @@ Otherwise it SHALL answer 200 `{ "entries": [...] }`, oldest first. Each entry S
 
 ### Requirement: History clear route
 
-`DELETE /api/maps/{id}/chat` SHALL apply the same checks in the same order as the read route. Otherwise it SHALL delete every turn and summary of the map and answer 204, also when the history is already empty. Clearing SHALL NOT change the map itself. After clearing, the next chat request SHALL carry no prior messages.
+`DELETE /api/maps/{id}/chat` SHALL apply these checks in order, and the first failing check SHALL answer:
+
+1. no valid session, or a present Session binding header that differs from the session's exact username, including an empty one (`account-auth`) → 401 `unauthenticated`;
+2. a content type other than `application/json` → 415 (`account-auth` "Mutating API requests are JSON");
+3. no map `{id}` of the signed-in user → 404 `{ "error": "not-found" }`, also when another user has a map with that id.
+
+This is the order of `DELETE /api/maps/{id}`. No check SHALL delete anything. Otherwise the route SHALL delete every turn and summary of the map and answer 204, also when the history is already empty. Clearing SHALL NOT change the map itself. After clearing, the next chat request SHALL carry no prior messages.
 
 #### Scenario: Clear the history
 
@@ -147,9 +153,24 @@ Otherwise it SHALL answer 200 `{ "entries": [...] }`, oldest first. Each entry S
 - **WHEN** a request without a session cookie clears a history
 - **THEN** the response is 401 `unauthenticated` and nothing is deleted
 
+#### Scenario: Form-encoded clear
+
+- **WHEN** a signed-in user sends the clear request for their own map with content type `application/x-www-form-urlencoded`
+- **THEN** the response is 415 and the history is unchanged
+
+#### Scenario: Session checked before the content type
+
+- **WHEN** a request without a session cookie sends a form-encoded clear
+- **THEN** the response is 401 `unauthenticated`, not 415
+
+#### Scenario: Content type checked before the map
+
+- **WHEN** `bob` sends a form-encoded clear for an id for which only `alice` has a map
+- **THEN** the response is 415, not 404, and alice's history is unchanged
+
 ### Requirement: History routes published contract matches
 
-`schemas/openapi.yaml` SHALL describe `GET` and `DELETE /api/maps/{id}/chat` with the 200 `entries` body and both entry shapes, the 204 answer, and the 401 and 404 `not-found` answers. `smoke/api.hurl` SHALL exercise the 401 case, the 200 read and the 204 clear of the smoke user's own map, and the 404 case. The key-route inventory in `constraints.yaml` SHALL list the routes as covered by smoke.
+`schemas/openapi.yaml` SHALL describe `GET` and `DELETE /api/maps/{id}/chat` with the 200 `entries` body and both entry shapes, the 204 answer, the 401 and 404 `not-found` answers of both routes, and the 415 answer of `DELETE`. `smoke/api.hurl` SHALL exercise the 401 case, the 200 read and the 204 clear of the smoke user's own map, sent as `application/json`, and the 404 case. The key-route inventory in `constraints.yaml` SHALL list the routes as covered by smoke.
 
 #### Scenario: History contract snapshot
 

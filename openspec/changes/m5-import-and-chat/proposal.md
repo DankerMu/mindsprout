@@ -24,7 +24,7 @@ The owner's Stage 1 grill (2026-12-09, 30 owner-decided branches, 4 fact-checked
   - The port yields events instead of bare ops: `op`, `text`, `usage` and `activity`. A task may carry several tools and prior messages.
   - New tasks: Import, Chat and Summary. Generate and Grow keep their behaviour.
   - A task chooses its time limit: 120 seconds total (Generate, Grow) or 120 seconds idle (Import, Chat, Summary).
-  - The single retry applies only while nothing has been emitted, text included.
+  - The single retry applies only while nothing has been emitted, text included. A summary's text is collected on the server and never streamed, so partial text does not block the summary's retry.
   - The mock provider gains deterministic Import, Chat and Summary scripts.
 - **Text import (new).**
   - The empty-canvas form gains a 粘贴文本 mode. The node context menu gains 导入文本…, which opens a dialog and imports under that node.
@@ -40,6 +40,8 @@ The owner's Stage 1 grill (2026-12-09, 30 owner-decided branches, 4 fact-checked
   - The model may add children, change text, notes and colours, delete nodes, and move or reorder nodes. It cannot touch collapse state or floating-root positions.
   - The reply text streams into the panel and is rendered as Markdown with no raw HTML and no images; a link shows as its text and URL and cannot be followed.
   - Each user message is one AI session and one undo step. A reply with no edits leaves no undo step.
+  - A collapsed node that receives added or moved nodes is expanded inside that undo step.
+  - Closing the panel does not stop a running chat. The header Stop control stays visible for the whole session.
 - **Chat history (new).**
   - Migration `0005` adds `chat_turns` under forced RLS, deleted with its map.
   - The server stores a turn when the stream ends, if the turn produced any reply text or edit. A turn that failed with nothing is not stored.
@@ -47,15 +49,16 @@ The owner's Stage 1 grill (2026-12-09, 30 owner-decided branches, 4 fact-checked
 - **Context budget (new).**
   - Migration `0006` adds an optional context length to `user_providers`; the settings page gains the field. The platform reads `AI_CONTEXT_TOKENS`. Both default to 500 000.
   - Before a provider call the server checks that the request fits. Occupancy is a text estimate calibrated by the usage the provider last reported for that map.
-  - A chat that does not fit first has its stored turns summarised by the model (one retry), then hides the notes of unselected nodes, then is refused with a fixed error.
+  - A chat that does not fit is compacted by cause. When the conversation is what does not fit, the model summarises the stored turns (one retry). When the map is, the notes of unselected nodes are hidden first, and no summary is requested for a map that does not fit by itself. What still does not fit is refused with a fixed error.
   - An import that does not fit is refused with the same error.
 - **Live acceptance (modified `ai-live-acceptance`).** `pnpm e2e:live` makes one generation, one 展开, one import and one chat turn. The user-provider live mode is unchanged.
 - **Documentation.**
   - PRD 0.7: §4 (AI replies in chat; chat context), §5 and §9 (no quota), §8 unchanged.
   - TECH: §3 (tables), §5 (event port, Import, Chat, context budget), §8 (routes, no quota, new precondition), §9 (M5 row), §10 (resolved).
-  - CONTEXT: the import term closes; the quota invariant goes; chat history joins the map context.
-  - Glossary: **Import**, **Chat**, **ChatTurn**, **Context length**; **AiMode** gains its new values.
-  - AGENTS, `constraints.yaml`: the live run size; the `ai` row no longer says "emits TreeOps only"; the quota mentions go.
+  - CONTEXT: the import term closes; the quota invariant goes, and the two deployment preconditions that name the quota name the provider-side spending cap instead; the `ai` row no longer says "emits TreeOps only"; chat history joins the map and account rows.
+  - Glossary: **Import**, **Chat**, **ChatTurn**, **Context length**; **AiMode** gains its new values; the 折叠 entry drops its quota wording.
+  - AGENTS, `constraints.yaml`: the live run size; the `ai` row no longer says "emits TreeOps only"; the span-name example; the quota mentions go.
+  - `docs/engineering/architecture-discipline.md`: the `ai` row.
   - README Known Limitations.
   - New decision records: quota removal (supersedes 0048), Import mode, Chat mode and the event port (amends 0002 and 0047), context length and compaction with the idle limit (amends 0045), and the live run size (amends 0039 and 0049).
 

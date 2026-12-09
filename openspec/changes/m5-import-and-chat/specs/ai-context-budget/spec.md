@@ -134,14 +134,24 @@ When a chat turn is stored (`ai-chat-api`), it SHALL record:
 
 ### Requirement: A chat that does not fit is compacted in a fixed order
 
-Before the chat provider call, inside the stream, the server SHALL apply these steps in order and stop at the first request that fits:
+The server SHALL read the model's view of the history (`chat-history`) and the calibration numbers once, before the stream opens (`ai-chat-api` "The stored history is read before the stream opens"). Before the chat provider call, inside the stream, it SHALL apply the steps below in order. Steps 1, 3 and the rebuilt requests of steps 2 and 5 are candidates to send, and the first candidate that fits SHALL be sent to the chat provider. The requests of steps 2 and 4 are tests only: they decide whether a summary can help and SHALL never be sent, so stored turns are never dropped without a summary.
 
-1. Build the request with every note and the model's view of the history (`chat-history`). If it fits, call the provider.
-2. If the history has at least one turn after its latest summary, or any turn when it has no summary, ask the model for a summary of the previous summary, if any, and those turns. The summary's only retry SHALL be the shared provider retry (`ai-provider` "Failed attempts retry once only before the first op"); the route SHALL add none, so a summary costs at most two provider calls. If the summary fails, end the stream with `error` `summary-failed`. On success, store the summary in the history and rebuild the request, which then carries the new summary and no prior messages. If it fits, call the provider.
-3. Rebuild the request with hidden notes: selected nodes keep their note text, and every other node that has a note is shown only as having a hidden note (`ai-provider` "Chat sees the whole map as an addressable outline"). The model then cannot change or clear a hidden note; such a call is invalid output (`ai-provider` "Chat emits only validated ops through four tools"). If it fits, call the provider.
-4. Otherwise end the stream with `error` `context-too-large`.
+A request differs in two ways only:
 
-A refusal in step 2 or 4 SHALL leave the map untouched and store no turn. A summary stored in step 2 SHALL stay stored when step 4 refuses. The summary request SHALL use the resolved provider, and its text SHALL never be sent to the client.
+- **Notes.** With full notes, every note is shown. With hidden notes, selected nodes keep their note text, and every other node that has a note is shown only as having a hidden note (`ai-provider` "Chat sees the whole map as an addressable outline"). The model then cannot change or clear a hidden note; such a call is invalid output (`ai-provider` "Chat emits only validated ops through four tools").
+- **Prior messages.** These are the turns stored after the latest summary, or every turn when there is no summary. A request without them still carries the latest summary, if any.
+
+The steps SHALL be:
+
+1. Full notes, with the prior messages. If it fits, send it.
+2. Test full notes without the prior messages. If this fits, the conversation is what does not fit: summarise as "A summary request is retried once and fails closed" defines, then rebuild with full notes, the new summary and no prior messages. If the rebuilt request fits, send it. Otherwise continue with the new summary and no prior messages.
+3. Hidden notes, with the prior messages that remain. If it fits, send it.
+4. Test hidden notes without the prior messages. If this does not fit, end the stream with `error` `context-too-large`. No summary SHALL be requested for a map that does not fit by itself.
+5. Otherwise summarise, then rebuild with hidden notes, the new summary and no prior messages. If it fits, send it. Otherwise end the stream with `error` `context-too-large`.
+
+A summary SHALL be requested only in steps 2 and 5, so only when leaving out the prior messages makes a request fit. When the history has no turn after its latest summary there are no prior messages: step 2's request equals step 1's and step 4's equals step 3's, so no summary is requested. After a summary in step 2 no prior messages remain, so step 5 never summarises again: one chat request SHALL ask for at most one summary.
+
+A refusal in step 4 or 5 SHALL leave the map untouched and store no turn. A summary stored in step 2 or 5 SHALL stay stored when the request is then refused. After a summary is stored, the server SHALL rebuild from the summary text it holds and SHALL NOT read the history again.
 
 #### Scenario: Fits directly
 
@@ -150,33 +160,93 @@ A refusal in step 2 or 4 SHALL leave the map untouched and store no turn. A summ
 
 #### Scenario: Fit after summary
 
-- **WHEN** a map has three stored turns and no summary, and the context length lets the request fit only without those turns
+- **WHEN** a map has three stored turns and no summary, the context length lets the request with full notes fit only without those turns, and the rebuilt request fits with the new summary
 - **THEN** one summary is requested, the history gains one summary after the three turns, and the chat request carries that summary, no prior messages, and every note
-
-#### Scenario: Summary succeeds on retry
-
-- **WHEN** the summary's first provider call fails before emitting anything and its second succeeds
-- **THEN** exactly two provider calls were made for the summary, the chat proceeds with the second call's summary, and no `summary-failed` error is sent
-
-#### Scenario: Summary failing twice
-
-- **WHEN** a covered turn's message is `mock:summary-fails` and the request does not fit with that turn
-- **THEN** exactly two provider calls are made for the summary, the stream ends with `error` `summary-failed`, the history gains no entry and no chat provider call is made
 
 #### Scenario: Fit only after hiding notes
 
 - **WHEN** a map has no stored turns, one selected node with a note and two unselected nodes with notes, and the request fits only without the unselected nodes' notes
 - **THEN** no summary is requested, and the request carries the selected node's note text and marks both other nodes as having a hidden note, without their text
 
+#### Scenario: Large map with stored turns is not summarised
+
+- **WHEN** a map's request with full notes does not fit even without prior messages, its request with hidden notes fits with every stored turn, and the user sends three messages in a row
+- **THEN** no summary is requested for any of the three, the history gains three turns and no summary, and each request carries hidden notes and every earlier turn as prior messages
+
+#### Scenario: Summary after hiding notes
+
+- **WHEN** a map has stored turns, its request with hidden notes does not fit with those turns and fits without them, and the rebuilt request fits with the new summary
+- **THEN** exactly one summary is requested, the history gains that summary, and the chat request carries hidden notes, the new summary and no prior messages
+
 #### Scenario: Refusal
 
-- **WHEN** the request does not fit even with hidden notes
+- **WHEN** a map has no stored turns and the request does not fit even with hidden notes
 - **THEN** the stream ends with `error` `context-too-large`, no chat provider call is made and no turn is stored
+
+#### Scenario: Map too large with stored turns
+
+- **WHEN** a map has stored turns and the request with hidden notes does not fit even without prior messages
+- **THEN** the stream ends with `error` `context-too-large`, no provider call is made for a summary or for the chat, and the history gains neither a summary nor a turn
 
 #### Scenario: Summary kept after refusal
 
-- **WHEN** a map has stored turns, step 2 stores a summary, and the request still does not fit with hidden notes
-- **THEN** the stream ends with `error` `context-too-large`, and the history ends with that summary and no turn after it
+- **WHEN** step 2 stores a summary, and the rebuilt request, which carries that summary and no prior messages, fits neither with full nor with hidden notes
+- **THEN** exactly one summary was requested, the stream ends with `error` `context-too-large`, and the history ends with that summary and no turn after it
+
+### Requirement: A summary request is retried once and fails closed
+
+To summarise, the server SHALL send one Summary request (`ai-provider` "The Summary task condenses earlier conversation") to the resolved provider. The summary text SHALL be collected on the server and SHALL never be sent to the client.
+
+The request SHALL have these outcomes:
+
+- **Retry.** A transport failure or invalid output on the first provider call SHALL be followed by exactly one more call, whether or not the first call had already produced text (`ai-provider` "Failed attempts retry once only before the first op"). The text of a failed call SHALL be discarded; it SHALL NOT be part of the summary. The route SHALL add no retry of its own, so a summary costs at most two provider calls.
+- **No retry.** A refusal SHALL NOT be retried. Reaching the idle time limit (`ai-provider` "Import, Chat and Summary have an idle time limit") SHALL end the summary request without another call.
+- **Failure.** When the summary request ends in failure, by a second failed call, a refusal or the time limit, the stream SHALL end with `error` `summary-failed`.
+- **Success.** The server SHALL store the summary in the history (`chat-history`) and continue with the step that asked for it.
+- **Storing fails.** When the summary cannot be stored, the stream SHALL end with `error` `summary-failed`, and the server SHALL log one `warn` entry that carries none of the summary text, the messages, the map title, node texts or notes.
+- **Client disconnect.** When the client disconnects during the summary request, the server SHALL abort the provider call and SHALL NOT store a summary.
+
+In every outcome but success, no chat provider call SHALL be made, the history SHALL gain no entry, and the map SHALL be untouched.
+
+#### Scenario: Summary succeeds on retry
+
+- **WHEN** the summary's first provider call fails before emitting anything and its second succeeds
+- **THEN** exactly two provider calls were made for the summary, the chat proceeds with the second call's summary, and no `summary-failed` error is sent
+
+#### Scenario: Summary retried after partial text
+
+- **WHEN** the summary's first provider call emits the text `半截` and then fails with a transport error, and its second call succeeds with the text `完整摘要`
+- **THEN** exactly two provider calls were made for the summary, the stored summary is `完整摘要` and does not contain `半截`, and the chat proceeds
+
+#### Scenario: Summary failing twice
+
+- **WHEN** a covered turn's message is `mock:summary-fails` and the request does not fit with that turn
+- **THEN** exactly two provider calls are made for the summary, the stream ends with `error` `summary-failed`, the history gains no entry and no chat provider call is made
+
+#### Scenario: Summary failing twice after text
+
+- **WHEN** a covered turn's message is `mock:summary-fails-late`, so that every summary call emits text and then fails, and the request does not fit with that turn
+- **THEN** exactly two provider calls are made for the summary, the stream ends with `error` `summary-failed`, and the history gains no entry
+
+#### Scenario: Summary refused
+
+- **WHEN** the summary's first provider call is refused
+- **THEN** exactly one provider call was made for the summary, the stream ends with `error` `summary-failed`, and no chat provider call is made
+
+#### Scenario: Summary times out
+
+- **WHEN** the summary's first provider call sends nothing for 120 seconds
+- **THEN** that call is aborted, no second summary call is made, and the stream ends with `error` `summary-failed`
+
+#### Scenario: Summary cannot be stored
+
+- **WHEN** the summary request succeeds and storing the summary fails, for example because the map was deleted from another tab during the summary call
+- **THEN** the stream ends with `error` `summary-failed`, no chat provider call is made, no turn is stored, and exactly one `warn` log entry is written without the summary text
+
+#### Scenario: Client disconnects during the summary
+
+- **WHEN** the client aborts its request while the summary call is running
+- **THEN** the summary call observes the abort, and the history gains neither a summary nor a turn
 
 ### Requirement: A summary covers the model's view and leaves the turns stored
 
