@@ -81,13 +81,13 @@
    - 8.7 needs 4.1, 8.1, 8.2 and 8.6.
 10. Chat API:
     - 9.1 needs 1.1 and 6.5.
-    - 9.2 needs 7.3 and 9.1.
+    - 9.2 needs 7.3, 8.1 and 9.1.
     - 9.3 needs 8.1, 8.2, 8.6 and 9.2.
 11. Chat in the editor:
     - 10.1 needs 7.2.
     - 10.2 needs 5.1 and 10.1.
     - 10.3 needs 8.6 and 10.2.
-    - 10.5 needs 10.3 and 10.4.
+    - 10.5 needs 7.4, 10.3 and 10.4.
     - 10.6 needs 7.4, 9.2 and 10.5.
 12. Live:
     - 11.1 needs 5.5, 10.6 and 12.1.
@@ -403,7 +403,7 @@ Minimal mergeable slice: 11.1 - the spec and rule-source change is proven by the
   - Verify: `pnpm decisions:check` and `pnpm docs:check` pass; content evidence names the supersession-search result and the reciprocal links.
 - [ ] 12.2 Move the records to `decisions/implemented/` together with the live evidence; move 0048 to its superseded zone.
   - Edit the Purpose lines of the main specs `ai-provider`, `ai-live-acceptance` and `provider-settings`, which a delta cannot change.
-  - Verify: `pnpm decisions:check` and `pnpm docs:check` pass; a grep over `docs/`, `README.md`, `CONTEXT.md` and `AGENTS.md` finds none of `每日配额`, `AI_DAILY_QUOTA`, `quota-exceeded`, `分块提炼`, `最近 10 轮` and `emits TreeOps only`.
+  - Verify: `pnpm decisions:check` and `pnpm docs:check` pass; a grep over `docs/`, `README.md`, `CONTEXT.md` and `AGENTS.md` finds none of `每日配额`, `AI_DAILY_QUOTA`, `quota-exceeded`, `分块提炼`, `最近 10 轮` and `emits TreeOps only`, outside the PRD's version-history line and `docs/stage-pipeline-log.jsonl`.
 
 Suggested fixture level: none - documentation and decision records only; the checks are the docs and decisions gates.
 Minimal mergeable slice: 12.1 - the proposed records and the vocabulary merge alone. 12.2 waits for the live evidence.
