@@ -303,11 +303,12 @@ it.each(['a', 'f'])(
 );
 it('toggles only the target and labels expansion from the current tree', () => {
   const { store, ctx, run } = setup();
+  expect(nodeMenu.list(ctx()).find((item) => item.id === 'collapse')?.label).toBe('折叠子节点');
   run('collapse');
   expect(store.getState().map?.roots[0]?.children.map((child) => child.collapsed === true)).toEqual(
     [true, false, false],
   );
-  expect(nodeMenu.list(ctx()).find((item) => item.id === 'collapse')?.label).toBe('展开');
+  expect(nodeMenu.list(ctx()).find((item) => item.id === 'collapse')?.label).toBe('展开子节点');
   run('collapse');
   expect(store.getState().map?.roots[0]?.children[0]?.collapsed).toBeUndefined();
   store.getState().undo();

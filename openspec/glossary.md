@@ -32,6 +32,10 @@ _Avoid_: Auth token, Session token, CSRF token, Owner id
 不挂在主根下、自带画布坐标的 MindNode，可带子树；拖到树上即重新挂接。
 _Avoid_: 自由节点, Detached node, Orphan
 
+**Collapse**:
+MindNode 的本地折叠显示状态；右键菜单用 折叠子节点 / 展开子节点 隐藏或恢复既有后代，不发起 AI 请求。与 `AI 生长 → 展开` 追加新子节点并消耗额度的 Grow 动作不同。
+_Avoid_: 展开（裸用于折叠切换时）
+
 **Grow**:
 对选中 MindNode 的节点级 AI 动作，四种：展开、换个角度、精简、举例；协议值见 GrowAction。
 _Avoid_: Expand（泛指时）, Generate（指节点级时）, Extend

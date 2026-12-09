@@ -123,7 +123,7 @@ nodeMenu.register({
 });
 nodeMenu.register({
   id: 'collapse',
-  label: (ctx) => (findNode(ctx.map, ctx.target)?.collapsed === true ? '展开' : '折叠'),
+  label: (ctx) => (findNode(ctx.map, ctx.target)?.collapsed === true ? '展开子节点' : '折叠子节点'),
   isEnabled: () => true,
   run: (ctx) => {
     ctx.actions.dispatch({

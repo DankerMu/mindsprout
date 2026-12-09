@@ -94,7 +94,7 @@ test.describe('node context menu', () => {
       '添加兄弟节点',
       '重命名',
       '删除',
-      '折叠',
+      '折叠子节点',
       '设置颜色',
       '编辑备注',
       '脱离为浮动节点',
@@ -324,7 +324,7 @@ test.describe('node context menu', () => {
     await selectThree(page);
     await open(page, 'b');
     await expect(page.locator('.react-flow__node.selected')).toHaveCount(3);
-    await item(page, '折叠').click();
+    await item(page, '折叠子节点').click();
     await expect(nodeAt(page, 'ba')).toHaveCount(0);
     await expect(nodeAt(page, 'aa')).toBeVisible();
     await expect(nodeAt(page, 'ca')).toBeVisible();
@@ -339,7 +339,7 @@ test.describe('node context menu', () => {
     const before = await Promise.all(ids.map((id) => position(page, id)));
     const gap = (await position(page, 'b')).y - (await position(page, 'a')).y;
     await open(page, 'a');
-    await item(page, '折叠').click();
+    await item(page, '折叠子节点').click();
     for (const id of ['aa', 'ab', 'aba', 'abb']) await expect(nodeAt(page, id)).toHaveCount(0);
     const indicator = nodeAt(page, 'a').getByRole('img', { name: '已折叠 4 个节点' });
     await expect(indicator).toHaveText('4');
@@ -349,7 +349,7 @@ test.describe('node context menu', () => {
     await indicator.click();
     await expect(nodeAt(page, 'aa')).toHaveCount(0);
     await open(page, 'a');
-    await item(page, '展开').click();
+    await item(page, '展开子节点').click();
     for (const id of ['aa', 'ab', 'aba', 'abb']) await expect(nodeAt(page, id)).toBeVisible();
     await expect.poll(() => Promise.all(ids.map((id) => position(page, id)))).toEqual(before);
     await expect.poll(() => roots(page)).toEqual(MAP.roots);

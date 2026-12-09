@@ -317,6 +317,48 @@ test.describe('node-grow', () => {
     await capture(page, 'expand-undo');
   });
 
+  test('Expand on collapsed target distinguishes Grow from expanding children', async ({
+    page,
+  }) => {
+    const map = expandableMap('expand-collapsed-disambiguation');
+    const growRequests: Request[] = [];
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname === '/api/ai/grow' && request.method() === 'POST')
+        growRequests.push(request);
+    });
+    await loadMap(page, map);
+
+    await open(page, 'a');
+    await item(page, '折叠子节点').click();
+    await expect(nodeAt(page, 'aa')).toHaveCount(0);
+
+    await open(page, 'a');
+    await item(page, 'AI 生长').click();
+    const expandChildren = item(page, '展开子节点');
+    const growExpand = item(page, '展开');
+    await expect(expandChildren).toHaveCount(1);
+    await expect(expandChildren).toBeVisible();
+    await expect(growExpand).toHaveCount(1);
+    await expect(growExpand).toBeVisible();
+    await expandChildren.click();
+    await expect(nodeAt(page, 'aa')).toBeVisible();
+    await expect
+      .poll(async () => findNode(await readRoots(page, map.id), 'a')?.collapsed)
+      .toBeUndefined();
+    expect(growRequests).toHaveLength(0);
+
+    await open(page, 'a');
+    await item(page, '折叠子节点').click();
+    await expect(nodeAt(page, 'aa')).toHaveCount(0);
+    await expect
+      .poll(async () => findNode(await readRoots(page, map.id), 'a')?.collapsed)
+      .toBe(true);
+    await chooseGrow(page, 'a', '展开');
+    await expectSettledGrow(page, map, 'a', EXPAND_TEXTS);
+    expect(growRequests).toHaveLength(1);
+    await capture(page, 'expand-collapsed-disambiguation');
+  });
+
   test('Shortcut on one node', async ({ page }) => {
     const map = expandableMap('shortcut');
     await loadMap(page, map);
