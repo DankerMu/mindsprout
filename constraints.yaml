@@ -17,7 +17,7 @@ strictness_profile:
   downgrades:
     - control: branch_protection_required_review
       profile_default: "required human approving review"
-      chosen: "required status check `All checks passed` + linear history; review by reviewer/verifier subagents (risk-adaptive-cross-review)"
+      chosen: "required status check `All checks passed`; review by reviewer/verifier subagents (risk-adaptive-cross-review)"
       reason: "owner's words: 本人只验收功能，不审核代码 — decision 0001"
     - control: critical_path_human_whitebox_review
       profile_default: "human white-box review of every diff line"
