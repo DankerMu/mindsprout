@@ -32,6 +32,26 @@ function firstParentVersion() {
   return parseVersion(result.stdout, 'HEAD^1:package.json');
 }
 
+function newVersion() {
+  const version = currentVersion();
+  if (version === firstParentVersion()) return null;
+
+  const versionLine = `  "version": ${JSON.stringify(version)}`;
+  const result = spawnSync(
+    'git',
+    ['log', '--first-parent', '--format=%H', `-S${versionLine}`, 'HEAD^1', '--', 'package.json'],
+    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+  );
+  if (result.error) throw new Error('Could not run Git to inspect first-parent package history');
+  if (result.status !== 0) throw new Error('Could not inspect first-parent package.json history');
+  if (result.stdout.trim()) {
+    throw new Error(
+      `Version ${version} is a historical rollback already present in first-parent package.json history; explicit owner/manual recovery is required`,
+    );
+  }
+  return version;
+}
+
 function publicationRequestPath() {
   const runId = requiredEnvironment('GITHUB_RUN_ID');
   const runAttempt = requiredEnvironment('GITHUB_RUN_ATTEMPT');
@@ -104,8 +124,8 @@ function createLocalTag(tag) {
 }
 
 async function publish() {
-  const version = currentVersion();
-  if (version === firstParentVersion()) return;
+  const version = newVersion();
+  if (version === null) return;
 
   const tag = `v${version}`;
   const repository = requiredEnvironment('GITHUB_REPOSITORY');
@@ -132,9 +152,17 @@ function verificationProblem(kind, tag, result) {
 
 async function verify() {
   const path = publicationRequestPath();
-  if (!existsSync(path)) return;
+  let tag;
+  let repository;
+  if (existsSync(path)) {
+    ({ tag, repository } = JSON.parse(readFileSync(path, 'utf8')));
+  } else {
+    const version = newVersion();
+    if (version === null) return;
+    tag = `v${version}`;
+    repository = requiredEnvironment('GITHUB_REPOSITORY');
+  }
 
-  const { tag, repository } = JSON.parse(readFileSync(path, 'utf8'));
   const results = await Promise.allSettled([
     remoteArtifactExists(repository, tag, 'tag'),
     remoteArtifactExists(repository, tag, 'release'),

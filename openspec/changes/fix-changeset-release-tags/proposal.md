@@ -14,7 +14,8 @@ Release run `48233554684` succeeded while Changesets CLI 3.0.3 created only a ru
 ## What Changes
 
 - Add one release publication entry that compares first-parent package versions, reconciles local/remote tag state, emits the pinned action's exact `New tag:` contract only when the new version has both remote artifacts absent, and records a verification request in `RUNNER_TEMP`.
-- Add a post-action verification step that requires both the remote tag and GitHub Release whenever publication was requested; CLI, API, inconsistent-state, and missing-result failures are nonzero.
+- Add a post-action verification step that requires both the remote tag and GitHub Release whenever publication was requested; a version bump whose action skips publish is also verified and fails when unpublished, while unchanged-version no-request runs remain no-ops.
+- Retain every pending Release run and reject historical version rollbacks so queue replacement and version reversion cannot silently skip or backfill a release.
 - Add temp-git and local-HTTP regression coverage to `pnpm test:guardrails`, including the actual CLI 3.0.3 output, idempotent and partial-state rejection coverage, and a no-backfill guard. Do not backfill `v0.2.0` or change product runtime code.
 
 ## Capabilities

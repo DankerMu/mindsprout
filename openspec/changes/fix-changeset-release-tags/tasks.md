@@ -9,3 +9,5 @@
 
 - [x] 2.1 Implement `scripts/changesets-release.mjs` `publish` and `verify` modes and update `.github/workflows/release.yml` to invoke both while preserving the pinned action, and verify `pnpm test:guardrails` passes with no real remote mutation
 - [x] 2.2 Ship decision 0051 and the new capability spec, then verify `openspec validate fix-changeset-release-tags --strict --no-interactive`, `pnpm lint`, `pnpm fmt:check`, `pnpm docs:check`, and `pnpm decisions:check`; record explicitly that `v0.2.0` backfill and live remote mutation were not performed
+- [x] 2.3 Close round-1 review findings: retain all pending release runs, reject historical version rollbacks, make no-request verification fail when an action bypass leaves a new version unpublished, and rerun all scoped checks
+- [x] 2.4 Add workflow-driven action orchestration evidence using a temporary bare remote and loopback API; prove markerless legacy publish, omitted verification, remaining-changeset action bypass, historical rollback, and pending-run replacement cannot silently succeed
