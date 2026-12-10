@@ -276,7 +276,7 @@ Minimal mergeable slice: 5.1 - the event shape is mechanical and green alone. 5.
   - `hideNotes` keeps notes on selected nodes only and returns the set of nodes whose note was hidden.
   - Docs: TECH §5.4 (the addressable outline).
   - Verify (unit): Grow's outline snapshot unchanged; aliases in pre-order across the primary and floating trees; a note containing newlines, `<`, `>` and `[`; `hideNotes` with and without a selection; a 20 000-level forest renders iteratively.
-- [ ] 6.2 Add the Chat tools and assembler (design D6).
+- [x] 6.2 Add the Chat tools and assembler (design D6).
   - The four tool definitions and strict input schemas in `ai/domain`.
   - The assembler resolves `[nN]` aliases and temporary ids, emits `add_children`, `update_node`, `delete_node` and `move_node`, and keeps a shadow forest.
   - It rejects: an unknown or deleted reference, a descendant of a deleted node, a duplicate temporary id (including one equal to an alias), an `index` beyond the destination's child count, deleting or moving the primary root, a move under the node itself or a descendant, a note change on a hidden note, an unknown colour token, and an `update_node` with no field.
