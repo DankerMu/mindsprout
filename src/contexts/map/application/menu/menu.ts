@@ -8,6 +8,7 @@ export interface MenuContext {
   readonly selection: readonly NodeId[];
   readonly positions: ReadonlyMap<NodeId, Position>;
   readonly requestNoteFocus: (target: NodeId) => void;
+  readonly requestImport: (target: NodeId) => void;
   readonly actions: Pick<
     EditorState,
     | 'createNode'
@@ -182,11 +183,15 @@ nodeMenu.register({
     }
   },
 });
+// The AI entries' shared rule: at most one node selected, no AI session running, AI available.
+function aiEnabled(ctx: MenuContext): boolean {
+  return ctx.selection.length <= 1 && !ctx.actions.generating && !ctx.actions.aiUnavailable;
+}
+
 nodeMenu.register({
   id: 'ai-grow',
   label: 'AI 生长',
-  isEnabled: (ctx) =>
-    ctx.selection.length <= 1 && !ctx.actions.generating && !ctx.actions.aiUnavailable,
+  isEnabled: aiEnabled,
   children: [
     {
       id: 'expand',
@@ -222,4 +227,12 @@ nodeMenu.register({
       },
     },
   ],
+});
+nodeMenu.register({
+  id: 'import-text',
+  label: '导入文本…',
+  isEnabled: aiEnabled,
+  run: (ctx) => {
+    ctx.requestImport(ctx.target);
+  },
 });

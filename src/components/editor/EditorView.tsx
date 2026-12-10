@@ -1,13 +1,34 @@
 import Link from 'next/link';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { SESSION_EXPIRED } from '../../contexts/map/application/editor-store/editor-store';
+import {
+  SESSION_EXPIRED,
+  type EditorState,
+} from '../../contexts/map/application/editor-store/editor-store';
 import { findNode, visibleIds } from '../../contexts/map/application/editor-store/selection';
 import { MindMapCanvas } from '../canvas/MindMapCanvas';
 import { NotePanel } from '../canvas/NotePanel';
 import { NoticeToast } from '../NoticeToast';
 import { selectMap, useEditorStore, useEditorStoreApi } from './EditorSession';
 import styles from './EditorView.module.css';
+import { ImportDialog } from './ImportDialog';
 import { TopicForm } from './TopicForm';
+
+interface ImportRequest {
+  mapId: string;
+  target: string;
+  // One per menu choice: a new choice remounts the dialog, so its input takes focus again.
+  key: number;
+}
+
+// The store throws for an import on another map, an unknown node, a running session or an edit.
+function canImport(state: EditorState, request: ImportRequest): boolean {
+  return (
+    state.map?.id === request.mapId &&
+    !state.generating &&
+    state.editing === null &&
+    findNode(state.map, request.target) !== undefined
+  );
+}
 
 // The editor page body (design "Fixture — issue #16"): a header with the map title, never the
 // primary root text, and the canvas over the store's map. data-testid="map-editor-ready" and
@@ -27,6 +48,8 @@ export function EditorView({ header }: { header?: ReactNode }) {
     target: string;
   } | null>(null);
   const consumedNoteFocusRequest = useRef<typeof noteFocusRequest>(null);
+  const [importRequest, setImportRequest] = useState<ImportRequest | null>(null);
+  const canvasArea = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (noteFocusRequest === null || consumedNoteFocusRequest.current === noteFocusRequest) return;
     consumedNoteFocusRequest.current = noteFocusRequest;
@@ -53,6 +76,14 @@ export function EditorView({ header }: { header?: ReactNode }) {
     if (text !== undefined && visibleIds(selectMap(current)).includes(editing.id)) {
       current.commitTitle(text);
     } else current.cancelEdit();
+  }
+  // Every close of the import dialog, submitted or not, hands focus back to the canvas.
+  function closeImport(text?: string): void {
+    const current = store.getState();
+    setImportRequest(null);
+    canvasArea.current?.querySelector<HTMLElement>('[role="region"]')?.focus();
+    if (text !== undefined && importRequest !== null && canImport(current, importRequest))
+      void current.importText(text, 'node', importRequest.target);
   }
   const titleEditing = {
     editing,
@@ -87,6 +118,15 @@ export function EditorView({ header }: { header?: ReactNode }) {
         )}
       </header>
       <TopicForm />
+      {importRequest !== null && (
+        <ImportDialog
+          key={importRequest.key}
+          onSubmit={closeImport}
+          onCancel={() => {
+            closeImport();
+          }}
+        />
+      )}
       <NoticeToast
         notice={selection.notice}
         onDismiss={() => {
@@ -98,7 +138,7 @@ export function EditorView({ header }: { header?: ReactNode }) {
           重新登录
         </a>
       )}
-      <div className={styles.canvas}>
+      <div ref={canvasArea} className={styles.canvas}>
         <MindMapCanvas
           map={map}
           selection={selection}
@@ -109,6 +149,13 @@ export function EditorView({ header }: { header?: ReactNode }) {
             getState: store.getState,
             requestNoteFocus: (target) => {
               setNoteFocusRequest({ mapId: map.id, target });
+            },
+            requestImport: (target) => {
+              setImportRequest((previous) => ({
+                mapId: map.id,
+                target,
+                key: (previous?.key ?? 0) + 1,
+              }));
             },
           }}
           drag={{

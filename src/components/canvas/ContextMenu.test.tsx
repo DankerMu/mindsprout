@@ -488,7 +488,7 @@ it('navigates enabled items, activates with Space once and expands without reord
   expect(state().map).toBe(MAP);
   open('a');
   fireEvent.keyDown(item('添加子节点'), { key: 'End' });
-  expect(document.activeElement).toBe(item('AI 生长'));
+  expect(document.activeElement).toBe(item('导入文本…'));
   const collapse = item('折叠子节点');
   collapse.focus();
   fireEvent.keyDown(collapse, { key: ' ', repeat: true });

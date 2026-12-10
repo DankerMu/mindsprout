@@ -88,7 +88,7 @@ test.describe('node context menu', () => {
     await nodeAt(page, 'a').click();
     await open(page, 'r');
     const menu = page.getByRole('menu', { name: '节点菜单', exact: true });
-    await expect(menu.getByRole('menuitem')).toHaveCount(9);
+    await expect(menu.getByRole('menuitem')).toHaveCount(10);
     for (const [index, label] of [
       '添加子节点',
       '添加兄弟节点',
@@ -99,12 +99,14 @@ test.describe('node context menu', () => {
       '编辑备注',
       '脱离为浮动节点',
       'AI 生长',
+      '导入文本…',
     ].entries())
       await expect(menu.getByRole('menuitem').nth(index)).toHaveAccessibleName(label);
     await expect(menu.getByRole('menuitem', { disabled: true })).toHaveCount(3);
     for (const label of ['添加兄弟节点', '删除', '脱离为浮动节点'])
       await expect(item(page, label)).toBeDisabled();
     await expect(item(page, '编辑备注')).toBeEnabled();
+    await expect(item(page, '导入文本…')).toBeEnabled();
     await expect(nodeAt(page, 'a')).toHaveClass(/selected/);
     await item(page, 'AI 生长').click();
     const growMenu = page.getByRole('menu', { name: 'AI 生长', exact: true });
@@ -121,6 +123,7 @@ test.describe('node context menu', () => {
       expect(box.x + box.width).toBeLessThanOrEqual(640);
       expect(box.y + box.height).toBeLessThanOrEqual(480);
     }
+    await expect(item(page, '导入文本…')).toBeInViewport({ ratio: 1 });
     await page.screenshot({ path: `${EVIDENCE}/grow-menu-primary-root.png` });
     await page.keyboard.press('Escape');
     await expect(growMenu).toHaveCount(0);
@@ -131,6 +134,16 @@ test.describe('node context menu', () => {
     await expect(nodeAt(page, 'r')).toHaveClass(/selected/);
     await expect(noteAt(page)).toBeFocused();
     await expect(noteAt(page)).toHaveValue('');
+    await open(page, 'r');
+    await item(page, '导入文本…').click();
+    const importDialog = page.getByRole('dialog', { name: '导入文本', exact: true });
+    await expect(importDialog).toBeVisible();
+    await expect(page.getByRole('textbox', { name: '要导入的文本' })).toBeFocused();
+    await expect(importDialog.getByRole('button', { name: '导入', exact: true })).toBeDisabled();
+    await page.screenshot({ path: `${EVIDENCE}/import-dialog-primary-root.png` });
+    await importDialog.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(importDialog).toHaveCount(0);
+    await expect(page.getByRole('region', { name: '思维导图画布' })).toBeFocused();
     await expect(undo(page)).toBeDisabled();
     await expect(redo(page)).toBeDisabled();
     expect(await readRecord(page, MAP.id)).toEqual(envelopeOf(MAP).value);

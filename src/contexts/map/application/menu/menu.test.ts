@@ -17,6 +17,7 @@ function setup(target = 'a', map: MindMap = MAP) {
   store.getState().load(map);
   store.getState().setSelection(map === MAP ? ['a', 'b', 'c'] : ['r']);
   const focusRequests: string[] = [];
+  const importRequests: string[] = [];
   const ctx = (): MenuContext => {
     const state = store.getState();
     if (state.map === null) throw new Error('missing map');
@@ -29,6 +30,9 @@ function setup(target = 'a', map: MindMap = MAP) {
       requestNoteFocus: (id) => {
         focusRequests.push(id);
       },
+      requestImport: (id) => {
+        importRequests.push(id);
+      },
     };
   };
   const run = (id: string) => {
@@ -36,7 +40,13 @@ function setup(target = 'a', map: MindMap = MAP) {
     if (entry === undefined || !('run' in entry)) throw new Error(`missing menu action ${id}`);
     entry.run(ctx());
   };
-  return { store, source, ctx, run, focusRequests };
+  return { store, source, ctx, run, focusRequests, importRequests };
+}
+
+function importEntry(ctx: MenuContext) {
+  const entry = nodeMenu.list(ctx).find((item) => item.id === 'import-text');
+  if (entry === undefined || !('run' in entry)) throw new Error('missing import menu action');
+  return entry;
 }
 
 function growEntry(ctx: MenuContext) {
@@ -61,10 +71,11 @@ describe('node menu registry', () => {
       const { ctx, store } = setup(target);
       store.getState().setSelection([]);
       const items = nodeMenu.list(ctx());
-      expect(items).toHaveLength(9);
-      expect(items.at(-3)?.id).toBe('edit-note');
-      expect(items.at(-2)?.id).toBe('detach');
-      expect(items.at(-1)?.id).toBe('ai-grow');
+      expect(items).toHaveLength(10);
+      expect(items.at(-4)?.id).toBe('edit-note');
+      expect(items.at(-3)?.id).toBe('detach');
+      expect(items.at(-2)?.id).toBe('ai-grow');
+      expect(items.at(-1)?.id).toBe('import-text');
       expect(items.find((item) => item.id === 'edit-note')?.isEnabled(ctx())).toBe(true);
       expect(items.filter((item) => !item.isEnabled(ctx())).map((item) => item.id)).toEqual(
         disabled,
@@ -114,6 +125,7 @@ it('appends AI Grow with its four actions in specification order', () => {
     'edit-note',
     'detach',
     'ai-grow',
+    'import-text',
   ]);
   const submenu = growEntry(ctx());
   expect(submenu.label).toBe('AI 生长');
@@ -165,6 +177,7 @@ it('disables Grow for multi-selection and guards direct child execution', () => 
   const before = store.getState();
   const submenu = growEntry(ctx());
   expect(submenu.isEnabled(ctx())).toBe(false);
+  expect(importEntry(ctx()).isEnabled(ctx())).toBe(false);
   const expand = growChild(ctx(), 'expand');
   expect(expand.isEnabled(ctx())).toBe(true);
   expand.run(ctx());
@@ -182,6 +195,41 @@ it('guards direct Condense execution when the target has fewer than two children
   expect(store.getState()).toBe(before);
   expect(source.growRuns).toHaveLength(0);
 });
+
+it('labels 导入文本… with an ellipsis, without a shortcut or submenu', () => {
+  const { ctx } = setup('a');
+  const entry = importEntry(ctx());
+  expect([entry.label, entry.shortcut, 'children' in entry]).toEqual([
+    '导入文本…',
+    undefined,
+    false,
+  ]);
+});
+
+it.each([
+  ['nothing', [], true],
+  ['the target alone', ['a'], true],
+  ['another single node', ['b'], true],
+  ['two nodes', ['a', 'b'], false],
+] as const)('enables 导入文本… like AI 生长 with %s selected', (_, selection, enabled) => {
+  const { ctx, store } = setup('a');
+  store.getState().setSelection([...selection]);
+  expect(importEntry(ctx()).isEnabled(ctx())).toBe(enabled);
+  expect(growEntry(ctx()).isEnabled(ctx())).toBe(enabled);
+});
+
+it.each(['a', 'r', 'f'])(
+  'requests the import dialog for right-clicked %s without touching the store',
+  (target) => {
+    const { ctx, store, source, importRequests } = setup(target);
+    store.getState().setSelection([]);
+    const before = store.getState();
+    importEntry(ctx()).run(ctx());
+    expect(importRequests).toEqual([target]);
+    expect(store.getState()).toBe(before);
+    expect(source.importRuns).toHaveLength(0);
+  },
+);
 
 it.each([
   ['expand', 'f'],
@@ -214,15 +262,18 @@ it.each(['generate', 'grow'] as const)(
   'disables Grow and refuses direct execution during an active %s session',
   async (mode) => {
     const generating = mode === 'generate';
-    const { ctx, store, source } = setup('r', generating ? mapOf(node('r')) : MAP);
+    const { ctx, store, source, importRequests } = setup('r', generating ? mapOf(node('r')) : MAP);
     store.getState().setSelection(['r']);
     const done = generating
       ? store.getState().generate('主题')
       : store.getState().grow('expand', 'r');
     const before = store.getState();
     expect(growEntry(ctx()).isEnabled(ctx())).toBe(false);
+    expect(importEntry(ctx()).isEnabled(ctx())).toBe(false);
     growChild(ctx(), 'examples').run(ctx());
+    importEntry(ctx()).run(ctx());
     expect(store.getState()).toBe(before);
+    expect(importRequests).toEqual([]);
     expect(source.growRuns).toHaveLength(generating ? 0 : 1);
     if (generating) source.run(0).finish();
     else source.growRun(0).finish();
@@ -231,7 +282,7 @@ it.each(['generate', 'grow'] as const)(
 );
 
 it('disables Grow and guards direct execution after AI becomes unavailable', async () => {
-  const { ctx, store, source } = setup('r');
+  const { ctx, store, source, importRequests } = setup('r');
   store.getState().setSelection(['r']);
   const done = store.getState().grow('expand', 'r');
   source.growRun(0).fail(new GenerateError('ai-unavailable'));
@@ -239,8 +290,11 @@ it('disables Grow and guards direct execution after AI becomes unavailable', asy
   const before = store.getState();
   expect(before.aiUnavailable).toBe(true);
   expect(growEntry(ctx()).isEnabled(ctx())).toBe(false);
+  expect(importEntry(ctx()).isEnabled(ctx())).toBe(false);
   growChild(ctx(), 'expand').run(ctx());
+  importEntry(ctx()).run(ctx());
   expect(store.getState()).toBe(before);
+  expect(importRequests).toEqual([]);
   expect(source.growRuns).toHaveLength(1);
 });
 
@@ -330,7 +384,7 @@ it('detaches at the exact fractional layout position and restores parent index a
 });
 it('refuses protected roots, missing positions and missing or hidden targets without mutations', () => {
   for (const target of ['r', 'f', 'missing', 'aa']) {
-    const { store, ctx } = setup(target);
+    const { store, ctx, focusRequests, importRequests } = setup(target);
     store.getState().dispatch({ op: 'update_node', id: 'a', collapsed: true });
     const before = store.getState();
     for (const entry of nodeMenu.list(ctx())) {
@@ -338,6 +392,7 @@ it('refuses protected roots, missing positions and missing or hidden targets wit
         entry.run(ctx());
     }
     expect(store.getState()).toBe(before);
+    expect([focusRequests, importRequests]).toEqual([[], []]);
   }
   const { store, ctx } = setup('b');
   const before = store.getState();
