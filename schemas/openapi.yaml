@@ -382,7 +382,7 @@ paths:
               $ref: "#/components/schemas/ImportRequest"
       responses:
         "200":
-          description: "Server-sent events, each `event: <name>` then `data: <JSON>` and a blank line. Zero or more `op` events carry one add_children TreeOp, or in map scope at most one update_node TreeOp on targetId setting its text; exactly one terminal event follows, `error` with a GenerateError or `done` with a GenerateDone."
+          description: "Server-sent events, each `event: <name>` then `data: <JSON>` and a blank line. Zero or more `op` events carry one add_children TreeOp, or in map scope at most one update_node TreeOp on targetId setting its text; exactly one terminal event follows, `error` with an ImportError or `done` with a GenerateDone. A request that does not fit the provider context length ends with zero op events and one `context-too-large` error, before any provider call."
           content:
             text/event-stream:
               schema:
@@ -1453,6 +1453,20 @@ components:
         message:
           type: string
           description: A fixed diagnostic text for the code; never provider text, a key or the topic
+        source:
+          type: string
+          enum: [platform, user]
+    ImportError:
+      type: object
+      additionalProperties: false
+      required: [code, message, source]
+      properties:
+        code:
+          type: string
+          enum: [timeout, provider-error, invalid-output, refused, context-too-large]
+        message:
+          type: string
+          description: A fixed diagnostic text for the code; never provider text, a key or the pasted text
         source:
           type: string
           enum: [platform, user]

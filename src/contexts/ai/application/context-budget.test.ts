@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { calibration, estimateTokens, fits } from './context-budget';
+import { calibration, estimateTokens, fits, requestText } from './context-budget';
+import type { AiTask } from './provider';
 
 // A text of `n` ASCII characters times three estimates to exactly `n`.
 const asciiOf = (estimate: number): string => 'a'.repeat(estimate * 3);
@@ -74,5 +75,25 @@ describe('fits', () => {
     expect(fits(asciiOf(800), 3, 1000)).toBe(false);
     expect(fits(asciiOf(3200), 0.25, 1000)).toBe(true);
     expect(fits(asciiOf(3201), 0.25, 1000)).toBe(false);
+  });
+});
+
+describe('requestText', () => {
+  it('joins the instruction, every prior message and the user message, without a separator', () => {
+    const task: Pick<AiTask, 'system' | 'messages' | 'user' | 'tools'> = {
+      system: 'S',
+      messages: [
+        { role: 'user', text: 'u1' },
+        { role: 'assistant', text: 'a1' },
+      ],
+      user: 'U',
+      tools: [{ name: 'tool-sentinel', description: 'd', inputSchema: { type: 'object' } }],
+    };
+
+    expect(requestText(task)).toBe('Su1a1U');
+  });
+
+  it('is the instruction and the user message for a task without prior messages', () => {
+    expect(requestText({ system: '系统', user: 'user' })).toBe('系统user');
   });
 });

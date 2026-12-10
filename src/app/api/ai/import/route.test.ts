@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import type * as AccountServices from '@/app/server/account-services';
 import { parseTreeOp, type TreeOp } from '@/contexts/ai/acl/map';
+import { estimateTokens } from '@/contexts/ai/application/context-budget';
+import { IMPORT_SYSTEM_PROMPTS } from '@/contexts/ai/application/import-prompt';
 import type { OutlineNode } from '@/contexts/ai/domain/grow-request';
 import type { ImportRequest } from '@/contexts/ai/domain/import-request';
 import { createMockProvider, type MockScript } from '@/contexts/ai/infrastructure/providers/mock';
@@ -8,6 +10,7 @@ import { createMockProvider, type MockScript } from '@/contexts/ai/infrastructur
 const mocks = vi.hoisted(() => ({
   requireUser: vi.fn(),
   mapsForUser: vi.fn(),
+  chatHistoryForUser: vi.fn(),
   aiServiceFor: vi.fn(),
   info: vi.fn(),
   warnLog: vi.fn(),
@@ -17,6 +20,7 @@ vi.mock('@/app/server/account-services', async (importOriginal) => ({
   ...(await importOriginal<typeof AccountServices>()),
   requireUser: mocks.requireUser,
   mapsForUser: mocks.mapsForUser,
+  chatHistoryForUser: mocks.chatHistoryForUser,
 }));
 vi.mock('@/app/server/ai-services', () => ({ aiServiceFor: mocks.aiServiceFor }));
 vi.mock('@/shared/logger', () => ({
@@ -69,7 +73,11 @@ const FOREST_IDS = ['root', 'floating', 'target', 'p1', 'p2', 'e3'];
 let streamEvents: MockInstance;
 
 // The real mock adapter, paced at 0 ms, with counter ids; `streamEvents` is spied, not replaced.
-function useProvider(script?: MockScript, source: 'platform' | 'user' = 'platform') {
+function useProvider(
+  script?: MockScript,
+  source: 'platform' | 'user' = 'platform',
+  contextTokens = 500_000,
+) {
   const provider = createMockProvider({
     idFactory: counterIds('n'),
     delayMs: 0,
@@ -81,6 +89,7 @@ function useProvider(script?: MockScript, source: 'platform' | 'user' = 'platfor
     providerId: 'mock' as const,
     model: 'mock',
     log: { info: mocks.info },
+    contextTokens,
   };
   mocks.aiServiceFor.mockReturnValue({ kind: 'service', service, source });
   return service;
@@ -662,5 +671,79 @@ describe('POST /api/ai/import ops and caps', () => {
       'target',
     ]);
     expect(frames.at(-1)).toEqual({ event: 'done', data: '{}' });
+  });
+});
+
+// Spec ai-import-api "An import that does not fit the context is refused before the provider call"
+// and ai-context-budget "An import that does not fit is refused": ratio 1, after admission.
+describe('POST /api/ai/import context fit', () => {
+  const cjk = (count: number): string => '汉'.repeat(count);
+
+  async function expectTooLarge(body: ImportRequest, source: 'platform' | 'user'): Promise<void> {
+    const response = await POST(post(JSON.stringify(body)));
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('text/event-stream');
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    // Exactly one error frame: no op, no done.
+    expect(await response.text()).toBe(
+      `event: error\ndata: {"code":"context-too-large","message":"The request does not fit the model context length","source":"${source}"}\n\n`,
+    );
+    expectNoProviderWork();
+  }
+
+  it.each([10_000, 3000])(
+    'Import too large for the context: %i CJK characters at 1000 tokens, no provider call',
+    async (count) => {
+      useProvider(undefined, 'platform', 1000);
+
+      await expectTooLarge({ ...MAP_VALID, text: cjk(count) }, 'platform');
+    },
+  );
+
+  it('User provider: the refusal carries the source user', async () => {
+    useProvider(undefined, 'user', 1000);
+
+    await expectTooLarge({ ...NODE_VALID, text: cjk(10_000) }, 'user');
+  });
+
+  it('Refusal follows admission: oversized text with an unknown target is 400 invalid-input', async () => {
+    useProvider(undefined, 'platform', 1000);
+
+    const response = await POST(
+      post(JSON.stringify({ ...NODE_VALID, text: cjk(10_000), targetId: 'absent' })),
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({ error: 'invalid-input' });
+    expectNoProviderWork();
+  });
+
+  // The bound varies with the context length, not the text: the estimate E of the instruction plus
+  // the text sits exactly at floor(C × 0.8). A chat calibration of 4 would push it far over.
+  it.each([
+    ['exactly at the bound is sent', 0, true],
+    ['one context token short is refused', -1, false],
+  ])('Import ignores calibration: %s', async (_name, offset, sent) => {
+    const estimate = estimateTokens(IMPORT_SYSTEM_PROMPTS.map + MAP_VALID.text);
+    const context = Math.ceil((estimate * 5) / 4);
+    expect(Math.floor(context * 0.8)).toBe(estimate);
+    mocks.chatHistoryForUser.mockReturnValue({
+      modelView: vi.fn().mockResolvedValue({
+        summary: null,
+        turns: [],
+        calibration: { inputTokens: 4 * estimate, estimatedTokens: estimate },
+      }),
+    });
+    useProvider(undefined, 'platform', context + offset);
+
+    if (sent) {
+      const { frames } = await streamOf(MAP_VALID);
+      expect(frames.at(-1)).toEqual({ event: 'done', data: '{}' });
+      expect(streamEvents).toHaveBeenCalledOnce();
+    } else {
+      await expectTooLarge(MAP_VALID, 'platform');
+    }
+    expect(mocks.chatHistoryForUser).not.toHaveBeenCalled();
   });
 });

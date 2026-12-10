@@ -380,7 +380,7 @@ Minimal mergeable slice: 7.2 - the types and port are pure and merge alone. 7.1 
   - The map-side AI error union and the `HttpAiSource` error-frame schema accept `context-too-large` and `summary-failed`.
   - The Generate and Grow notice tables exclude both codes by type, since neither mode can receive them; their texts do not change. This task adds no notice text: Import's is 5.3's and Chat's are 10.3's.
   - Verify (unit): both frames map to their codes instead of `provider-error` on every `AiSource` method; the Generate and Grow notice tests pass unchanged; `pnpm typecheck` passes.
-- [ ] 8.7 Check the fit in the import route.
+- [x] 8.7 Check the fit in the import route.
   - Before the provider call, the stream checks the Import request with ratio 1 against the service's `contextTokens` and sends `error` `context-too-large` when it does not fit.
   - Add the error code to the route's contract.
   - Verify (unit): a request that fits streams; one that does not sends the error frame and calls no provider; a request exactly at the bound is sent whatever the map's chat calibration.
