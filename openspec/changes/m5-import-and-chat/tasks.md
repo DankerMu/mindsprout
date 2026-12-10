@@ -182,7 +182,7 @@ Minimal mergeable slice: 2.1 - the rename and wrapping are mechanical and the un
 
 ## 3. Import task (ai)
 
-- [ ] 3.1 Add the Import tools and assembler (design D5).
+- [x] 3.1 Add the Import tools and assembler (design D5).
   - `AiMode` gains `import`.
   - `set_title` and `add_children` tool definitions and their strict input schemas in `ai/domain`; `IMPORT_CAPS = { depth: 4, perParent: 10, total: 200 }`.
   - The Import assembler reuses the Generate assembler with these caps, counted from the target over new nodes only. It accepts `set_title` once in map scope, rejects it in node scope and on a second call, and never reports `complete`.
