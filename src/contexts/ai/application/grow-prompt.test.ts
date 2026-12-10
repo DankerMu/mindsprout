@@ -104,7 +104,10 @@ describe('Grow instructions (ai-provider "Grow instruction content")', () => {
 describe('growTask', () => {
   it.each(ACTIONS)('builds the exact %s AiTask from whole-outline metadata', (action) => {
     const { createAssembler, ...fields } = growTask(action, REQUEST);
-    const outline = renderOutline(REQUEST.title, REQUEST.roots, REQUEST.targetId);
+    const outline = renderOutline(REQUEST.title, REQUEST.roots, {
+      form: 'target',
+      targetId: REQUEST.targetId,
+    });
 
     expect(typeof createAssembler).toBe('function');
     expect(fields).toStrictEqual({

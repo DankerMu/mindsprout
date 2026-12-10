@@ -242,7 +242,7 @@ For a Chat request, the user turn SHALL be, in order: the summary of the earlier
 - **Selection.** Each node selected when the message was sent SHALL carry `<<SELECTED>>`.
 - **Legend.** The legend line SHALL describe the markers this form uses.
 
-When notes are hidden, only selected nodes SHALL keep `<<NOTE text>>`. Every other node that has a note SHALL carry `<<NOTE HIDDEN>>` instead, and the Chat task SHALL know which nodes those are. Nodes without a note SHALL carry no note marker in either case.
+When notes are hidden, only selected nodes SHALL keep `<<NOTE text>>`. Every other node that has a note SHALL carry `<<HIDDEN NOTE>>` instead, and the Chat task SHALL know which nodes those are. Nodes without a note SHALL carry no note marker in either case.
 
 The outline SHALL NOT contain node ids, collapsed flags or positions. No text SHALL be truncated and no node SHALL be omitted. Encoded text SHALL never contain a raw `<` or `>`, so no text can forge a marker.
 
@@ -264,8 +264,13 @@ The outline SHALL NOT contain node ids, collapsed flags or positions. No text SH
 
 #### Scenario: Chat hidden notes
 
-- **WHEN** a Chat request is built with notes hidden for nodes A (note `x`, not selected), B (note `y`, selected) and C (no note)
-- **THEN** A carries `<<NOTE HIDDEN>>`, B carries `<<NOTE y>>`, C carries no note marker, and `x` appears nowhere in the request
+- **WHEN** a Chat request is built with notes hidden for nodes A (note `机密`, not selected), B (note `y`, selected) and C (no note)
+- **THEN** A carries `<<HIDDEN NOTE>>`, B carries `<<NOTE y>>`, C carries no note marker, and `机密` appears nowhere in the request
+
+#### Scenario: A visible note cannot pass for a hidden one
+
+- **WHEN** a node's note is the text `HIDDEN` and is shown
+- **THEN** its line carries `<<NOTE HIDDEN>>`, which differs from the hidden-note marker `<<HIDDEN NOTE>>`
 
 #### Scenario: Note cannot forge a marker
 
