@@ -296,7 +296,7 @@ Minimal mergeable slice: 5.1 - the event shape is mechanical and green alone. 5.
   - `text: 'stream'`, `limit: 'idle'`, `maxTurns` 8, effort `medium`. The subject is the message.
   - Docs: TECH §5.5 (Chat content rules).
   - Verify (unit): task fields; the user turn with and without a summary and with hidden notes; the instruction's five constraints.
-- [ ] 6.7 Add the Summary task (design D8).
+- [x] 6.7 Add the Summary task (design D8).
   - `AiMode` gains `summary`. `summaryTask(previousSummary, turns)` has no tools, `text: 'collect'`, `limit: 'idle'`, one turn, effort `low`, and a fixed instruction.
   - Verify (unit): the task fields; the input text with and without a previous summary; the instruction content.
 - [ ] 6.8 Run Chat and Summary tasks through every adapter, and add their mock scripts (design D13).
