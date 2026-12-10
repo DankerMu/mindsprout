@@ -260,7 +260,7 @@ Minimal mergeable slice: atomic - the route, its contract entry and its smoke en
   - Docs: one changeset.
   - Verify (unit): enablement for one node, several nodes, a running session and `ai-unavailable`; dialog submit and cancel.
   - Verify (e2e): `pnpm verify-ui "Menu on the primary root"` with a screenshot and zero console errors.
-- [ ] 5.8 Add the mock e2e import walk.
+- [x] 5.8 Add the mock e2e import walk.
   - Empty canvas: paste, import, the title and tree appear, one undo restores the empty map, the reopened map shows the saved tree.
   - Node menu: import under a node with existing children; the old children stay first.
   - Stop mid-import keeps the partial tree.
