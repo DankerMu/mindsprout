@@ -652,14 +652,10 @@ describe('defects', () => {
 
   it('takes the defect path when the source throws synchronously', async () => {
     const defect = new Error('sync defect');
-    const throwing: AiSource = {
-      generate: () => {
-        throw defect;
-      },
-      grow: () => {
-        throw defect;
-      },
+    const fail = (): never => {
+      throw defect;
     };
+    const throwing: AiSource = { generate: fail, grow: fail, importText: fail };
     const store = createEditorStore({ generateSource: throwing });
     store.getState().load(emptyMap());
     await expect(store.getState().generate(TOPIC)).rejects.toBe(defect);

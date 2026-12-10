@@ -2,12 +2,13 @@ import type {
   AiSourceEvent,
   GenerateInput,
   GrowInput,
+  ImportInput,
   AiSource,
 } from '../../src/contexts/map/domain/generate-source';
 import type { TreeOp } from '../../src/contexts/map/domain/tree-op';
 
 // Test-driven AiSource for the editor store generate tests ("Issue #308 Fixture Triage").
-// Each generate() or grow() call starts one FakeRun whose async generator yields queued items,
+// Each generate(), grow() or importText() call starts one FakeRun whose async generator yields queued items,
 // with an explicit handshake and no reliance on a count of microtask flushes:
 // - push(op) queues one op event and settles on the consumer's next pull (the op was dispatched)
 //   or when the generator's finally runs because the consumer called return() (the op was
@@ -89,6 +90,7 @@ export class FakeRun<Input = GenerateInput> {
 export class FakeAiSource implements AiSource {
   readonly runs: FakeRun[] = [];
   readonly growRuns: FakeRun<GrowInput>[] = [];
+  readonly importRuns: FakeRun<ImportInput>[] = [];
 
   generate(input: GenerateInput, signal: AbortSignal): AsyncIterable<AiSourceEvent> {
     const run = new FakeRun(input, signal);
@@ -102,6 +104,12 @@ export class FakeAiSource implements AiSource {
     return run.ops();
   }
 
+  importText(input: ImportInput, signal: AbortSignal): AsyncIterable<AiSourceEvent> {
+    const run = new FakeRun(input, signal);
+    this.importRuns.push(run);
+    return run.ops();
+  }
+
   run(index: number): FakeRun {
     const run = this.runs[index];
     if (run === undefined) throw new Error(`expected generate call #${String(index)}`);
@@ -111,6 +119,12 @@ export class FakeAiSource implements AiSource {
   growRun(index: number): FakeRun<GrowInput> {
     const run = this.growRuns[index];
     if (run === undefined) throw new Error(`expected grow call #${String(index)}`);
+    return run;
+  }
+
+  importRun(index: number): FakeRun<ImportInput> {
+    const run = this.importRuns[index];
+    if (run === undefined) throw new Error(`expected import call #${String(index)}`);
     return run;
   }
 }

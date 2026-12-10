@@ -4,6 +4,8 @@ import type {
   GenerateInput,
   GrowAction,
   GrowInput,
+  ImportInput,
+  ImportScope,
   AiSource,
 } from './generate-source';
 import type { TreeOp } from './tree-op';
@@ -28,17 +30,31 @@ describe('generate source port', () => {
     }>();
   });
 
-  it('AiSourceEvent is only the op event while Generate and Grow are the only methods', () => {
+  it('ImportInput carries the text, scope, target, title and complete in-memory forest', () => {
+    expectTypeOf<ImportScope>().toEqualTypeOf<'map' | 'node'>();
+    expectTypeOf<ImportInput>().toEqualTypeOf<{
+      text: string;
+      scope: ImportScope;
+      targetId: NodeId;
+      title: string;
+      roots: readonly MindNode[];
+    }>();
+  });
+
+  it('AiSourceEvent is only the op event while Generate, Grow and Import are the only methods', () => {
     expectTypeOf<AiSourceEvent>().toEqualTypeOf<{ type: 'op'; op: TreeOp }>();
   });
 
-  it('AiSource streams events for Generate and Grow under the caller signal', () => {
-    expectTypeOf<keyof AiSource>().toEqualTypeOf<'generate' | 'grow'>();
+  it('AiSource streams events for Generate, Grow and Import under the caller signal', () => {
+    expectTypeOf<keyof AiSource>().toEqualTypeOf<'generate' | 'grow' | 'importText'>();
     expectTypeOf<AiSource['generate']>().toEqualTypeOf<
       (input: GenerateInput, signal: AbortSignal) => AsyncIterable<AiSourceEvent>
     >();
     expectTypeOf<AiSource['grow']>().toEqualTypeOf<
       (input: GrowInput, signal: AbortSignal) => AsyncIterable<AiSourceEvent>
+    >();
+    expectTypeOf<AiSource['importText']>().toEqualTypeOf<
+      (input: ImportInput, signal: AbortSignal) => AsyncIterable<AiSourceEvent>
     >();
   });
 });

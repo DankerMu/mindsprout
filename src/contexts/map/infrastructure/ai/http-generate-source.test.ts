@@ -1,7 +1,7 @@
 import { setImmediate as drainMacrotask } from 'node:timers/promises';
 import { describe, expect, it, vi } from 'vitest';
 import { GenerateError } from '../../domain/errors';
-import type { AiSourceEvent, GrowInput } from '../../domain/generate-source';
+import type { AiSourceEvent, GrowInput, ImportInput } from '../../domain/generate-source';
 import type { TreeOp } from '../../domain/tree-op';
 import { HttpAiSource } from './http-generate-source';
 
@@ -52,6 +52,24 @@ const GROW_INPUT: GrowInput = {
       ],
     },
   ],
+};
+// Map scope: the single empty primary root, carrying every field the body must drop.
+const MAP_IMPORT: ImportInput = {
+  text: '  第一段\n\n第二段  ',
+  scope: 'map',
+  targetId: 'r',
+  title: '  新导图  ',
+  roots: [
+    { id: 'r', text: '', note: 'private root note', color: 'red', collapsed: true, children: [] },
+  ],
+};
+// Node scope: the whole forest, floating root and its position included.
+const NODE_IMPORT: ImportInput = {
+  text: '\t粘贴的文本 ',
+  scope: 'node',
+  targetId: 'floating-child',
+  title: ' 私密导图',
+  roots: GROW_INPUT.roots,
 };
 const SENTINEL = 'server-diagnostic-307';
 const op1: TreeOp = { op: 'add_children', parentId: 'r', children: [{ id: 'a', text: '要点' }] };
@@ -122,6 +140,16 @@ async function runGrow(source: HttpAiSource, signal: AbortSignal) {
   const events: AiSourceEvent[] = [];
   try {
     for await (const event of source.grow(GROW_INPUT, signal)) events.push(event);
+    return { events, error: undefined };
+  } catch (error) {
+    return { events, error };
+  }
+}
+
+async function runImport(source: HttpAiSource, signal: AbortSignal, input = MAP_IMPORT) {
+  const events: AiSourceEvent[] = [];
+  try {
+    for await (const event of source.importText(input, signal)) events.push(event);
     return { events, error: undefined };
   } catch (error) {
     return { events, error };
@@ -211,6 +239,102 @@ describe('HTTP grow source request', () => {
     expect(headers.get('content-type')).toBe('application/json');
     expect(headers.get('x-mindsprout-session-binding')).toBe('binding-461');
     expect(init?.signal).toBe(signal);
+  });
+});
+
+describe('HTTP import source request', () => {
+  it.each([
+    [
+      'map',
+      MAP_IMPORT,
+      {
+        text: '  第一段\n\n第二段  ',
+        scope: 'map',
+        targetId: 'r',
+        title: '  新导图  ',
+        roots: [{ id: 'r', text: '', children: [] }],
+      },
+    ],
+    [
+      'node',
+      NODE_IMPORT,
+      {
+        text: '\t粘贴的文本 ',
+        scope: 'node',
+        targetId: 'floating-child',
+        title: ' 私密导图',
+        roots: [
+          {
+            id: 'r',
+            text: 'Root',
+            children: [
+              {
+                id: 'target',
+                text: 'Target',
+                children: [{ id: 'leaf', text: 'Leaf', children: [] }],
+              },
+              { id: 'sibling', text: 'Sibling', children: [] },
+            ],
+          },
+          {
+            id: 'floating',
+            text: 'Floating',
+            children: [{ id: 'floating-child', text: 'Floating child', children: [] }],
+          },
+        ],
+      },
+    ],
+  ] as const)(
+    'POSTs the %s-scope text as typed and id/text/children outlines only',
+    async (_, input, expected) => {
+      const fetchImport = vi.fn<typeof fetch>(() =>
+        Promise.resolve(new Response(new FakeBody([DONE]).stream)),
+      );
+      const { signal } = new AbortController();
+      await runImport(new HttpAiSource(fetchImport, 'binding-547'), signal, input);
+
+      expect(fetchImport).toHaveBeenCalledOnce();
+      const [url, init] = fetchImport.mock.calls[0] ?? [];
+      expect(url).toBe('/api/ai/import');
+      expect(init?.method).toBe('POST');
+      const body = init?.body;
+      if (typeof body !== 'string') throw new Error('expected a serialized body');
+      expect(JSON.parse(body)).toStrictEqual(expected);
+      const headers = new Headers(init?.headers);
+      expect(headers.get('content-type')).toBe('application/json');
+      expect(headers.get('x-mindsprout-session-binding')).toBe('binding-547');
+      expect(init?.signal).toBe(signal);
+    },
+  );
+});
+
+describe('HTTP import source frames', () => {
+  it('yields op events in order and completes on done', async () => {
+    const body = new FakeBody([frame('op', op1), frame('op', op2) + DONE]);
+    const { events, error } = await runImport(sourceOf(body), new AbortController().signal);
+    expect({ events, error }).toStrictEqual({ events: [event1, event2], error: undefined });
+  });
+
+  it('yields the op before an error frame, then throws its code without the server message', async () => {
+    const body = new FakeBody([
+      frame('op', op1),
+      frame('error', { code: 'refused', source: 'user', message: SENTINEL }),
+    ]);
+    const { events, error } = await runImport(sourceOf(body), new AbortController().signal);
+    expect(events).toStrictEqual([event1]);
+    expect(error).toBeInstanceOf(GenerateError);
+    expect(codeOf(error)).toBe('refused');
+    expect(error instanceof GenerateError ? error.source : undefined).toBe('user');
+    expect(String(error)).not.toContain(SENTINEL);
+  });
+
+  it('fails with provider-error when the stream ends without done or error', async () => {
+    const body = new FakeBody([frame('op', op1)]);
+    const { events, error } = await runImport(sourceOf(body), new AbortController().signal);
+    expect({ events, code: codeOf(error) }).toStrictEqual({
+      events: [event1],
+      code: 'provider-error',
+    });
   });
 });
 
@@ -397,12 +521,24 @@ describe('HTTP source status matrix', () => {
     ['generate', 429, 'quota-exceeded'],
     ['grow', 413, 'too-large'],
     ['generate', 413, 'provider-error'],
+    ['import', 413, 'too-large'],
+    ['import', 401, 'unauthenticated'],
+    ['import', 500, 'provider-error'],
   ] as const)('maps %s HTTP %i to %s', async (method, status, code) => {
     const fetchSource = vi.fn<typeof fetch>(() => Promise.resolve(new Response(null, { status })));
     const source = new HttpAiSource(fetchSource);
     const signal = new AbortController().signal;
-    const { events, error } =
-      method === 'generate' ? await run(source, signal) : await runGrow(source, signal);
+    const runners = { generate: run, grow: runGrow, import: runImport };
+    const { events, error } = await runners[method](source, signal);
+    expect({ events, code: codeOf(error) }).toStrictEqual({ events: [], code });
+  });
+
+  it.each([
+    ['{"error":"provider-settings-unavailable"}', 'provider-settings-unavailable'],
+    ['{"error":"ai-unavailable"}', 'ai-unavailable'],
+  ])('maps an import 503 with body %s to %s', async (text, code) => {
+    const source = new HttpAiSource(() => Promise.resolve(new Response(text, { status: 503 })));
+    const { events, error } = await runImport(source, new AbortController().signal);
     expect({ events, code: codeOf(error) }).toStrictEqual({ events: [], code });
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { GrowInput } from '../../src/contexts/map/domain/generate-source';
+import type { GrowInput, ImportInput } from '../../src/contexts/map/domain/generate-source';
 import type { TreeOp } from '../../src/contexts/map/domain/tree-op';
 import { FakeAiSource } from './generate-source';
 
@@ -33,5 +33,33 @@ describe('FakeAiSource Grow runs', () => {
     expect(await iterator.next()).toStrictEqual({ done: true, value: undefined });
     await pushed;
     expect(source.runs).toStrictEqual([]);
+  });
+});
+
+describe('FakeAiSource Import runs', () => {
+  it('scripts Import independently of the Generate and Grow run lists', async () => {
+    const source = new FakeAiSource();
+    const controller = new AbortController();
+    const input: ImportInput = {
+      text: '  Pasted text ',
+      scope: 'node',
+      targetId: 'r',
+      title: 'Map',
+      roots: INPUT.roots,
+    };
+    const iterator = source.importText(input, controller.signal)[Symbol.asyncIterator]();
+    const run = source.importRun(0);
+
+    expect(source.importRuns).toStrictEqual([run]);
+    expect(run.input).toBe(input);
+    expect(run.signal).toBe(controller.signal);
+    expect(() => source.importRun(1)).toThrow('expected import call #1');
+
+    run.fail(new Error('import failed'));
+    await expect(iterator.next()).rejects.toThrow('import failed');
+    expect({ runs: source.runs, growRuns: source.growRuns }).toStrictEqual({
+      runs: [],
+      growRuns: [],
+    });
   });
 });
