@@ -15,7 +15,7 @@ During the #315 live acceptance, `POST /api/auth/register` returned 500, and the
 ## Decision
 
 1. **A typed env error.** `loadEnv` throws `EnvConfigError` (`src/shared/env.ts`), with `name: 'EnvConfigError'` and `fields: readonly string[]`. `fields` holds the issue paths joined with `.`, deduplicated and in issue order. They are always schema keys, never values. The message text is unchanged.
-2. **One diagnostic helper.** `logFailure(event, error)` (`src/shared/failure-log.ts`) is the only failure log in API route catches. It writes one `error` entry with exactly these keys:
+2. **One diagnostic helper.** `logFailure(event, error, level = 'error')` (`src/shared/failure-log.ts`) is the only failure log in API route catches. It writes one entry, at `error` level unless the caller passes `warn` for a failure the request recovers from (a chat turn that cannot be stored once its stream is open, #574), with exactly these keys:
 
    | Key         | Value                                                  | When                  |
    | ----------- | ------------------------------------------------------ | --------------------- |

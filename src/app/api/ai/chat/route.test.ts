@@ -1,8 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import type * as AccountServices from '@/app/server/account-services';
 import { parseTreeOp, type TreeOp } from '@/contexts/ai/acl/map';
-import type { ChatRequest } from '@/contexts/ai/domain/chat-request';
-import type { ChatNode } from '@/contexts/ai/domain/chat-tool';
 import { createMockProvider, type MockScript } from '@/contexts/ai/infrastructure/providers/mock';
 
 const mocks = vi.hoisted(() => ({
@@ -13,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   remove: vi.fn(),
   chatHistoryForUser: vi.fn(),
   modelView: vi.fn(),
+  append: vi.fn(),
   aiServiceFor: vi.fn(),
   info: vi.fn(),
   warnLog: vi.fn(),
@@ -29,12 +28,24 @@ vi.mock('@/shared/logger', () => ({
   logger: { warn: mocks.warnLog, error: mocks.errorLog },
 }));
 
+import {
+  chatService,
+  EMPTY_VIEW,
+  type Frame,
+  NO_CHANGES,
+  node,
+  parseFrames,
+  post,
+  PRIVATE_NOTE,
+  PRIVATE_TITLE,
+  ROOTS,
+  turn,
+  VALID,
+} from '../../../../../tests/support/chat-route';
 import { counterIds, tapEvents } from '../../../../../tests/support/provider-transport';
 import { POST } from './route';
 
 const MAP_BODY_BYTES = 1_048_576;
-const PRIVATE_TITLE = '私密计划';
-const PRIVATE_NOTE = '私密备注';
 const PRIVATE_MESSAGE = '私密问题';
 const PRIVATE_KEY = 'private-chat-key-sentinel';
 const PRIVATE_HISTORY = '私密往事';
@@ -49,86 +60,15 @@ const SENTINELS = [
   REPLY,
   PRIVATE_HISTORY,
 ];
-const NO_CHANGES = { added: 0, updated: 0, deleted: 0, moved: 0 };
 const SUMMARY_LABEL = '此前对话的总结';
-
-// One turn of the store's model view (ChatTurnText): no kind, id, status or timestamp.
-function turn(userText: string, assistantText: string, added = 0) {
-  return { userText, assistantText, changes: { ...NO_CHANGES, added } };
-}
-
-// The store's model view of a map with no history.
-const EMPTY_VIEW = { summary: null, turns: [], calibration: null };
-
-function node(id: string, extra: Partial<ChatNode> = {}): ChatNode {
-  return { id, text: id.toUpperCase(), children: [], ...extra };
-}
-
-// Three first-level nodes under the primary root (mock:edit-all needs them). The forest ids never
-// start with the server id prefix `srv`, so a created id cannot collide with an existing one.
-const ROOTS: ChatNode[] = [
-  node('root', {
-    children: [node('a', { note: PRIVATE_NOTE, color: 'blue' }), node('b'), node('c')],
-  }),
-];
-const VALID: ChatRequest = {
-  mapId: 'map-id',
-  message: '你好',
-  title: PRIVATE_TITLE,
-  roots: ROOTS,
-  selectedIds: ['b'],
-};
 
 let streamEvents: MockInstance;
 
-// The real mock adapter, paced at 0 ms, with counter ids; `streamEvents` is spied, not replaced.
 function useProvider(script?: MockScript, source: 'platform' | 'user' = 'platform') {
-  const provider = createMockProvider({
-    idFactory: counterIds('srv'),
-    delayMs: 0,
-    ...(script === undefined ? {} : { script }),
-  });
-  streamEvents = vi.fn(provider.streamEvents.bind(provider));
-  const service = {
-    provider: { streamEvents },
-    providerId: 'mock' as const,
-    model: 'mock',
-    log: { info: mocks.info },
-    contextTokens: 500_000,
-  };
-  mocks.aiServiceFor.mockReturnValue({ kind: 'service', service, source });
-  return service;
-}
-
-function post(
-  body: BodyInit,
-  init: { headers?: Record<string, string>; signal?: AbortSignal; duplex?: 'half' } = {},
-): Request {
-  return new Request('http://localhost/api/ai/chat', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', ...init.headers },
-    body,
-    duplex: init.duplex,
-    ...(init.signal === undefined ? {} : { signal: init.signal }),
-  } as RequestInit);
-}
-
-interface Frame {
-  event: string;
-  data: string;
-}
-
-function parseFrames(text: string): Frame[] {
-  if (text === '') return [];
-  expect(text.endsWith('\n\n')).toBe(true);
-  return text
-    .slice(0, -2)
-    .split('\n\n')
-    .map((chunk) => {
-      const match = /^event: (op|text|error|done)\ndata: ([^\n]*)$/.exec(chunk);
-      expect(match, chunk).not.toBeNull();
-      return { event: match?.[1] ?? '', data: match?.[2] ?? '' };
-    });
+  const built = chatService(mocks.info, script);
+  streamEvents = built.streamEvents;
+  mocks.aiServiceFor.mockReturnValue({ kind: 'service', service: built.service, source });
+  return built.service;
 }
 
 function opsOf(frames: Frame[]): TreeOp[] {
@@ -172,12 +112,13 @@ beforeEach(() => {
   mocks.requireUser.mockResolvedValue({ id: 'user-id', username: 'alice', isAdmin: false });
   mocks.mapsForUser.mockReturnValue({ get: mocks.get, put: mocks.put, delete: mocks.remove });
   mocks.get.mockResolvedValue({ id: 'map-id' });
-  mocks.chatHistoryForUser.mockReturnValue({ modelView: mocks.modelView });
+  mocks.chatHistoryForUser.mockReturnValue({ modelView: mocks.modelView, append: mocks.append });
   mocks.modelView.mockResolvedValue(EMPTY_VIEW);
+  mocks.append.mockResolvedValue(undefined);
   useProvider();
 });
 afterEach(() => {
-  // The route reads the chat history but never writes the stored map.
+  // The route reads and appends to the chat history but never writes the stored map.
   expect(mocks.put).not.toHaveBeenCalled();
   expect(mocks.remove).not.toHaveBeenCalled();
   vi.resetAllMocks();
@@ -187,6 +128,15 @@ afterEach(() => {
 function expectNoProviderWork(): void {
   expect(streamEvents).not.toHaveBeenCalled();
   expect(mocks.info).not.toHaveBeenCalled();
+  expect(mocks.append).not.toHaveBeenCalled();
+}
+
+// The one turn the route stored for VALID's map; the storing tests check the token numbers.
+function expectStored(status: string, assistantText: string, changes: object): void {
+  expect(mocks.append).toHaveBeenCalledExactlyOnceWith(
+    'map-id',
+    expect.objectContaining({ kind: 'turn', assistantText, changes, status }),
+  );
 }
 
 // The global order of a mock's first call; NaN (never less than anything) when it was not called.
@@ -428,6 +378,7 @@ describe('POST /api/ai/chat stream', () => {
     expect(task.user.startsWith(SUMMARY_LABEL)).toBe(false);
     expect(task.user).toContain(`<<NOTE ${PRIVATE_NOTE}>>`);
     expect(task.user.endsWith('\n\n用户消息：\n你好')).toBe(true);
+    expectStored('completed', REPLY, { ...NO_CHANGES, added: 1 });
   });
 
   // The store's view already ends at the latest summary (#565): turns before it never reach the
@@ -476,13 +427,14 @@ describe('POST /api/ai/chat stream', () => {
     expect(frames.at(-1)).toEqual(doneOf({ ...NO_CHANGES, added: 1 }));
   });
 
-  it('Text-only reply: text, no op, and done with all counts 0', async () => {
+  it('Text-only reply: text, no op, done with all counts 0, stored as completed', async () => {
     const { frames } = await streamOf({ ...VALID, message: 'mock:text-only' });
 
     expect(frames).toEqual([
       { event: 'text', data: JSON.stringify({ delta: TEXT_ONLY_REPLY }) },
       doneOf(NO_CHANGES),
     ]);
+    expectStored('completed', TEXT_ONLY_REPLY, NO_CHANGES);
   });
 
   it('One edit of each kind: four ops counted once each; no layout state in any op', async () => {
@@ -512,6 +464,7 @@ describe('POST /api/ai/chat stream', () => {
       expect(frames[1]?.data).toBe(
         `{"code":"provider-error","message":"The AI provider request failed","source":"${source}"}`,
       );
+      expectStored('failed', '', { ...NO_CHANGES, added: 1 });
     },
   );
 
@@ -522,6 +475,8 @@ describe('POST /api/ai/chat stream', () => {
     expect(frames[0]?.event).toBe('error');
     expect(JSON.parse(frames[0]?.data ?? '')).toMatchObject({ code: 'invalid-output' });
     expect(streamEvents).toHaveBeenCalledTimes(2);
+    // An error with nothing sent stores no turn.
+    expect(mocks.append).not.toHaveBeenCalled();
   });
 
   it('Invalid call after an op: no delete of the primary root, the earlier op stays', async () => {
@@ -582,6 +537,7 @@ describe('POST /api/ai/chat stream', () => {
     expect(mocks.info).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ mode: 'chat', outcome: 'aborted', attempts: 1, ops: 0 }),
     );
+    expectStored('stopped', '片段', NO_CHANGES);
   });
 
   it('Chat route logs without content: mode chat, then a failed history read logs ai.chat.failed', async () => {

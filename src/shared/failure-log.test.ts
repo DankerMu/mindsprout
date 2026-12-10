@@ -28,6 +28,7 @@ function envFailure(source: Record<string, string>): unknown {
 
 beforeEach(() => {
   vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+  vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -94,5 +95,15 @@ describe('logFailure', () => {
     logFailure('ai.generate.failed', thrown);
 
     expect(loggedEntry()).toStrictEqual({ event: 'ai.generate.failed', errorName });
+  });
+
+  it('writes the same allow-listed entry at warn level for a recoverable failure', () => {
+    logFailure('ai.chat.store.failed', new StoreError('body-secret sk-leaky-secret'), 'warn');
+
+    expect(logger.error).not.toHaveBeenCalled();
+    expect(logger.warn).toHaveBeenCalledExactlyOnceWith({
+      event: 'ai.chat.store.failed',
+      errorName: 'StoreError',
+    });
   });
 });
