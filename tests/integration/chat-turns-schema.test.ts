@@ -177,9 +177,15 @@ describe('chat_turns database boundary (migration 0005)', () => {
     async (identity) => {
       await withChatDatabase(async ({ owner, app }) => {
         const alice = await userWithMaps(owner, 'M');
-        await asUser(app, alice, (tx) => insertTurn(tx, alice, 'M', 'first'));
+        // Seed as owner: a transaction-local set_config on the app backend leaves '' behind, not unset.
+        await owner.begin((tx) => insertTurn(tx, alice, 'M', 'first'));
         const before = await allTurns(owner);
-        expect(await asUser(app, identity, (tx) => tx`select * from chat_turns`)).toEqual([]);
+        await asUser(app, identity, async (tx) => {
+          expect(await tx`select current_setting('app.user_id', true) is null as unset`).toEqual([
+            { unset: identity === undefined },
+          ]);
+          expect(await tx`select * from chat_turns`).toEqual([]);
+        });
         const insertion = asUser(app, identity, (tx) => insertTurn(tx, alice, 'M', 'forged'));
         await expect(insertion).rejects.toMatchObject({ code: '42501' });
         await expect(insertion).rejects.toThrow(/row-level security/);
