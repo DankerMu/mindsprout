@@ -334,7 +334,7 @@ Minimal mergeable slice: 6.1 - the renderer change is pure and Grow's snapshot p
   - Verify (unit, mocked `sql`): statement order and branches, per-file coverage.
   - Verify (integration): append then list; the model view before and after a summary row; clear; isolation between two users.
   - Verify (docs): `pnpm test:guardrails` and `pnpm docs:check` pass.
-- [ ] 7.4 Add `GET` and `DELETE /api/maps/{id}/chat`.
+- [x] 7.4 Add `GET` and `DELETE /api/maps/{id}/chat`.
   - `GET` checks 401, then 404, and answers `{ entries }` oldest first, never with summary text or the calibration numbers.
   - `DELETE` checks 401, then 415 for a content type other than `application/json`, then 404, in the order of `chat-history` "History clear route", which is the order of `DELETE /api/maps/{id}`. It answers 204, also when the history is empty.
   - Both check the Session binding with the session and answer 404 `not-found` for a map the user does not own.

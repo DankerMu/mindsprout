@@ -279,7 +279,7 @@ src/
     api/auth/                   register、login、logout、session
     api/ai/generate/            主题生成（SSE 流式 TreeOp）
     api/ai/import/              全文导入（SSE 流式 TreeOp）
-    api/maps/                   导图列表、读取、保存与删除
+    api/maps/                   导图列表、读取、保存、删除与对话历史
     api/admin/users/            用户列表与密码重置
     api/healthz/                健康检查
   components/
@@ -318,6 +318,7 @@ docs/                           PRD、技术与工程文档
 - 平台 AI 请求不设应用内计数或配额：主题生成、节点生长与全文导入依次通过 415、401、413、400 与提供方解析（503）检查后即打开 SSE，同一用户的连续请求不会因次数被拒，三条路由都不返回 429。平台支出由提供方侧消费上限约束：首次部署前必须在提供方控制台为平台 Key 设置消费上限（决策 0053）
 - JSON 请求体按 Content-Length 和实际读取字节数限长：提供方设置保存与连接测试为 8 KiB，主题生成、注册和登录为 16 KiB，节点生长、全文导入与导图写入为 1 MiB；超限返回 413 `too-large`
 - 导图读写全部走 RLS，服务端也不绕过
+- 对话历史读取与清除（`GET` / `DELETE /api/maps/{id}/chat`）均要求有效登录会话并校验 Session binding；GET 依次以 401、404 拒绝，成功返回按时间从旧到新的 `{ entries }`，摘要只以 `{ id, kind: "summary", createdAt }` 标记出现，摘要原文与校准用的 token 数永不返回；DELETE 依次以 401、415、404 拒绝，不读取请求体，删除该导图的全部对话与摘要但不改动导图本身，历史已为空时仍返回无响应体的 204；导图不存在或属于其他用户时两者都返回 404 `not-found`
 - 密码只存 scrypt 哈希；会话为服务端记录，cookie 为 httpOnly；登录限流推迟到首次公网部署前（决策 0023）
 - 用户自定义提供方 Key 仅以 AES-256-GCM 密文存储：每次加密使用新的 12 字节 IV 和 16 字节认证标签，用户 ID 的 UTF-8 字节作为 AAD 绑定所有者；存储格式为 `aes-256-gcm$<iv>$<tag>$<ct>`，IV、标签和密文均为规范填充的标准 Base64；不支持加密密钥轮换
 - 提供方设置读取、保存与清除（`GET` / `PUT` / `DELETE /api/settings/provider`）均要求有效登录会话并校验 Session binding；GET 与成功 PUT 返回 `{ available, settings }`，其中 `settings` 为 `null` 或仅含 `protocol`、`baseUrl`、`model`、`hasKey` 的视图，Key 永不返回；DELETE 先检查 JSON Content-Type 再校验会话，重复清除仍返回无响应体的 204
