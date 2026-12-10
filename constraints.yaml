@@ -300,6 +300,8 @@ verification:
       status: "covered by smoke/api.hurl"
     - path: "/api/ai/import"
       status: "covered by smoke/api.hurl"
+    - path: "/api/ai/chat"
+      status: "covered by smoke/api.hurl"
   key_ui_paths:
     - path: "/"
       status: "covered by e2e/smoke.spec.ts"

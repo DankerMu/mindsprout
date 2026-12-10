@@ -440,6 +440,86 @@ paths:
                 provider-settings-unavailable:
                   value:
                     error: provider-settings-unavailable
+  /api/ai/chat:
+    parameters:
+      - $ref: "#/components/parameters/SessionBinding"
+    post:
+      summary: Chat about one stored map, streaming the reply text and the edits as TreeOps
+      description: The map must be a stored map of the signed-in user; the stored map is never written, and edits reach it only through the ops the client applies. The request is sent without earlier conversation. The message, reply, title, node texts and notes are never logged. No usage quota applies. A client disconnect aborts the provider call and ends the stream without a terminal event.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatRequest"
+      responses:
+        "200":
+          description: "Server-sent events, each `event: <name>` then `data: <JSON>` and a blank line, in the order the model produced them. Zero or more `op` events carry one add_children, update_node, delete_node or move_node TreeOp, and zero or more `text` events carry an object whose one string field `delta` is the next piece of the reply text; the deltas concatenate in order to the reply. Exactly one terminal event follows, `error` with a GenerateError or `done` with a ChatDone counting the ops sent."
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "400":
+          description: Malformed JSON or UTF-8, a missing or extra field, a blank message, an empty mapId, duplicate node ids, a selected id that names no node, a colour that is not a token, or a layout field on a node; checked at any depth before the map and the provider configuration
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: invalid-input
+        "401":
+          description: The session is missing or invalid, or a present session binding differs from it; checked before the body is read
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: unauthenticated
+        "404":
+          description: mapId names no stored map of the signed-in user; checked after the body and before the provider configuration
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: not-found
+        "413":
+          description: Declared Content-Length or actual body size exceeds 1048576 bytes; no map is read and no provider is resolved or called
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: too-large
+        "415":
+          description: Content-Type is not application/json; checked before the session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: unsupported-media-type
+        "500":
+          description: An unexpected internal failure before the stream opens, including a failed map check
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: internal
+        "503":
+          description: No provider is configured, or the signed-in user's provider settings are unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                ai-unavailable:
+                  value:
+                    error: ai-unavailable
+                provider-settings-unavailable:
+                  value:
+                    error: provider-settings-unavailable
   /api/settings/provider:
     parameters:
       - $ref: "#/components/parameters/SessionBinding"
@@ -1390,6 +1470,28 @@ components:
           minItems: 1
           items:
             $ref: "#/components/schemas/OutlineNode"
+    ChatRequest:
+      type: object
+      additionalProperties: false
+      description: The user's message and a client-assembled forest of the stored map named by mapId, with unique node ids across all depths. message must not be blank after trimming. Each selectedIds entry must name a node; the list may be empty. No depth limit applies within the 1048576-byte request bound.
+      required: [mapId, message, title, roots, selectedIds]
+      properties:
+        mapId:
+          type: string
+          minLength: 1
+        message:
+          type: string
+        title:
+          type: string
+        roots:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/ChatNode"
+        selectedIds:
+          type: array
+          items:
+            type: string
     OutlineNode:
       type: object
       additionalProperties: false
@@ -1404,6 +1506,24 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/OutlineNode"
+    ChatNode:
+      type: object
+      additionalProperties: false
+      required: [id, text, children]
+      properties:
+        id:
+          type: string
+          minLength: 1
+        text:
+          type: string
+        note:
+          type: string
+        color:
+          $ref: "#/components/schemas/ColorToken"
+        children:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChatNode"
     NewNode:
       type: object
       additionalProperties: false
@@ -1473,3 +1593,10 @@ components:
     GenerateDone:
       type: object
       additionalProperties: false
+    ChatDone:
+      type: object
+      additionalProperties: false
+      required: [changes]
+      properties:
+        changes:
+          $ref: "#/components/schemas/ChatChanges"

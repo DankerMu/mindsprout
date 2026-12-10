@@ -391,7 +391,7 @@ Minimal mergeable slice: 8.1 - the three functions are pure and merge alone. 8.2
 
 ## 9. Chat API (app)
 
-- [ ] 9.1 Add `POST /api/ai/chat` (design D10).
+- [x] 9.1 Add `POST /api/ai/chat` (design D10).
   - `admitAiRequest` with `chatRequestSchema` and the 1 MiB bound, with a 404 `not-found` check for the map row between the schema and provider resolution.
   - The stream runs the Chat task with no prior messages and frames `op`, `text` `{ delta }`, `done` `{ changes }` from `countChanges`, and `error`. Nothing is stored yet.
   - A client abort stops the provider call. Failures before the stream log `ai.chat.failed` with no message, reply, title, node text or note.
