@@ -424,12 +424,25 @@ describe('failure notices (spec "Generation failure notices use fixed texts")', 
     expect(g.store.getState().aiUnavailable).toBe(false);
   });
 
-  it('Network failure: network before any op reads the 生成失败 network text', async () => {
-    const g = setup();
-    const { done, run } = start(g);
-    run.fail(new GenerateError('network'));
-    await done;
+  it('Network failure before any op: 生成失败 text, unchanged map and history, no latch, another submit', async () => {
+    const g = setup(emptyMap('原计划'));
+    g.store.getState().dispatch(rootText('已有历史'));
+    const before = currentMap(g.store);
+    const first = start(g);
+    first.run.fail(new GenerateError('network'));
+    await first.done;
+
+    const state = g.store.getState();
+    expect(state.map).toBe(before);
+    expect(state.map?.title).toBe('原计划');
+    expect(state).toMatchObject({ canUndo: true, canRedo: false, aiUnavailable: false });
     expectEnded(g.store, '生成失败：网络连接失败，请检查网络后重试');
+
+    const second = start(g);
+    expect(g.source.runs).toHaveLength(2);
+    expect(g.store.getState().generating).toBe(true);
+    second.run.finish();
+    await second.done;
   });
 
   it.each(
