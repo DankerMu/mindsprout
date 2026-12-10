@@ -6,6 +6,7 @@ import type { AiTask, Provider, ToolDefinition } from '../../src/contexts/ai/app
 import type { TurnEnd } from '../../src/contexts/ai/application/turn-loop';
 import type { GrowAction } from '../../src/contexts/ai/domain/ai-mode';
 import { ProviderOutputError } from '../../src/contexts/ai/domain/errors';
+import { CHAT_SCENARIOS, type ChatScenarioName, describeChatContract } from './chat-contract';
 import {
   describeImportContract,
   IMPORT_SCENARIOS,
@@ -40,7 +41,11 @@ type ToolsScenarioName = 'two-tools' | 'zero-tools' | 'unoffered-first' | 'text-
 const GROW_ACTIONS = ['expand', 'examples', 'reframe', 'condense'] as const;
 type GrowProviderScenarioName = `grow-${GrowAction}`;
 export type ProviderScenarioName =
-  GenerateProviderScenarioName | GrowProviderScenarioName | ImportScenarioName | ToolsScenarioName;
+  | ChatScenarioName
+  | GenerateProviderScenarioName
+  | GrowProviderScenarioName
+  | ImportScenarioName
+  | ToolsScenarioName;
 
 // A Claude user message carrying the cache breakpoint (ai-provider "A task carries its tools and
 // prior messages"): one text block with an ephemeral cache_control.
@@ -175,6 +180,7 @@ const GENERATE_SCENARIOS: Record<GenerateProviderScenarioName, readonly Canonica
 export const PROVIDER_SCENARIOS: Record<ProviderScenarioName, readonly CanonicalTurn[]> = {
   ...GENERATE_SCENARIOS,
   ...IMPORT_SCENARIOS,
+  ...CHAT_SCENARIOS,
   ...TOOLS_SCENARIOS,
   'grow-expand': growTurn('add_children', { children: [{ text: '扩展一' }, { text: '扩展二' }] }),
   'grow-examples': growTurn('add_children', { children: [{ text: '例子一' }, { text: '例子二' }] }),
@@ -348,6 +354,7 @@ export function describeProviderContract(
   });
 
   describeImportContract(name, makeHarness, expectTaskWire);
+  describeChatContract(name, makeHarness, expectTaskWire);
 
   describe(`${name} satisfies the task tools contract`, () => {
     const signal = () => new AbortController().signal;

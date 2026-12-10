@@ -111,8 +111,54 @@ function importScript(subject: string, titled: boolean): MockScript {
   ]);
 }
 
+// Chat (design D13). The task carries no selection order, so the mock reads its outline: the
+// node lines are the last `count` lines before the message, one per alias in outline order.
+function chatOutline(user: string, subject: string, count: number) {
+  const lines = user.slice(0, user.length - `\n\n用户消息：\n${subject}`.length).split('\n');
+  const nodes = lines.slice(-count);
+  const alias = (index: number) => `n${String(index + 1)}`;
+  const selected = nodes.findIndex((line) => line.endsWith(' <<SELECTED>>'));
+  // The primary tree is the first; its first-level lines precede the next depth-0 line.
+  const floating = nodes.findIndex((line, index) => index > 0 && line.startsWith('0 '));
+  const firstLevel = nodes
+    .slice(0, floating === -1 ? undefined : floating)
+    .flatMap((line, index) => (line.startsWith('1 ') ? [alias(index)] : []));
+  return { target: selected === -1 ? 'n1' : alias(selected), firstLevel };
+}
+
+function chatCall(name: string, input: object): MockStep {
+  return { type: 'tool-input', name, input };
+}
+
+const CHAT_REPLY: MockStep = { type: 'text', delta: '好的，已按你的要求调整导图。' };
+const CHAT_TEXT_ONLY: MockStep = { type: 'text', delta: '这是一条只用文字的回答。' };
+
+// The default replies and adds one child under the first selected node in outline order, or
+// under the primary root; edit-all needs three first-level nodes and otherwise plays the default.
+function chatScript(subject: string, user: string, aliases: readonly string[]): MockScript {
+  if (subject === 'mock:text-only') return scriptOf([{ steps: [CHAT_TEXT_ONLY], end: 'natural' }]);
+  const { target, firstLevel } = chatOutline(user, subject, aliases.length);
+  const add = (parent: string | undefined) =>
+    chatCall('add_children', { parent, children: [{ text: '新想法' }] });
+  if (subject === 'mock:error-after-1') {
+    return scriptOf([{ steps: [add(target), transportFailure()], end: 'tool-use' }]);
+  }
+  const [first, second, third] = firstLevel;
+  const steps =
+    subject === 'mock:edit-all' && third !== undefined
+      ? [
+          add(first),
+          chatCall('update_node', { node: second, text: '改写的想法' }),
+          chatCall('delete_node', { node: third }),
+          chatCall('move_node', { node: second, parent: 'n1', index: 0 }),
+        ]
+      : [add(target)];
+  return scriptOf([{ steps: [CHAT_REPLY, ...steps], end: 'tool-use' }]);
+}
+
 // The scripted model calls only the tools its task offers.
-export function mockScriptFor({ mode, subject, action, aliases, tools }: AiTask): MockScript {
+export function mockScriptFor(task: AiTask): MockScript {
+  const { mode, subject, action, aliases, tools } = task;
   const name = action === undefined ? GENERATE_TOOL_NAME : GROW_TOOL_DEFINITIONS[action].name;
   if (subject === 'mock:invalid-first') {
     return scriptOf([{ steps: [{ type: 'tool-input', name, input: {} }], end: 'natural' }]);
@@ -127,6 +173,7 @@ export function mockScriptFor({ mode, subject, action, aliases, tools }: AiTask)
       tools.some((tool) => tool.name === SET_TITLE_TOOL_NAME),
     );
   }
+  if (mode === 'chat') return chatScript(subject, task.user, aliases);
   if (action === undefined) {
     if (subject !== 'mock:error-after-2') return SKELETON;
     return scriptOf([

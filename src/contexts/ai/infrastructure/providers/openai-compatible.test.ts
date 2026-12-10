@@ -6,6 +6,7 @@ import { describeRealProviderContract } from '../../../../../tests/support/provi
 import {
   attempt,
   call,
+  chatRequest,
   collectOps,
   counterIds,
   importRequest,
@@ -611,6 +612,7 @@ describe('OpenAI-compatible user response limit', () => {
   it.each([
     ['Generate', request],
     ['Import', (text: string) => importRequest('map', text)],
+    ['Chat', (text: string) => chatRequest(text)],
   ] as const)(
     'fails an unterminated successful %s SSE body over 8 MiB on each retry without leaking it',
     async (_, input) => {
