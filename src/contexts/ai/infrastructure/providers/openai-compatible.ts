@@ -10,6 +10,7 @@ import {
   type FinishReason,
   type LanguageModel,
   type ModelMessage,
+  type StreamTextTransform,
   type TextStreamPart,
   type ToolModelMessage,
   type ToolSet,
@@ -151,7 +152,17 @@ function acknowledged(calls: readonly ToolCall[]): ToolModelMessage {
   };
 }
 
-// One activity per raw chunk (never its rawValue, which holds model text) and the finish-step
+// Drops each raw part's rawValue (the parsed chunk, so model text) before the SDK buffers the part
+// for replay until the turn ends (decision 0046: the byte cap must bound memory); the payload-free
+// part still marks one received chunk.
+const dropRawValue: StreamTextTransform<ToolSet> = () =>
+  new TransformStream<Part, Part>({
+    transform(part, controller) {
+      controller.enqueue(part.type === 'raw' ? { type: 'raw', rawValue: undefined } : part);
+    },
+  });
+
+// One activity per raw chunk (its rawValue is already dropped) and the finish-step
 // prompt_tokens, which already count cached input (design D3); no usage event without a count.
 function reportOf(part: Part): TurnItem | undefined {
   if (part.type === 'raw') return { type: 'activity' };
@@ -196,6 +207,7 @@ async function* streamTurn(
       // The SDK's spans and integrations can carry the topic and model output; D5 defers spans.
       telemetry: { isEnabled: false },
       include: { rawChunks: true },
+      experimental_transform: dropRawValue,
     });
     for await (const part of result.stream) {
       const report = reportOf(part);

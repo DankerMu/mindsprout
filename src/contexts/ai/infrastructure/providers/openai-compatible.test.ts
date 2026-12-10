@@ -1,6 +1,6 @@
 import { tracingChannel } from 'node:diagnostics_channel';
 import { getEventListeners } from 'node:events';
-import { registerTelemetry, type Telemetry } from 'ai';
+import { registerTelemetry, type streamText, type Telemetry } from 'ai';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { describeRealProviderContract } from '../../../../../tests/support/provider-contract';
 import {
@@ -28,6 +28,21 @@ import {
   ProviderTransportError,
 } from '../../domain/errors';
 import { createOpenAICompatibleProvider } from './openai-compatible';
+
+// A pass-through at the SDK seam: the real `streamText` runs unchanged; only its results are kept,
+// so a test can replay the parts the SDK buffered for a turn.
+const sdk = vi.hoisted(() => ({ results: [] as { stream: AsyncIterable<{ type: string }> }[] }));
+vi.mock('ai', async (importOriginal) => {
+  const actual = await importOriginal<{ streamText: typeof streamText }>();
+  return {
+    ...actual,
+    streamText: (...args: Parameters<typeof actual.streamText>) => {
+      const result = actual.streamText(...args);
+      sdk.results.push(result);
+      return result;
+    },
+  };
+});
 
 // Hand-authored chat-completions SSE fixtures (OpenAI streaming wire format: `data:` chunks whose
 // `choices[0].delta.tool_calls` carry `index`, `id`, `function.name` and `arguments` fragments, a
@@ -159,6 +174,7 @@ let globalFetch: ReturnType<typeof vi.fn>;
 let logged: ReturnType<typeof vi.spyOn>[];
 
 beforeEach(() => {
+  sdk.results.length = 0;
   globalFetch = vi.fn(() => {
     throw new Error('global fetch is not a transport');
   });
@@ -656,6 +672,18 @@ describe('OpenAI-compatible adapter: usage and activity', () => {
     const reply = turnSse([ROOT_WIRE], 'stop', { done: false }) + usageSse({}) + DONE;
 
     expect(await eventsOf(reply)).toStrictEqual([...activities(6), 'op']);
+  });
+
+  // The SDK replays a turn's parts to every reader until the turn ends; a raw part's rawValue is
+  // the parsed chunk (model text), so it must be gone before that buffer.
+  it('leaves no rawValue in the parts the SDK buffers for the turn', async () => {
+    await eventsOf(turnSse([ROOT_WIRE], 'stop'));
+    const [result] = sdk.results;
+    const raws: object[] = [];
+    for await (const part of result?.stream ?? []) if (part.type === 'raw') raws.push(part);
+
+    expect(sdk.results).toHaveLength(1);
+    expect(raws).toStrictEqual(Array<object>(5).fill({ type: 'raw', rawValue: undefined }));
   });
 
   // generate() aborts the attempt's signal whenever its consumer stops, as the controller does here.
