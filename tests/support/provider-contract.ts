@@ -29,6 +29,11 @@ import {
   type SentRequest,
   type ToolCall,
 } from './provider-transport';
+import {
+  describeSummaryContract,
+  SUMMARY_SCENARIOS,
+  type SummaryScenarioName,
+} from './summary-contract';
 
 // Shared Provider contract (design "Sketch seams under test", proposal "Issue #300 Fixture
 // Triage"). Every adapter runs it unchanged: its harness encodes the canonical per-turn inputs
@@ -45,6 +50,7 @@ export type ProviderScenarioName =
   | GenerateProviderScenarioName
   | GrowProviderScenarioName
   | ImportScenarioName
+  | SummaryScenarioName
   | ToolsScenarioName;
 
 // A Claude user message carrying the cache breakpoint (ai-provider "A task carries its tools and
@@ -181,6 +187,7 @@ export const PROVIDER_SCENARIOS: Record<ProviderScenarioName, readonly Canonical
   ...GENERATE_SCENARIOS,
   ...IMPORT_SCENARIOS,
   ...CHAT_SCENARIOS,
+  ...SUMMARY_SCENARIOS,
   ...TOOLS_SCENARIOS,
   'grow-expand': growTurn('add_children', { children: [{ text: '扩展一' }, { text: '扩展二' }] }),
   'grow-examples': growTurn('add_children', { children: [{ text: '例子一' }, { text: '例子二' }] }),
@@ -355,6 +362,7 @@ export function describeProviderContract(
 
   describeImportContract(name, makeHarness, expectTaskWire);
   describeChatContract(name, makeHarness, expectTaskWire);
+  describeSummaryContract(name, makeHarness, expectTaskWire);
 
   describe(`${name} satisfies the task tools contract`, () => {
     const signal = () => new AbortController().signal;

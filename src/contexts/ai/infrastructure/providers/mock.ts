@@ -156,9 +156,24 @@ function chatScript(subject: string, user: string, aliases: readonly string[]): 
   return scriptOf([{ steps: [CHAT_REPLY, ...steps], end: 'tool-use' }]);
 }
 
+const SUMMARY_TEXT: MockStep = { type: 'text', delta: '这是此前对话的摘要。' };
+
+// Summary (design D13): one turn of fixed text. The reserved subjects of Import and Chat do not
+// apply; a condensed turn whose user text is a marker fails every attempt. The subject joins the
+// user texts with newlines, so a marker line inside a multi-line user text also triggers it.
+function summaryScript(subject: string): MockScript {
+  const lines = subject.split('\n');
+  if (lines.includes('mock:summary-fails')) {
+    return scriptOf([{ steps: [transportFailure()], end: 'natural' }]);
+  }
+  const late = lines.includes('mock:summary-fails-late') ? [transportFailure()] : [];
+  return scriptOf([{ steps: [SUMMARY_TEXT, ...late], end: 'natural' }]);
+}
+
 // The scripted model calls only the tools its task offers.
 export function mockScriptFor(task: AiTask): MockScript {
   const { mode, subject, action, aliases, tools } = task;
+  if (mode === 'summary') return summaryScript(subject);
   const name = action === undefined ? GENERATE_TOOL_NAME : GROW_TOOL_DEFINITIONS[action].name;
   if (subject === 'mock:invalid-first') {
     return scriptOf([{ steps: [{ type: 'tool-input', name, input: {} }], end: 'natural' }]);

@@ -299,7 +299,7 @@ Minimal mergeable slice: 5.1 - the event shape is mechanical and green alone. 5.
 - [x] 6.7 Add the Summary task (design D8).
   - `AiMode` gains `summary`. `summaryTask(previousSummary, turns)` has no tools, `text: 'collect'`, `limit: 'idle'`, one turn, effort `low`, and a fixed instruction.
   - Verify (unit): the task fields; the input text with and without a previous summary; the instruction content.
-- [ ] 6.8 Run Chat and Summary tasks through every adapter, and add their mock scripts (design D13).
+- [x] 6.8 Run Chat and Summary tasks through every adapter, and add their mock scripts (design D13).
   - The shared provider contract tests gain a Chat block and a Summary block: both tasks run through the Claude and OpenAI-compatible adapters over wire fixtures, and through the mock.
   - Mock Chat: the default script, `mock:text-only`, `mock:edit-all`, `mock:invalid-first`, `mock:refused` and `mock:error-after-1`.
   - Mock Summary: a fixed text; every attempt fails before any text when a covered turn carries `mock:summary-fails`, and fails after one text delta when it carries `mock:summary-fails-late`.
