@@ -445,7 +445,7 @@ paths:
       - $ref: "#/components/parameters/SessionBinding"
     post:
       summary: Chat about one stored map, streaming the reply text and the edits as TreeOps
-      description: The map must be a stored map of the signed-in user; the stored map is never written, and edits reach it only through the ops the client applies. The latest stored summary opens the user message and the turns after it are sent as earlier messages; the history is read once, after the provider configuration. The message, reply, earlier conversation, summary, title, node texts and notes are never logged. No usage quota applies. A client disconnect aborts the provider call and ends the stream without a terminal event.
+      description: The map must be a stored map of the signed-in user; the stored map is never written, and edits reach it only through the ops the client applies. The latest stored summary opens the user message and the turns after it are sent as earlier messages; the history is read once, after the provider configuration. When the stream ends, at most one turn is stored in the map's chat history, completed when the stream ends with done, stopped after a client disconnect and failed when it ends with error, the last two only if a text or op event was sent. The turn is stored before the done or error event is sent. A storing failure is logged without content and the terminal event is still sent. The message, reply, earlier conversation, summary, title, node texts and notes are never logged. No usage quota applies. A client disconnect aborts the provider call and ends the stream without a terminal event.
       requestBody:
         required: true
         content:

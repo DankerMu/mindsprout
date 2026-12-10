@@ -399,7 +399,7 @@ Minimal mergeable slice: 8.1 - the three functions are pure and merge alone. 8.2
   - Docs: TECH §5.6, §7 and §8.
   - Verify (unit): the 404 position in the check order; frames for the default, `mock:text-only` and `mock:edit-all` scripts; abort; log redaction.
   - Verify (contract, smoke): `pnpm test:contract`; `pnpm dev:bg && pnpm smoke`; `pnpm test:guardrails`.
-- [ ] 9.2 Read the stored history before the stream, and store the turn (design D7, D10).
+- [x] 9.2 Read the stored history before the stream, and store the turn (design D7, D10).
   - After provider resolution and before the stream opens, the route reads the store's model view and calibration pair once. A failed read answers 500 `internal` with one `ai.chat.failed` entry and calls no provider.
   - The task's prior messages come from that model view through `renderHistory`.
   - When the stream ends the route appends a `turn` row: `completed` on a normal end; `stopped` on client abort and `failed` on failure, each only if a `text` or `op` event had been sent; nothing otherwise. The row carries the texts, `countChanges` of the sent ops, the request's estimate and the first reported input tokens.

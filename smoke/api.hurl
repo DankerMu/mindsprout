@@ -779,3 +779,18 @@ HTTP 200
 header "Content-Type" == "text/event-stream"
 header "Cache-Control" == "no-store"
 body matches /^event: text\ndata: \{"delta":"好的，已按你的要求调整导图。"\}\n\nevent: op\ndata: \{"op":"add_children","parentId":"child","children":\[\{"id":"[^"]+","text":"新想法"\}\]\}\n\nevent: done\ndata: \{"changes":\{"added":1,"updated":0,"deleted":0,"moved":0\}\}\n\n$/
+
+# The chat turn is stored before done: the history then holds exactly that one completed turn, and
+# never the calibration token counts.
+GET {{base_url}}/api/maps/{{grow_username}}/chat
+
+HTTP 200
+[Asserts]
+jsonpath "$.entries" count == 1
+jsonpath "$.entries[0].kind" == "turn"
+jsonpath "$.entries[0].status" == "completed"
+jsonpath "$.entries[0].userText" == "你好"
+jsonpath "$.entries[0].assistantText" == "好的，已按你的要求调整导图。"
+jsonpath "$.entries[0].changes.added" == 1
+jsonpath "$.entries[0].inputTokens" not exists
+jsonpath "$.entries[0].estimatedTokens" not exists
