@@ -5,9 +5,11 @@ import { generateTask } from '../../src/contexts/ai/application/generate-prompt'
 import { growTask } from '../../src/contexts/ai/application/grow-prompt';
 import { importTask } from '../../src/contexts/ai/application/import-prompt';
 import type { AiEvent, AiTask, Provider } from '../../src/contexts/ai/application/provider';
+import { summaryTask } from '../../src/contexts/ai/application/summary-prompt';
 import type { TurnEnd } from '../../src/contexts/ai/application/turn-loop';
 import type { GrowAction, ImportScope } from '../../src/contexts/ai/domain/ai-mode';
 import type { ChatNode } from '../../src/contexts/ai/domain/chat-tool';
+import type { ChatTurnText } from '../../src/contexts/ai/domain/chat-turn';
 
 // Generic provider adapter test helpers: an id counter, a drain helper, a request
 // builder, a tool-call builder and the injected per-turn fetch transport. Each adapter test keeps
@@ -161,6 +163,15 @@ export function chatRequest(
 ): AttemptInput {
   const defaults = { title: '私密导图', roots: CHAT_ROOTS, selectedIds: [], summary: null };
   return [chatTask({ ...defaults, messages: [], hideNotes: false, ...input, message }), signal];
+}
+
+// A Summary task condensing `turns` after `previousSummary`.
+export function summaryRequest(
+  previousSummary: string | null,
+  turns: readonly ChatTurnText[],
+  signal: AbortSignal = new AbortController().signal,
+): AttemptInput {
+  return [summaryTask(previousSummary, turns), signal];
 }
 
 // Drains an attempt, keeping the items emitted before it settled and how it settled.

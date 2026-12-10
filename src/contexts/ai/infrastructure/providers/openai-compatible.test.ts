@@ -16,6 +16,7 @@ import {
   type SentRequest,
   sentAt,
   sequence,
+  summaryRequest,
   type ToolCall,
 } from '../../../../../tests/support/provider-transport';
 import type { TreeOp } from '../../acl/map';
@@ -613,6 +614,7 @@ describe('OpenAI-compatible user response limit', () => {
     ['Generate', request],
     ['Import', (text: string) => importRequest('map', text)],
     ['Chat', (text: string) => chatRequest(text)],
+    ['Summary', (text: string) => summaryRequest(null, [{ userText: text, assistantText: '' }])],
   ] as const)(
     'fails an unterminated successful %s SSE body over 8 MiB on each retry without leaking it',
     async (_, input) => {

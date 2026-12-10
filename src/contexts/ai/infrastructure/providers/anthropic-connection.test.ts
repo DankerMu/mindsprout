@@ -12,6 +12,7 @@ import {
   request,
   sentAt,
   sequence,
+  summaryRequest,
   transport,
 } from '../../../../../tests/support/provider-transport';
 import { GenerationError, generate } from '../../application/generate';
@@ -450,6 +451,7 @@ describe('Claude connection check: wire and outcomes', () => {
       ['Generate', request],
       ['Import', (text: string) => importRequest('map', text)],
       ['Chat', (text: string) => chatRequest(text)],
+      ['Summary', (text: string) => summaryRequest(null, [{ userText: text, assistantText: '' }])],
     ] as const)(
       'fails an unterminated successful %s SSE body over 8 MiB on each retry without leaking it',
       async (_, input) => {
