@@ -45,6 +45,7 @@ export async function resolveProviderCredentials(
     protocol: stored.protocol,
     baseUrl: stored.baseUrl,
     model: stored.model,
+    ...(stored.contextTokens === undefined ? {} : { contextTokens: stored.contextTokens }),
   };
   if (stored.encryptedKey === null) return config;
 
@@ -102,6 +103,7 @@ function providerSettingsView(settings: ProviderSettings): ProviderSettingsView 
     baseUrl: settings.baseUrl,
     model: settings.model,
     hasKey: settings.encryptedKey !== null,
+    contextTokens: settings.contextTokens ?? null,
   };
 }
 
@@ -139,6 +141,8 @@ export async function saveProviderSettings(
       baseUrl: parsed.baseUrl,
       model: parsed.model,
       encryptedKey,
+      // Each save replaces the stored context length; a save without one leaves none stored.
+      ...(parsed.contextTokens == null ? {} : { contextTokens: parsed.contextTokens }),
     };
   });
   return providerSettingsView(saved);

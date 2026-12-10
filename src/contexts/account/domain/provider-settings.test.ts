@@ -66,6 +66,17 @@ describe('Provider settings input validation', () => {
     });
   });
 
+  it.each([1000, 10_000_000, null])('accepts a context length of %j', (contextTokens) => {
+    expect(parseProviderSettingsInput({ ...VALID, contextTokens })).toStrictEqual({
+      ...VALID,
+      contextTokens,
+    });
+  });
+
+  it.each([999, 10_000_001, 128000.5, '128000'])('rejects a context length of %j', (value) => {
+    expectInvalidInput({ ...VALID, contextTokens: value });
+  });
+
   it.each([
     ['scheme-less base URL', { ...VALID, baseUrl: 'localhost:11434/v1' }],
     ['non-http scheme', { ...VALID, baseUrl: 'ftp://llm.example.test/v1' }],

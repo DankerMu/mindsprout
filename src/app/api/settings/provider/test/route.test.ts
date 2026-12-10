@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import type * as AccountServices from '@/app/server/account-services';
 import type * as AiServices from '@/app/server/ai-services';
+import { resolveTestConfig } from '@/contexts/account/application/provider-settings';
 import { AccountError } from '@/contexts/account/domain/account';
 import type { ProviderSettingsInput } from '@/contexts/account/domain/provider-settings';
 
@@ -397,16 +398,47 @@ describe('POST /api/settings/provider/test', () => {
     expectNoProviderWork();
   });
 
+  it.each(['mock', 'openai-compatible'])(
+    'accepts a context length on the %s platform and never gives it to the probe or log',
+    async (provider) => {
+      stubPlatform(provider);
+      const settings = {
+        get: () => Promise.resolve(undefined),
+        save: () => Promise.reject(new Error('unexpected repository save')),
+        clear: () => Promise.reject(new Error('unexpected repository clear')),
+      };
+      mocks.resolveTestConfig.mockImplementation((input: unknown) =>
+        resolveTestConfig('provider-owner', input, { settings }),
+      );
+      const input = { ...validInput, contextTokens: 128000 };
+
+      const response = await POST(jsonPost(JSON.stringify(input)));
+
+      expect(response.status).toBe(200);
+      expect(await response.text()).toBe('{"result":"ok"}');
+      expect(mocks.resolveTestConfig).toHaveBeenCalledTimes(provider === 'mock' ? 0 : 1);
+      expect(mocks.connectionCheckFor).toHaveBeenCalledExactlyOnceWith(providerConfig(validInput));
+      expect(JSON.stringify(mocks.connectionCheckFor.mock.calls)).not.toContain('contextTokens');
+      expect(JSON.stringify(mocks.infoLog.mock.calls)).not.toContain('contextTokens');
+      expect(JSON.stringify(mocks.infoLog.mock.calls)).not.toContain('128000');
+      expectNoMutation();
+    },
+  );
+
   it.each([
-    ['trailing space', 'https://x/v1 '],
-    ['leading space', ' https://x/v1'],
-    ['trailing newline', 'https://x/v1\n'],
-    ['query', 'https://x/v1?a=1'],
-    ['fragment', 'https://x/v1#f'],
-    ['embedded control character', 'https://x/v1/\u0000tail'],
-  ])('rejects a base URL with %s before composition or upstream work', async (_name, baseUrl) => {
+    ['a base URL with trailing space', { baseUrl: 'https://x/v1 ' }],
+    ['a base URL with leading space', { baseUrl: ' https://x/v1' }],
+    ['a base URL with trailing newline', { baseUrl: 'https://x/v1\n' }],
+    ['a base URL with query', { baseUrl: 'https://x/v1?a=1' }],
+    ['a base URL with fragment', { baseUrl: 'https://x/v1#f' }],
+    ['a base URL with embedded control character', { baseUrl: 'https://x/v1/\u0000tail' }],
+    ['a context length of 999', { contextTokens: 999 }],
+    ['a context length of 10000001', { contextTokens: 10_000_001 }],
+    ['a fractional context length', { contextTokens: 128000.5 }],
+    ['a string context length', { contextTokens: '128000' }],
+  ])('rejects %s before composition or upstream work', async (_name, override) => {
     compose(false);
-    const input = { ...validInput, baseUrl };
+    const input = { ...validInput, ...override };
 
     const response = await POST(jsonPost(JSON.stringify(input)));
 

@@ -363,7 +363,7 @@ Minimal mergeable slice: 7.2 - the types and port are pure and merge alone. 7.1 
   - Docs: TECH §3; `docs/engineering/database.md`.
   - Verify (integration): the column and its check at both bounds; existing rows read as absent.
   - Verify (unit): the store's statements with and without a value; `pnpm test:contract` passes with an unchanged snapshot.
-- [ ] 8.4 Accept, return and use the setting on the provider settings routes.
+- [x] 8.4 Accept, return and use the setting on the provider settings routes.
   - The provider settings input schema gains the optional, nullable `contextTokens`, an integer from 1 000 to 10 000 000. `PUT /api/settings/provider` and `POST /api/settings/provider/test` share this schema, so both request bodies accept the field; any other value is 400 `invalid-input`.
   - The settings view gains `contextTokens` as an integer or `null`, so `GET` and a successful `PUT` return it. Saving without the field clears the stored value.
   - The user service resolves to the stored value or 500 000.

@@ -24,6 +24,7 @@ const providerSettingsInputSchema = z.strictObject({
     .string()
     .refine((value) => value.length <= 1024)
     .optional(),
+  contextTokens: z.number().int().min(1000).max(10_000_000).nullable().optional(),
 });
 export type ProviderSettingsInput = z.infer<typeof providerSettingsInputSchema>;
 
@@ -40,6 +41,7 @@ export interface ProviderSettingsView {
   baseUrl: string;
   model: string;
   hasKey: boolean;
+  contextTokens: number | null;
 }
 
 export interface ProviderSettingsRepository {
