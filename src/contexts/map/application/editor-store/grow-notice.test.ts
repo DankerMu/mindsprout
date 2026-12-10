@@ -100,6 +100,19 @@ describe('growNotice (spec "Grow notices use fixed texts")', () => {
   });
 });
 
+describe('growNotice for codes Grow cannot receive (task 8.6)', () => {
+  it.each(['context-too-large', 'summary-failed'] as const)(
+    '%s falls back to the provider-error notice',
+    (code) => {
+      expect(growNotice(code, 0)).toBe('生长失败：AI 服务出错，请稍后重试');
+      expect(growNotice(code, 2)).toBe('生长中断：AI 服务出错，请稍后重试');
+      expect(growNotice(code, 0, 'user')).toBe(
+        '生长失败：AI 服务出错，请稍后重试（使用的是你在设置页配置的模型，请检查设置）',
+      );
+    },
+  );
+});
+
 describe('GROW_KEEP_ALL (spec "Condense that keeps everything changes nothing")', () => {
   it('is the exact keep-all text without a failure prefix or provider suffix', () => {
     expect(GROW_KEEP_ALL).toBe('精简完成：没有可精简的内容');

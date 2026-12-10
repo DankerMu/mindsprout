@@ -8,7 +8,12 @@ export const GROW_KEEP_ALL = '精简完成：没有可精简的内容';
 
 type GenericGrowErrorCode = Exclude<
   GenerateErrorCode,
-  'ai-unavailable' | 'provider-settings-unavailable' | 'quota-exceeded' | 'unauthenticated'
+  | 'ai-unavailable'
+  | 'provider-settings-unavailable'
+  | 'quota-exceeded'
+  | 'unauthenticated'
+  | 'context-too-large'
+  | 'summary-failed'
 >;
 
 const FAILURE_TEXTS: Record<GenericGrowErrorCode, string> = {
@@ -31,7 +36,9 @@ export function growNotice(
   }
   if (code === 'quota-exceeded') return QUOTA_EXCEEDED;
   if (code === 'unauthenticated') return SESSION_EXPIRED;
-  return `${opsApplied === 0 ? '生长失败：' : '生长中断：'}${FAILURE_TEXTS[code]}${
+  // Context-budget codes: Grow never receives them, so they read as a provider error.
+  const key = code === 'context-too-large' || code === 'summary-failed' ? 'provider-error' : code;
+  return `${opsApplied === 0 ? '生长失败：' : '生长中断：'}${FAILURE_TEXTS[key]}${
     source === 'user' ? USER_SOURCE_SUFFIX : ''
   }`;
 }

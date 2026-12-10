@@ -49,7 +49,9 @@ export type GenerateErrorCode =
   | 'quota-exceeded'
   | 'too-large'
   | 'unauthenticated'
-  | 'network';
+  | 'network'
+  | 'context-too-large'
+  | 'summary-failed';
 
 export type GenerateErrorSource = 'platform' | 'user';
 
