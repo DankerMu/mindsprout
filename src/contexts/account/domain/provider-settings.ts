@@ -32,6 +32,7 @@ export interface ProviderSettings {
   baseUrl: string;
   model: string;
   encryptedKey: string | null;
+  contextTokens?: number;
 }
 
 export interface ProviderSettingsView {

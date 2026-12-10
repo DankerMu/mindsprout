@@ -19,7 +19,7 @@ const OPENAI = {
 const INITIAL_KEY = 'sk-test-fixture-only-initial';
 const REPLACEMENT_KEY = 'sk-test-fixture-only-replacement';
 const CIPHER = new AesGcmSecretCipher(new Uint8Array(32));
-const FOR_UPDATE = /select protocol, base_url, encrypted_key, model .* for update/;
+const FOR_UPDATE = /select protocol, base_url, encrypted_key, model, context_tokens .* for update/;
 
 interface DatabaseContext {
   app: Sql;
@@ -262,6 +262,26 @@ describe('PostgresProviderSettingsStore with real Postgres RLS', () => {
       await repository.clear();
       await expect(repository.get()).resolves.toBeUndefined();
       expect(await expectNoPoolIdentity(app)).toBe(pid);
+    });
+  });
+
+  it('stores a context length through the store and a later application save replaces it with none', async () => {
+    await withProviderDatabase(async ({ app, owner }) => {
+      const userId = await freshUser(owner);
+      const repository = settingsFor(app, userId);
+      const record: ProviderSettings = {
+        ...OPENAI,
+        model: 'fixture-model',
+        encryptedKey: null,
+        contextTokens: 128000,
+      };
+
+      await expect(repository.save(() => record)).resolves.toStrictEqual(record);
+      await expect(repository.get()).resolves.toStrictEqual(record);
+      await save(userId, app, { model: 'replacement-model' });
+      const replaced = await repository.get();
+      expect(replaced).toStrictEqual({ ...OPENAI, model: 'replacement-model', encryptedKey: null });
+      expect(replaced).not.toHaveProperty('contextTokens');
     });
   });
 
