@@ -78,8 +78,8 @@ it('shares the HTTP repository promise and stored maps across replay and remount
 async function drainGenerate(source: AiSource | undefined): Promise<void> {
   if (source === undefined) throw new Error('the session has no generate source');
   const signal = new AbortController().signal;
-  for await (const op of source.generate({ topic: '主题', rootId: 'r' }, signal)) {
-    throw new Error(`unexpected op ${op.op}`);
+  for await (const event of source.generate({ topic: '主题', rootId: 'r' }, signal)) {
+    throw new Error(`unexpected ${event.type} event`);
   }
 }
 

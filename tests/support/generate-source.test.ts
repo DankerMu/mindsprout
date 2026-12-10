@@ -28,7 +28,7 @@ describe('FakeAiSource Grow runs', () => {
     expect(run.signal).toBe(controller.signal);
 
     const pushed = run.push(OP);
-    expect(await iterator.next()).toStrictEqual({ done: false, value: OP });
+    expect(await iterator.next()).toStrictEqual({ done: false, value: { type: 'op', op: OP } });
     run.finish();
     expect(await iterator.next()).toStrictEqual({ done: true, value: undefined });
     await pushed;

@@ -150,12 +150,12 @@ export function createAiSession(host: AiSessionHost) {
   // session, late ops, returns and errors are ignored (leaving the loop runs the source's return()).
   const runSession = async (active: AiSession, source: AiSource): Promise<void> => {
     try {
-      const ops =
+      const events =
         active.mode === 'generate'
           ? source.generate(active.input, active.controller.signal)
           : source.grow(active.input, active.controller.signal);
-      for await (const op of ops) {
-        if (session !== active || !receive(active, op)) return;
+      for await (const event of events) {
+        if (session !== active || !receive(active, event.op)) return;
       }
     } catch (error) {
       if (session === active) failSession(active, error);
