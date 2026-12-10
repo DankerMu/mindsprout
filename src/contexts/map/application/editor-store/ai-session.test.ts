@@ -3,7 +3,7 @@ import { currentMap, type Store } from '../../../../../tests/support/editor-stor
 import { FakeAiSource, FakeRun } from '../../../../../tests/support/generate-source';
 import { mapOf, node } from '../../../../../tests/support/map-domain';
 import { GenerateError } from '../../domain/errors';
-import type { GenerateInput } from '../../domain/generate-source';
+import type { AiSourceEvent, GenerateInput } from '../../domain/generate-source';
 import type { TreeOp } from '../../domain/tree-op';
 import './ai-session';
 import { createEditorStore } from './editor-store';
@@ -58,7 +58,7 @@ class DeferredCleanupRun extends FakeRun {
     this.#cleanup = cleanup;
   }
 
-  override async *ops(): AsyncGenerator<TreeOp> {
+  override async *ops(): AsyncGenerator<AiSourceEvent> {
     try {
       yield* super.ops();
     } finally {
@@ -70,7 +70,7 @@ class DeferredCleanupRun extends FakeRun {
 class DeferredCleanupSource extends FakeAiSource {
   readonly cleanup = deferredCleanup();
 
-  override generate(input: GenerateInput, signal: AbortSignal): AsyncIterable<TreeOp> {
+  override generate(input: GenerateInput, signal: AbortSignal): AsyncIterable<AiSourceEvent> {
     if (this.runs.length > 0) return super.generate(input, signal);
     const run = new DeferredCleanupRun(input, signal, this.cleanup);
     this.runs.push(run);

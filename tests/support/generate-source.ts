@@ -1,4 +1,5 @@
 import type {
+  AiSourceEvent,
   GenerateInput,
   GrowInput,
   AiSource,
@@ -8,8 +9,9 @@ import type { TreeOp } from '../../src/contexts/map/domain/tree-op';
 // Test-driven AiSource for the editor store generate tests ("Issue #308 Fixture Triage").
 // Each generate() or grow() call starts one FakeRun whose async generator yields queued items,
 // with an explicit handshake and no reliance on a count of microtask flushes:
-// - push(op) settles on the consumer's next pull (the op was dispatched) or when the generator's
-//   finally runs because the consumer called return() (the op was rejected or dropped);
+// - push(op) queues one op event and settles on the consumer's next pull (the op was dispatched)
+//   or when the generator's finally runs because the consumer called return() (the op was
+//   rejected or dropped);
 // - finish() and fail(error) end the generator; the test then awaits the promise generate() returned.
 // The fake ignores its signal: a real source returns normally once the signal aborts (port
 // contract), and a test models that return with finish() after Stop or load.
@@ -46,7 +48,7 @@ export class FakeRun<Input = GenerateInput> {
     this.#enqueue({ kind: 'fail', error });
   }
 
-  async *ops(): AsyncGenerator<TreeOp> {
+  async *ops(): AsyncGenerator<AiSourceEvent> {
     let suspended: (() => void) | undefined;
     try {
       for (;;) {
@@ -54,7 +56,7 @@ export class FakeRun<Input = GenerateInput> {
         if (item.kind === 'finish') return;
         if (item.kind === 'fail') throw item.error;
         suspended = item.settle;
-        yield item.op;
+        yield { type: 'op', op: item.op };
         suspended = undefined;
         item.settle();
       }
@@ -88,13 +90,13 @@ export class FakeAiSource implements AiSource {
   readonly runs: FakeRun[] = [];
   readonly growRuns: FakeRun<GrowInput>[] = [];
 
-  generate(input: GenerateInput, signal: AbortSignal): AsyncIterable<TreeOp> {
+  generate(input: GenerateInput, signal: AbortSignal): AsyncIterable<AiSourceEvent> {
     const run = new FakeRun(input, signal);
     this.runs.push(run);
     return run.ops();
   }
 
-  grow(input: GrowInput, signal: AbortSignal): AsyncIterable<TreeOp> {
+  grow(input: GrowInput, signal: AbortSignal): AsyncIterable<AiSourceEvent> {
     const run = new FakeRun(input, signal);
     this.growRuns.push(run);
     return run.ops();

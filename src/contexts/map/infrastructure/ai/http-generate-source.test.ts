@@ -1,7 +1,7 @@
 import { setImmediate as drainMacrotask } from 'node:timers/promises';
 import { describe, expect, it, vi } from 'vitest';
 import { GenerateError } from '../../domain/errors';
-import type { GrowInput } from '../../domain/generate-source';
+import type { AiSourceEvent, GrowInput } from '../../domain/generate-source';
 import type { TreeOp } from '../../domain/tree-op';
 import { HttpAiSource } from './http-generate-source';
 
@@ -61,6 +61,9 @@ const op2: TreeOp = {
   parentId: 'a',
   children: [{ id: 'b', text: 'x\u2028y' }],
 };
+// Each op frame becomes exactly one op event, in order.
+const event1: AiSourceEvent = { type: 'op', op: op1 };
+const event2: AiSourceEvent = { type: 'op', op: op2 };
 const encoder = new TextEncoder();
 const frame = (event: string, data: unknown): string =>
   `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
@@ -102,26 +105,26 @@ class FakeBody {
   }
 }
 
-async function run(source: HttpAiSource, signal: AbortSignal, onOp?: () => void) {
-  const ops: TreeOp[] = [];
+async function run(source: HttpAiSource, signal: AbortSignal, onEvent?: () => void) {
+  const events: AiSourceEvent[] = [];
   try {
-    for await (const op of source.generate(INPUT, signal)) {
-      ops.push(op);
-      onOp?.();
+    for await (const event of source.generate(INPUT, signal)) {
+      events.push(event);
+      onEvent?.();
     }
-    return { ops, error: undefined };
+    return { events, error: undefined };
   } catch (error) {
-    return { ops, error };
+    return { events, error };
   }
 }
 
 async function runGrow(source: HttpAiSource, signal: AbortSignal) {
-  const ops: TreeOp[] = [];
+  const events: AiSourceEvent[] = [];
   try {
-    for await (const op of source.grow(GROW_INPUT, signal)) ops.push(op);
-    return { ops, error: undefined };
+    for await (const event of source.grow(GROW_INPUT, signal)) events.push(event);
+    return { events, error: undefined };
   } catch (error) {
-    return { ops, error };
+    return { events, error };
   }
 }
 
@@ -212,15 +215,15 @@ describe('HTTP grow source request', () => {
 });
 
 describe('HTTP grow source frames', () => {
-  it('yields ops across a split frame and completes on done', async () => {
+  it('yields op events across a split frame and completes on done', async () => {
     const first = frame('op', op1);
     const splitAt = first.indexOf('data:') + 10;
     const body = new FakeBody([
       first.slice(0, splitAt),
       first.slice(splitAt) + frame('op', op2) + DONE,
     ]);
-    const { ops, error } = await runGrow(sourceOf(body), new AbortController().signal);
-    expect({ ops, error }).toStrictEqual({ ops: [op1, op2], error: undefined });
+    const { events, error } = await runGrow(sourceOf(body), new AbortController().signal);
+    expect({ events, error }).toStrictEqual({ events: [event1, event2], error: undefined });
   });
 });
 
@@ -229,25 +232,25 @@ describe('HTTP generate source frames', () => {
     const bytes = encoder.encode(frame('op', op1) + frame('op', op2) + DONE);
     for (let offset = 0; offset <= bytes.length; offset += 1) {
       const steps = [bytes.slice(0, offset), bytes.slice(offset)];
-      const { ops, error } = await drain(steps);
-      expect({ ops, error }).toStrictEqual({ ops: [op1, op2], error: undefined });
+      const { events, error } = await drain(steps);
+      expect({ events, error }).toStrictEqual({ events: [event1, event2], error: undefined });
     }
   });
 
-  it('yields every op of several frames in one chunk, then ends', async () => {
+  it('yields an op event for every frame of several in one chunk, then ends', async () => {
     const chunk = frame('op', op1) + frame('op', op2) + DONE;
-    const { ops, error } = await drain([chunk]);
-    expect({ ops, error }).toStrictEqual({ ops: [op1, op2], error: undefined });
+    const { events, error } = await drain([chunk]);
+    expect({ events, error }).toStrictEqual({ events: [event1, event2], error: undefined });
   });
 
   it.each(['timeout', 'provider-error', 'invalid-output', 'refused'])(
     'yields the op before an error frame, then throws %s without the server message',
     async (code) => {
-      const { ops, error } = await drain([
+      const { events, error } = await drain([
         frame('op', op1),
         frame('error', { code, message: SENTINEL }),
       ]);
-      expect(ops).toStrictEqual([op1]);
+      expect(events).toStrictEqual([event1]);
       expect(codeOf(error)).toBe(code);
       expect(String(error)).not.toContain(SENTINEL);
     },
@@ -306,15 +309,15 @@ describe('HTTP generate source frames', () => {
     ['op data that is not JSON', ['event: op\ndata: {nope\n\n'], 'invalid-output'],
     ['an op failing parseTreeOp', [frame('op', { ...op1, children: [] })], 'invalid-output'],
   ])('ends %s with %s', async (_case, steps, code) => {
-    const { ops, error } = await drain(steps);
-    expect(ops).toStrictEqual(steps[0] === frame('op', op1) ? [op1] : []);
+    const { events, error } = await drain(steps);
+    expect(events).toStrictEqual(steps[0] === frame('op', op1) ? [event1] : []);
     expect(codeOf(error)).toBe(code);
   });
 
   it('never reads the bytes after the done frame', async () => {
     const chunk = frame('op', op1) + DONE + frame('op', op2);
-    const { ops, error, body } = await drain([chunk, frame('op', op2)]);
-    expect({ ops, error }).toStrictEqual({ ops: [op1], error: undefined });
+    const { events, error, body } = await drain([chunk, frame('op', op2)]);
+    expect({ events, error }).toStrictEqual({ events: [event1], error: undefined });
     expect(body).toMatchObject({ pulls: 1, cancelled: true });
   });
 });
@@ -330,8 +333,11 @@ describe('HTTP generate source status', () => {
     const body = new FakeBody([text]);
     const response = new Response(body.stream, { status });
     fetchGenerate.mockResolvedValue(response);
-    const { ops, error } = await run(new HttpAiSource(fetchGenerate), new AbortController().signal);
-    expect({ ops, code: codeOf(error) }).toStrictEqual({ ops: [], code });
+    const { events, error } = await run(
+      new HttpAiSource(fetchGenerate),
+      new AbortController().signal,
+    );
+    expect({ events, code: codeOf(error) }).toStrictEqual({ events: [], code });
     expect(response.bodyUsed).toBe(false);
     expect(body.pulls).toBe(0);
   });
@@ -341,12 +347,12 @@ describe('HTTP generate source status', () => {
       JSON.stringify({ error: 'provider-settings-unavailable', message: SENTINEL }),
       { status: 503 },
     );
-    const { ops, error } = await run(
+    const { events, error } = await run(
       new HttpAiSource(() => Promise.resolve(response)),
       new AbortController().signal,
     );
-    expect({ ops, code: codeOf(error) }).toStrictEqual({
-      ops: [],
+    expect({ events, code: codeOf(error) }).toStrictEqual({
+      events: [],
       code: 'provider-settings-unavailable',
     });
     expect(String(error)).not.toContain(SENTINEL);
@@ -358,20 +364,20 @@ describe('HTTP generate source status', () => {
     ['a non-object body', 'null'],
     ['a null body', null],
   ])('keeps a 503 with %s as ai-unavailable', async (_, text) => {
-    const { ops, error } = await run(
+    const { events, error } = await run(
       new HttpAiSource(() => Promise.resolve(new Response(text, { status: 503 }))),
       new AbortController().signal,
     );
-    expect({ ops, code: codeOf(error) }).toStrictEqual({ ops: [], code: 'ai-unavailable' });
+    expect({ events, code: codeOf(error) }).toStrictEqual({ events: [], code: 'ai-unavailable' });
   });
 
   it('keeps a 503 as ai-unavailable when reading its body fails', async () => {
     const body = new FakeBody([new Error('response-broke-307')]);
-    const { ops, error } = await run(
+    const { events, error } = await run(
       new HttpAiSource(() => Promise.resolve(new Response(body.stream, { status: 503 }))),
       new AbortController().signal,
     );
-    expect({ ops, code: codeOf(error) }).toStrictEqual({ ops: [], code: 'ai-unavailable' });
+    expect({ events, code: codeOf(error) }).toStrictEqual({ events: [], code: 'ai-unavailable' });
   });
 
   it('maps a 200 without a body to provider-error', async () => {
@@ -395,9 +401,9 @@ describe('HTTP source status matrix', () => {
     const fetchSource = vi.fn<typeof fetch>(() => Promise.resolve(new Response(null, { status })));
     const source = new HttpAiSource(fetchSource);
     const signal = new AbortController().signal;
-    const { ops, error } =
+    const { events, error } =
       method === 'generate' ? await run(source, signal) : await runGrow(source, signal);
-    expect({ ops, code: codeOf(error) }).toStrictEqual({ ops: [], code });
+    expect({ events, code: codeOf(error) }).toStrictEqual({ events: [], code });
   });
 });
 
@@ -419,8 +425,8 @@ async function withoutUnhandledRejection(action: () => Promise<void>): Promise<v
 describe('HTTP generate source connection loss', () => {
   it('maps a read rejection mid-stream to network', async () => {
     await withoutUnhandledRejection(async () => {
-      const { ops, error } = await drain([frame('op', op1), new Error('stream-broke-307')]);
-      expect(ops).toStrictEqual([op1]);
+      const { events, error } = await drain([frame('op', op1), new Error('stream-broke-307')]);
+      expect(events).toStrictEqual([event1]);
       expect(error).toBeInstanceOf(GenerateError);
       expect(codeOf(error)).toBe('network');
     });
@@ -432,7 +438,7 @@ describe('HTTP generate source connection loss', () => {
       const controller = new AbortController();
       const source = sourceOf(body);
       const iterator = source.generate(INPUT, controller.signal)[Symbol.asyncIterator]();
-      expect(await iterator.next()).toStrictEqual({ done: false, value: op1 });
+      expect(await iterator.next()).toStrictEqual({ done: false, value: event1 });
       body.fail(new Error('stream-broke-307'));
       controller.abort();
       expect(await iterator.next()).toStrictEqual({ done: true, value: undefined });
@@ -444,7 +450,7 @@ describe('HTTP generate source abort', () => {
   it('does not fetch for an already-aborted signal', async () => {
     const fetchGenerate = vi.fn<typeof fetch>();
     expect(await run(new HttpAiSource(fetchGenerate), AbortSignal.abort())).toStrictEqual({
-      ops: [],
+      events: [],
       error: undefined,
     });
     expect(fetchGenerate).not.toHaveBeenCalled();
@@ -455,7 +461,7 @@ describe('HTTP generate source abort', () => {
     const controller = new AbortController();
     const source = sourceOf(body);
     const iterator = source.generate(INPUT, controller.signal)[Symbol.asyncIterator]();
-    expect(await iterator.next()).toStrictEqual({ done: false, value: op1 });
+    expect(await iterator.next()).toStrictEqual({ done: false, value: event1 });
     const pending = iterator.next();
     await drainMacrotask();
     expect(body.pulls).toBe(2);
@@ -467,8 +473,8 @@ describe('HTTP generate source abort', () => {
 
   it('stops at the abort among frames already buffered in one chunk', async () => {
     const chunk = frame('op', op1) + frame('op', op2) + frame('error', { code: 'timeout' });
-    const { ops, error } = await drain([chunk], true);
-    expect({ ops, error }).toStrictEqual({ ops: [op1], error: undefined });
+    const { events, error } = await drain([chunk], true);
+    expect({ events, error }).toStrictEqual({ events: [event1], error: undefined });
   });
 
   it.each([
@@ -487,7 +493,7 @@ describe('HTTP generate source abort', () => {
     expect(fetchGenerate).toHaveBeenCalledOnce();
     controller.abort();
     resolve(respond());
-    expect(await running).toStrictEqual({ ops: [], error: undefined });
+    expect(await running).toStrictEqual({ events: [], error: undefined });
   });
 
   it('ends normally when fetch rejects with AbortError after Stop', async () => {
@@ -502,7 +508,7 @@ describe('HTTP generate source abort', () => {
     );
     const running = run(source, controller.signal);
     controller.abort();
-    expect(await running).toStrictEqual({ ops: [], error: undefined });
+    expect(await running).toStrictEqual({ events: [], error: undefined });
   });
 
   it('ends with no value when Stop lands while a 503 body is read', async () => {
@@ -515,7 +521,7 @@ describe('HTTP generate source abort', () => {
     await drainMacrotask();
     controller.abort();
     const settled = await Promise.race([running, drainMacrotask().then(() => 'pending')]);
-    expect(settled).toStrictEqual({ ops: [], error: undefined });
+    expect(settled).toStrictEqual({ events: [], error: undefined });
     expect(body.cancelled).toBe(true);
   });
 
@@ -534,15 +540,15 @@ describe('HTTP generate source abort', () => {
       controller.abort();
       const settled = await running;
       await drainMacrotask();
-      expect(settled).toStrictEqual({ ops: [], error: undefined });
+      expect(settled).toStrictEqual({ events: [], error: undefined });
     });
   });
 
   it('cancels the body when the consumer breaks out after one op', async () => {
     const body = new FakeBody([frame('op', op1), frame('op', op2), DONE]);
     const source = sourceOf(body);
-    for await (const op of source.generate(INPUT, new AbortController().signal)) {
-      expect(op).toStrictEqual(op1);
+    for await (const event of source.generate(INPUT, new AbortController().signal)) {
+      expect(event).toStrictEqual(event1);
       break;
     }
     expect(body.cancelled).toBe(true);

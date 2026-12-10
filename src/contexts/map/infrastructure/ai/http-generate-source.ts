@@ -1,7 +1,12 @@
 import { z } from 'zod';
 import { SESSION_BINDING_HEADER } from '@/shared/session-binding';
 import { GenerateError } from '../../domain/errors';
-import type { GenerateInput, GrowInput, AiSource } from '../../domain/generate-source';
+import type {
+  AiSourceEvent,
+  GenerateInput,
+  GrowInput,
+  AiSource,
+} from '../../domain/generate-source';
 import { parseTreeOp, type TreeOp } from '../../domain/tree-op';
 import type { MindNode } from '../../domain/types';
 
@@ -137,7 +142,11 @@ function frameOp(frame: string): TreeOp | undefined {
   throw new GenerateError('provider-error');
 }
 
-async function* readOps(reader: BodyReader, signal: AbortSignal): AsyncGenerator<TreeOp, void> {
+// Each op frame becomes exactly one op event.
+async function* readEvents(
+  reader: BodyReader,
+  signal: AbortSignal,
+): AsyncGenerator<AiSourceEvent, void> {
   const decoder = new TextDecoder('utf-8');
   let buffer = '';
   for (;;) {
@@ -151,7 +160,7 @@ async function* readOps(reader: BodyReader, signal: AbortSignal): AsyncGenerator
       const op = frameOp(buffer.slice(0, end));
       if (op === undefined) return;
       buffer = buffer.slice(end + FRAME_END.length);
-      yield op;
+      yield { type: 'op', op };
     }
   }
 }
@@ -162,12 +171,12 @@ export class HttpAiSource implements AiSource {
     private readonly binding?: string,
   ) {}
 
-  async *generate(input: GenerateInput, signal: AbortSignal): AsyncGenerator<TreeOp, void> {
+  async *generate(input: GenerateInput, signal: AbortSignal): AsyncGenerator<AiSourceEvent, void> {
     const body = JSON.stringify({ topic: input.topic, rootId: input.rootId });
     yield* this.stream(GENERATE_PATH, 'generate', body, signal);
   }
 
-  async *grow(input: GrowInput, signal: AbortSignal): AsyncGenerator<TreeOp, void> {
+  async *grow(input: GrowInput, signal: AbortSignal): AsyncGenerator<AiSourceEvent, void> {
     const body = JSON.stringify({
       action: input.action,
       targetId: input.targetId,
@@ -182,7 +191,7 @@ export class HttpAiSource implements AiSource {
     method: SourceMethod,
     body: string,
     signal: AbortSignal,
-  ): AsyncGenerator<TreeOp, void> {
+  ): AsyncGenerator<AiSourceEvent, void> {
     const response = await this.request(path, body, signal);
     if (response === undefined) return;
     if (response.status === 503) {
@@ -201,7 +210,7 @@ export class HttpAiSource implements AiSource {
     };
     signal.addEventListener('abort', cancel);
     try {
-      yield* readOps(reader, signal);
+      yield* readEvents(reader, signal);
     } finally {
       signal.removeEventListener('abort', cancel);
       // Swallows the stored error `cancel()` rejects with on an errored stream (after a read

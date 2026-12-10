@@ -1,5 +1,11 @@
 import { describe, expectTypeOf, it } from 'vitest';
-import type { GenerateInput, GrowAction, GrowInput, AiSource } from './generate-source';
+import type {
+  AiSourceEvent,
+  GenerateInput,
+  GrowAction,
+  GrowInput,
+  AiSource,
+} from './generate-source';
 import type { TreeOp } from './tree-op';
 import type { MindNode, NodeId } from './types';
 
@@ -22,13 +28,17 @@ describe('generate source port', () => {
     }>();
   });
 
-  it('AiSource streams TreeOps for Generate and Grow under the caller signal', () => {
+  it('AiSourceEvent is only the op event while Generate and Grow are the only methods', () => {
+    expectTypeOf<AiSourceEvent>().toEqualTypeOf<{ type: 'op'; op: TreeOp }>();
+  });
+
+  it('AiSource streams events for Generate and Grow under the caller signal', () => {
     expectTypeOf<keyof AiSource>().toEqualTypeOf<'generate' | 'grow'>();
     expectTypeOf<AiSource['generate']>().toEqualTypeOf<
-      (input: GenerateInput, signal: AbortSignal) => AsyncIterable<TreeOp>
+      (input: GenerateInput, signal: AbortSignal) => AsyncIterable<AiSourceEvent>
     >();
     expectTypeOf<AiSource['grow']>().toEqualTypeOf<
-      (input: GrowInput, signal: AbortSignal) => AsyncIterable<TreeOp>
+      (input: GrowInput, signal: AbortSignal) => AsyncIterable<AiSourceEvent>
     >();
   });
 });

@@ -224,7 +224,7 @@ Minimal mergeable slice: atomic - the route, its contract entry and its smoke en
 
 ## 5. Import in the editor (map)
 
-- [ ] 5.1 Make `AiSource` yield events (design D11).
+- [x] 5.1 Make `AiSource` yield events (design D11).
   - `AiSourceEvent` in `map/domain`; `generate` and `grow` yield `op` events; `HttpAiSource` and `createAiSession` consume them. No behaviour changes.
   - Verify (unit): the existing `HttpAiSource`, Generate and Grow store tests pass with the event shape; a frame of an unknown event type is still `provider-error`.
 - [ ] 5.2 Add `importText` to `AiSource` and to its HTTP adapter.
