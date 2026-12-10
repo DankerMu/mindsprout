@@ -187,7 +187,7 @@ Minimal mergeable slice: 2.1 - the rename and wrapping are mechanical and the un
   - `set_title` and `add_children` tool definitions and their strict input schemas in `ai/domain`; `IMPORT_CAPS = { depth: 4, perParent: 10, total: 200 }`.
   - The Import assembler reuses the Generate assembler with these caps, counted from the target over new nodes only. It accepts `set_title` once in map scope, rejects it in node scope and on a second call, and never reports `complete`.
   - Verify (unit): caps at each of the three limits; a call under a dropped node dropped silently; `set_title` once, twice, and in node scope; unknown parent and reused temporary id rejected; every created id fresh.
-- [ ] 3.2 Add the Import instruction, `importTask` and `importRequestSchema`.
+- [x] 3.2 Add the Import instruction, `importTask` and `importRequestSchema`.
   - Map scope: the user message is the pasted text; tools `set_title` and `add_children`. Node scope: the target-form outline followed by the pasted text; tool `add_children`.
   - `text: 'none'`, `limit: 'idle'`, `maxTurns` 8, effort `medium`. The subject is the first line of the text.
   - The schema is strict: non-blank `text`, `scope`, `targetId`, `title`, `roots`; unique ids; target present; map scope requires the first root, childless, with no other root. Validation is iterative, as Grow's is.
