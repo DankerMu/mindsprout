@@ -61,6 +61,4 @@ Captured verbatim from grilling; agents must check this section before writing c
 
 ## Open Terminology Questions
 
-| Question                                                | Why it matters                                                | Candidate terms | Owner            |
-| ------------------------------------------------------- | ------------------------------------------------------------- | --------------- | ---------------- |
-| Is "文本导入" a fourth mode or a Provider request type? | decides whether it lives in ai/application or map/application | Import, Distill | owner, before M5 |
+None open. 文本导入 is the AI mode **Import** (`openspec/glossary.md`, decision 0054).

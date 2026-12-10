@@ -33,7 +33,7 @@ _Avoid_: Auth token, Session token, CSRF token, Owner id
 _Avoid_: 自由节点, Detached node, Orphan
 
 **Collapse**:
-MindNode 的本地折叠显示状态；右键菜单用 折叠子节点 / 展开子节点 隐藏或恢复既有后代，不发起 AI 请求。与 `AI 生长 → 展开` 追加新子节点并消耗额度的 Grow 动作不同。
+MindNode 的本地折叠显示状态；右键菜单用 折叠子节点 / 展开子节点 隐藏或恢复既有后代，不发起 AI 请求。与 `AI 生长 → 展开` 追加新子节点的 Grow 动作不同。
 _Avoid_: 展开（裸用于折叠切换时）
 
 **Grow**:
@@ -44,9 +44,21 @@ _Avoid_: Expand（泛指时）, Generate（指节点级时）, Extend
 Grow 的四种线协议动作：`expand`（展开）、`reframe`（换个角度）、`condense`（精简）、`examples`（举例）。ai 与 map 各自声明该联合，线上值是共享契约。
 
 **AiMode**:
-AI 任务模式的联合：`generate`（Generate）或 `grow`（Grow）。对话式入口的范围留待 M5，当前不是 AiMode 取值。
+AI 任务模式的联合：`generate`（Generate）、`grow`（Grow）、`import`（Import）、`chat`（Chat）或 `summary`。`summary` 是 Chat 压缩上下文时由服务端发起的对话总结，不是用户入口。
 _Avoid_: InteractionMode, EntryMode
 
 **Generate**:
 一次性生成：从用户输入的主题，为空 MindMap（主根无子节点、无浮动根）流式长出两层骨架；整次生成是一个撤销步骤。与节点级的 Grow 区分。
 _Avoid_: Sprout, Seed, Grow（指一次性生成时）
+
+**Import**（文本导入）:
+把用户粘贴的整段文本提炼成 MindNode 的 AI 模式：模型在一次对话里读完全文，分多轮流式产出子树，不分块。两种范围：从空 MindMap（主根无子节点、无浮动根）的输入框导入，模型可为主根命名；或从节点右键菜单导入，新节点追加在该节点已有子节点之后。整次导入是一个撤销步骤；原文不保存。
+_Avoid_: Distill, Generate（指导入时）
+
+**Chat**（对话）:
+侧边栏对话面板里的 AI 模式：模型看到整张 MindMap（含全部备注），用文字回复，并可通过 TreeOp 增加、改写、删除、移动节点或改颜色。每条用户消息是一个 AI 会话和一个撤销步骤；对话历史按 MindMap 保存在服务端。
+_Avoid_: Conversation, Assistant, Copilot
+
+**Context length**（上下文长度）:
+随模型配置的单次请求 token 上限：平台读 `AI_CONTEXT_TOKENS`，Provider settings 可选填写，默认都是 500 000。Import 与 Chat 调用 Provider 前按它检查请求是否放得下；Chat 放不下时先总结早期对话或隐藏未选中节点的备注，仍放不下则拒绝。
+_Avoid_: Context window, Token limit, Max tokens（指输出上限时）

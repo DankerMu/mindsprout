@@ -511,7 +511,7 @@ Minimal mergeable slice: 11.1 - the spec and rule-source change is proven by the
 
 ## 12. Decisions and documentation
 
-- [ ] 12.1 Add the proposed decision records and the vocabulary (design D15).
+- [x] 12.1 Add the proposed decision records and the vocabulary (design D15).
   - Records, each in `decisions/proposed/` with the next free number: quota removal (supersedes 0048; cross-links 0044 and 0046); Import mode; Chat mode and the event port (amends 0002 and 0047); context length, compaction and the idle limit (amends 0045); live run size (amends 0039 and 0049). Follow `.claude/skills/decision-record-lifecycle/SKILL.md`, including the supersession search.
   - Glossary: **Import**, **Chat**, **Context length**; **AiMode** lists `import`, `chat` and `summary`; the 折叠 entry drops 并消耗额度, so its last sentence reads 与 `AI 生长 → 展开` 追加新子节点的 Grow 动作不同. CONTEXT closes the import terminology question.
   - PRD 0.7: §4, §5 (the 用量 line goes) and §9 (the 每日配额 entry goes).

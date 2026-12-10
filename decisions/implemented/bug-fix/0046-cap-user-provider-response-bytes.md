@@ -31,3 +31,4 @@ User-selected endpoints were bounded only for probes and non-2xx generation resp
 - Successful user streams larger than 64 KiB and up to 8 MiB continue normally and remain incremental. A response over 8 MiB fails with fixed `provider-error`; its body is cancelled and no platform fallback occurs.
 - The limit is per HTTP response. If the existing pre-first-op retry runs, each attempt has the same bound; the generation-wide 120-second timer and attempt rule are unchanged.
 - The cap limits memory growth from untrusted endpoints but does not replace SSRF protection, daily quota or SDK output validation. Those controls remain independently required.
+- [Decision 0053](../../proposed/feature/0053-remove-platform-ai-daily-quota.md), proposed, removes the daily quota. Once it is implemented, the provider-side spending cap replaces the quota among the first-deployment prerequisites named here; this byte bound is unchanged.
