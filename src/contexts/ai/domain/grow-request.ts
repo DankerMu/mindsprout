@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { GrowAction } from './ai-mode';
+import { walkForest } from './forest-walk';
 
 export interface OutlineNode {
   id: string;
@@ -14,8 +15,7 @@ export interface GrowRequest {
   roots: OutlineNode[];
 }
 
-// Only shallow shapes use Zod. The forest walk below is iterative so nesting depth never
-// consumes the JavaScript stack.
+// Only shallow shapes use Zod; walkForest checks the nesting iteratively.
 const outlineNodeSchema = z.strictObject({
   id: z.string().min(1),
   text: z.string(),
@@ -30,41 +30,20 @@ export const growRequestSchema = z
     roots: z.array(z.custom<OutlineNode>()).min(1),
   })
   .superRefine((request, context) => {
-    const pending: unknown[] = [];
-    for (let index = request.roots.length - 1; index >= 0; index -= 1) {
-      pending.push(request.roots[index]);
-    }
-
-    const ids = new Set<string>();
     let targetChildren: unknown[] | undefined;
-
-    while (pending.length > 0) {
-      const candidate = pending.pop();
-      const parsed = outlineNodeSchema.safeParse(candidate);
-      if (!parsed.success) {
-        context.addIssue({
-          code: 'custom',
-          path: ['roots'],
-          message: 'Each outline node must contain exactly a non-empty id, text and children',
-        });
-        return;
-      }
-
-      const node = parsed.data;
-      if (ids.has(node.id)) {
-        context.addIssue({
-          code: 'custom',
-          path: ['roots'],
-          message: 'Outline node ids must be unique across the forest',
-        });
-        return;
-      }
-      ids.add(node.id);
+    const walk = walkForest(request.roots, outlineNodeSchema, (node) => {
       if (node.id === request.targetId) targetChildren = node.children;
-
-      for (let index = node.children.length - 1; index >= 0; index -= 1) {
-        pending.push(node.children[index]);
-      }
+    });
+    if (!walk.ok) {
+      context.addIssue({
+        code: 'custom',
+        path: ['roots'],
+        message:
+          walk.reason === 'node'
+            ? 'Each outline node must contain exactly a non-empty id, text and children'
+            : 'Outline node ids must be unique across the forest',
+      });
+      return;
     }
 
     if (targetChildren === undefined) {
