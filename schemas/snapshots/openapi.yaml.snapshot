@@ -445,7 +445,7 @@ paths:
       - $ref: "#/components/parameters/SessionBinding"
     post:
       summary: Chat about one stored map, streaming the reply text and the edits as TreeOps
-      description: The map must be a stored map of the signed-in user; the stored map is never written, and edits reach it only through the ops the client applies. The latest stored summary opens the user message and the turns after it are sent as earlier messages; the history is read once, after the provider configuration. When the stream ends, at most one turn is stored in the map's chat history, completed when the stream ends with done, stopped after a client disconnect and failed when it ends with error, the last two only if a text or op event was sent. The turn is stored before the done or error event is sent. A storing failure is logged without content and the terminal event is still sent. The message, reply, earlier conversation, summary, title, node texts and notes are never logged. No usage quota applies. A client disconnect aborts the provider call and ends the stream without a terminal event.
+      description: The map must be a stored map of the signed-in user; the stored map is never written, and edits reach it only through the ops the client applies. The history is read once, after the provider configuration. The latest stored summary opens the user message and the turns after it are sent as earlier messages, unless the request does not fit the provider context length; then, before the chat call, the notes of unselected nodes are hidden and at most one summary of the earlier conversation is requested and stored in the history, in a fixed order. A summary is never streamed; a summary that cannot be stored is logged as one warn entry without content. When the stream ends, at most one turn is stored in the map's chat history, completed when the stream ends with done, stopped after a client disconnect and failed when it ends with error, the last two only if a text or op event was sent. The turn is stored before the done or error event is sent. A storing failure is logged without content and the terminal event is still sent. The message, reply, earlier conversation, summary, title, node texts and notes are never logged. No usage quota applies. A client disconnect aborts the provider call and ends the stream without a terminal event.
       requestBody:
         required: true
         content:
@@ -454,7 +454,7 @@ paths:
               $ref: "#/components/schemas/ChatRequest"
       responses:
         "200":
-          description: "Server-sent events, each `event: <name>` then `data: <JSON>` and a blank line, in the order the model produced them. Zero or more `op` events carry one add_children, update_node, delete_node or move_node TreeOp, and zero or more `text` events carry an object whose one string field `delta` is the next piece of the reply text; the deltas concatenate in order to the reply. Exactly one terminal event follows, `error` with a GenerateError or `done` with a ChatDone counting the ops sent."
+          description: "Server-sent events, each `event: <name>` then `data: <JSON>` and a blank line, in the order the model produced them. Zero or more `op` events carry one add_children, update_node, delete_node or move_node TreeOp, and zero or more `text` events carry an object whose one string field `delta` is the next piece of the reply text; the deltas concatenate in order to the reply. Exactly one terminal event follows, `error` with a ChatError or `done` with a ChatDone counting the ops sent. A request that does not fit the provider context length after compaction, or whose summary fails or cannot be stored, ends with zero op and text events and one `context-too-large` or `summary-failed` error, before any chat provider call and with no turn stored."
           content:
             text/event-stream:
               schema:
@@ -1587,6 +1587,21 @@ components:
         message:
           type: string
           description: A fixed diagnostic text for the code; never provider text, a key or the pasted text
+        source:
+          type: string
+          enum: [platform, user]
+    ChatError:
+      type: object
+      additionalProperties: false
+      required: [code, message, source]
+      properties:
+        code:
+          type: string
+          enum:
+            [timeout, provider-error, invalid-output, refused, context-too-large, summary-failed]
+        message:
+          type: string
+          description: A fixed diagnostic text for the code; never provider text, a key, the message, the history or the summary
         source:
           type: string
           enum: [platform, user]

@@ -9,7 +9,7 @@ import { countChanges } from '@/contexts/ai/application/count-changes';
 import type { AiEvent, AiTask } from '@/contexts/ai/application/provider';
 import { GenerationError, generate } from '@/contexts/ai/application/generate';
 
-type ResolvedAiService = Extract<AiServiceForResult, { kind: 'service' }>;
+export type ResolvedAiService = Extract<AiServiceForResult, { kind: 'service' }>;
 
 interface AdmittedAiRequest<Body> {
   body: Body;
@@ -67,6 +67,8 @@ function frame(event: 'op' | 'text' | 'error' | 'done', data: object): Uint8Arra
 // sent. `aborted` is a client disconnect before the terminal frame; `error` is a GenerationError.
 export interface StreamEnd {
   outcome: 'done' | 'error' | 'aborted';
+  // The task handed to generate(): for Chat, the request the fit procedure chose to send.
+  task: AiTask;
   // The text deltas sent, concatenated; the turn loop never yields an empty delta.
   text: string;
   ops: readonly TreeOp[];
@@ -75,7 +77,7 @@ export interface StreamEnd {
   inputTokens: number | null;
 }
 
-type Sent = Omit<StreamEnd, 'outcome'> & { ops: TreeOp[] };
+type Sent = Omit<StreamEnd, 'outcome' | 'task'> & { ops: TreeOp[] };
 
 // Records one event in `sent` and returns its frame, if it has one. usage stays on the server;
 // only tasks whose `text` is not 'none' (Chat) yield text, so Generate, Grow and Import frames are
@@ -93,13 +95,87 @@ function collect(event: AiEvent, sent: Sent): Uint8Array | undefined {
   return undefined;
 }
 
+// A refusal before the provider call: the error codes no GenerationError carries, with fixed
+// diagnostics that never hold request text.
+type RefusalCode = 'context-too-large' | 'summary-failed';
+
+const REFUSAL_MESSAGES: Record<RefusalCode, string> = {
+  'context-too-large': 'The request does not fit the model context length',
+  'summary-failed': 'The earlier conversation could not be summarised',
+};
+
+function refusal(code: RefusalCode, source: ResolvedAiService['source']): Uint8Array<ArrayBuffer> {
+  return frame('error', { code, message: REFUSAL_MESSAGES[code], source });
+}
+
+// What a prepare step decides inside the stream, before the provider call (Chat's fit procedure,
+// design D8): the task to send, a refusal, or a client disconnect.
+export type Prepared =
+  { kind: 'send'; task: AiTask } | { kind: 'refuse'; code: RefusalCode } | { kind: 'aborted' };
+
+type Write = (chunk?: Uint8Array) => void;
+
+// Runs the prepare step; a refusal writes its one error frame and an abort writes nothing. Either
+// closes the stream and returns undefined: nothing was sent, so no end hook runs.
+async function preparedTask(
+  prepare: () => Promise<Prepared>,
+  source: ResolvedAiService['source'],
+  write: Write,
+): Promise<AiTask | undefined> {
+  const prepared = await prepare();
+  if (prepared.kind === 'send') return prepared.task;
+  if (prepared.kind === 'refuse') write(refusal(prepared.code, source));
+  write();
+  return undefined;
+}
+
+// Streams the task through generate(), writing each op and text frame as it arrives; returns how
+// the stream ended and its terminal frame, which the caller writes after the end hook.
+async function runTask(
+  resolved: ResolvedAiService,
+  task: AiTask,
+  signal: AbortSignal,
+  write: Write,
+): Promise<{ end: StreamEnd; terminal: Uint8Array | undefined }> {
+  const { service, source } = resolved;
+  const { provider, providerId, model, log } = service;
+  // What was sent so far, collected synchronously: an await inside the loop would pause
+  // generate() at a yield while its idle timer runs.
+  const sent: Sent = { text: '', ops: [], inputTokens: null };
+  let outcome: StreamEnd['outcome'] = 'aborted';
+  let terminal: Uint8Array | undefined;
+  try {
+    for await (const event of generate(provider, task, signal, {
+      providerId,
+      model,
+      log,
+      source,
+    })) {
+      const chunk = collect(event, sent);
+      if (chunk !== undefined) write(chunk);
+    }
+    // Chat's done carries the change counts of the ops sent; every other mode sends {}.
+    const done = task.mode === 'chat' ? { changes: countChanges(sent.ops) } : {};
+    if (!signal.aborted) {
+      outcome = 'done';
+      terminal = frame('done', done);
+    }
+  } catch (error) {
+    if (!(error instanceof GenerationError)) throw error;
+    outcome = 'error';
+    terminal = frame('error', { code: error.code, message: error.message, source });
+  }
+  return { end: { outcome, task, ...sent }, terminal };
+}
+
 // Iteration starts in `start`, not on the first pull: `generate`'s timer starts at the first
 // `next()`. Disconnect reaches the provider through `signal` alone (Next aborts it when the
 // response closes); `cancel` only stops writes, because `return()` would queue behind `next()`.
+// A prepare step runs before generate() is created; only it awaits before the provider call.
 // `onEnd` runs once the outcome is decided and before the terminal frame, also after a disconnect.
 function eventStream(
   resolved: ResolvedAiService,
-  task: AiTask,
+  input: AiTask | (() => Promise<Prepared>),
   signal: AbortSignal,
   onEnd: ((end: StreamEnd) => Promise<void>) | undefined,
 ): ReadableStream<Uint8Array> {
@@ -107,40 +183,16 @@ function eventStream(
   return new ReadableStream<Uint8Array>({
     async start(controller) {
       // Both enqueue and close throw on a cancelled stream; nothing is written after a cancel.
-      const write = (chunk?: Uint8Array): void => {
+      const write: Write = (chunk) => {
         if (cancelled) return;
         if (chunk === undefined) controller.close();
         else controller.enqueue(chunk);
       };
-      const { service, source } = resolved;
-      const { provider, providerId, model, log } = service;
-      // What was sent so far, collected synchronously: an await inside the loop would pause
-      // generate() at a yield while its idle timer runs.
-      const sent: Sent = { text: '', ops: [], inputTokens: null };
-      let outcome: StreamEnd['outcome'] = 'aborted';
-      let terminal: Uint8Array | undefined;
-      try {
-        for await (const event of generate(provider, task, signal, {
-          providerId,
-          model,
-          log,
-          source,
-        })) {
-          const chunk = collect(event, sent);
-          if (chunk !== undefined) write(chunk);
-        }
-        // Chat's done carries the change counts of the ops sent; every other mode sends {}.
-        const done = task.mode === 'chat' ? { changes: countChanges(sent.ops) } : {};
-        if (!signal.aborted) {
-          outcome = 'done';
-          terminal = frame('done', done);
-        }
-      } catch (error) {
-        if (!(error instanceof GenerationError)) throw error;
-        outcome = 'error';
-        terminal = frame('error', { code: error.code, message: error.message, source });
-      }
-      if (onEnd !== undefined) await onEnd({ outcome, ...sent });
+      const task =
+        typeof input === 'function' ? await preparedTask(input, resolved.source, write) : input;
+      if (task === undefined) return;
+      const { end, terminal } = await runTask(resolved, task, signal, write);
+      if (onEnd !== undefined) await onEnd(end);
       if (terminal !== undefined) write(terminal);
       write();
     },
@@ -150,26 +202,20 @@ function eventStream(
   });
 }
 
-// The fixed diagnostic of a request refused before the provider call; never request text.
-const CONTEXT_TOO_LARGE_MESSAGE = 'The request does not fit the model context length';
-
-// `fit` checks the request with ratio 1 against the service's context length before any provider
-// call (spec ai-context-budget "An import that does not fit is refused"); only Import sets it.
-// `onEnd` is awaited when the stream ends, before its terminal frame; only Chat sets it, to store
-// the turn, and it must not reject.
+// `task` is the task to send, or Chat's prepare step, which runs inside the stream and decides the
+// task or a refusal (design D8). `fit` checks a task with ratio 1 against the service's context
+// length before any provider call (spec ai-context-budget "An import that does not fit is
+// refused"); only Import sets it. `onEnd` is awaited when the stream ends, before its terminal
+// frame; only Chat sets it, to store the turn, and it must not reject.
 export function streamAiEvents(
   resolved: ResolvedAiService,
-  task: AiTask,
+  task: AiTask | (() => Promise<Prepared>),
   signal: AbortSignal,
   options: { fit?: true; onEnd?: (end: StreamEnd) => Promise<void> } = {},
 ): Response {
-  if (options.fit && !fits(requestText(task), 1, resolved.service.contextTokens)) {
-    const refusal = {
-      code: 'context-too-large',
-      message: CONTEXT_TOO_LARGE_MESSAGE,
-      source: resolved.source,
-    };
-    return new Response(frame('error', refusal), { headers: STREAM_HEADERS });
+  const { contextTokens } = resolved.service;
+  if (typeof task !== 'function' && options.fit && !fits(requestText(task), 1, contextTokens)) {
+    return new Response(refusal('context-too-large', resolved.source), { headers: STREAM_HEADERS });
   }
   return new Response(eventStream(resolved, task, signal, options.onEnd), {
     headers: STREAM_HEADERS,

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TreeOp } from '@/contexts/ai/acl/map';
+import { summaryTask } from '@/contexts/ai/application/summary-prompt';
 import type { StreamEnd } from './ai-route';
 
 const mocks = vi.hoisted(() => ({ append: vi.fn(), warnLog: vi.fn(), errorLog: vi.fn() }));
@@ -9,8 +10,14 @@ import { storeTurnAtEnd } from './chat-turn';
 
 const MESSAGE = '私密问题';
 const REPLY = '私密回答';
-// 'abcdef' is 6 ASCII units (2 tokens) and '你好' 2 non-ASCII units (3 tokens): estimate 5.
-const TASK = { system: 'abc', messages: [{ role: 'user' as const, text: 'def' }], user: '你好' };
+// The task the stream sent, carried by its end; only its text counts. 'abcdef' is 6 ASCII units
+// (2 tokens) and '你好' 2 non-ASCII units (3 tokens): estimate 5.
+const TASK = {
+  ...summaryTask(null, []),
+  system: 'abc',
+  messages: [{ role: 'user' as const, text: 'def' }],
+  user: '你好',
+};
 const ESTIMATE = 5;
 const NO_CHANGES = { added: 0, updated: 0, deleted: 0, moved: 0 };
 const ADD_TWO: TreeOp = {
@@ -25,12 +32,11 @@ function hook() {
     history: { append: mocks.append },
     mapId: 'map-id',
     message: MESSAGE,
-    task: TASK,
   });
 }
 
 function end(outcome: StreamEnd['outcome'], extra: Partial<StreamEnd> = {}): StreamEnd {
-  return { outcome, text: '', ops: [], inputTokens: 1200, ...extra };
+  return { outcome, task: TASK, text: '', ops: [], inputTokens: 1200, ...extra };
 }
 
 function stored(
