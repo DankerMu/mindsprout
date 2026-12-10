@@ -93,7 +93,6 @@ describe('Import request schema (ai-import-api "Import request body is validated
     ['missing roots', { text: 'x', scope: 'map', targetId: 'root', title: 'T' }],
     ['a non-string targetId', { ...MAP_BODY, targetId: 1 }],
     ['a non-string title', { ...MAP_BODY, title: null }],
-    ['empty roots', { ...MAP_BODY, roots: [] }],
     ['an unknown body field', { ...MAP_BODY, mapId: 'm1' }],
     ['a node missing children', { ...MAP_BODY, roots: [{ id: 'root', text: '' }] }],
     ['a node with an empty id', { ...MAP_BODY, targetId: '', roots: [outlineNode('')] }],
@@ -104,6 +103,10 @@ describe('Import request schema (ai-import-api "Import request body is validated
     ['a colour on a node', { ...NODE_BODY, roots: [{ ...outlineNode('target'), color: 'red' }] }],
   ])('rejects %s', (_label, input) => {
     expect(importRequestSchema.safeParse(input).success).toBe(false);
+  });
+
+  it('rejects empty roots on the outline itself', () => {
+    expect(issuePaths({ ...MAP_BODY, roots: [] })).toContainEqual(['roots']);
   });
 
   it('ai-import-api "Unknown import target" reports the target', () => {

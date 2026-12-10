@@ -267,7 +267,7 @@ describe('Import task assembler (ai-provider "Import emits only validated ops un
 });
 
 describe('Import task in the turn loop (ai-provider "Import runs until the model stops")', () => {
-  async function turnsUntil(naturalTurn: number | undefined): Promise<number[]> {
+  async function runUntil(naturalTurn: number | undefined) {
     const task = importTask(MAP_REQUEST);
     const turns: number[] = [];
     let issued = 0;
@@ -302,15 +302,20 @@ describe('Import task in the turn loop (ai-provider "Import runs until the model
     });
     const events: AiEvent[] = [];
     for await (const event of loop) events.push(event);
-    expect(events.every((event) => event.type === 'op')).toBe(true);
-    return turns;
+    return { turns, events: events.map((event) => event.type) };
   }
 
   it('"Import turn limit": requests no ninth turn', async () => {
-    expect(await turnsUntil(undefined)).toStrictEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    const { turns, events } = await runUntil(undefined);
+
+    expect(turns).toStrictEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(events).toStrictEqual(['op', 'op', 'op', 'op', 'op', 'op', 'op', 'op']);
   });
 
   it('"Import ends naturally": requests no fourth turn after a natural third', async () => {
-    expect(await turnsUntil(3)).toStrictEqual([1, 2, 3]);
+    const { turns, events } = await runUntil(3);
+
+    expect(turns).toStrictEqual([1, 2, 3]);
+    expect(events).toStrictEqual(['op', 'op', 'op']);
   });
 });
