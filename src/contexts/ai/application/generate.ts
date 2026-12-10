@@ -19,7 +19,7 @@ interface GenerateOptions {
   timeoutMs?: number;
 }
 
-// Total limit across both attempts (ai-provider "Generation has a total time limit").
+// The 120 s of both limits: `total` spans both attempts, `idle` the gap between adapter events.
 const DEFAULT_TIMEOUT_MS = 120_000;
 
 // Fixed diagnostics: never the provider's message, body, key or the topic (design D5).
@@ -44,7 +44,8 @@ export class GenerationError extends Error {
 
 type Outcome = 'done' | 'aborted' | ProviderErrorCode;
 
-// What generate yields: activity only proves that bytes arrive and stays here (design D3).
+// What generate yields: activity only proves that bytes arrive and stays here (design D3), after
+// restarting an idle timer.
 type GenerateEvent = Exclude<AiEvent, { type: 'activity' }>;
 
 interface Tally {
@@ -57,28 +58,38 @@ interface Tally {
   outcome: Outcome;
 }
 
-// One controller per generation, aborted by the caller's signal or by the timer (started once,
-// so the limit spans both attempts). `release` undoes both links and cancels the provider.
+// One controller per generation, aborted by the caller's signal or by the timer, started once when
+// the generation starts. `restart` re-arms an idle timer on an adapter event; starting the retry
+// does not. `release` undoes both links and cancels the provider.
 interface AbortLink {
   signal: AbortSignal;
   timedOut: () => boolean;
+  restart: () => void;
   release: () => void;
 }
 
-function linkAbort(caller: AbortSignal, timeoutMs: number): AbortLink {
+function linkAbort(caller: AbortSignal, timeoutMs: number, limit: AiTask['limit']): AbortLink {
   const controller = new AbortController();
   let timedOut = false;
   const onAbort = (): void => {
     controller.abort(caller.reason);
   };
-  const timer = setTimeout(() => {
+  const fire = (): void => {
     timedOut = true;
     controller.abort(new DOMException(MESSAGES.timeout, 'TimeoutError'));
-  }, timeoutMs);
+  };
+  let timer = setTimeout(fire, timeoutMs);
   caller.addEventListener('abort', onAbort, { once: true });
   return {
     signal: controller.signal,
     timedOut: () => timedOut,
+    // A no-op for a total timer and once aborted (fired, caller abort or released): a late event
+    // can neither re-arm nor clear a timeout.
+    restart: () => {
+      if (limit === 'total' || controller.signal.aborted) return;
+      clearTimeout(timer);
+      timer = setTimeout(fire, timeoutMs);
+    },
     release: () => {
       clearTimeout(timer);
       caller.removeEventListener('abort', onAbort);
@@ -129,6 +140,8 @@ async function* runAttempts(
     const held: GenerateEvent[] = [];
     try {
       for await (const event of provider.streamEvents(task, link.signal)) {
+        // On receipt: before activity is dropped and before collect text is held.
+        link.restart();
         if (event.type === 'activity') continue;
         if (event.type === 'text' && task.text === 'collect') held.push(event);
         else yield* emit(event, tally);
@@ -150,7 +163,7 @@ async function* runAttempts(
   }
 }
 
-// Wraps provider attempts with the D5 retry rule, the total time limit, the caller's abort and
+// Wraps provider attempts with the D5 retry rule, the task's time limit, the caller's abort and
 // one `ai.generate` log entry per exit. Returns normally on success and on client abort (the
 // caller tells them apart by `signal.aborted`); throws GenerationError otherwise.
 // Port precondition: a provider rejects promptly once its signal aborts, so no timer race here.
@@ -166,7 +179,7 @@ export async function* generate(
   // A listener added to an already aborted signal never fires, so such a call never starts.
   const link = signal.aborted
     ? undefined
-    : linkAbort(signal, options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+    : linkAbort(signal, options.timeoutMs ?? DEFAULT_TIMEOUT_MS, task.limit);
   try {
     if (link !== undefined) yield* runAttempts(provider, task, signal, link, tally);
   } finally {

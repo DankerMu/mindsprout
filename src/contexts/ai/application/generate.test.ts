@@ -97,6 +97,32 @@ const delayedFailure = (ms: number, error: Error): Attempt =>
     throw error;
   });
 
+// Resolves after `ms` on the (fake) clock; rejects with the signal's reason once it aborts and
+// leaves no timer or listener behind either way.
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(signal.reason as Error);
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+// Yields `event` every `ms`, `count` times, then waits on its signal (never ending by itself).
+const pulses = (ms: number, count: number, event: AiEvent = { type: 'activity' }): Attempt =>
+  async function* (_task, signal) {
+    for (let i = 0; i < count; i += 1) {
+      await sleep(ms, signal);
+      yield event;
+    }
+    await untilAborted(signal);
+  };
+
 // The real turn loop over a model turn that ends naturally without calling the tool.
 const noToolCall: Attempt = async function* (task, signal) {
   const ops = runTurnLoop({
@@ -140,6 +166,11 @@ const ACTIVITY: AiEvent = { type: 'activity' };
 const CHAT_TASK: AiTask = { ...TASK, text: 'stream' };
 const SUMMARY_TASK: AiTask = { ...TASK, text: 'collect' };
 const text = (delta: string): AiEvent => ({ type: 'text', delta });
+const OP_EVENT: AiEvent = { type: 'op', op: op('a') };
+// No production builder sets `idle` yet (tasks 3.2, 6.6, 6.7 do).
+const IDLE_TASK: AiTask = { ...TASK, limit: 'idle' };
+const IDLE_CHAT_TASK: AiTask = { ...IDLE_TASK, text: 'stream' };
+const IDLE_SUMMARY_TASK: AiTask = { ...IDLE_TASK, text: 'collect' };
 
 async function collectEvents(events: AsyncIterable<AiEvent>): Promise<AiEvent[]> {
   const out: AiEvent[] = [];
@@ -483,6 +514,117 @@ describe('generate', () => {
     expect(result.ops).toEqual([op('a')]);
     expectGenerationError(result.error, 'timeout');
     expectLogged(1, 1, 'timeout', 5_000);
+  });
+
+  it.each([TASK, GROW_TASK])(
+    '$mode total limit times out at 120 s despite steady activity',
+    async (task) => {
+      const fake = fakeProvider(pulses(25_000, 100), emits(op('retried')));
+      const settled = drain(generate(fake.provider, task, callerSignal(), options()));
+      await vi.advanceTimersByTimeAsync(119_999);
+      expect(fake.signals()[0]?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(fake.signals()[0]?.aborted).toBe(true);
+      const result = await settled;
+      expectGenerationError(result.error, 'timeout');
+      expect(fake.requests).toHaveLength(1);
+      expectLogged(1, 0, 'timeout', 120_000, 'platform', task.mode);
+    },
+  );
+
+  it('an idle task survives 10 minutes of steady activity and times out 120 s after the last event', async () => {
+    const fake = fakeProvider(pulses(30_000, 20), emits(op('retried')));
+    const settled = settle(generate(fake.provider, IDLE_TASK, callerSignal(), options()));
+    await vi.advanceTimersByTimeAsync(600_000 + 119_999);
+    expect(fake.signals()[0]?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fake.signals()[0]?.aborted).toBe(true);
+    const result = await settled;
+    expect(result.emitted).toStrictEqual([]);
+    expectGenerationError(result.error, 'timeout');
+    expect(fake.requests).toHaveLength(1);
+    expectLogged(1, 0, 'timeout', 720_000);
+  });
+
+  it.each<{ kind: string; task: AiTask; event: AiEvent; reached: AiEvent[]; ops: number }>([
+    { kind: 'op', task: IDLE_TASK, event: OP_EVENT, reached: [OP_EVENT], ops: 1 },
+    { kind: 'usage', task: IDLE_TASK, event: USAGE, reached: [USAGE], ops: 0 },
+    { kind: 'activity', task: IDLE_TASK, event: ACTIVITY, reached: [], ops: 0 },
+    { kind: 'stream text', task: IDLE_CHAT_TASK, event: text('a'), reached: [text('a')], ops: 0 },
+    { kind: 'collect text', task: IDLE_SUMMARY_TASK, event: text('a'), reached: [], ops: 0 },
+  ])('an idle task restarts its timer on $kind', async ({ task, event, reached, ops }) => {
+    const fake = fakeProvider(pulses(100_000, 1, event));
+    const settled = settle(generate(fake.provider, task, callerSignal(), options()));
+    await vi.advanceTimersByTimeAsync(219_999);
+    expect(fake.signals()[0]?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fake.signals()[0]?.aborted).toBe(true);
+    const result = await settled;
+    expect(result.emitted).toStrictEqual(reached);
+    expectGenerationError(result.error, 'timeout');
+    expectLogged(1, ops, 'timeout', 220_000);
+  });
+
+  it('an idle task that keeps sending ends normally and leaves no timer', async () => {
+    const fake = fakeProvider(async function* (_task, signal) {
+      for (const delta of ['t0', 't1', 't2']) {
+        await sleep(100_000, signal);
+        yield text(delta);
+      }
+    });
+    const settled = settle(generate(fake.provider, IDLE_SUMMARY_TASK, callerSignal(), options()));
+    await vi.advanceTimersByTimeAsync(300_000);
+    const result = await settled;
+    expect(result).toStrictEqual({
+      emitted: [text('t0'), text('t1'), text('t2')],
+      error: undefined,
+    });
+    expect(fake.requests).toHaveLength(1);
+    expectLogged(1, 0, 'done', 300_000);
+  });
+
+  it('starting the retry does not restart the idle timer', async () => {
+    const fake = fakeProvider(
+      delayedFailure(100_000, new ProviderTransportError('502')),
+      waitsForAbort(),
+    );
+    const settled = drain(generate(fake.provider, IDLE_TASK, callerSignal(), options()));
+    await vi.advanceTimersByTimeAsync(100_000);
+    expect(fake.requests).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(19_999);
+    expect(fake.signals()[1]?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fake.signals()[1]?.aborted).toBe(true);
+    const result = await settled;
+    expectGenerationError(result.error, 'timeout');
+    expectLogged(2, 0, 'timeout', 120_000);
+  });
+
+  it('an idle first attempt that sends nothing times out at 120 s and is not retried', async () => {
+    const fake = fakeProvider(failsWhenAborted(), emits(op('retried')));
+    const settled = drain(generate(fake.provider, IDLE_TASK, callerSignal(), options()));
+    await vi.advanceTimersByTimeAsync(120_000);
+    const result = await settled;
+    expectGenerationError(result.error, 'timeout');
+    expect(fake.requests).toHaveLength(1);
+    expectLogged(1, 0, 'timeout', 120_000);
+  });
+
+  it('an event that arrives after the idle timeout does not re-arm the timer', async () => {
+    const timersAfterLateEvent: number[] = [];
+    const lateEvent: Attempt = async function* (_task, signal) {
+      await untilAborted(signal).catch(() => undefined);
+      yield ACTIVITY;
+      timersAfterLateEvent.push(vi.getTimerCount());
+      throw signal.reason as Error;
+    };
+    const fake = fakeProvider(lateEvent);
+    const settled = drain(generate(fake.provider, IDLE_TASK, callerSignal(), options()));
+    await vi.advanceTimersByTimeAsync(120_000);
+    const result = await settled;
+    expect(timersAfterLateEvent).toStrictEqual([0]);
+    expectGenerationError(result.error, 'timeout');
+    expectLogged(1, 0, 'timeout', 120_000);
   });
 
   it('an already aborted request returns silently without calling the provider', async () => {

@@ -118,5 +118,6 @@ export function growTask(action: GrowAction, input: GrowRequest): AiTask {
     subject: target.text,
     aliases: outline.aliases,
     text: 'none',
+    limit: 'total',
   };
 }
