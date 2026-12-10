@@ -19,11 +19,13 @@ const UNAVAILABLE_TEXT = '服务器未配置加密密钥，暂时无法使用自
 const KEY_REQUIRED_TEXT = 'Anthropic 原生协议需要填写 API Key';
 const BASE_URL_ERROR_TEXT =
   'Base URL 需为以 http:// 或 https:// 开头的有效地址、不超过 2048 个字符，且不能包含首尾空白、控制字符、query 或 fragment';
+const CONTEXT_TOKENS_HINT = '填写模型的真实上下文上限；留空则按 500000 计算';
 const GENERIC_FAILURE_TEXT = '操作失败，请稍后重试';
+const INPUT_FAILURE_TEXT = '填写的内容不符合要求，请检查后重试';
 const FAILURE_TEXTS: Record<number, string> = {
-  400: '填写的内容不符合要求，请检查后重试',
+  400: INPUT_FAILURE_TEXT,
   401: '登录已过期，请在新标签页重新登录后继续编辑',
-  413: '填写的内容不符合要求，请检查后重试',
+  413: INPUT_FAILURE_TEXT,
 };
 
 type Protocol = 'openai-compatible' | 'anthropic';
@@ -34,6 +36,7 @@ interface StoredSettings {
   baseUrl: string;
   model: string;
   hasKey: boolean;
+  contextTokens: number | null;
 }
 
 interface SettingsView {
@@ -46,7 +49,10 @@ interface FormValues {
   baseUrl: string;
   model: string;
   apiKey: string;
+  contextTokens: string;
 }
+
+type RequestBody = Omit<FormValues, 'contextTokens'> & { contextTokens?: number };
 
 interface Failure {
   text: string | null;
@@ -60,22 +66,48 @@ const DEFAULT_VALUES: FormValues = {
   baseUrl: '',
   model: '',
   apiKey: '',
+  contextTokens: '',
 };
 const GENERIC_FAILURE: Failure = { text: GENERIC_FAILURE_TEXT, unavailable: false };
 const UNAVAILABLE_FAILURE: Failure = { text: null, unavailable: true };
 
+function isContextTokens(value: unknown): value is number | null {
+  return value === null || typeof value === 'number';
+}
+
 function readSettings(value: unknown): StoredSettings | null | undefined {
   if (value === null) return null;
   if (!value || typeof value !== 'object') return undefined;
-  const { protocol, baseUrl, model, hasKey } = value as Record<string, unknown>;
+  const { protocol, baseUrl, model, hasKey, contextTokens } = value as Record<string, unknown>;
   if (
     (protocol !== 'openai-compatible' && protocol !== 'anthropic') ||
     typeof baseUrl !== 'string' ||
     typeof model !== 'string' ||
-    typeof hasKey !== 'boolean'
+    typeof hasKey !== 'boolean' ||
+    !isContextTokens(contextTokens)
   )
     return undefined;
-  return { protocol, baseUrl, model, hasKey };
+  return { protocol, baseUrl, model, hasKey, contextTokens };
+}
+
+function settingsValues(settings: StoredSettings): FormValues {
+  return {
+    protocol: settings.protocol,
+    baseUrl: settings.baseUrl,
+    model: settings.model,
+    apiKey: '',
+    contextTokens: settings.contextTokens === null ? '' : String(settings.contextTokens),
+  };
+}
+
+/** An empty field means no context length; any other text reads as `Number(text)`, which validation requires to be finite. */
+function contextTokensValue(text: string): number | undefined {
+  return text === '' ? undefined : Number(text);
+}
+
+function requestBody({ contextTokens, ...fields }: FormValues): RequestBody {
+  const value = contextTokensValue(contextTokens);
+  return value === undefined ? fields : { ...fields, contextTokens: value };
 }
 
 function readView(value: unknown): SettingsView | undefined {
@@ -86,9 +118,9 @@ function readView(value: unknown): SettingsView | undefined {
   return { available, settings };
 }
 
-function isSchemaValidEmptyAnthropicKey(values: FormValues): boolean {
+function isSchemaValidEmptyAnthropicKey(body: RequestBody): boolean {
   try {
-    const input = parseProviderSettingsInput(values);
+    const input = parseProviderSettingsInput(body);
     return input.protocol === 'anthropic' && input.apiKey === '';
   } catch {
     return false;
@@ -110,7 +142,7 @@ async function responseFailure(response: Response, action: Action): Promise<Fail
 async function submissionFailure(
   response: Response,
   action: 'test' | 'save',
-  submitted: FormValues,
+  submitted: RequestBody,
 ): Promise<Failure> {
   if (response.status === 400 && isSchemaValidEmptyAnthropicKey(submitted))
     return { text: KEY_REQUIRED_TEXT, unavailable: false };
@@ -120,7 +152,7 @@ async function submissionFailure(
 async function viewResult(
   response: Response,
   action: 'load' | 'save',
-  submitted?: FormValues,
+  submitted?: RequestBody,
 ): Promise<ViewResult> {
   if (response.status !== 200) {
     const failure =
@@ -184,6 +216,8 @@ function mutationValidationError(
   if (action === 'clear') return null;
   if (!isValidProviderBaseUrl(values.baseUrl)) return BASE_URL_ERROR_TEXT;
   if (needsApiKey(values, stored)) return KEY_REQUIRED_TEXT;
+  const contextTokens = contextTokensValue(values.contextTokens);
+  if (contextTokens !== undefined && !Number.isFinite(contextTokens)) return INPUT_FAILURE_TEXT;
   return null;
 }
 
@@ -213,13 +247,7 @@ export function ProviderSettingsForm() {
       } else {
         setAvailable(view.available);
         setStored(view.settings);
-        if (view.settings)
-          setValues({
-            protocol: view.settings.protocol,
-            baseUrl: view.settings.baseUrl,
-            model: view.settings.model,
-            apiKey: '',
-          });
+        if (view.settings) setValues(settingsValues(view.settings));
       }
       setLoaded(true);
     });
@@ -282,16 +310,17 @@ export function ProviderSettingsForm() {
   }
 
   async function testConnection() {
+    const body = requestBody(values);
     const response = await fetch(TEST_URL, {
       method: 'POST',
       headers: {
         ...JSON_HEADERS,
         [SESSION_BINDING_HEADER]: sessionBinding.current ?? '',
       },
-      body: JSON.stringify(values),
+      body: JSON.stringify(body),
     });
     if (response.status !== 200) {
-      fail(await submissionFailure(response, 'test', values));
+      fail(await submissionFailure(response, 'test', body));
       return;
     }
     const text = testResultText(await response.json());
@@ -300,6 +329,7 @@ export function ProviderSettingsForm() {
   }
 
   async function saveSettings() {
+    const body = requestBody(values);
     const result = await viewResult(
       await fetch(SETTINGS_URL, {
         method: 'PUT',
@@ -307,10 +337,10 @@ export function ProviderSettingsForm() {
           ...JSON_HEADERS,
           [SESSION_BINDING_HEADER]: sessionBinding.current ?? '',
         },
-        body: JSON.stringify(values),
+        body: JSON.stringify(body),
       }),
       'save',
-      values,
+      body,
     );
     if (!active.current) return;
     if (result.failure) fail(result.failure);
@@ -319,12 +349,7 @@ export function ProviderSettingsForm() {
       const settings = result.view.settings;
       setAvailable(result.view.available);
       setStored(settings);
-      setValues({
-        protocol: settings.protocol,
-        baseUrl: settings.baseUrl,
-        model: settings.model,
-        apiKey: '',
-      });
+      setValues(settingsValues(settings));
       setFeedback({ text: '已保存', error: false });
     }
   }
@@ -412,6 +437,21 @@ export function ProviderSettingsForm() {
           }}
         />
       </label>
+      <label>
+        上下文长度（tokens）
+        <input
+          name="contextTokens"
+          type="text"
+          inputMode="numeric"
+          value={values.contextTokens}
+          disabled={fieldsDisabled}
+          aria-describedby="provider-context-tokens-hint"
+          onChange={(event) => {
+            update('contextTokens', event.currentTarget.value);
+          }}
+        />
+      </label>
+      <p id="provider-context-tokens-hint">{CONTEXT_TOKENS_HINT}</p>
       <button
         type="button"
         disabled={fieldsDisabled}

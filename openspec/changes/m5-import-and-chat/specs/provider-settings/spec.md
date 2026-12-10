@@ -142,7 +142,7 @@ Then:
 Further rules:
 
 - The key input SHALL never be filled with a stored key. While the protocol and base URL equal the stored ones and a key is stored, its placeholder SHALL be `已设置，留空保持不变`.
-- The `上下文长度（tokens）` input SHALL be optional. Its help text SHALL tell the user to enter the model's real context limit and SHALL state that an empty field means 500 000. The input SHALL show the stored context length, and SHALL be empty when none is stored. An empty input SHALL send no context length; any other value SHALL be sent as a JSON number.
+- The `上下文长度（tokens）` input SHALL be optional. Its help text SHALL tell the user to enter the model's real context limit and SHALL state that an empty field means 500 000. The input SHALL show the stored context length, and SHALL be empty when none is stored. An empty input SHALL send no context length; any other value that reads as a finite number SHALL be sent as that JSON number, and the server checks its range. A value that does not read as a finite number SHALL NOT be sent: Test and Save show `填写的内容不符合要求，请检查后重试` and keep the form values.
 - Test results SHALL read `连接成功`, `认证失败，请检查 API Key`, `无法连接，请检查 Base URL`, `连接超时（15 秒）` or `请求失败（HTTP <status>）`.
 - Save SHALL confirm with `已保存`, and Clear with `已清除，将使用平台默认模型`.
 - Failed settings requests SHALL show:
