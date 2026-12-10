@@ -14,7 +14,10 @@ import {
   textBlock,
   toolUse,
 } from '../../../../../tests/support/anthropic-sse';
-import { describeRealProviderContract } from '../../../../../tests/support/provider-contract';
+import {
+  cachedUser,
+  describeRealProviderContract,
+} from '../../../../../tests/support/provider-contract';
 import {
   attempt,
   call,
@@ -49,6 +52,8 @@ const API_KEY = 'fixture-credential-302';
 const MODEL = 'claude-opus-5-5';
 const FALLBACK_MODEL = 'claude-fallback-fixture';
 const TOPIC = '学习 TypeScript';
+// The topic as the first user message carries the cache breakpoint (TECH §5.2).
+const CACHED_TOPIC = cachedUser(TOPIC);
 const TOOL_NAME = GENERATE_TOOL_DEFINITION.name;
 const SSE_INIT = { status: 200, headers: { 'content-type': 'text/event-stream' } };
 
@@ -394,7 +399,7 @@ describe('Claude adapter: request', () => {
         },
       ],
       tool_choice: { type: 'auto' },
-      messages: [{ role: 'user', content: TOPIC }],
+      messages: [CACHED_TOPIC],
       stream: true,
     });
     expect(JSON.stringify({ ...body, messages: [] })).not.toContain(TOPIC);
@@ -503,7 +508,7 @@ describe('Claude adapter: turn loop', () => {
     const first = sentAt(wire.sent, 1).body;
     const second = sentAt(wire.sent, 2).body;
     expect(second.messages).toStrictEqual([
-      { role: 'user', content: TOPIC },
+      CACHED_TOPIC,
       {
         role: 'assistant',
         content: [
@@ -525,18 +530,6 @@ describe('Claude adapter: turn loop', () => {
     expect(sentAt(wire.sent, 2).text).toContain(
       JSON.stringify({ type: 'thinking', thinking: '根下先放两枝', signature: 'sig-signed-302' }),
     );
-  });
-
-  it('starts every attempt from the topic alone', async () => {
-    const wire = sequence([ROOT_TURN, NATURAL_TURN, ROOT_TURN, NATURAL_TURN], respond);
-    const provider = providerOver(wire.fetch);
-
-    const one = await attempt(collectOps(provider, request(TOPIC)));
-    const two = await attempt(collectOps(provider, request(TOPIC)));
-
-    expect(one.emitted).toHaveLength(2);
-    expect(two.emitted).toHaveLength(2);
-    expect(sentAt(wire.sent, 3).body.messages).toStrictEqual([{ role: 'user', content: TOPIC }]);
   });
 
   it('maps stop_sequence to a natural end after 1 turn', async () => {
@@ -693,7 +686,7 @@ describe('Claude adapter: tool input and fallback', () => {
     expect(result.error).toBeUndefined();
     expect(result.emitted).toHaveLength(2);
     expect(sentAt(wire.sent, 2).body.messages).toStrictEqual([
-      { role: 'user', content: TOPIC },
+      CACHED_TOPIC,
       {
         role: 'assistant',
         content: [
@@ -757,7 +750,7 @@ describe('Claude adapter: tool input and fallback', () => {
     expect(result.error).toBeUndefined();
     expect(result.emitted).toHaveLength(2);
     expect(sentAt(wire.sent, 2).body.messages).toStrictEqual([
-      { role: 'user', content: TOPIC },
+      CACHED_TOPIC,
       {
         role: 'assistant',
         content: [

@@ -191,10 +191,10 @@ interface Provider {
 - Generate 工具结果循环：若 `tool_use` 后继续请求下一轮，先回放本轮的 assistant 内容，其中每个工具输入换成严格 `JSON.parse` 的结果，并按回退回放规则处理（`fallback` 块留在原位，最后一个 `fallback` 块之前的 `thinking`、`redacted_thinking`、`connector_text` 块丢弃）；再对每次调用回一个内容为 `ok` 的 `tool_result`。是否继续由任务的轮数上限和装配器决定
 - Grow 只请求一个模型轮次：`maxTurns` 为 1，`tool_use` 后停止，不回放 assistant，不发送 `tool_result` 或其他确认消息
 - 自适应思考（省略 `thinking` 参数即可），`output_config.effort` 来自任务的 `effort`，Generate 为 `medium`，Grow 为 `low`
-- 任务的 `tools` 按顺序映射为 Claude 工具，`strict: true` 保证参数结构合法；`tools` 为空时请求不带 `tools` 和 `tool_choice`；初始消息依次为任务的先前消息（纯文本 `content`）和取自 `user` 的 user 消息，Generate 只传主题
+- 任务的 `tools` 按顺序映射为 Claude 工具，`strict: true` 保证参数结构合法；`tools` 为空时请求不带 `tools` 和 `tool_choice`；初始消息依次为任务的先前消息和取自 `user` 的 user 消息，Generate 只传主题；其中第一条 user 消息的 `content` 是一个带缓存断点的 `text` 块，其余都是纯文本 `content`
 - 当前模型不支持强制 `tool_choice`，用 `auto` 加系统提示明确要求"只通过工具修改导图"
 - 开启服务端 `fallbacks: "default"`，避免偶发拒答导致整次失败；工具调用块尚未关闭时的拒答不会回退，直接作为拒答返回
-- 对任务的 `system` 设置 `cache_control` 断点，稳定前缀吃缓存
+- 每个任务请求恰好两个 `cache_control: { type: 'ephemeral' }` 断点，不设 `ttl`：一个在任务的 `system` 块，一个在初始消息中的第一条 user 消息（先前消息里有 user 消息时就是其中第一条，而不是取自 `user` 的那条）。该消息在尝试开始时构建一次，后续轮次原样重发，所以多轮尝试的每一轮断点都在同一条消息上，这条消息不会每轮都按新输入计费；`tool_result` 消息不带断点。形状按 SDK 的 `BetaTextBlockParam.cache_control`（`BetaCacheControlEphemeral`）
 - 失败映射，按以下顺序判定：`stop_reason: refusal` 为 `ProviderRefusedError`（即使本轮有未完成的工具输入，或已产出 op）；否则本轮有未完成的工具输入（严格解析失败，或块到消息结束都未关闭）为 `ProviderOutputError`；`tool_use` 交给轮次循环判断是否继续；`end_turn`、`stop_sequence`，以及输入全部完整的 `max_tokens` 为自然结束；其他值或缺失（`pause_turn`、`model_context_window_exceeded` 等）为 `ProviderTransportError`。其余 SDK 错误（HTTP 状态、连接等）为 `ProviderTransportError`，客户端中止由轮次循环归一为 `signal.reason`；错误消息固定，不带 `cause`，从不包含模型 JSON、响应体、Key 或请求 id
 - 客户端 `maxRetries: 0`：适配器从不重试，HTTP 错误只请求一次，唯一一次重试由 `generate()` 负责
 - 回复文本：每个 `text_delta` 即时交出。文本任务在本轮已交出文本后遇到 `fallback` 块，和已交出工具输入一样以 `ProviderTransportError` 结束尝试；`refusal` 前已交出的文本保留

@@ -172,7 +172,7 @@ Minimal mergeable slice: 1.1 - once admission stops calling the ledger, the rout
   - `AiTask.limit` is `total` or `idle`, both using the existing 120 s constant. `generate()` restarts the idle timer on every event from the adapter. Generate and Grow tasks set `total`.
   - Docs: TECH §5.1 (生成总时限 becomes the two limits); decision 0045 cross-link.
   - Verify (unit, fake timers): a `total` task times out at 120 s despite steady activity; an `idle` task survives 10 minutes of steady activity and times out 120 s after the last event; the retry shares the `total` timer as today; a first attempt that reaches either limit is not retried; both end with `timeout`.
-- [ ] 2.6 Put a cache breakpoint on the first user message in the Anthropic adapter.
+- [x] 2.6 Put a cache breakpoint on the first user message in the Anthropic adapter.
   - Read the SDK's prompt-caching reference before writing the request shape.
   - Docs: TECH §5.2.
   - Verify (unit): the request fixture for a two-turn task carries the breakpoint on the first user message in both turns and keeps the system breakpoint.

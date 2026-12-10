@@ -50,14 +50,22 @@ export interface ProviderHarness {
   wire: 'script' | { protocol: 'claude' | 'openai'; model: string; sent: readonly SentRequest[] };
 }
 
+// A Claude user message carrying the cache breakpoint (ai-provider "A task carries its tools and
+// prior messages"): one text block with an ephemeral cache_control.
+export function cachedUser(text: string) {
+  return { role: 'user', content: [{ type: 'text', text, cache_control: { type: 'ephemeral' } }] };
+}
+
 // The first request carries exactly the task's tools, in order, and no tool keys for none; its
-// messages are the prior messages in order, each a plain string, then the task's user message.
+// messages are the prior messages in order, then the task's user message, each a plain string
+// except that on Claude the first user message among them carries the cache breakpoint.
 function expectTaskWire(wire: ProviderHarness['wire'], task: AiTask): void {
   if (wire === 'script') return;
   const { body } = sentAt(wire.sent, 1);
   const common = { model: wire.model, max_tokens: 8000, stream: true };
-  const prior = (task.messages ?? []).map(({ role, text }) => ({ role, content: text }));
-  const turns = [...prior, { role: 'user', content: task.user }];
+  const opening = [...(task.messages ?? []), { role: 'user', text: task.user }];
+  const turns = opening.map(({ role, text }) => ({ role, content: text }));
+  const marked = opening.findIndex(({ role }) => role === 'user');
   const offered = (tools: unknown[], choice: unknown) =>
     task.tools.length === 0 ? {} : { tools, tool_choice: choice };
   if (wire.protocol === 'claude') {
@@ -74,7 +82,7 @@ function expectTaskWire(wire: ProviderHarness['wire'], task: AiTask): void {
       output_config: { effort: task.effort },
       system: [{ type: 'text', text: task.system, cache_control: { type: 'ephemeral' } }],
       ...offered(tools, { type: 'auto' }),
-      messages: turns,
+      messages: turns.map((turn, index) => (index === marked ? cachedUser(turn.content) : turn)),
     });
   } else {
     const tools = task.tools.map(({ name, description, inputSchema }) => ({
@@ -460,7 +468,7 @@ function describePriorMessagesContract(
       expectTaskWire(prior.wire, prior.task);
       const second = messagesOf(prior.bodies[1] ?? {});
       expect(second.slice(head, head + 5)).toStrictEqual([
-        { role: 'user', content: '先前提问甲' },
+        protocol === 'claude' ? cachedUser('先前提问甲') : { role: 'user', content: '先前提问甲' },
         { role: 'assistant', content: '先前回答乙' },
         { role: 'user', content: '先前提问丙' },
         { role: 'assistant', content: '先前回答丁' },
