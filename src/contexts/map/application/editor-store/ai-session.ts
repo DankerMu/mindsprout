@@ -11,6 +11,7 @@ import type { MindMap } from '../../domain/types';
 import type { History } from '../history/history';
 import { generationNotice } from './generation-notice';
 import { growNotice } from './grow-notice';
+import { importNotice } from './import-notice';
 
 export interface AiSessionFlags {
   readonly generating?: boolean;
@@ -41,8 +42,7 @@ export interface GrowSessionBehavior {
 
 interface SessionBase {
   readonly controller: AbortController;
-  // Absent (Import until its notice table lands): a failure ends like Stop and sets no notice.
-  readonly failureNotice?: typeof generationNotice;
+  readonly failureNotice: typeof generationNotice;
   readonly unavailableFlags: AiSessionFlags;
   // Source ops dispatched; Generate's root text and the Grow / Import target expansion are not
   // counted.
@@ -120,10 +120,6 @@ export function createAiSession(host: AiSessionHost) {
     if (renamed !== null && host.requireMap(active.mode).title === renamed.to) {
       host.rename(renamed.from);
     }
-    if (active.failureNotice === undefined) {
-      host.setFlags({ generating: false });
-      return;
-    }
     const notice = active.failureNotice('invalid-output', 0);
     aiNoticeShown = notice;
     host.setFlags({ generating: false, notice });
@@ -164,8 +160,7 @@ export function createAiSession(host: AiSessionHost) {
     return true;
   };
 
-  // A GenerateError picks the mode's notice (none without a table); anything else is a defect and
-  // is rethrown.
+  // A GenerateError picks the mode's notice; anything else is a defect and is rethrown.
   const failSession = (active: AiSession, error: unknown): void => {
     if (!(error instanceof GenerateError)) {
       endSession(active);
@@ -175,8 +170,9 @@ export function createAiSession(host: AiSessionHost) {
       endSession(active, { aiUnavailable: true, ...active.unavailableFlags });
       return;
     }
-    const notice = active.failureNotice?.(error.code, active.opsApplied, error.source);
-    endSession(active, notice === undefined ? {} : { notice });
+    endSession(active, {
+      notice: active.failureNotice(error.code, active.opsApplied, error.source),
+    });
   };
 
   const completionFlags = (active: AiSession): AiSessionFlags => {
@@ -263,7 +259,8 @@ export function createAiSession(host: AiSessionHost) {
         {
           mode: 'import',
           controller: new AbortController(),
-          unavailableFlags: {},
+          failureNotice: importNotice,
+          unavailableFlags: { notice: importNotice('ai-unavailable', 0) },
           input,
           expandTarget,
           opsApplied: 0,

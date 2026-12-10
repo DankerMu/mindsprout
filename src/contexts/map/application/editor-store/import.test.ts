@@ -21,7 +21,7 @@ import {
   type EditorStoreErrorCode,
 } from './editor-store';
 
-// text-import 5.4 through the public editor store, real History/reducer and the scripted AiSource.
+// text-import 5.4 and 5.5 through the public editor store, real History/reducer and the scripted AiSource.
 // Expected maps are independent literals, never derived by running the streamed ops.
 
 const DEFAULT_TITLE = '新导图';
@@ -102,14 +102,19 @@ function expectStoreError(error: unknown, code: EditorStoreErrorCode): void {
   expect((error as EditorStoreError).code).toBe(code);
 }
 
-function expectIdle(store: Store, canUndo: boolean, notice: string | null): void {
+function expectIdle(
+  store: Store,
+  canUndo: boolean,
+  notice: string | null,
+  aiUnavailable = false,
+): void {
   expect(store.getState()).toMatchObject({
     canUndo,
     canRedo: false,
     groupOpen: false,
     generating: false,
     notice,
-    aiUnavailable: false,
+    aiUnavailable,
   });
 }
 
@@ -545,50 +550,179 @@ describe('import endings', () => {
       { ...mapOf(node('r', POINTS, { text: '读书笔记' })), title: '读书笔记', updatedAt: NOW },
     ]);
   });
-});
 
-// 5.5 owns the import notices; until then a failure ends like Stop and never clears a save notice.
-describe('import failures before the notice table', () => {
-  it('a GenerateError before the first op changes nothing and keeps a save notice', async () => {
-    const importing = setup(nodeMap(true));
-    importing.store.getState().showNotice(SAVE_FAILED);
-    const { done, run } = start(importing, 'node', 'r');
-    run.fail(new GenerateError('provider-error'));
-    await done;
-
-    expect(currentMap(importing.store)).toStrictEqual(nodeMap(true));
-    expectIdle(importing.store, false, SAVE_FAILED);
-  });
-
-  it('a GenerateError after the first op keeps one undo step and a save notice', async () => {
+  it('Stop after the first op keeps a save notice', async () => {
     const importing = setup(nodeMap());
     importing.store.getState().showNotice(SAVE_FAILED);
     const { done, run } = start(importing, 'node', 'r');
     await run.push(addPoints('r'));
-    run.fail(new GenerateError('network'));
+    importing.store.getState().stopGeneration();
+    run.finish();
     await done;
 
     expect(currentMap(importing.store)).toStrictEqual(nodeMapImported());
     expectIdle(importing.store, true, SAVE_FAILED);
-    expectRoundTrip(importing.store, importing.before, nodeMapImported());
+  });
+});
+
+describe('import failures', () => {
+  // text-import "Import failure notices use fixed texts", copied literally.
+  const GENERIC = [
+    { code: 'timeout', text: '生成超时，请重试' },
+    { code: 'provider-error', text: 'AI 服务出错，请稍后重试' },
+    { code: 'invalid-output', text: 'AI 返回的内容无法使用，请重试' },
+    { code: 'refused', text: 'AI 拒绝了这段文本，请换一段文本' },
+    { code: 'context-too-large', text: '文本太长，超出模型的上下文长度' },
+    { code: 'network', text: '网络连接失败，请检查网络后重试' },
+    { code: 'too-large', text: '文本太大，无法发送给 AI' },
+  ] as const;
+  const USER_SUFFIX = '（使用的是你在设置页配置的模型，请检查设置）';
+  const REJECTED = '导入失败：AI 返回的内容无法使用，请重试';
+  // Map scope keeps the 新导图 title; node scope keeps a collapsed target collapsed.
+  const EARLY = [
+    { scope: 'map' as const, map: emptyMap() },
+    { scope: 'node' as const, map: nodeMap(true) },
+  ];
+
+  it.each(EARLY.flatMap((early) => GENERIC.map((entry) => ({ ...early, ...entry }))))(
+    '$code before the first op in $scope scope changes nothing and shows 导入失败',
+    async ({ scope, map, code, text }) => {
+      const importing = setup(map);
+      const { done, run } = start(importing, scope, 'r');
+      run.fail(new GenerateError(code));
+      await done;
+
+      expect(currentMap(importing.store)).toStrictEqual(map);
+      expectIdle(importing.store, false, `导入失败：${text}`);
+    },
+  );
+
+  it.each(GENERIC)(
+    '$code after the first op keeps one undo step and shows 导入中断',
+    async ({ code, text }) => {
+      const importing = setup(nodeMap());
+      const { done, run } = start(importing, 'node', 'r');
+      await run.push(addPoints('r'));
+      run.fail(new GenerateError(code));
+      await done;
+
+      expect(currentMap(importing.store)).toStrictEqual(nodeMapImported());
+      expectIdle(importing.store, true, `导入中断：${text}`);
+      expectRoundTrip(importing.store, importing.before, nodeMapImported());
+    },
+  );
+
+  it.each([
+    { ops: [], canUndo: false, notice: `导入失败：AI 服务出错，请稍后重试${USER_SUFFIX}` },
+    {
+      ops: [addPoints('r')],
+      canUndo: true,
+      notice: `导入中断：AI 服务出错，请稍后重试${USER_SUFFIX}`,
+    },
+  ])(
+    'a user-source error after $ops.length ops ends with the settings suffix',
+    async ({ ops, canUndo, notice }) => {
+      const importing = setup(nodeMap());
+      const { done, run } = start(importing, 'node', 'r');
+      await pushAll(run, ops);
+      run.fail(new GenerateError('provider-error', 'user'));
+      await done;
+
+      expectIdle(importing.store, canUndo, notice);
+    },
+  );
+
+  it.each([
+    { code: 'ai-unavailable', notice: '导入失败：AI 未配置', aiUnavailable: true },
+    {
+      code: 'provider-settings-unavailable',
+      notice: '导入失败：自定义模型配置无法使用，请到设置页重新填写 Key 或清除配置',
+      aiUnavailable: false,
+    },
+    {
+      code: 'unauthenticated',
+      notice: '登录已过期，请在新标签页重新登录后继续编辑',
+      aiUnavailable: false,
+    },
+  ] as const)(
+    '$code has its own answer and leaves a collapsed target untouched',
+    async ({ code, notice, aiUnavailable }) => {
+      const importing = setup(nodeMap(true));
+      const { done, run } = start(importing, 'node', 'r');
+      run.fail(new GenerateError(code));
+      await done;
+
+      expect(currentMap(importing.store)).toStrictEqual(nodeMap(true));
+      expectIdle(importing.store, false, notice, aiUnavailable);
+    },
+  );
+
+  it('ai-unavailable latches for the visit: a later completed import keeps the flag', async () => {
+    const importing = setup(emptyMap());
+    const first = start(importing);
+    first.run.fail(new GenerateError('ai-unavailable'));
+    await first.done;
+    expect(currentMap(importing.store)).toStrictEqual(emptyMap());
+    expectIdle(importing.store, false, '导入失败：AI 未配置', true);
+
+    const second = start(importing, 'node', 'r');
+    second.run.finish();
+    await second.done;
+    expectIdle(importing.store, false, null, true);
   });
 
-  it('a reducer rejection reverts the tree and expansion, aborts and keeps a save notice', async () => {
-    const importing = setup(nodeMap(true));
-    importing.store.getState().showNotice(SAVE_FAILED);
+  it('an early failure preserves both prior History stacks', async () => {
+    const importing = setup(nodeMap());
+    const textOf = (text: string): MindMap =>
+      mapOf(
+        node('r', [node('a', [node('aa')]), node('b')]),
+        node('f', [node('fc')], { position: { x: 10, y: 20 }, text }),
+      );
+    importing.store.getState().dispatch({ op: 'update_node', id: 'f', text: '浮动中' });
+    importing.store.getState().dispatch({ op: 'update_node', id: 'f', text: '浮动后' });
+    importing.store.getState().undo();
     const { done, run } = start(importing, 'node', 'r');
-    await run.push(addPoints('r'));
-    await run.push(UNKNOWN_PARENT);
+    run.fail(new GenerateError('context-too-large'));
     await done;
 
-    expect(run.abortedAtReturn).toBe(true);
-    expect(currentMap(importing.store)).toStrictEqual(nodeMap(true));
-    expectIdle(importing.store, false, SAVE_FAILED);
+    expect(currentMap(importing.store)).toStrictEqual(textOf('浮动中'));
+    expect(importing.store.getState()).toMatchObject({
+      canUndo: true,
+      canRedo: true,
+      generating: false,
+      notice: '导入失败：文本太长，超出模型的上下文长度',
+    });
+    for (const [action, expected, canUndo, canRedo] of [
+      ['redo', textOf('浮动后'), true, false],
+      ['undo', textOf('浮动中'), true, true],
+      ['undo', nodeMap(), false, true],
+    ] as const) {
+      importing.store.getState()[action]();
+      expect(currentMap(importing.store)).toStrictEqual(expected);
+      expect(importing.store.getState()).toMatchObject({ canUndo, canRedo });
+    }
   });
+
+  it.each([
+    { label: 'the first op', ops: [] },
+    { label: 'an applied op', ops: [addPoints('r')] },
+  ])(
+    'a reducer rejection of $label reverts the tree and expansion, aborts and shows 导入失败',
+    async ({ ops }) => {
+      const importing = setup(nodeMap(true));
+      const { done, run } = start(importing, 'node', 'r');
+      await pushAll(run, ops);
+      await run.push(UNKNOWN_PARENT);
+      await done;
+
+      expect(run.abortedAtReturn).toBe(true);
+      expect(currentMap(importing.store)).toStrictEqual(nodeMap(true));
+      expectIdle(importing.store, false, REJECTED);
+    },
+  );
 
   it('a reducer rejection after a rename restores the tree and the title', async () => {
     const importing = setup(emptyMap());
-    importing.store.getState().showNotice(SAVE_FAILED);
     const { done, run } = start(importing);
     await pushAll(run, [SET_ROOT, addPoints('r')]);
     expect(currentMap(importing.store).title).toBe('读书笔记');
@@ -597,6 +731,6 @@ describe('import failures before the notice table', () => {
 
     expect(run.abortedAtReturn).toBe(true);
     expect(currentMap(importing.store)).toStrictEqual({ ...emptyMap(), updatedAt: NOW });
-    expectIdle(importing.store, false, SAVE_FAILED);
+    expectIdle(importing.store, false, REJECTED);
   });
 });
