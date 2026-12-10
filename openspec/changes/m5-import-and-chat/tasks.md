@@ -281,7 +281,7 @@ Minimal mergeable slice: 5.1 - the event shape is mechanical and green alone. 5.
   - The assembler resolves `[nN]` aliases and temporary ids, emits `add_children`, `update_node`, `delete_node` and `move_node`, and keeps a shadow forest.
   - It rejects: an unknown or deleted reference, a descendant of a deleted node, a duplicate temporary id (including one equal to an alias), an `index` beyond the destination's child count, deleting or moving the primary root, a move under the node itself or a descendant, a note change on a hidden note, an unknown colour token, and an `update_node` with no field.
   - Verify (unit): one case per emitted op kind, including a reorder within one parent and a reference to a node created earlier in the attempt; one case per rejection; every emitted op accepted by the map reducer against the same forest.
-- [ ] 6.3 Add `chatRequestSchema`.
+- [x] 6.3 Add `chatRequestSchema`.
   - Strict: `mapId`, non-blank `message`, `title`, `roots` with optional `note` and `color`, `selectedIds` each present; unique ids; iterative validation. It needs no port change.
   - Verify (unit): every accept and reject case of `ai-chat-api` "Chat request body is validated before streaming", including a `collapsed` or `position` field and a 20 000-level valid body.
 - [x] 6.4 Add `countChanges`.
