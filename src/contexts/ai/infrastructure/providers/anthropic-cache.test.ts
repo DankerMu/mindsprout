@@ -6,12 +6,14 @@ import {
   call,
   collectOps,
   counterIds,
+  importRequest,
   request,
   sentAt,
   sequence,
 } from '../../../../../tests/support/provider-transport';
 import type { AiTask } from '../../application/provider';
 import { GENERATE_SYSTEM_PROMPT } from '../../application/generate-prompt';
+import { IMPORT_SYSTEM_PROMPTS } from '../../application/import-prompt';
 import { createAnthropicProvider } from './anthropic';
 
 // The Claude cache breakpoints (TECH §5.2, ai-provider "A task carries its tools and prior
@@ -113,6 +115,25 @@ describe('Claude adapter: cache breakpoints', () => {
         expect((body.messages as unknown[]).slice(0, expected.length)).toStrictEqual(expected);
         expect(breakpointsIn(text)).toBe(2);
       }
+    },
+  );
+
+  it.each(['map', 'node'] as const)(
+    'Claude cache breakpoint: the second turn of a %s-scope Import attempt marks the first user message',
+    async (scope) => {
+      const { provider, sent } = wireOver(TWO_TURNS);
+      const [task, signal] = importRequest(scope, '读书笔记');
+
+      const result = await attempt(collectOps(provider, [task, signal]));
+
+      expect(result.error).toBeUndefined();
+      expect(sent).toHaveLength(2);
+      const { body, text } = sentAt(sent, 2);
+      expect(body.system).toStrictEqual([
+        { type: 'text', text: IMPORT_SYSTEM_PROMPTS[scope], cache_control: { type: 'ephemeral' } },
+      ]);
+      expect((body.messages as unknown[])[0]).toStrictEqual(cachedUser(task.user));
+      expect(breakpointsIn(text)).toBe(2);
     },
   );
 

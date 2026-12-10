@@ -193,9 +193,9 @@ Minimal mergeable slice: 2.1 - the rename and wrapping are mechanical and the un
   - The schema is strict: non-blank `text`, `scope`, `targetId`, `title`, `roots`; unique ids; target present; map scope requires the first root, childless, with no other root. Validation is iterative, as Grow's is.
   - Docs: TECH §5.5 (Import content rules).
   - Verify (unit): the task fields per scope; the user turn per scope, with the node-scope outline identical to Grow's; the instruction's four constraints; the schema's accept and reject cases, including a 20 000-level valid body.
-- [ ] 3.3 Run Import tasks through every adapter, and add the mock Import scripts (design D13).
+- [x] 3.3 Run Import tasks through every adapter, and add the mock Import scripts (design D13).
   - The shared provider contract tests gain an Import block: `importTask` in both scopes runs through the Claude and OpenAI-compatible adapters over the wire fixtures of `tests/support/provider-transport.ts`, and through the mock.
-  - Mock scripts: the default script sets a title and adds a three-level tree over two turns. `mock:invalid-first`, `mock:refused` and `mock:error-after-1` behave as for Generate. In node scope no script calls `set_title`.
+  - Mock scripts: the default script sets a title and adds a three-level tree over two turns. `mock:invalid-first` and `mock:refused` behave as for Generate; `mock:error-after-1` emits one op and then a transport error, as for Grow. In node scope no script calls `set_title`.
   - Verify (unit, wire fixtures and mock), by `ai-provider` scenario:
     - "Import discards model text": text beside a valid call yields the op and no `text` event, on each adapter.
     - "Import turn limit", "Import continues past a skeleton" and "Import ends naturally": the real task in the turn loop of each adapter.
