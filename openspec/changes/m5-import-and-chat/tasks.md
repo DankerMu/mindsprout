@@ -287,7 +287,7 @@ Minimal mergeable slice: 5.1 - the event shape is mechanical and green alone. 5.
 - [x] 6.4 Add `countChanges`.
   - `countChanges(ops)` returns `{ added, updated, deleted, moved }`, counting every node an `add_children` op creates. It is a pure function over TreeOps.
   - Verify (unit): each op kind; two `add_children` ops; a `delete_node` of a node with descendants counted once; no ops.
-- [ ] 6.5 Add `renderHistory`.
+- [x] 6.5 Add `renderHistory`.
   - `renderHistory(turns)` yields, for each turn, a user message with its user text and an assistant message of the reply text plus a bracketed count line, so roles always alternate. It never emits tool calls or aliases, and it takes only the turns after the latest summary.
   - Docs: TECH §5.4 (history).
   - Verify (unit): with and without a summary before the turns; `stopped` and `failed` turns; an empty reply text; six alternating messages for three turns.

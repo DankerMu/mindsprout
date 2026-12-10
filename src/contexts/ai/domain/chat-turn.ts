@@ -11,3 +11,9 @@ export interface ChangeCounts {
   deleted: number;
   moved: number;
 }
+
+// One entry of the stored history a Chat request reads (spec ai-provider "Prior chat turns are
+// rendered as messages"): a turn with its texts and counts, or the point where a summary condensed
+// everything before it.
+export type ChatHistoryItem =
+  ({ kind: 'turn' } & ChatTurnText & { changes: ChangeCounts }) | { kind: 'summary' };
