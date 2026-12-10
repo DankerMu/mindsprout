@@ -12,6 +12,13 @@ export interface ChangeCounts {
   moved: number;
 }
 
+// The latest stored turn of a map holding both numbers (spec ai-context-budget "Chat occupancy is
+// calibrated by the map's last reported usage"): the provider-reported input tokens and the estimate.
+export interface CalibrationPair {
+  inputTokens: number;
+  estimatedTokens: number;
+}
+
 // One entry of the stored history a Chat request reads (spec ai-provider "Prior chat turns are
 // rendered as messages"): a turn with its texts and counts, or the point where a summary condensed
 // everything before it.

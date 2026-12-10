@@ -348,7 +348,7 @@ Minimal mergeable slice: 7.2 - the types and port are pure and merge alone. 7.1 
 
 ## 8. Context budget
 
-- [ ] 8.1 Add the budget functions in `ai/application` (design D8).
+- [x] 8.1 Add the budget functions in `ai/application` (design D8).
   - `estimateTokens(text)`, `calibration(pair)` with the 0.25–4 clamp and ratio 1 without a pair, and `fits(text, ratio, contextTokens)` at 80%.
   - Docs: TECH §5.4 (the context budget).
   - Verify (unit): ASCII, CJK, mixed text and a surrogate pair; the clamp at both ends; the boundary at exactly 80%.
