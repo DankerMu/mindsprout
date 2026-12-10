@@ -113,9 +113,9 @@ Alternatives:
 `renderOutline(title, roots, options)` serves all three uses:
 
 - **Target form** (Grow, node-scope Import): today's output, unchanged — `<<TARGET>>` and `[cN]` on the target's children, no notes.
-- **Addressable form** (Chat): every node gets `[nN]` in pre-order, fresh for each request. A node line may carry `<<COLOR token>>`, `<<NOTE text>>` or `<<NOTE HIDDEN>>`, and `<<SELECTED>>`. Note text uses the existing outline encoding. The markers are unambiguous because encoded text never contains a raw `<` or `>`.
+- **Addressable form** (Chat): every node gets `[nN]` in pre-order, fresh for each request. A node line may carry `<<COLOR token>>`, `<<NOTE text>>` or `<<HIDDEN NOTE>>`, and `<<SELECTED>>`. Note text uses the existing outline encoding. The markers are unambiguous because encoded text never contains a raw `<` or `>`, and a shown note's marker always begins `<<NOTE `, so no note text can produce `<<HIDDEN NOTE>>`.
 - The legend line describes whichever markers the form uses.
-- With `hideNotes`, only selected nodes keep `<<NOTE text>>`; every other node that has a note gets `<<NOTE HIDDEN>>`. The renderer returns the set of nodes whose note was hidden.
+- With `hideNotes`, only selected nodes keep `<<NOTE text>>`; every other node that has a note gets `<<HIDDEN NOTE>>`. The renderer returns the set of nodes whose note was hidden.
 
 A second renderer for Chat would duplicate the traversal, the encoding and the depth-number format.
 

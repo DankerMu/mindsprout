@@ -17,7 +17,7 @@ function chatNode(
 }
 
 const ADDRESSABLE_LEGEND =
-  "Legend: <depth> [nN] <text> <markers>; outline text encoding: \\\\=backslash, \\r=CR, \\n=LF, \\x3C=<, \\x3E=>, \\x5B=[, \\x5D=]; nN aliases name every node; markers follow the text in this order: <<COLOR token>> is the node's colour, <<NOTE text>> is its note, <<NOTE HIDDEN>> marks a note that is not shown, <<SELECTED>> marks a node the user selected.";
+  "Legend: <depth> [nN] <text> <markers>; outline text encoding: \\\\=backslash, \\r=CR, \\n=LF, \\x3C=<, \\x3E=>, \\x5B=[, \\x5D=]; nN aliases name every node; markers follow the text in this order: <<COLOR token>> is the node's colour, <<NOTE text>> is its note, <<HIDDEN NOTE>> marks a note that is not shown, <<SELECTED>> marks a node the user selected.";
 
 function addressable(selectedIds: readonly string[], hideNotes = false) {
   return { form: 'addressable', selectedIds, hideNotes } as const;
@@ -310,7 +310,7 @@ describe('renderOutline addressable form (ai-provider)', () => {
   it('Chat hidden notes', () => {
     const roots = [
       chatNode('r', 'R', {}, [
-        chatNode('a', 'A', { note: 'private note x' }),
+        chatNode('a', 'A', { note: '机密' }),
         chatNode('b', 'B', { note: 'y', color: 'green' }),
         chatNode('c', 'C'),
         chatNode('d', 'D', { note: '' }),
@@ -321,13 +321,38 @@ describe('renderOutline addressable form (ai-provider)', () => {
 
     expect(nodeLines(result.text)).toStrictEqual([
       '0 [n1] R',
-      '1 [n2] A <<NOTE HIDDEN>>',
+      '1 [n2] A <<HIDDEN NOTE>>',
       '1 [n3] B <<COLOR green>> <<NOTE y>> <<SELECTED>>',
       '1 [n4] C <<SELECTED>>',
       '1 [n5] D',
     ]);
     expect(result.hiddenNoteIds).toStrictEqual(new Set(['a']));
-    expect(result.text).not.toContain('private note x');
+    expect(result.text).not.toContain('机密');
+  });
+
+  it('A visible note cannot pass for a hidden one', () => {
+    const roots = [
+      chatNode('r', 'R', {}, [
+        chatNode('a', 'A', { note: 'HIDDEN' }),
+        chatNode('b', 'B', { note: 'secret' }),
+      ]),
+    ];
+
+    const shown = nodeLines(renderOutline('T', roots, addressable([])).text);
+    const selected = renderOutline('T', roots, addressable(['a'], true));
+    const selectedLines = nodeLines(selected.text);
+
+    expect(shown[1]).toBe('1 [n2] A <<NOTE HIDDEN>>');
+    expect(selectedLines).toStrictEqual([
+      '0 [n1] R',
+      '1 [n2] A <<NOTE HIDDEN>> <<SELECTED>>',
+      '1 [n3] B <<HIDDEN NOTE>>',
+    ]);
+    expect(selectedLines[1]).not.toContain('<<HIDDEN NOTE>>');
+    expect(selected.hiddenNoteIds).toStrictEqual(new Set(['b']));
+    expect(renderOutline('T', roots, addressable(['a', 'b'], true)).hiddenNoteIds).toStrictEqual(
+      new Set(),
+    );
   });
 
   it('hides every non-empty note when nothing is selected', () => {
@@ -342,10 +367,10 @@ describe('renderOutline addressable form (ai-provider)', () => {
     const result = renderOutline('T', roots, addressable([], true));
 
     expect(nodeLines(result.text)).toStrictEqual([
-      '0 [n1] R <<NOTE HIDDEN>>',
-      '1 [n2] A <<COLOR purple>> <<NOTE HIDDEN>>',
+      '0 [n1] R <<HIDDEN NOTE>>',
+      '1 [n2] A <<COLOR purple>> <<HIDDEN NOTE>>',
       '1 [n3] D',
-      '0 [n4] F <<NOTE HIDDEN>>',
+      '0 [n4] F <<HIDDEN NOTE>>',
     ]);
     expect(result.hiddenNoteIds).toStrictEqual(new Set(['r', 'a', 'f']));
     expect(result.text).not.toContain('secret');

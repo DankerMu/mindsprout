@@ -6,7 +6,7 @@ const ENCODING_CLAUSE =
 
 const OUTLINE_LEGEND = `Legend: <depth> [cN] <text>; ${ENCODING_CLAUSE}; cN aliases are direct children of the target; <<TARGET>> marks the target.`;
 
-const ADDRESSABLE_LEGEND = `Legend: <depth> [nN] <text> <markers>; ${ENCODING_CLAUSE}; nN aliases name every node; markers follow the text in this order: <<COLOR token>> is the node's colour, <<NOTE text>> is its note, <<NOTE HIDDEN>> marks a note that is not shown, <<SELECTED>> marks a node the user selected.`;
+const ADDRESSABLE_LEGEND = `Legend: <depth> [nN] <text> <markers>; ${ENCODING_CLAUSE}; nN aliases name every node; markers follow the text in this order: <<COLOR token>> is the node's colour, <<NOTE text>> is its note, <<HIDDEN NOTE>> marks a note that is not shown, <<SELECTED>> marks a node the user selected.`;
 
 export function encodeOutlineText(text: string): string {
   return text
@@ -44,7 +44,7 @@ export interface RenderedOutline {
   target: OutlineTarget | undefined;
 }
 
-// hiddenNoteIds: nodes whose note became `<<NOTE HIDDEN>>`; empty unless hideNotes.
+// hiddenNoteIds: nodes whose note became `<<HIDDEN NOTE>>`; empty unless hideNotes.
 type AddressableOutline = Omit<RenderedOutline, 'target'> & { hiddenNoteIds: Set<string> };
 
 interface PendingNode<Node> {
@@ -146,7 +146,7 @@ function renderAddressableOutline(
     if (node.note !== undefined && node.note !== '') {
       if (hideNotes && !isSelected) {
         hiddenNoteIds.add(node.id);
-        markers.push('<<NOTE HIDDEN>>');
+        markers.push('<<HIDDEN NOTE>>');
       } else {
         markers.push(`<<NOTE ${encodeOutlineText(node.note)}>>`);
       }
