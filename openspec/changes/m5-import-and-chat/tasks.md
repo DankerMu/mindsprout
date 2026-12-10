@@ -284,7 +284,7 @@ Minimal mergeable slice: 5.1 - the event shape is mechanical and green alone. 5.
 - [ ] 6.3 Add `chatRequestSchema`.
   - Strict: `mapId`, non-blank `message`, `title`, `roots` with optional `note` and `color`, `selectedIds` each present; unique ids; iterative validation. It needs no port change.
   - Verify (unit): every accept and reject case of `ai-chat-api` "Chat request body is validated before streaming", including a `collapsed` or `position` field and a 20 000-level valid body.
-- [ ] 6.4 Add `countChanges`.
+- [x] 6.4 Add `countChanges`.
   - `countChanges(ops)` returns `{ added, updated, deleted, moved }`, counting every node an `add_children` op creates. It is a pure function over TreeOps.
   - Verify (unit): each op kind; two `add_children` ops; a `delete_node` of a node with descendants counted once; no ops.
 - [ ] 6.5 Add `renderHistory`.
