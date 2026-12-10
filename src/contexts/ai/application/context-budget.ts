@@ -1,4 +1,5 @@
 import type { CalibrationPair } from '../domain/chat-turn';
+import type { AiTask } from './provider';
 
 // The share of the context length a request may occupy; the rest is left for output (design D8).
 const FIT_SHARE = 0.8;
@@ -35,4 +36,11 @@ export function calibration(pair: CalibrationPair | null): number {
 // rounds up and the bound rounds down, so a request never takes more than the share.
 export function fits(text: string, ratio: number, contextTokens: number): boolean {
   return Math.ceil(estimateTokens(text) * ratio) <= Math.floor(contextTokens * FIT_SHARE);
+}
+
+// The whole text a task sends to the model, for one estimate (spec ai-context-budget "Occupancy is
+// estimated from the request text"): instruction, prior messages, user message; never the tools.
+// Joined without a separator: each part travels in its own wire field, so a separator would inflate.
+export function requestText(task: Pick<AiTask, 'system' | 'messages' | 'user'>): string {
+  return [task.system, ...(task.messages ?? []).map((message) => message.text), task.user].join('');
 }

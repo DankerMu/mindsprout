@@ -11,7 +11,9 @@ export async function POST(request: Request): Promise<Response> {
       maxBytes: MAX_MAP_BODY_BYTES,
     });
     if (admitted instanceof Response) return admitted;
-    return streamAiEvents(admitted.resolved, importTask(admitted.body), request.signal);
+    return streamAiEvents(admitted.resolved, importTask(admitted.body), request.signal, {
+      fit: true,
+    });
   } catch (error) {
     logFailure('ai.import.failed', error);
     return Response.json({ error: 'internal' }, { status: 500 });

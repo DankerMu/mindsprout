@@ -2,6 +2,7 @@ import type { ZodType } from 'zod';
 import { requireJson, requireUser } from '@/app/server/account-services';
 import { type AiServiceForResult, aiServiceFor } from '@/app/server/ai-services';
 import { readBoundedBody } from '@/app/server/request-body';
+import { fits, requestText } from '@/contexts/ai/application/context-budget';
 import type { AiTask } from '@/contexts/ai/application/provider';
 import { GenerationError, generate } from '@/contexts/ai/application/generate';
 
@@ -47,7 +48,7 @@ const STREAM_HEADERS = { 'content-type': 'text/event-stream', 'cache-control': '
 
 const encoder = new TextEncoder();
 
-function frame(event: 'op' | 'error' | 'done', data: object): Uint8Array {
+function frame(event: 'op' | 'error' | 'done', data: object): Uint8Array<ArrayBuffer> {
   return encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 }
 
@@ -93,10 +94,24 @@ function eventStream(
   });
 }
 
+// The fixed diagnostic of a request refused before the provider call; never request text.
+const CONTEXT_TOO_LARGE_MESSAGE = 'The request does not fit the model context length';
+
+// `fit` checks the request with ratio 1 against the service's context length before any provider
+// call (spec ai-context-budget "An import that does not fit is refused"); only Import sets it.
 export function streamAiEvents(
   resolved: ResolvedAiService,
   task: AiTask,
   signal: AbortSignal,
+  options: { fit?: true } = {},
 ): Response {
+  if (options.fit && !fits(requestText(task), 1, resolved.service.contextTokens)) {
+    const refusal = {
+      code: 'context-too-large',
+      message: CONTEXT_TOO_LARGE_MESSAGE,
+      source: resolved.source,
+    };
+    return new Response(frame('error', refusal), { headers: STREAM_HEADERS });
+  }
   return new Response(eventStream(resolved, task, signal), { headers: STREAM_HEADERS });
 }
