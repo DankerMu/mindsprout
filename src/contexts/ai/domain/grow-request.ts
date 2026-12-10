@@ -22,6 +22,39 @@ const outlineNodeSchema = z.strictObject({
   children: z.array(z.unknown()),
 });
 
+// The walk and target checks Grow and Import share. Adds one issue and returns undefined when the
+// forest is malformed (path `roots`) or lacks the target (path `targetId`); otherwise returns the
+// target's children.
+export function outlineTargetChildren(
+  request: { targetId: string; roots: readonly unknown[] },
+  context: z.core.$RefinementCtx,
+): unknown[] | undefined {
+  let targetChildren: unknown[] | undefined;
+  const walk = walkForest(request.roots, outlineNodeSchema, (node) => {
+    if (node.id === request.targetId) targetChildren = node.children;
+  });
+  if (!walk.ok) {
+    context.addIssue({
+      code: 'custom',
+      path: ['roots'],
+      message:
+        walk.reason === 'node'
+          ? 'Each outline node must contain exactly a non-empty id, text and children'
+          : 'Outline node ids must be unique across the forest',
+    });
+    return undefined;
+  }
+
+  if (targetChildren === undefined) {
+    context.addIssue({
+      code: 'custom',
+      path: ['targetId'],
+      message: 'The target must name a node in the forest',
+    });
+  }
+  return targetChildren;
+}
+
 export const growRequestSchema = z
   .strictObject({
     action: z.enum(['expand', 'reframe', 'condense', 'examples']) satisfies z.ZodType<GrowAction>,
@@ -30,30 +63,8 @@ export const growRequestSchema = z
     roots: z.array(z.custom<OutlineNode>()).min(1),
   })
   .superRefine((request, context) => {
-    let targetChildren: unknown[] | undefined;
-    const walk = walkForest(request.roots, outlineNodeSchema, (node) => {
-      if (node.id === request.targetId) targetChildren = node.children;
-    });
-    if (!walk.ok) {
-      context.addIssue({
-        code: 'custom',
-        path: ['roots'],
-        message:
-          walk.reason === 'node'
-            ? 'Each outline node must contain exactly a non-empty id, text and children'
-            : 'Outline node ids must be unique across the forest',
-      });
-      return;
-    }
-
-    if (targetChildren === undefined) {
-      context.addIssue({
-        code: 'custom',
-        path: ['targetId'],
-        message: 'The target must name a node in the forest',
-      });
-      return;
-    }
+    const targetChildren = outlineTargetChildren(request, context);
+    if (targetChildren === undefined) return;
 
     if (request.action === 'condense' && targetChildren.length < 2) {
       context.addIssue({
