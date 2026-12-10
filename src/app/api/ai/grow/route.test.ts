@@ -123,7 +123,6 @@ function deepRequest(nodeCount: number, duplicateAtDeepest = false): string {
 beforeEach(() => {
   vi.stubEnv('NODE_ENV', 'test');
   vi.stubEnv('AI_PROVIDER', 'mock');
-  vi.stubEnv('AI_DAILY_QUOTA', '200');
   for (const name of [
     'AI_MODEL',
     'ANTHROPIC_API_KEY',
@@ -135,7 +134,8 @@ beforeEach(() => {
     vi.stubEnv(name, '');
   }
   mocks.requireUser.mockResolvedValue({ id: 'user-id', username: 'alice', isAdmin: false });
-  mocks.consumeQuota.mockResolvedValue('counted');
+  // A ledger that would refuse: any call to it fails the no-count assertions below.
+  mocks.consumeQuota.mockResolvedValue('exceeded');
   useProvider();
 });
 afterEach(() => {
@@ -157,7 +157,7 @@ function expectNoResolutionOrProviderWork(): void {
 }
 
 describe('POST /api/ai/grow checks', () => {
-  it('Signed out: 401 before reading the body or doing provider, quota or map work', async () => {
+  it('Signed out: 401 before reading the body or doing provider or map work', async () => {
     const denied = Response.json({ error: 'unauthenticated' }, { status: 401 });
     mocks.requireUser.mockResolvedValue(denied);
     const request = post(JSON.stringify(VALID));
@@ -240,7 +240,7 @@ describe('POST /api/ai/grow checks', () => {
         roots: [outlineNode('target', PRIVATE_NODE, [outlineNode('only')])],
       },
     ],
-  ])('%s: 400 invalid-input without provider or quota work', async (_name, body) => {
+  ])('%s: 400 invalid-input without provider work', async (_name, body) => {
     const response = await POST(post(JSON.stringify(body)));
 
     expect(response.status).toBe(400);
@@ -250,7 +250,7 @@ describe('POST /api/ai/grow checks', () => {
   });
 
   it.each(['ai-unavailable', 'provider-settings-unavailable'] as const)(
-    'Provider resolution: 503 %s without stream or quota work',
+    'Provider resolution: 503 %s without stream work',
     async (kind) => {
       mocks.aiServiceFor.mockReturnValue({ kind });
 
@@ -264,35 +264,6 @@ describe('POST /api/ai/grow checks', () => {
       expect(mocks.mapsForUser).not.toHaveBeenCalled();
     },
   );
-
-  it('Grow over quota: exact 429 after resolution and before any stream work', async () => {
-    mocks.consumeQuota.mockResolvedValue('exceeded');
-
-    const response = await POST(post(JSON.stringify(VALID)));
-
-    expect(response.status).toBe(429);
-    expect(await response.text()).toBe('{"error":"quota-exceeded"}');
-    expect(mocks.aiServiceFor).toHaveBeenCalledExactlyOnceWith('user-id');
-    expect(mocks.consumeQuota).toHaveBeenCalledExactlyOnceWith(
-      'user-id',
-      'grow',
-      200,
-      expect.any(Date),
-    );
-    expectNoProviderWork();
-    expect(mocks.mapsForUser).not.toHaveBeenCalled();
-    expect(mocks.warnLog).not.toHaveBeenCalled();
-  });
-
-  it('Grow validation first: invalid input is 400, not 429, and remains uncounted', async () => {
-    mocks.consumeQuota.mockResolvedValue('exceeded');
-
-    const response = await POST(post(JSON.stringify({ ...VALID, targetId: 'absent' })));
-
-    expect(response.status).toBe(400);
-    await expect(response.json()).resolves.toEqual({ error: 'invalid-input' });
-    expectNoResolutionOrProviderWork();
-  });
 
   it('Deep valid nesting: 20000 levels streams from the mock to done, not 500', async () => {
     const body = deepRequest(20_000);
@@ -308,12 +279,7 @@ describe('POST /api/ai/grow checks', () => {
       parentId: 'node-19999',
     });
     expect(streamOps).toHaveBeenCalledOnce();
-    expect(mocks.consumeQuota).toHaveBeenCalledExactlyOnceWith(
-      'user-id',
-      'grow',
-      200,
-      expect.any(Date),
-    );
+    expect(mocks.consumeQuota).not.toHaveBeenCalled();
     expect(mocks.errorLog).not.toHaveBeenCalled();
   });
 
@@ -331,11 +297,7 @@ describe('POST /api/ai/grow checks', () => {
 });
 
 describe('POST /api/ai/grow stream', () => {
-  it('Mock expand streams exactly one add_children with three children then done, counted as grow', async () => {
-    const requestTime = new Date('2026-12-07T01:02:03.000Z');
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(requestTime);
-    vi.stubEnv('AI_DAILY_QUOTA', '7');
+  it('Mock expand streams exactly one add_children with three children then done, with no count', async () => {
     vi.stubEnv('ANTHROPIC_API_KEY', PRIVATE_KEY);
     mocks.requireUser.mockResolvedValue({
       id: 'authenticated-user',
@@ -379,12 +341,7 @@ describe('POST /api/ai/grow stream', () => {
     expect(task.user).toContain(PRIVATE_TITLE);
     expect(task.user).toContain(PRIVATE_NODE);
     expect(mocks.aiServiceFor).toHaveBeenCalledExactlyOnceWith('authenticated-user');
-    expect(mocks.consumeQuota).toHaveBeenCalledExactlyOnceWith(
-      'authenticated-user',
-      'grow',
-      7,
-      requestTime,
-    );
+    expect(mocks.consumeQuota).not.toHaveBeenCalled();
     expect(mocks.info).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         event: 'ai.generate',
@@ -422,9 +379,8 @@ describe('POST /api/ai/grow stream', () => {
     expect(frames[3]?.data).toBe('{}');
   });
 
-  it('User provider not counted: an exceeded platform quota is bypassed', async () => {
+  it('User provider: streams to done with its source and no count', async () => {
     useProvider(undefined, 'user');
-    mocks.consumeQuota.mockResolvedValue('exceeded');
 
     const response = await POST(post(JSON.stringify(VALID)));
 
@@ -435,27 +391,6 @@ describe('POST /api/ai/grow stream', () => {
     expect(mocks.info).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ event: 'ai.generate', mode: 'grow', source: 'user' }),
     );
-  });
-
-  it('Ledger unavailable at admission: Grow fails open with one private-safe warning', async () => {
-    mocks.consumeQuota.mockRejectedValue(
-      new Error(`ledger failed ${PRIVATE_KEY} ${PRIVATE_TITLE} ${PRIVATE_NODE}`),
-    );
-
-    const response = await POST(post(JSON.stringify(VALID)));
-
-    expect(response.status).toBe(200);
-    const frames = parseFrames(await response.text());
-    expect(frames.at(-1)).toEqual({ event: 'done', data: '{}' });
-    expect(mocks.warnLog).toHaveBeenCalledExactlyOnceWith({
-      event: 'ai.quota.failed',
-      errorName: 'Error',
-    });
-    const logs = JSON.stringify([mocks.warnLog.mock.calls, mocks.errorLog.mock.calls]);
-    for (const sentinel of [PRIVATE_TITLE, PRIVATE_NODE, PRIVATE_KEY]) {
-      expect(logs).not.toContain(sentinel);
-    }
-    expect(mocks.errorLog).not.toHaveBeenCalled();
   });
 
   it('Stateless: a completed Grow request never touches the map store', async () => {

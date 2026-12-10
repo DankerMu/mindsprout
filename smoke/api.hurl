@@ -488,7 +488,7 @@ header "Cache-Control" == "no-store"
 body matches /^(event: op\ndata: \{[^\n]*\}\n\n){5}event: done\ndata: \{\}\n\n$/
 body contains "要点 4.3"
 
-# AI_DAILY_QUOTA=1 makes the same fresh user's second valid request exceed the shared daily limit.
+# No daily quota: the same user's second valid request streams the same mock SSE, never 429.
 POST {{base_url}}/api/ai/generate
 Content-Type: application/json
 {
@@ -496,11 +496,14 @@ Content-Type: application/json
   "rootId": "root"
 }
 
-HTTP 429
+HTTP 200
 [Asserts]
-body == "{\"error\":\"quota-exceeded\"}"
+header "Content-Type" == "text/event-stream"
+header "Cache-Control" == "no-store"
+body matches /^(event: op\ndata: \{[^\n]*\}\n\n){5}event: done\ndata: \{\}\n\n$/
+body contains "要点 4.3"
 
-# Grow uses a distinct fresh user so Generate's exhausted budget cannot mask its first valid 200.
+# Grow registers its own fresh user.
 POST {{base_url}}/api/auth/register
 Content-Type: application/json
 {

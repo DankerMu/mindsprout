@@ -105,7 +105,7 @@
 
 ## 1. Remove the daily quota
 
-- [ ] 1.1 Stop counting on the AI routes (design D2, D10).
+- [x] 1.1 Stop counting on the AI routes (design D2, D10).
   - `admitAiRequest` loses its quota step and no longer needs a mode for counting. `POST /api/ai/generate` and `POST /api/ai/grow` never answer 429.
   - Remove the 429 `quota-exceeded` responses of both paths from `schemas/openapi.yaml` and regenerate the contract snapshot, reviewing the hunk.
   - Remove the 429 case from `smoke/api.hurl`.

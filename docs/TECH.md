@@ -289,8 +289,8 @@ docs/                           PRD、技术与工程文档
 
 - 平台 Key 只在服务端环境变量里，`.env.example` 已给占位；用户 Key 使用本节下述 AES-256-GCM 密文存储
 - 主题生成（`POST /api/ai/generate`）要求登录会话，携带的会话绑定须与会话用户一致；请求体用 Zod 严格校验（topic ≤ 200 个 UTF-16 码元且非空白，rootId 非空）；客户端断开即中止提供方调用；SSE 帧只携带固定的错误信息，不含提供方原文、Key 或主题。提供方解析失败的 503 `ai-unavailable` / `provider-settings-unavailable` 见 §5.1 配置来源；SSE `error` 帧的 `source`（`platform` / `user`）见 [OpenAPI](../schemas/openapi.yaml)
-- 节点生长（`POST /api/ai/grow`）复用主题生成的会话绑定、提供方解析、配额、SSE 与客户端中止边界，不读写已存导图。请求体严格限定为 `action`、`targetId`、`title`、`roots`，节点仅含 `id`、`text`、`children`；全森林节点 id 必须唯一且目标必须存在，精简目标的直接子节点至少为两个。符合规则的嵌套深度不限；未知字段（包括 `note`）与其他无效输入均返回 400。成功与失败日志不含标题、节点文本或 Key
-- 每用户每日平台 AI 请求配额写在 `ai_usage` 表，由 `AI_DAILY_QUOTA` 配置（正整数，默认 200），按 Asia/Shanghai 日历日统计，Generate 与 Grow 共用；仅平台提供方（含平台 mock）计数，用户自配提供方与连接测试不计数，管理员不豁免。请求依次通过 415、401、413、400 与提供方解析检查后，在打开 SSE 或调用提供方前原子计数；超限返回 429 `{ "error": "quota-exceeded" }`，后续失败、中止与内部重试不退还或重复计数。配额账本抛错时请求继续且不计数，仅记录一条不含请求体或用户内容的 `warn` 日志 `ai.quota.failed`
+- 节点生长（`POST /api/ai/grow`）复用主题生成的会话绑定、提供方解析、SSE 与客户端中止边界，不读写已存导图。请求体严格限定为 `action`、`targetId`、`title`、`roots`，节点仅含 `id`、`text`、`children`；全森林节点 id 必须唯一且目标必须存在，精简目标的直接子节点至少为两个。符合规则的嵌套深度不限；未知字段（包括 `note`）与其他无效输入均返回 400。成功与失败日志不含标题、节点文本或 Key
+- 平台 AI 请求不设应用内计数或配额：主题生成与节点生长依次通过 415、401、413、400 与提供方解析（503）检查后即打开 SSE，同一用户的连续请求不会因次数被拒，两条路由都不返回 429。平台支出由提供方侧消费上限约束：首次部署前必须在提供方控制台为平台 Key 设置消费上限（决策 0053）
 - JSON 请求体按 Content-Length 和实际读取字节数限长：提供方设置保存与连接测试为 8 KiB，主题生成、注册和登录为 16 KiB，节点生长与导图写入为 1 MiB；超限返回 413 `too-large`
 - 导图读写全部走 RLS，服务端也不绕过
 - 密码只存 scrypt 哈希；会话为服务端记录，cookie 为 httpOnly；登录限流推迟到首次公网部署前（决策 0023）
@@ -298,8 +298,8 @@ docs/                           PRD、技术与工程文档
 - 提供方设置读取、保存与清除（`GET` / `PUT` / `DELETE /api/settings/provider`）均要求有效登录会话并校验 Session binding；GET 与成功 PUT 返回 `{ available, settings }`，其中 `settings` 为 `null` 或仅含 `protocol`、`baseUrl`、`model`、`hasKey` 的视图，Key 永不返回；DELETE 先检查 JSON Content-Type 再校验会话，重复清除仍返回无响应体的 204
 - PUT 按 JSON Content-Type、会话、请求体限长、输入校验、加密可用性的顺序执行检查，依次以 415、401、413、400、503 拒绝；未配置加密密钥时 `available` 为 `false`，有效保存返回 503 `settings-unavailable`，无效输入仍返回 400 `invalid-input`，GET 与 DELETE 仍可用
 - 连接测试（`POST /api/settings/provider/test`）采用相同的 415、401、413、400 检查顺序；mock 平台不解密且不访问网络，非 mock 平台按保存规则解析一次配置但不保存，缺少加密密钥或所选存储 Key 无法解密分别返回 503 `settings-unavailable` / `provider-settings-unavailable`；响应仅含固定 `result` 与 `http-error` 的 `status`，日志仅含 `event`、`protocol`、`result` 和可选 `status`
-- 本地-only 阶段服务端可按用户填写的任意 HTTP(S) base URL 发起请求，不限制内网或元数据地址；首次部署前必须加入 SSRF 防护，并与每日配额同为上线前置条件（决策 0044）
-- 用户自配提供方响应在 SDK 缓冲前按条限长：每个 2xx 生成响应最多 8 MiB，非 2xx 生成与连接探测响应继续最多 64 KiB；声明长度和实际流字节均计数，低于上限逐块转发，超限取消原响应体并以固定 `provider-error` 失败且不回退平台。该响应上限与 SSRF 防护、每日配额同为首次部署前置条件（决策 0046）
+- 本地-only 阶段服务端可按用户填写的任意 HTTP(S) base URL 发起请求，不限制内网或元数据地址；首次部署前必须加入 SSRF 防护，并与平台 Key 的提供方侧消费上限同为上线前置条件（决策 0044）
+- 用户自配提供方响应在 SDK 缓冲前按条限长：每个 2xx 生成响应最多 8 MiB，非 2xx 生成与连接探测响应继续最多 64 KiB；声明长度和实际流字节均计数，低于上限逐块转发，超限取消原响应体并以固定 `provider-error` 失败且不回退平台。该响应上限与 SSRF 防护、平台 Key 的提供方侧消费上限同为首次部署前置条件（决策 0046）
 
 ## 9. 里程碑与技术任务
 
