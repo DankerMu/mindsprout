@@ -9,7 +9,6 @@ export async function POST(request: Request): Promise<Response> {
     const admitted = await admitAiRequest(request, {
       schema: growRequestSchema,
       maxBytes: MAX_MAP_BODY_BYTES,
-      mode: 'grow',
     });
     if (admitted instanceof Response) return admitted;
     return streamTreeOps(

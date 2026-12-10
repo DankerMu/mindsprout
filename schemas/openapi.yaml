@@ -275,14 +275,6 @@ paths:
                 $ref: "#/components/schemas/Error"
               example:
                 error: unsupported-media-type
-        "429":
-          description: The signed-in user's platform-source daily quota is exhausted; no provider is called
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-              example:
-                error: quota-exceeded
         "500":
           description: An unexpected internal failure
           content:
@@ -324,7 +316,7 @@ paths:
               schema:
                 type: string
         "400":
-          description: Malformed JSON or UTF-8, a missing or extra field, duplicate or unknown node ids, an unknown target, or condense with fewer than two target children; checked at any depth before the provider configuration or quota
+          description: Malformed JSON or UTF-8, a missing or extra field, duplicate or unknown node ids, an unknown target, or condense with fewer than two target children; checked at any depth before the provider configuration
           content:
             application/json:
               schema:
@@ -340,7 +332,7 @@ paths:
               example:
                 error: unauthenticated
         "413":
-          description: Declared Content-Length or actual body size exceeds 1048576 bytes; no provider is resolved or called and no quota is counted
+          description: Declared Content-Length or actual body size exceeds 1048576 bytes; no provider is resolved or called
           content:
             application/json:
               schema:
@@ -355,14 +347,6 @@ paths:
                 $ref: "#/components/schemas/Error"
               example:
                 error: unsupported-media-type
-        "429":
-          description: The signed-in user's platform-source daily quota is exhausted; no provider is called
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-              example:
-                error: quota-exceeded
         "500":
           description: An unexpected internal failure
           content:
