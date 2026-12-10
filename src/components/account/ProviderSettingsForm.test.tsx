@@ -43,12 +43,17 @@ const SESSION_ERROR = '登录已过期，请在新标签页重新登录后继续
 const GENERIC_ERROR = '操作失败，请稍后重试';
 const UNAVAILABLE_ERROR = '服务器未配置加密密钥，暂时无法使用自定义模型';
 const KEEP_KEY = '已设置，留空保持不变';
+const CONTEXT = '上下文长度（tokens）';
 interface EnteredValues {
   protocol: 'openai-compatible' | 'anthropic';
   baseUrl: string;
   model: string;
   apiKey: string;
+  contextTokens?: string;
 }
+type ShownValues = Omit<EnteredValues, 'apiKey' | 'contextTokens'> & {
+  contextTokens?: string | number | null;
+};
 const RAW_INPUT = {
   protocol: 'anthropic',
   baseUrl: 'HTTPS://Raw.Example.TEST:443/a/../v1',
@@ -67,6 +72,7 @@ interface StoredSettings {
   baseUrl: string;
   model: string;
   hasKey: boolean;
+  contextTokens: number | null;
 }
 
 const STORED: StoredSettings = {
@@ -74,6 +80,7 @@ const STORED: StoredSettings = {
   baseUrl: 'https://stored.example.test/v1',
   model: 'stored-model',
   hasKey: true,
+  contextTokens: null,
 };
 
 type FetchMock = Mock<typeof globalThis.fetch>;
@@ -117,11 +124,14 @@ function edit(values: EnteredValues) {
   fireEvent.change(input('Base URL'), { target: { value: values.baseUrl } });
   fireEvent.change(input('API Key'), { target: { value: values.apiKey } });
   fireEvent.change(input('模型'), { target: { value: values.model } });
+  if (values.contextTokens !== undefined)
+    fireEvent.change(input(CONTEXT), { target: { value: values.contextTokens } });
 }
 
-function expectValues(values: Omit<EnteredValues, 'apiKey'> | null) {
+function expectValues(values: ShownValues | null) {
   expect(input('Base URL').value).toBe(values?.baseUrl ?? '');
   expect(input('模型').value).toBe(values?.model ?? '');
+  expect(input(CONTEXT).value).toBe(String(values?.contextTokens ?? ''));
   expect(screen.getByRole<HTMLInputElement>('radio', { name: 'OpenAI 兼容' }).checked).toBe(
     values?.protocol !== 'anthropic',
   );
@@ -255,6 +265,11 @@ it('shows empty defaults, all labels, the Ollama hint and platform source', asyn
   expect(
     screen.getByText('本地 Ollama：http://localhost:11434/v1，Key 可留空；需要支持工具调用的模型'),
   ).toBeTruthy();
+  const context = screen.getByRole<HTMLInputElement>('textbox', {
+    name: CONTEXT,
+    description: '填写模型的真实上下文上限；留空则按 500000 计算',
+  });
+  expect([context.type, context.inputMode]).toEqual(['text', 'numeric']);
   expect(screen.getByRole('radio', { name: 'Anthropic 原生' })).toBeTruthy();
   expect(screen.getByRole('form', { name: '模型设置' })).toBeTruthy();
 });
@@ -262,7 +277,10 @@ it('shows empty defaults, all labels, the Ollama hint and platform source', asyn
 it('loads once in StrictMode and parses the shared response once', async () => {
   const pending = heldResult<Response>();
   const { fetch } = setup((mock) => mock.mockReturnValueOnce(pending.promise), true);
-  const response = Response.json({ available: true, settings: STORED });
+  const response = Response.json({
+    available: true,
+    settings: { ...STORED, contextTokens: 128000 },
+  });
   const json = vi.spyOn(response, 'json');
   expect(fetch).toHaveBeenCalledExactlyOnceWith(SETTINGS_URL, {
     headers: expectedHeaders(ALICE_BINDING),
@@ -274,6 +292,7 @@ it('loads once in StrictMode and parses the shared response once', async () => {
   await waitFor(() => {
     expect(input('Base URL').value).toBe(STORED.baseUrl);
   });
+  expect(input(CONTEXT).value).toBe('128000');
   expect(json).toHaveBeenCalledOnce();
   expect(fetch).toHaveBeenCalledOnce();
   expectSource(true);
@@ -387,14 +406,14 @@ async function expectAnthropic400(
   action: 'test' | 'save',
   stored: StoredSettings,
   text: string,
-  change?: { label: 'Base URL' | '模型'; value: string },
+  change?: { label: 'Base URL' | '模型' | typeof CONTEXT; value: string },
 ) {
   const { fetch } = await ready(stored);
-  const expected = { ...stored };
+  const expected: ShownValues = { ...stored };
   if (change) {
     fireEvent.change(input(change.label), { target: { value: change.value } });
-    if (change.label === 'Base URL') expected.baseUrl = change.value;
-    else expected.model = change.value;
+    const field = { 'Base URL': 'baseUrl', 模型: 'model', [CONTEXT]: 'contextTokens' } as const;
+    expected[field[change.label]] = change.value;
   }
   mockOutcome(fetch, 400);
   trigger(action);
@@ -415,9 +434,20 @@ describe.each(['test', 'save'] as const)('%s Anthropic 400 handling', (action) =
     await expectAnthropic400(action, ANTHROPIC_STORED, 'Anthropic 原生协议需要填写 API Key');
   });
 
+  it('shows key-required for a stale stored key with a valid context length', async () => {
+    const change = { label: CONTEXT, value: '128000' } as const;
+    await expectAnthropic400(
+      action,
+      ANTHROPIC_STORED,
+      'Anthropic 原生协议需要填写 API Key',
+      change,
+    );
+  });
+
   it.each([
     ['blank model', ANTHROPIC_STORED, { label: '模型', value: '' }],
     ['stored blank model', BLANK_MODEL_ANTHROPIC_STORED, undefined],
+    ['out-of-range context length', ANTHROPIC_STORED, { label: CONTEXT, value: '999' }],
   ] as const)(
     'keeps generic input for schema-invalid blank-key %s after a 400',
     async (_description, stored, change) => {
@@ -467,6 +497,7 @@ it('saves raw JSON, consumes the safe view, clears the key and never pre-fills i
     baseUrl: RAW_INPUT.baseUrl,
     model: RAW_INPUT.model,
     hasKey: true,
+    contextTokens: null,
   };
   const first = await ready();
   edit(RAW_INPUT);
@@ -493,12 +524,61 @@ it('saves raw JSON, consumes the safe view, clears the key and never pre-fills i
   expectSource(true);
 });
 
+describe.each(['test', 'save'] as const)('%s context length', (action) => {
+  const url = action === 'test' ? TEST_URL : SETTINGS_URL;
+  const method = action === 'test' ? 'POST' : 'PUT';
+  const entered = (contextTokens: string) => ({ ...EDITED_INPUT, contextTokens });
+  const body = (contextTokens: string) =>
+    `{"protocol":"openai-compatible","baseUrl":"https://edited.example.test/v1","model":" edited-model ","apiKey":" edited-key ","contextTokens":${contextTokens}}`;
+
+  it('sends a finite length last as a JSON number', async () => {
+    const { fetch } = await ready(STORED);
+    edit(entered('128000.0'));
+    const saved = { ...STORED, contextTokens: 128000 };
+    fetch.mockResolvedValueOnce(
+      Response.json(action === 'test' ? { result: 'ok' } : { available: true, settings: saved }),
+    );
+    trigger(action);
+    await screen.findByText(action === 'test' ? '连接成功' : '已保存');
+    const headers = expectedHeaders(ALICE_BINDING, true);
+    expect(fetch).toHaveBeenNthCalledWith(2, url, { method, headers, body: body('128000') });
+    expect(input(CONTEXT).value).toBe(action === 'test' ? '128000.0' : '128000');
+  });
+
+  it('sends an out-of-range length and keeps values after the 400', async () => {
+    const { fetch } = await ready(STORED);
+    edit(entered('999'));
+    mockOutcome(fetch, 400);
+    trigger(action);
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toBe(INPUT_ERROR);
+    });
+    const headers = expectedHeaders(ALICE_BINDING, true);
+    expect(fetch).toHaveBeenNthCalledWith(2, url, { method, headers, body: body('999') });
+    expectValues(entered('999'));
+    expect(input('API Key').value).toBe(EDITED_INPUT.apiKey);
+    expectSource(true);
+  });
+
+  it.each(['abc', '1e400', '12,8000'])('refuses %s without a request', async (text) => {
+    const { fetch } = await ready(STORED);
+    edit(entered(text));
+    trigger(action);
+    expect(screen.getByRole('alert').textContent).toBe(INPUT_ERROR);
+    expect(fetch).toHaveBeenCalledOnce();
+    expectValues(entered(text));
+    expect(input('API Key').value).toBe(EDITED_INPUT.apiKey);
+    expect(button('清除配置').disabled).toBe(false);
+  });
+});
+
 it.each(BINDING_SCENARIOS)('Clear sends the $name', async (scenario) => {
   await expectMutationBinding('clear', scenario);
 });
 
 it('clears to defaults with JSON and confirms the platform source', async () => {
-  const { fetch } = await ready(STORED);
+  const { fetch } = await ready({ ...STORED, contextTokens: 128000 });
+  expect(input(CONTEXT).value).toBe('128000');
   fetch.mockResolvedValueOnce(new Response(null, { status: 204 }));
   trigger('clear');
   await waitFor(() => {
@@ -519,7 +599,8 @@ it('clears to defaults with JSON and confirms the platform source', async () => 
 it('leaves only Clear enabled when unavailable and preserves availability after Clear', async () => {
   const { fetch } = await ready(STORED, false);
   expect(screen.getByRole('alert').textContent).toBe(UNAVAILABLE_ERROR);
-  for (const label of ['Base URL', 'API Key', '模型']) expect(input(label).disabled).toBe(true);
+  for (const label of ['Base URL', 'API Key', '模型', CONTEXT])
+    expect(input(label).disabled).toBe(true);
   expect(screen.getByRole<HTMLInputElement>('radio', { name: 'OpenAI 兼容' }).disabled).toBe(true);
   expect(screen.getByRole<HTMLInputElement>('radio', { name: 'Anthropic 原生' }).disabled).toBe(
     true,
@@ -564,6 +645,7 @@ describe.each(['load', 'test', 'save', 'clear'] as const)('%s failure mapping', 
     expect(input('Base URL').disabled).toBe(true);
     expect(input('API Key').disabled).toBe(true);
     expect(input('模型').disabled).toBe(true);
+    expect(input(CONTEXT).disabled).toBe(true);
   });
 });
 
@@ -571,6 +653,8 @@ it.each([
   ['load', { success: null }],
   ['load', { success: { available: true, settings: 'invalid' } }],
   ['load', { success: { available: true, settings: { ...STORED, protocol: 'invalid' } } }],
+  ['load', { success: { available: true, settings: { ...STORED, contextTokens: '128000' } } }],
+  ['load', { success: { available: true, settings: { ...STORED, contextTokens: undefined } } }],
   ['load', { success: { available: 'true', settings: null } }],
   ['save', { success: { available: true, settings: null } }],
   ['test', { success: null }],

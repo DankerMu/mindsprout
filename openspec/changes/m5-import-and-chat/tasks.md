@@ -371,7 +371,7 @@ Minimal mergeable slice: 7.2 - the types and port are pure and merge alone. 7.1 
   - Docs: TECH §8.
   - Verify (unit): schema bounds and integer rule; route tests for save, read, clear and the bounds on `PUT`, and for the field on `POST /test`; the view with and without a value; the resolved service value.
   - Verify (contract, smoke): `pnpm test:contract` with the reviewed snapshot (`provider-settings` "Context length in the published contract"); `pnpm dev:bg && pnpm smoke`.
-- [ ] 8.5 Add the 上下文长度 field to the settings page.
+- [x] 8.5 Add the 上下文长度 field to the settings page.
   - An optional numeric field with help text that asks for the model's real limit and states the default.
   - Docs: one changeset.
   - Verify (unit, jsdom): empty, valid and invalid input; the saved value shown on reload.

@@ -116,6 +116,27 @@ test.describe('provider-settings', () => {
     });
   });
 
+  test('Context length round trip', async ({ page }) => {
+    await page.goto('/settings');
+    await expect(page.getByTestId('settings-ready')).toBeVisible();
+    await fillSettings(page, 'sk-e2e-context-length', 'context-length-model');
+    const contextTokens = () =>
+      form(page).getByRole('textbox', { name: '上下文长度（tokens）', exact: true });
+    await contextTokens().fill('128000');
+    await saveSettings(page);
+
+    await page.reload();
+    await expect(page.getByTestId('settings-ready')).toBeVisible();
+    await expect(contextTokens()).toHaveValue('128000');
+    await expect(
+      form(page).getByText('填写模型的真实上下文上限；留空则按 500000 计算'),
+    ).toBeVisible();
+    await page.screenshot({
+      path: `${EVIDENCE}/provider-settings-context-length.png`,
+      fullPage: true,
+    });
+  });
+
   test('Invalid Base URL is rejected without provider API writes', async ({ page }) => {
     await page.goto('/settings');
     await expect(page.getByTestId('settings-ready')).toBeVisible();
