@@ -14,6 +14,8 @@ type ResolvedAiService = Extract<AiServiceForResult, { kind: 'service' }>;
 interface AdmittedAiRequest<Body> {
   body: Body;
   resolved: ResolvedAiService;
+  // The signed-in user's id, for Chat's history read after admission.
+  userId: string;
 }
 
 interface AdmitAiRequestOptions<Body> {
@@ -50,7 +52,7 @@ export async function admitAiRequest<Body>(
   if (resolved.kind !== 'service') {
     return Response.json({ error: resolved.kind }, { status: 503 });
   }
-  return { body: body.data, resolved };
+  return { body: body.data, resolved, userId: user.id };
 }
 
 const STREAM_HEADERS = { 'content-type': 'text/event-stream', 'cache-control': 'no-store' };

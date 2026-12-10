@@ -445,7 +445,7 @@ paths:
       - $ref: "#/components/parameters/SessionBinding"
     post:
       summary: Chat about one stored map, streaming the reply text and the edits as TreeOps
-      description: The map must be a stored map of the signed-in user; the stored map is never written, and edits reach it only through the ops the client applies. The request is sent without earlier conversation. The message, reply, title, node texts and notes are never logged. No usage quota applies. A client disconnect aborts the provider call and ends the stream without a terminal event.
+      description: The map must be a stored map of the signed-in user; the stored map is never written, and edits reach it only through the ops the client applies. The latest stored summary opens the user message and the turns after it are sent as earlier messages; the history is read once, after the provider configuration. The message, reply, earlier conversation, summary, title, node texts and notes are never logged. No usage quota applies. A client disconnect aborts the provider call and ends the stream without a terminal event.
       requestBody:
         required: true
         content:
@@ -500,7 +500,7 @@ paths:
               example:
                 error: unsupported-media-type
         "500":
-          description: An unexpected internal failure before the stream opens, including a failed map check
+          description: An unexpected internal failure before the stream opens, including a failed map check or a failed history read; no provider is called
           content:
             application/json:
               schema:
@@ -508,7 +508,7 @@ paths:
               example:
                 error: internal
         "503":
-          description: No provider is configured, or the signed-in user's provider settings are unavailable
+          description: No provider is configured, or the signed-in user's provider settings are unavailable; the history is not read
           content:
             application/json:
               schema:

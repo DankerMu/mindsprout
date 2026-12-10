@@ -263,6 +263,8 @@ describe('admitAiRequest map check', () => {
     const admitted = await admitOwned(post(JSON.stringify(VALID)));
 
     expect(admitted).not.toBeInstanceOf(Response);
+    // Chat reads the signed-in user's history with this id after admission.
+    expect(admitted).toHaveProperty('userId', 'user-id');
     expect(mocks.get).toHaveBeenCalledExactlyOnceWith('r1');
     expect(mocks.aiServiceFor).toHaveBeenCalledExactlyOnceWith('user-id');
   });

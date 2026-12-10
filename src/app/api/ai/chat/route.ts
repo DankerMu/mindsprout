@@ -1,11 +1,15 @@
+import { chatHistoryForUser } from '@/app/server/account-services';
 import { admitAiRequest, streamAiEvents } from '@/app/server/ai-route';
 import { MAX_MAP_BODY_BYTES } from '@/app/server/request-body';
 import { chatTask } from '@/contexts/ai/application/chat-prompt';
+import { renderHistory } from '@/contexts/ai/application/render-history';
 import { chatRequestSchema } from '@/contexts/ai/domain/chat-request';
 import { logFailure } from '@/shared/failure-log';
 
-// Task 9.1: one turn with no prior messages and no summary; nothing is read from or written to
-// the chat history, and the stored map is only read for the ownership check.
+// Task 9.2 (history read): after provider resolution the route reads the map's model view once,
+// before the stream opens, so a failed read is a 500 with no provider call. The latest summary
+// opens the user message and the turns after it are the prior messages. Nothing is written yet:
+// the stored map is only read for the ownership check.
 export async function POST(request: Request): Promise<Response> {
   try {
     const admitted = await admitAiRequest(request, {
@@ -14,14 +18,15 @@ export async function POST(request: Request): Promise<Response> {
       mapId: (body) => body.mapId,
     });
     if (admitted instanceof Response) return admitted;
-    const { title, roots, selectedIds, message } = admitted.body;
+    const { mapId, title, roots, selectedIds, message } = admitted.body;
+    const view = await chatHistoryForUser(admitted.userId).modelView(mapId);
     const task = chatTask({
       title,
       roots,
       selectedIds,
       message,
-      summary: null,
-      messages: [],
+      summary: view.summary,
+      messages: renderHistory(view.turns.map((turn) => ({ kind: 'turn' as const, ...turn }))),
       hideNotes: false,
     });
     return streamAiEvents(admitted.resolved, task, request.signal);
