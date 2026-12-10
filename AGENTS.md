@@ -71,12 +71,12 @@ decisions/          decision records (four-zone lifecycle)   docs/ PRD, TECH, en
 
 ### Module Boundaries
 
-| Context | Path                    | Owns                                                         | Anti-corruption to       |
-| ------- | ----------------------- | ------------------------------------------------------------ | ------------------------ |
-| map     | `src/contexts/map/`     | MindMap, MindNode, TreeOp reducer, undo grouping             | ai, export               |
-| ai      | `src/contexts/ai/`      | Provider port, adapters, prompt assembly, router             | map (emits TreeOps only) |
-| account | `src/contexts/account/` | identity, encrypted user keys, RLS persistence, quota ledger | map, ai                  |
-| export  | `src/contexts/export/`  | PNG/SVG/Markdown/OPML serialisers                            | map (read-only)          |
+| Context | Path                    | Owns                                             | Anti-corruption to       |
+| ------- | ----------------------- | ------------------------------------------------ | ------------------------ |
+| map     | `src/contexts/map/`     | MindMap, MindNode, TreeOp reducer, undo grouping | ai, export               |
+| ai      | `src/contexts/ai/`      | Provider port, adapters, prompt assembly, router | map (emits TreeOps only) |
+| account | `src/contexts/account/` | identity, encrypted user keys, RLS persistence   | map, ai                  |
+| export  | `src/contexts/export/`  | PNG/SVG/Markdown/OPML serialisers                | map (read-only)          |
 
 Boundaries enforced by `dependency-cruiser` (`.dependency-cruiser.cjs`, `pnpm boundaries`): no cycles, domain purity, no framework in domain/application, cross-context imports only through `acl/`. Full clauses: `docs/engineering/architecture-discipline.md`.
 
@@ -222,7 +222,7 @@ Everywhere else gray-box review (contracts + runtime evidence) is sufficient. Th
 | Path                                                               | Risk class                   | Requirement                                                                                                                                          |
 | ------------------------------------------------------------------ | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/contexts/account/`, `db/migrations/`                          | auth, data loss, key leakage | full cross-review + integration evidence against a real DB                                                                                           |
-| `src/contexts/ai/infrastructure/providers/`, quota logic           | billing, key handling        | full cross-review + mock tests; paid keys only via `pnpm e2e:live` or `pnpm e2e:live:user`, at the run sizes in Important Development Notes 5 (0039) |
+| `src/contexts/ai/infrastructure/providers/`                        | billing, key handling        | full cross-review + mock tests; paid keys only via `pnpm e2e:live` or `pnpm e2e:live:user`, at the run sizes in Important Development Notes 5 (0039) |
 | `src/app/api/`, `src/app/server/`                                  | public API, shared auth      | full cross-review + `schemas/openapi.yaml` update + smoke entry                                                                                      |
 | `src/proxy.ts`                                                     | auth, open redirects         | full cross-review + `pnpm test:guardrails` evidence                                                                                                  |
 | `.github/workflows/`, `.husky/`, `.git-hooks/`, `constraints.yaml` | gate integrity               | full cross-review + `pnpm test:guardrails` evidence                                                                                                  |

@@ -121,7 +121,7 @@
   - An unexpected 429 now maps like any other non-200 status.
   - The notice requirements are renamed by this change (`topic-generation` "Generation failure notices use fixed texts", `node-grow` "Grow failure notices use fixed texts"); update the code comments and test titles that cite the old names.
   - Verify (unit): the `HttpAiSource` status-mapping tests; the Generate and Grow notice tables have no quota entry; `grep -rn "quota-exceeded\|QUOTA_EXCEEDED\|Quota exceeded" src/contexts/map src/components` finds nothing. The browser-storage `QuotaExceededError` cases in the autosave code and tests are unrelated and stay.
-- [ ] 1.3 Delete the ledger.
+- [x] 1.3 Delete the ledger.
   - Delete the `ConsumeAiQuota` port, `PostgresAiQuotaStore`, their wiring in `account-services`, the quota mocks left in the route tests, and `AI_DAILY_QUOTA` in `src/shared/env.ts` and `.env.example`.
   - Add `db/migrations/0004_drop_ai_usage.sql`, which drops `ai_usage`.
   - Replace `tests/integration/ai-daily-quota-schema.test.ts` with one assertion that the table is absent after migrating.

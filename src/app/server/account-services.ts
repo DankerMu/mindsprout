@@ -2,7 +2,6 @@ import type { NextResponse } from 'next/server';
 import postgres from 'postgres';
 import type { MapRepository } from '@/contexts/account/acl/map';
 import { listUsers, resetPassword } from '@/contexts/account/application/admin';
-import type { ConsumeAiQuota } from '@/contexts/account/application/ai-quota';
 import { register, resolveSession, signIn, signOut } from '@/contexts/account/application/auth';
 import {
   clearProviderSettings,
@@ -13,7 +12,6 @@ import {
 } from '@/contexts/account/application/provider-settings';
 import { AccountError, type User } from '@/contexts/account/domain/account';
 import type { ProviderSettingsView } from '@/contexts/account/domain/provider-settings';
-import { PostgresAiQuotaStore } from '@/contexts/account/infrastructure/ai-quota-store';
 import { CryptoTokenSource, ScryptPasswordHasher } from '@/contexts/account/infrastructure/crypto';
 import { PostgresMapStore } from '@/contexts/account/infrastructure/map-store';
 import {
@@ -41,7 +39,6 @@ interface AccountResources {
   ports: AuthPorts;
   maps: PostgresMapStore;
   providerSettings: PostgresProviderSettingsStore;
-  quota: PostgresAiQuotaStore;
   cipher: AesGcmSecretCipher | undefined;
 }
 let resources: AccountResources | undefined;
@@ -62,7 +59,6 @@ function accountResources(): AccountResources {
     },
     maps: new PostgresMapStore(sql),
     providerSettings: new PostgresProviderSettingsStore(sql),
-    quota: new PostgresAiQuotaStore(sql),
     cipher: secret === undefined ? undefined : new AesGcmSecretCipher(secret),
   };
   return resources;
@@ -71,9 +67,6 @@ function accountResources(): AccountResources {
 export function mapsForUser(userId: string): MapRepository {
   return accountResources().maps.forUser(userId);
 }
-
-export const consumeAiQuota: ConsumeAiQuota = (userId, mode, limit, at) =>
-  accountResources().quota.consumeAiQuota(userId, mode, limit, at);
 
 export function providerSettingsForUser(userId: string) {
   const { providerSettings, cipher } = accountResources();

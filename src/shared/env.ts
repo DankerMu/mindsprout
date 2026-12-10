@@ -38,12 +38,6 @@ const envSchema = z
     DATABASE_URL: z.url().optional(),
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
     AI_PROVIDER: emptyAsUnset(z.enum(AI_PROVIDERS)),
-    AI_DAILY_QUOTA: emptyAsUnset(
-      z
-        .string()
-        .regex(/^\d+$/, 'must be a positive integer')
-        .pipe(z.coerce.number<string>().int().min(1)),
-    ).default(200),
     AI_MODEL: emptyAsUnset(z.string().min(1)),
     ANTHROPIC_API_KEY: emptyAsUnset(z.string().min(1)),
     ANTHROPIC_BASE_URL: emptyAsUnset(httpBaseUrlSchema),

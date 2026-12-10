@@ -6,7 +6,6 @@ import { createMockProvider, type MockScript } from '@/contexts/ai/infrastructur
 
 const mocks = vi.hoisted(() => ({
   requireUser: vi.fn(),
-  consumeQuota: vi.fn(),
   mapsForUser: vi.fn(),
   aiServiceFor: vi.fn(),
   generate: vi.fn(),
@@ -17,7 +16,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/app/server/account-services', async (importOriginal) => ({
   ...(await importOriginal<typeof AccountServices>()),
   requireUser: mocks.requireUser,
-  consumeAiQuota: mocks.consumeQuota,
   mapsForUser: mocks.mapsForUser,
 }));
 vi.mock('@/app/server/ai-services', () => ({ aiServiceFor: mocks.aiServiceFor }));
@@ -136,8 +134,6 @@ beforeEach(async () => {
     vi.stubEnv(name, '');
   }
   mocks.requireUser.mockResolvedValue({ id: 'user-id', username: 'alice', isAdmin: false });
-  // A ledger that would refuse: any call to it fails the no-count assertions below.
-  mocks.consumeQuota.mockResolvedValue('exceeded');
   useProvider();
 });
 afterEach(() => {
@@ -274,7 +270,7 @@ describe('POST /api/ai/generate checks', () => {
 });
 
 describe('POST /api/ai/generate stream', () => {
-  it('Mock generation streams a platform-source request to done with no count', async () => {
+  it('Mock generation streams a platform-source request to done', async () => {
     mocks.requireUser.mockResolvedValue({
       id: 'authenticated-user',
       username: 'alice',
@@ -296,7 +292,6 @@ describe('POST /api/ai/generate stream', () => {
       expect.objectContaining({ event: 'ai.generate', outcome: 'done', ops: 5 }),
     );
     expect(mocks.aiServiceFor).toHaveBeenCalledExactlyOnceWith('authenticated-user');
-    expect(mocks.consumeQuota).not.toHaveBeenCalled();
     expect(mocks.warnLog).not.toHaveBeenCalled();
   });
 
@@ -308,7 +303,6 @@ describe('POST /api/ai/generate stream', () => {
       expect(frames.map((frame) => frame.event)).toEqual(['op', 'op', 'op', 'op', 'op', 'done']);
     }
     expect(mocks.aiServiceFor).toHaveBeenCalledTimes(2);
-    expect(mocks.consumeQuota).not.toHaveBeenCalled();
   });
 
   it('User configuration without a platform provider streams with its exact source and log', async () => {
@@ -331,7 +325,6 @@ describe('POST /api/ai/generate stream', () => {
         source: 'user',
       },
     );
-    expect(mocks.consumeQuota).not.toHaveBeenCalled();
   });
 
   it('Error after partial output', async () => {
@@ -348,7 +341,7 @@ describe('POST /api/ai/generate stream', () => {
     expect(text).not.toContain('mock:error-after-2');
   });
 
-  it('Invalid output first: one pre-first-op retry, then an invalid-output error, no count', async () => {
+  it('Invalid output first: one pre-first-op retry, then an invalid-output error', async () => {
     const response = await POST(
       post(JSON.stringify({ topic: 'mock:invalid-first', rootId: 'r1' })),
     );
@@ -363,7 +356,6 @@ describe('POST /api/ai/generate stream', () => {
     ]);
     expect(streamEvents).toHaveBeenCalledTimes(2);
     expect(mocks.generate).toHaveBeenCalledOnce();
-    expect(mocks.consumeQuota).not.toHaveBeenCalled();
     expect(mocks.info).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ attempts: 2, ops: 0, outcome: 'invalid-output' }),
     );
