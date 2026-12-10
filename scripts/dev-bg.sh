@@ -42,8 +42,6 @@ fi
 # Verification server: force the mock provider (decision 0039, design D7). Process env wins over
 # .env, so pnpm smoke and CI layer3 never call a real provider; foreground `pnpm dev` reads .env.
 export AI_PROVIDER=mock
-# Smoke's second Generate needs quota 1; preserve any explicit nonempty caller value.
-export AI_DAILY_QUOTA="${AI_DAILY_QUOTA:-1}"
 pnpm dev > .run/dev.log 2>&1 &
 child=$!
 echo "$child" > .run/dev.pid

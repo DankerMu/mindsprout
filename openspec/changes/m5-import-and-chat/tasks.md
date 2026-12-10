@@ -129,7 +129,7 @@
   - Verify (integration): after `pnpm db:migrate` on a fresh database and on one that had `ai_usage`, the table does not exist; the migration atomicity suite still passes.
   - Verify (unit): `src/shared/env.test.ts` has no quota case; `grep -rn "AI_DAILY_QUOTA\|AiQuota\|ai-quota\|consumeQuota\|quotaStore\|QuotaFailure\|quota-exceeded\|ai\.quota\.failed" src/app src/contexts/account src/shared .env.example` finds nothing. The pattern names the ledger's identifiers only, so a later route test may still say that a route has no quota. The scope leaves out `src/contexts/map` and `src/components`, which 1.2 owns, and `db/`, where migration 0003 stays as history.
   - Verify (docs): `grep -n "daily quota\|quota ledger\|quota logic\|router, quota" CONTEXT.md AGENTS.md docs/engineering/architecture-discipline.md` finds nothing; `pnpm test:guardrails`, `pnpm docs:check` and `pnpm exec knip` pass.
-- [ ] 1.4 Remove `AI_DAILY_QUOTA` from scripts and workflows.
+- [x] 1.4 Remove `AI_DAILY_QUOTA` from scripts and workflows.
   - Delete its mentions in `scripts/dev-bg.sh`, `scripts/test-guardrails.sh` and `.github/workflows/ci.yml`.
   - Verify: `grep -rn "AI_DAILY_QUOTA" scripts/ .github/ package.json` finds nothing; `pnpm test:guardrails` passes; `pnpm dev:bg && pnpm smoke` passes.
 
