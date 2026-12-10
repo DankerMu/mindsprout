@@ -277,6 +277,7 @@ src/
     server/                     账号、会话、Postgres 与 AI 服务组合
     api/auth/                   register、login、logout、session
     api/ai/generate/            主题生成（SSE 流式 TreeOp）
+    api/ai/import/              全文导入（SSE 流式 TreeOp）
     api/maps/                   导图列表、读取、保存与删除
     api/admin/users/            用户列表与密码重置
     api/healthz/                健康检查
@@ -312,8 +313,9 @@ docs/                           PRD、技术与工程文档
 - 平台 Key 只在服务端环境变量里，`.env.example` 已给占位；用户 Key 使用本节下述 AES-256-GCM 密文存储
 - 主题生成（`POST /api/ai/generate`）要求登录会话，携带的会话绑定须与会话用户一致；请求体用 Zod 严格校验（topic ≤ 200 个 UTF-16 码元且非空白，rootId 非空）；客户端断开即中止提供方调用；SSE 帧只携带固定的错误信息，不含提供方原文、Key 或主题。提供方解析失败的 503 `ai-unavailable` / `provider-settings-unavailable` 见 §5.1 配置来源；SSE `error` 帧的 `source`（`platform` / `user`）见 [OpenAPI](../schemas/openapi.yaml)
 - 节点生长（`POST /api/ai/grow`）复用主题生成的会话绑定、提供方解析、SSE 与客户端中止边界，不读写已存导图。请求体严格限定为 `action`、`targetId`、`title`、`roots`，节点仅含 `id`、`text`、`children`；全森林节点 id 必须唯一且目标必须存在，精简目标的直接子节点至少为两个。符合规则的嵌套深度不限；未知字段（包括 `note`）与其他无效输入均返回 400。成功与失败日志不含标题、节点文本或 Key
-- 平台 AI 请求不设应用内计数或配额：主题生成与节点生长依次通过 415、401、413、400 与提供方解析（503）检查后即打开 SSE，同一用户的连续请求不会因次数被拒，两条路由都不返回 429。平台支出由提供方侧消费上限约束：首次部署前必须在提供方控制台为平台 Key 设置消费上限（决策 0053）
-- JSON 请求体按 Content-Length 和实际读取字节数限长：提供方设置保存与连接测试为 8 KiB，主题生成、注册和登录为 16 KiB，节点生长与导图写入为 1 MiB；超限返回 413 `too-large`
+- 全文导入（`POST /api/ai/import`）复用主题生成的会话绑定、提供方解析、SSE 与客户端中止边界，不读写已存导图，粘贴文本不落库。请求体严格限定为 `text`、`scope`、`targetId`、`title`、`roots`：`text` 去除首尾空白后不得为空，除请求体字节上限外不限长度；`scope` 为 `map` 或 `node`；节点规则同节点生长，全森林节点 id 必须唯一且目标必须存在；`map` 作用域的目标必须是唯一且没有子节点的根。符合规则的嵌套深度不限；未知字段（包括 `note`）与其他无效输入均返回 400。成功与失败日志不含粘贴文本、标题或节点文本
+- 平台 AI 请求不设应用内计数或配额：主题生成、节点生长与全文导入依次通过 415、401、413、400 与提供方解析（503）检查后即打开 SSE，同一用户的连续请求不会因次数被拒，三条路由都不返回 429。平台支出由提供方侧消费上限约束：首次部署前必须在提供方控制台为平台 Key 设置消费上限（决策 0053）
+- JSON 请求体按 Content-Length 和实际读取字节数限长：提供方设置保存与连接测试为 8 KiB，主题生成、注册和登录为 16 KiB，节点生长、全文导入与导图写入为 1 MiB；超限返回 413 `too-large`
 - 导图读写全部走 RLS，服务端也不绕过
 - 密码只存 scrypt 哈希；会话为服务端记录，cookie 为 httpOnly；登录限流推迟到首次公网部署前（决策 0023）
 - 用户自定义提供方 Key 仅以 AES-256-GCM 密文存储：每次加密使用新的 12 字节 IV 和 16 字节认证标签，用户 ID 的 UTF-8 字节作为 AAD 绑定所有者；存储格式为 `aes-256-gcm$<iv>$<tag>$<ct>`，IV、标签和密文均为规范填充的标准 Base64；不支持加密密钥轮换
