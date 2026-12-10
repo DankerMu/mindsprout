@@ -101,7 +101,6 @@ function outlineOf(node: MindNode): GrowOutline {
 
 function responseReader(response: Response, method: SourceMethod): BodyReader {
   if (response.status === 401) throw new GenerateError('unauthenticated');
-  if (response.status === 429) throw new GenerateError('quota-exceeded');
   if (response.status === 413 && method !== 'generate') throw new GenerateError('too-large');
   if (response.status !== 200 || response.body === null) throw new GenerateError('provider-error');
   return response.body.getReader();

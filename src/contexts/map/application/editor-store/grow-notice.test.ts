@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { GenerateErrorCode, GenerateErrorSource } from '../../domain/errors';
 import { GROW_KEEP_ALL, growNotice } from './grow-notice';
 
-// Issue #465 and node-grow "Grow notices use fixed texts": every expected value is copied in
+// Issue #465 and node-grow "Grow failure notices use fixed texts": every expected value is copied in
 // full from the spec, never assembled from the implementation's prefixes, bodies or suffixes.
 
 const GENERIC_FAILURES: {
@@ -71,10 +71,6 @@ const FIXED_ANSWERS: { code: GenerateErrorCode; text: string }[] = [
     text: '生长失败：自定义模型配置无法使用，请到设置页重新填写 Key 或清除配置',
   },
   {
-    code: 'quota-exceeded',
-    text: '今日平台 AI 次数已用完，请明天再试，或到设置页配置自己的模型',
-  },
-  {
     code: 'unauthenticated',
     text: '登录已过期，请在新标签页重新登录后继续编辑',
   },
@@ -82,7 +78,7 @@ const FIXED_ANSWERS: { code: GenerateErrorCode; text: string }[] = [
 
 const SOURCES: (GenerateErrorSource | undefined)[] = [undefined, 'platform', 'user'];
 
-describe('growNotice (spec "Grow notices use fixed texts")', () => {
+describe('growNotice (spec "Grow failure notices use fixed texts")', () => {
   it.each(GENERIC_FAILURES)('$code uses the op count and source rules', (row) => {
     expect(growNotice(row.code, 0)).toBe(row.failed);
     expect(growNotice(row.code, 2)).toBe(row.interrupted);
