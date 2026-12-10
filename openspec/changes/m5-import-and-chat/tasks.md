@@ -248,7 +248,7 @@ Minimal mergeable slice: atomic - the route, its contract entry and its smoke en
   - A stream error, a network failure, an error answer or a stream without a terminal event shows the notice from 5.3 and unlocks editing. Applied ops stay as one undo step; with none applied, the map, title, collapsed state and undo history are unchanged.
   - `ai-unavailable` sets the visit-wide flag that disables the AI entries. A reducer rejection rolls the group back, restores the title and aborts the request.
   - Verify (unit, fake `AiSource`): every code before and after the first op; `source: "user"`; `ai-unavailable`, `provider-settings-unavailable` and `unauthenticated`; a collapsed target untouched on an early failure; reducer rejection with and without a rename.
-- [ ] 5.6 Add the 粘贴文本 mode to the empty-canvas form (design D12).
+- [x] 5.6 Add the 粘贴文本 mode to the empty-canvas form (design D12).
   - `TopicForm` gains the two modes, a textarea and 导入, disabled while the text is blank. The display condition is unchanged. While any AI session runs, the inputs are read-only and neither Generate nor 导入 is offered.
   - Add a `New map` case to `e2e/topic-generation.spec.ts`: the form opens in 主题 and can be switched to 粘贴文本.
   - Docs: README Known Limitations; one changeset.

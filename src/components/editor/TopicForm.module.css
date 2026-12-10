@@ -10,10 +10,23 @@
   border-bottom: 1px solid #d0d7de;
 }
 
-.input {
+.input,
+.paste {
   flex: 1;
   min-width: 0;
   max-width: 480px;
   padding: 4px 8px;
   font: inherit;
+}
+
+.modes {
+  flex: none;
+  display: flex;
+  gap: 8px;
+}
+
+/* The 粘贴文本 textarea: taller than the topic input, resizable only in height so it never
+ * pushes 导入 out of the bar. */
+.paste {
+  resize: vertical;
 }

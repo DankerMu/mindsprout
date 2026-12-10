@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 import { failOnConsoleNoise, nodeWrapper } from '../../../tests/support/canvas';
@@ -467,4 +467,241 @@ describe('focus when a generation ends', () => {
       expect(document.activeElement).toBe(target());
     },
   );
+});
+
+// "Issue #552 Fixture Triage" (Revision 1): the 粘贴文本 mode beside 主题. Expected texts and the
+// import input come from the text-import spec and the Import notice table, not from the form.
+describe('粘贴文本 mode', () => {
+  const PASTED = '  第一段笔记\n第二段笔记  ';
+  const IMPORTED: TreeOp = {
+    op: 'add_children',
+    parentId: 'r',
+    children: [{ id: 'i', text: '导入的要点' }],
+  };
+
+  function modeRadio(name: '主题' | '粘贴文本'): HTMLInputElement {
+    return within(screen.getByRole('radiogroup', { name: '输入方式' })).getByRole<HTMLInputElement>(
+      'radio',
+      { name },
+    );
+  }
+
+  function pasteInput(): HTMLTextAreaElement {
+    return screen.getByRole<HTMLTextAreaElement>('textbox', { name: '粘贴文本' });
+  }
+
+  function pasteForm(): HTMLFormElement {
+    const form = pasteInput().form;
+    if (form === null) throw new Error('the 粘贴文本 input is not inside a form');
+    return form;
+  }
+
+  function importButton(): HTMLButtonElement {
+    return screen.getByRole<HTMLButtonElement>('button', { name: '导入' });
+  }
+
+  function choosePaste(): void {
+    fireEvent.click(modeRadio('粘贴文本'));
+  }
+
+  function shown(): boolean {
+    return screen.queryByRole('form', { name: '生成导图' }) !== null;
+  }
+
+  async function startImport(text = PASTED) {
+    const lock = editor();
+    choosePaste();
+    fireEvent.change(pasteInput(), { target: { value: text } });
+    await act(async () => {
+      fireEvent.click(importButton());
+      await Promise.resolve();
+    });
+    expect(lock.state().generating).toBe(true);
+    return lock;
+  }
+
+  it('opens in 主题 with native radios in a 输入方式 group', () => {
+    editor();
+
+    expect(modeRadio('主题').checked).toBe(true);
+    expect(modeRadio('粘贴文本').checked).toBe(false);
+    expect(modeRadio('主题').type).toBe('radio');
+    expect(topicInput().value).toBe('');
+    expect(generateButton().disabled).toBe(true);
+    expect(screen.queryByRole('textbox', { name: '粘贴文本' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '导入' })).toBeNull();
+  });
+
+  it('switches both ways, keeping each draft, as the bar after the header with no autofocus', () => {
+    editor();
+    fireEvent.change(topicInput(), { target: { value: '主题草稿' } });
+
+    choosePaste();
+    expect(modeRadio('粘贴文本').checked).toBe(true);
+    expect(screen.queryByRole('textbox', { name: '主题' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '生成' })).toBeNull();
+    expect(pasteInput().tagName).toBe('TEXTAREA');
+    expect(pasteInput().placeholder).toBe('粘贴一段文章或笔记，AI 提炼成导图');
+    expect(pasteInput().value).toBe('');
+    expect(importButton().type).toBe('submit');
+    expect(screen.getByRole('banner').nextElementSibling).toBe(pasteForm());
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.change(pasteInput(), { target: { value: '粘贴草稿' } });
+
+    fireEvent.click(modeRadio('主题'));
+    expect(topicInput().value).toBe('主题草稿');
+    expect(screen.getByRole('banner').nextElementSibling).toBe(topicForm());
+    choosePaste();
+    expect(pasteInput().value).toBe('粘贴草稿');
+  });
+
+  it.each([
+    ['empty', ''],
+    ['only whitespace', ' \n\t '],
+  ])('keeps 导入 disabled for %s text and a form submit makes no request', (_label, text) => {
+    const { source, state } = editor();
+    choosePaste();
+    fireEvent.change(pasteInput(), { target: { value: text } });
+
+    expect(importButton().disabled).toBe(true);
+    fireEvent.submit(pasteForm());
+    expect(source.importRuns).toHaveLength(0);
+    expect(source.runs).toHaveLength(0);
+    expect(state().generating).toBe(false);
+  });
+
+  it('enables 导入 for 10 000 characters: the editor has no length limit', () => {
+    editor();
+    choosePaste();
+    fireEvent.change(pasteInput(), { target: { value: '文'.repeat(10_000) } });
+
+    expect(importButton().disabled).toBe(false);
+    expect(pasteInput().maxLength).toBe(-1);
+  });
+
+  it('submits one map-scope import with the text as typed, and a second submit sends nothing', async () => {
+    const lock = await startImport();
+
+    expect(lock.source.importRuns.map((run) => run.input)).toStrictEqual([
+      {
+        text: PASTED,
+        scope: 'map',
+        targetId: 'r',
+        title: '新导图',
+        roots: [{ id: 'r', text: '中心主题', children: [] }],
+      },
+    ]);
+    expect(lock.source.runs).toHaveLength(0);
+    fireEvent.submit(pasteForm());
+    expect(lock.source.importRuns).toHaveLength(1);
+    lock.source.importRun(0).finish();
+    await lock.ended();
+  });
+
+  it.each(['主题', '粘贴文本'] as const)(
+    'during Import, Grow and Generate the inputs are read-only, radios disabled, no action (%s mode)',
+    async (mode) => {
+      const lock = editor();
+      if (mode === '粘贴文本') choosePaste();
+      const field = () => (mode === '主题' ? topicInput() : pasteInput());
+      const sessions = [
+        () => lock.state().importText('文本', 'map'),
+        () => lock.state().grow('expand', 'r'),
+        () => lock.state().generate('主题'),
+      ];
+      const finishers = [
+        () => {
+          lock.source.importRun(0).finish();
+        },
+        () => {
+          lock.source.growRun(0).finish();
+        },
+        () => {
+          lock.source.run(0).finish();
+        },
+      ];
+      for (const [index, begin] of sessions.entries()) {
+        let done!: Promise<void>;
+        await act(async () => {
+          done = begin();
+          await Promise.resolve();
+        });
+
+        expect(field().readOnly).toBe(true);
+        expect(modeRadio('主题').disabled).toBe(true);
+        expect(modeRadio('粘贴文本').disabled).toBe(true);
+        expect(screen.queryByRole('button', { name: '生成' })).toBeNull();
+        expect(screen.queryByRole('button', { name: '导入' })).toBeNull();
+        finishers[index]?.();
+        await lock.ended();
+        await done;
+        expect(field().readOnly).toBe(false);
+        expect(modeRadio('粘贴文本').disabled).toBe(false);
+      }
+    },
+  );
+
+  it('disappears after the first import op and keeps Stop', async () => {
+    const lock = await startImport();
+    expect(shown()).toBe(true);
+
+    await act(() => lock.source.importRun(0).push(IMPORTED));
+    expect(shown()).toBe(false);
+    expect(stopShown()).toBe(true);
+    lock.source.importRun(0).finish();
+    await lock.ended();
+  });
+
+  it('disappears after a manual child is added in 粘贴文本 mode', () => {
+    const { state } = editor();
+    choosePaste();
+    expect(shown()).toBe(true);
+
+    fireEvent.click(nodeWrapper('r'));
+    fireEvent.keyDown(screen.getByRole('region', { name: '思维导图画布' }), { key: 'Tab' });
+    expect(state().map?.roots[0]?.children).toHaveLength(1);
+    expect(shown()).toBe(false);
+  });
+
+  it('keeps the mode, the text and the notice after a network failure before any op', async () => {
+    const lock = await startImport();
+
+    lock.source.importRun(0).fail(new GenerateError('network'));
+    await lock.ended();
+    expect(screen.getByRole('alert').textContent).toContain(
+      '导入失败：网络连接失败，请检查网络后重试',
+    );
+    expect(modeRadio('粘贴文本').checked).toBe(true);
+    expect(pasteInput().value).toBe(PASTED);
+    expect(importButton().disabled).toBe(false);
+  });
+
+  it('shows AI 未配置 in place of the whole form after an ai-unavailable import', async () => {
+    const lock = await startImport();
+
+    lock.source.importRun(0).fail(new GenerateError('ai-unavailable'));
+    await lock.ended();
+    expect(screen.getByText('AI 未配置')).toBeTruthy();
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+    expect(screen.queryByRole('radio')).toBeNull();
+    expect(screen.queryByRole('textbox', { name: '粘贴文本' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '导入' })).toBeNull();
+    expect(shown()).toBe(false);
+  });
+
+  it('returns in 粘贴文本 with its text when the completed import is undone', async () => {
+    const lock = await startImport();
+    await act(() => lock.source.importRun(0).push(IMPORTED));
+    lock.source.importRun(0).finish();
+    await lock.ended();
+    expect(shown()).toBe(false);
+
+    act(() => {
+      lock.state().undo();
+    });
+    expect(lock.state().map?.roots).toStrictEqual([{ id: 'r', text: '中心主题', children: [] }]);
+    expect(modeRadio('粘贴文本').checked).toBe(true);
+    expect(pasteInput().value).toBe(PASTED);
+    expect(importButton().disabled).toBe(false);
+  });
 });

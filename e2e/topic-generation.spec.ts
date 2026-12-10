@@ -89,6 +89,27 @@ test.describe('topic-generation', () => {
     expect(await noise()).toEqual([]);
   });
 
+  // "Issue #552 Fixture Triage": the form opens in 主题 and switches to 粘贴文本 without pressing
+  // 导入 (the import walk is 5.8's case).
+  test('New map', async ({ page }) => {
+    await openNewMap(page);
+    const modes = page.getByRole('radiogroup', { name: '输入方式' });
+    const paste = page.getByRole('textbox', { name: '粘贴文本' });
+    const importButton = page.getByRole('button', { name: '导入', exact: true });
+    await expect(modes.getByRole('radio', { name: '主题' })).toBeChecked();
+    await expect(page.getByRole('textbox', { name: '主题' })).toBeVisible();
+    await expect(page.getByRole('button', { name: '生成', exact: true })).toBeVisible();
+    await modes.getByRole('radio', { name: '粘贴文本' }).check();
+    await expect(paste).toBeVisible();
+    await expect(importButton).toBeDisabled();
+    await paste.fill('第一段笔记\n第二段笔记');
+    await expect(importButton).toBeEnabled();
+    await capture(page, 'paste-mode');
+    await modes.getByRole('radio', { name: '主题' }).check();
+    await expect(page.getByRole('textbox', { name: '主题' })).toBeVisible();
+    await expect(paste).toHaveCount(0);
+  });
+
   test('Progressive appearance', async ({ page }) => {
     await openNewMap(page);
     await submit(page, TOPIC);
