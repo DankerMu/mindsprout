@@ -22,6 +22,7 @@ describe('Provider port', () => {
       effort: 'low' | 'medium';
       subject: string;
       aliases: readonly string[];
+      text: 'none' | 'stream' | 'collect';
     }>();
   });
 
@@ -32,9 +33,12 @@ describe('Provider port', () => {
     >();
   });
 
-  it('AiEvent is an op, a turn usage or an activity event', () => {
+  it('AiEvent is an op, a reply text delta, a turn usage or an activity event', () => {
     expectTypeOf<AiEvent>().toEqualTypeOf<
-      { type: 'op'; op: TreeOp } | { type: 'usage'; inputTokens: number } | { type: 'activity' }
+      | { type: 'op'; op: TreeOp }
+      | { type: 'text'; delta: string }
+      | { type: 'usage'; inputTokens: number }
+      | { type: 'activity' }
     >();
   });
 });

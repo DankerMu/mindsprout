@@ -2,7 +2,7 @@ import { getEventListeners } from 'node:events';
 import { inspect } from 'node:util';
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { createLogger } from '@/shared/logger';
-import { opsOf } from '../../../../tests/support/provider-transport';
+import { attempt as settle, opsOf } from '../../../../tests/support/provider-transport';
 import type { TreeOp } from '../acl/map';
 import {
   type ProviderErrorCode,
@@ -105,6 +105,7 @@ const noToolCall: Attempt = async function* (task, signal) {
     createAssembler: task.createAssembler,
     maxTurns: task.maxTurns,
     tools: task.tools,
+    text: task.text,
     runTurn: () => ({ next: () => Promise.resolve({ done: true, value: 'natural' }) }),
   });
   yield* ops;
@@ -136,6 +137,9 @@ async function drain(events: AsyncIterable<AiEvent>): Promise<{ ops: TreeOp[]; e
 
 const USAGE: AiEvent = { type: 'usage', inputTokens: 1050 };
 const ACTIVITY: AiEvent = { type: 'activity' };
+const CHAT_TASK: AiTask = { ...TASK, text: 'stream' };
+const SUMMARY_TASK: AiTask = { ...TASK, text: 'collect' };
+const text = (delta: string): AiEvent => ({ type: 'text', delta });
 
 async function collectEvents(events: AsyncIterable<AiEvent>): Promise<AiEvent[]> {
   const out: AiEvent[] = [];
@@ -304,6 +308,93 @@ describe('generate', () => {
     expect(result).toEqual({ ops: [op('a')], error: undefined });
     expect(fake.requests).toHaveLength(2);
     expectLogged(2, 1, 'done');
+  });
+
+  it('stream task: a transport error after one text delta is not retried and the text stands', async () => {
+    const fake = fakeProvider(failsAfter(new ProviderTransportError('reset'), text('好的')));
+    const result = await settle(generate(fake.provider, CHAT_TASK, callerSignal(), options()));
+    expect(result.emitted).toStrictEqual([text('好的')]);
+    expectGenerationError(result.error, 'provider-error');
+    expect(fake.requests).toHaveLength(1);
+    expectLogged(1, 0, 'provider-error');
+  });
+
+  it('stream task: a transport error before any event is retried once', async () => {
+    const fake = fakeProvider(failsAfter(new ProviderTransportError('reset')), emits(text('好的')));
+    const result = await settle(generate(fake.provider, CHAT_TASK, callerSignal(), options()));
+    expect(result).toStrictEqual({ emitted: [text('好的')], error: undefined });
+    expect(fake.requests).toHaveLength(2);
+    expectLogged(2, 0, 'done');
+  });
+
+  it('collect task: a failed attempt drops its text, and the caller gets only the retry text', async () => {
+    const fake = fakeProvider(
+      failsAfter(new ProviderTransportError('reset'), USAGE, text('半截')),
+      emits(text('完整'), USAGE, text('摘要')),
+    );
+    const result = await settle(generate(fake.provider, SUMMARY_TASK, callerSignal(), options()));
+    expect(result.emitted).toStrictEqual([USAGE, USAGE, text('完整'), text('摘要')]);
+    expect(fake.requests).toHaveLength(2);
+    expectLogged(2, 0, 'done');
+    expect(inspect(log.info.mock.calls, { depth: null })).not.toMatch(/半截|完整|摘要/);
+  });
+
+  it.each([
+    ['two failures after text end provider-error', new ProviderTransportError('reset'), 2],
+    ['a refusal after text ends refused', new ProviderRefusedError('declined'), 1],
+  ] as const)('collect task: %s with no text', async (_, error, requests) => {
+    const fake = fakeProvider(failsAfter(error, text('半截')), failsAfter(error, text('又半截')));
+    const result = await settle(generate(fake.provider, SUMMARY_TASK, callerSignal(), options()));
+    expect(result.emitted).toStrictEqual([]);
+    expectGenerationError(result.error, error.code);
+    expect(fake.requests).toHaveLength(requests);
+    expectLogged(requests, 0, error.code);
+  });
+
+  it('collect task: a live op then a transport error keeps the op, drops the text, no retry', async () => {
+    const fake = fakeProvider(
+      failsAfter(new ProviderTransportError('reset'), text('半截'), op('a')),
+      emits(text('重试')),
+    );
+    const result = await settle(generate(fake.provider, SUMMARY_TASK, callerSignal(), options()));
+    expect(result.emitted).toStrictEqual([{ type: 'op', op: op('a') }]);
+    expectGenerationError(result.error, 'provider-error');
+    expect(fake.requests).toHaveLength(1);
+    expectLogged(1, 1, 'provider-error');
+  });
+
+  it('collect task: a caller abort while text is held ends silently with no text', async () => {
+    const controller = new AbortController();
+    const fake = fakeProvider(attempt([text('半截')], untilAborted), emits(text('重试')));
+    const caller = callerSignal(controller.signal);
+    const next = generate(fake.provider, SUMMARY_TASK, caller, options()).next();
+    await vi.advanceTimersByTimeAsync(0);
+    controller.abort();
+    await expect(next).resolves.toEqual({ done: true, value: undefined });
+    expect(fake.requests).toHaveLength(1);
+    expectLogged(1, 0, 'aborted');
+  });
+
+  it('collect task: a timeout while text is held is timeout with no text and no retry', async () => {
+    const fake = fakeProvider(attempt([text('半截')], untilAborted), emits(text('重试')));
+    const settled = settle(generate(fake.provider, SUMMARY_TASK, callerSignal(), options()));
+    await vi.advanceTimersByTimeAsync(120_000);
+    const result = await settled;
+    expect(result.emitted).toStrictEqual([]);
+    expectGenerationError(result.error, 'timeout');
+    expect(fake.requests).toHaveLength(1);
+    expectLogged(1, 0, 'timeout', 120_000);
+  });
+
+  it('collect task: a caller abort while held text is released stops the text', async () => {
+    const controller = new AbortController();
+    const fake = fakeProvider(emits(text('一'), text('二')));
+    const caller = callerSignal(controller.signal);
+    const generation = generate(fake.provider, SUMMARY_TASK, caller, options());
+    await expect(generation.next()).resolves.toEqual({ done: false, value: text('一') });
+    controller.abort();
+    await expect(generation.next()).resolves.toEqual({ done: true, value: undefined });
+    expectLogged(1, 0, 'aborted');
   });
 
   it('an unknown error is provider-error with no retry', async () => {

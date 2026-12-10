@@ -5,6 +5,7 @@ import { generateTask } from '@/contexts/ai/application/generate-prompt';
 import type { AiEvent } from '@/contexts/ai/application/provider';
 import { ProviderTransportError } from '@/contexts/ai/domain/errors';
 import type * as MockAdapter from '@/contexts/ai/infrastructure/providers/mock';
+import { opsOf } from '../../../tests/support/provider-transport';
 import type { AiServiceForResult } from './ai-services';
 
 // Collaborators, never the SUT: generation and probe factories return opaque sentinels; the mock
@@ -88,7 +89,7 @@ function stubPlatform(provider: string): void {
 async function drain(events: AsyncIterable<AiEvent>): Promise<{ ops: TreeOp[]; error: unknown }> {
   const out: TreeOp[] = [];
   try {
-    for await (const event of events) if (event.type === 'op') out.push(event.op);
+    for await (const op of opsOf(events)) out.push(op);
     return { ops: out, error: undefined };
   } catch (error) {
     return { ops: out, error };
@@ -358,9 +359,8 @@ describe('mock pacing through the composition', () => {
     const ops: TreeOp[] = [];
     const drained = (async () => {
       const task = generateTask('fixture topic', 'root');
-      for await (const event of service.provider.streamEvents(task, new AbortController().signal)) {
-        if (event.type === 'op') ops.push(event.op);
-      }
+      const events = service.provider.streamEvents(task, new AbortController().signal);
+      for await (const op of opsOf(events)) ops.push(op);
     })();
     await vi.advanceTimersByTimeAsync(149);
     expect(ops).toHaveLength(0);

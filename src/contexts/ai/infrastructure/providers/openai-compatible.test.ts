@@ -217,6 +217,45 @@ const SYSTEM_AND_TOPIC = [
   { role: 'user', content: TOPIC },
 ];
 
+// Triage #538 Decision 2: text deltas are yielded live, while the turn's tool inputs still wait.
+describe('OpenAI-compatible adapter: reply text', () => {
+  const stop = (...lead: object[]) => turnSse([ROOT_WIRE], 'stop', { lead });
+  // Fails the body read one macrotask after its prefix: an immediate error would discard the
+  // parsed prefix inside the SDK's stream pipeline before it reaches the adapter.
+  const failing = new ReadableStream({
+    start: (body) => {
+      body.enqueue(new TextEncoder().encode(data({ content: '先说' })));
+    },
+    pull: (body) =>
+      new Promise((done) => setTimeout(done, 0)).then(() => {
+        body.error(new Error());
+      }),
+  });
+
+  type Row = [string, Reply, string[], (new (message: string) => Error) | undefined];
+  it.each<Row>([
+    ['live, before a mid-body failure', new Response(failing), ['先说'], ProviderTransportError],
+    ['refusal, before the refusal', stop({ refusal: 'No.' }), ['No.'], ProviderRefusedError],
+    [
+      'content, never reasoning',
+      stop({ reasoning_content: '想' }, { content: '好' }),
+      ['好', 'op'],
+      undefined,
+    ],
+  ])('a stream task gets the %s text', async (_, reply, expected, failure) => {
+    const [task, signal] = request(TOPIC);
+    const provider = providerOver(sequence([reply], respond).fetch);
+
+    const result = await attempt(provider.streamEvents({ ...task, text: 'stream' }, signal));
+
+    const said = result.emitted.flatMap((event) =>
+      event.type === 'text' ? [event.delta] : event.type === 'op' ? ['op'] : [],
+    );
+    expect(said).toStrictEqual(expected);
+    expect(result.error).toStrictEqual(failure === undefined ? undefined : expect.any(failure));
+  });
+});
+
 describe('OpenAI-compatible adapter: request', () => {
   it('sends the D4 settings, the shared prompt and tool, and the topic only in the user message', async () => {
     const wire = sequence([turnSse([ROOT_WIRE], 'stop')], respond);

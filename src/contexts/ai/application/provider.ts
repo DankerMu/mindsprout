@@ -20,13 +20,20 @@ export interface AiTask {
   effort: 'low' | 'medium';
   subject: string;
   aliases: readonly string[];
+  // Model reply text: discarded (`none`), or forwarded as `text` events in arrival order. `stream`
+  // and `collect` differ only in generate(): a collect attempt's text waits for its normal end.
+  text: 'none' | 'stream' | 'collect';
 }
 
-// One event of an attempt (design D3): a validated op with server ids; the input token count of
-// one model turn, cached input included, only when the provider reports one; or one chunk received
-// from the provider, before any buffering. usage and activity carry no request or reply text.
+// One event of an attempt (design D3): a validated op with server ids; a reply text delta, only
+// for a task whose text is not `none`; the input token count of one model turn, cached input
+// included, only when the provider reports one; or one chunk received from the provider, before
+// any buffering. usage and activity carry no request or reply text.
 export type AiEvent =
-  { type: 'op'; op: TreeOp } | { type: 'usage'; inputTokens: number } | { type: 'activity' };
+  | { type: 'op'; op: TreeOp }
+  | { type: 'text'; delta: string }
+  | { type: 'usage'; inputTokens: number }
+  | { type: 'activity' };
 
 // One attempt: its events in emission order.
 export interface Provider {

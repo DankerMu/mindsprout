@@ -14,9 +14,13 @@ import { GENERATE_TOOL_NAME } from '../../domain/generate-tool';
 // script played by the same `runTurn` through `runTurnLoop` with the task's assembler, so its output
 // passes the same assembler validation, id replacement and stopping as a real provider.
 
-// One step of a scripted model turn: a completed tool input; a wait that starts
-// with `onWait` and settles only when the request's signal aborts; or a failure of the turn.
-type MockStep = ToolInput | { type: 'wait'; onWait: () => void } | { type: 'error'; error: Error };
+// One step of a scripted model turn: a completed tool input or a reply text delta; a wait that
+// starts with `onWait` and settles only when the request's signal aborts; or a failure of the turn.
+type MockStep =
+  | ToolInput
+  | { type: 'text'; delta: string }
+  | { type: 'wait'; onWait: () => void }
+  | { type: 'error'; error: Error };
 
 interface MockTurn {
   steps: readonly MockStep[];
@@ -155,7 +159,7 @@ async function* playTurn(
 ): AsyncGenerator<TurnItem, TurnEnd, undefined> {
   yield { type: 'usage', inputTokens: MOCK_INPUT_TOKENS };
   for (const step of turn.steps) {
-    if (step.type === 'tool-input') {
+    if (step.type === 'tool-input' || step.type === 'text') {
       yield step;
     } else if (step.type === 'wait') {
       await waitForAbort(signal, step.onWait);
@@ -180,11 +184,12 @@ export function createMockProvider({ idFactory, delayMs, script }: MockProviderO
         createAssembler: task.createAssembler,
         maxTurns: task.maxTurns,
         tools: task.tools,
+        text: task.text,
         runTurn: (turn) => playTurn(turns(turn), signal),
       });
-      // The paced "chunk" of each op arrives just before it.
+      // The paced "chunk" of each op or text delta arrives just before it.
       for await (const event of events) {
-        if (event.type === 'op') {
+        if (event.type === 'op' || event.type === 'text') {
           await pause(delayMs, signal);
           yield { type: 'activity' };
         }

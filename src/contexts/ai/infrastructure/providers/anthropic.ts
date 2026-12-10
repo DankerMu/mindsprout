@@ -88,13 +88,16 @@ const UNFINISHED_INPUT = 'Claude tool input is unfinished or not valid JSON';
 // each open tool_use block; `inputs` the strict parse of each stopped one. The SDK's `block.input`
 // is never read: it is a partial-JSON parse that silently completes truncated input. Tools the task
 // did not offer are deferred to the stop reason and suppress every later tool input. Unfinished input still aborts
-// when another block starts; only a terminal refusal can supersede either invalidity.
+// when another block starts; only a terminal refusal can supersede either invalidity. `replied`
+// records a non-empty text delta of a text task (`replies`), which the turn loop forwards.
 interface TurnInputs {
   json: Map<number, { name: string; json: string }>;
   inputs: Map<number, unknown>;
   toolNames: ReadonlySet<string>;
   unfinished: boolean;
   unknownTool: boolean;
+  replies: boolean;
+  replied: boolean;
 }
 
 // D3/D4 turn-end mapping, in order. A refusal wins over an unfinished input: a decline while a
@@ -138,9 +141,9 @@ function startBlock(
     if (turn.toolNames.has(block.name)) turn.json.set(event.index, { name: block.name, json: '' });
     else turn.unknownTool = true;
   }
-  // An emitted op cannot be withdrawn, so a fallback hop after one ends the attempt.
-  if (block.type === 'fallback' && turn.inputs.size > 0) {
-    throw new ProviderTransportError('Claude fell back after a tool input was yielded');
+  // An emitted op or forwarded text cannot be withdrawn, so a fallback hop after one ends the attempt.
+  if (block.type === 'fallback' && (turn.inputs.size > 0 || turn.replied)) {
+    throw new ProviderTransportError('Claude fell back after output was yielded');
   }
 }
 
@@ -157,10 +160,13 @@ function stopBlock(index: number, turn: TurnInputs): TurnItem | undefined {
   return { type: 'tool-input', name: open.name, input: parsed.input };
 }
 
-// Returns the tool input completed by `event`, if any.
+// Returns the text delta or the tool input completed by `event`, if any.
 function acceptEvent(event: BetaRawMessageStreamEvent, turn: TurnInputs): TurnItem | undefined {
   if (event.type === 'content_block_start') {
     startBlock(event, turn);
+  } else if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
+    turn.replied ||= turn.replies && event.delta.text !== '';
+    return { type: 'text', delta: event.delta.text };
   } else if (event.type === 'content_block_delta' && event.delta.type === 'input_json_delta') {
     const open = turn.json.get(event.index);
     if (open !== undefined) open.json += event.delta.partial_json;
@@ -319,6 +325,8 @@ function attemptTurns(client: Anthropic, model: string, task: AiTask, signal: Ab
       toolNames: new Set(task.tools.map((tool) => tool.name)),
       unfinished: false,
       unknownTool: false,
+      replies: task.text !== 'none',
+      replied: false,
     };
     const body = requestBody(model, task, history);
     const { end, content } = yield* streamTurn(client, body, signal, turn);
@@ -452,6 +460,7 @@ export function createAnthropicProvider(options: AnthropicProviderOptions): Prov
         createAssembler: task.createAssembler,
         maxTurns: task.maxTurns,
         tools: task.tools,
+        text: task.text,
         runTurn: attemptTurns(client, model, task, signal),
       });
     },

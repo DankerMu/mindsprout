@@ -34,8 +34,8 @@ export function call(parentId: string, ...ids: string[]): ToolCall {
 
 type AttemptInput = readonly [task: AiTask, signal: AbortSignal];
 
-// The ops of an event stream, in order. usage and activity are skipped by name; any other tag
-// fails the test instead of vanishing.
+// The ops of an event stream, in order. usage and activity are skipped by name; any other tag,
+// text included, fails the test instead of vanishing, so a `none` task proves text is discarded.
 export async function* opsOf(
   events: AsyncIterable<AiEvent>,
 ): AsyncGenerator<TreeOp, void, undefined> {
@@ -98,11 +98,11 @@ export function growRequest(
   ];
 }
 
-// Drains an attempt, keeping the ops emitted before it settled and how it settled.
-export async function attempt(ops: AsyncIterable<TreeOp>) {
-  const emitted: TreeOp[] = [];
+// Drains an attempt, keeping the items emitted before it settled and how it settled.
+export async function attempt<Item = TreeOp>(items: AsyncIterable<Item>) {
+  const emitted: Item[] = [];
   try {
-    for await (const op of ops) emitted.push(op);
+    for await (const item of items) emitted.push(item);
     return { emitted, error: undefined };
   } catch (error) {
     return { emitted, error };
