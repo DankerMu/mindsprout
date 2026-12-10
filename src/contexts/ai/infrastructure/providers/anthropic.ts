@@ -11,6 +11,7 @@ import type {
   BetaTextBlock,
   BetaThinkingBlock,
   BetaToolResultBlockParam,
+  BetaUsage,
 } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import type { NodeId } from '../../acl/map';
 import type {
@@ -264,6 +265,18 @@ interface TurnOutcome {
   content: BetaContentBlock[];
 }
 
+// The turn's input tokens, cached input included (design D3), from message_start only: the
+// message_delta usage is cumulative and nullable. A gateway may send no usage, hence the runtime
+// checks; without an input count there is no usage event, never a sum of cache counts alone.
+function turnUsage(event: BetaRawMessageStreamEvent): TurnItem | undefined {
+  if (event.type !== 'message_start') return undefined;
+  const usage = event.message.usage as Partial<BetaUsage> | undefined;
+  if (typeof usage?.input_tokens !== 'number') return undefined;
+  const cached = (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0);
+  const inputTokens = usage.input_tokens + cached;
+  return inputTokens > 0 ? { type: 'usage', inputTokens } : undefined;
+}
+
 // Raw events arrive before SDK tool-input parsing. Creation and iteration failures share the safe
 // classification; iteration failures also abort the wire. A consumer return closes the raw
 // iterator, whose own cleanup aborts an unfinished request.
@@ -279,6 +292,9 @@ async function* streamTurn(
     const stream = await client.beta.messages.create({ ...body, stream: true }, { signal });
     try {
       for await (const event of stream) {
+        yield { type: 'activity' };
+        const usage = turnUsage(event);
+        if (usage !== undefined) yield usage;
         accumulateContent(event, content);
         if (event.type === 'message_delta') stopReason = event.delta.stop_reason;
         const item = acceptEvent(event, turn);
@@ -430,7 +446,7 @@ export function createAnthropicProvider(options: AnthropicProviderOptions): Prov
   });
   return {
     async *streamEvents(task, signal) {
-      const ops = runTurnLoop({
+      yield* runTurnLoop({
         signal,
         idFactory,
         createAssembler: task.createAssembler,
@@ -438,7 +454,6 @@ export function createAnthropicProvider(options: AnthropicProviderOptions): Prov
         tools: task.tools,
         runTurn: attemptTurns(client, model, task, signal),
       });
-      for await (const op of ops) yield { type: 'op', op };
     },
   };
 }

@@ -1,7 +1,12 @@
 import type { NodeId } from '../../acl/map';
 import { GROW_TOOL_DEFINITIONS } from '../../application/grow-prompt';
 import type { AiTask, ConnectionCheck, Provider } from '../../application/provider';
-import { runTurnLoop, type TurnEnd, type TurnItem } from '../../application/turn-loop';
+import {
+  runTurnLoop,
+  type ToolInput,
+  type TurnEnd,
+  type TurnItem,
+} from '../../application/turn-loop';
 import { ProviderRefusedError, ProviderTransportError } from '../../domain/errors';
 import { GENERATE_TOOL_NAME } from '../../domain/generate-tool';
 
@@ -11,7 +16,7 @@ import { GENERATE_TOOL_NAME } from '../../domain/generate-tool';
 
 // One step of a scripted model turn: a completed tool input; a wait that starts
 // with `onWait` and settles only when the request's signal aborts; or a failure of the turn.
-type MockStep = TurnItem | { type: 'wait'; onWait: () => void } | { type: 'error'; error: Error };
+type MockStep = ToolInput | { type: 'wait'; onWait: () => void } | { type: 'error'; error: Error };
 
 interface MockTurn {
   steps: readonly MockStep[];
@@ -28,6 +33,9 @@ interface MockProviderOptions {
   // Test seam: replaces the task-selected script. Composition never passes it.
   script?: MockScript;
 }
+
+// The fixed input token count the mock reports at the start of every model turn (design D3).
+const MOCK_INPUT_TOKENS = 1200;
 
 const FIRST_LEVEL = ['p1', 'p2', 'p3', 'p4'];
 const SECOND_LEVEL = ['1', '2', '3'];
@@ -145,6 +153,7 @@ async function* playTurn(
   turn: MockTurn,
   signal: AbortSignal,
 ): AsyncGenerator<TurnItem, TurnEnd, undefined> {
+  yield { type: 'usage', inputTokens: MOCK_INPUT_TOKENS };
   for (const step of turn.steps) {
     if (step.type === 'tool-input') {
       yield step;
@@ -165,7 +174,7 @@ export function createMockProvider({ idFactory, delayMs, script }: MockProviderO
   return {
     async *streamEvents(task, signal) {
       const turns = script ?? mockScriptFor(task);
-      const ops = runTurnLoop({
+      const events = runTurnLoop({
         signal,
         idFactory,
         createAssembler: task.createAssembler,
@@ -173,9 +182,13 @@ export function createMockProvider({ idFactory, delayMs, script }: MockProviderO
         tools: task.tools,
         runTurn: (turn) => playTurn(turns(turn), signal),
       });
-      for await (const op of ops) {
-        await pause(delayMs, signal);
-        yield { type: 'op', op };
+      // The paced "chunk" of each op arrives just before it.
+      for await (const event of events) {
+        if (event.type === 'op') {
+          await pause(delayMs, signal);
+          yield { type: 'activity' };
+        }
+        yield event;
       }
     },
   };

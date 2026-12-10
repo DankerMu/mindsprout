@@ -44,9 +44,13 @@ export class GenerationError extends Error {
 
 type Outcome = 'done' | 'aborted' | ProviderErrorCode;
 
+// What generate yields: activity only proves that bytes arrive and stays here (design D3).
+type GenerateEvent = Exclude<AiEvent, { type: 'activity' }>;
+
 interface Tally {
   attempts: number;
-  // Ops of the attempt that counts: a retry happens only after an attempt yielded none.
+  // Ops of the attempt that counts: a retry happens only after an attempt yielded none. usage
+  // and activity never count as emitted.
   ops: number;
   outcome: Outcome;
 }
@@ -109,12 +113,13 @@ async function* runAttempts(
   signal: AbortSignal,
   link: AbortLink,
   tally: Tally,
-): AsyncGenerator<AiEvent, void, undefined> {
+): AsyncGenerator<GenerateEvent, void, undefined> {
   for (;;) {
     tally.attempts += 1;
     try {
       for await (const event of provider.streamEvents(task, link.signal)) {
-        tally.ops += 1;
+        if (event.type === 'activity') continue;
+        if (event.type === 'op') tally.ops += 1;
         yield event;
       }
       tally.outcome = 'done';
@@ -138,7 +143,7 @@ export async function* generate(
   task: AiTask,
   signal: AbortSignal,
   options: GenerateOptions,
-): AsyncGenerator<AiEvent, void, undefined> {
+): AsyncGenerator<GenerateEvent, void, undefined> {
   const startedAt = Date.now();
   // Stays `aborted` for a pre-aborted request and for a consumer return() mid-stream.
   const tally: Tally = { attempts: 0, ops: 0, outcome: 'aborted' };

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { opsOf } from '../../../../tests/support/provider-transport';
 import type { TreeOp } from '../acl/map';
 import { ProviderOutputError, ProviderTransportError } from '../domain/errors';
 import { type GenerationCaps, PRODUCTION_CAPS } from '../domain/generate-tool';
@@ -66,10 +67,13 @@ function script(turns: ScriptedTurn[]) {
   return { calls, returned, runTurn };
 }
 
-function loop(
-  runTurn: RunTurn,
-  options: { signal?: AbortSignal; caps?: GenerationCaps; maxTurns?: number } = {},
-) {
+interface LoopOptions {
+  signal?: AbortSignal;
+  caps?: GenerationCaps;
+  maxTurns?: number;
+}
+
+function loopEvents(runTurn: RunTurn, options: LoopOptions = {}) {
   let issued = 0;
   const signal = options.signal ?? new AbortController().signal;
   return runTurnLoop({
@@ -83,9 +87,13 @@ function loop(
   });
 }
 
-async function collect(ops: AsyncIterable<TreeOp>): Promise<TreeOp[]> {
-  const out: TreeOp[] = [];
-  for await (const op of ops) out.push(op);
+function loop(runTurn: RunTurn, options: LoopOptions = {}) {
+  return opsOf(loopEvents(runTurn, options));
+}
+
+async function collect<T>(items: AsyncIterable<T>): Promise<T[]> {
+  const out: T[] = [];
+  for await (const item of items) out.push(item);
   return out;
 }
 
@@ -540,5 +548,77 @@ describe('turn loop: closing the turn', () => {
     });
 
     await expect(collect(loop(runTurn))).rejects.toBeInstanceOf(ProviderOutputError);
+  });
+});
+
+describe('turn loop: usage and activity', () => {
+  const ROOT_INPUT: TurnItem = {
+    type: 'tool-input',
+    name: 'add_children',
+    input: call('root', 'a'),
+  };
+  const ROOT_OP = { type: 'op', op: addChildren(ROOT_ID, ['s1', 'a']) };
+
+  // One turn that yields `items` in order, then ends naturally.
+  function turnOf(items: TurnItem[]) {
+    const queue = [...items];
+    return {
+      next: (): Promise<IteratorResult<TurnItem, TurnEnd>> => {
+        const value = queue.shift();
+        return Promise.resolve(
+          value === undefined ? { done: true, value: 'natural' } : { done: false, value },
+        );
+      },
+    };
+  }
+
+  it('passes usage and activity through in turn order, around the ops', async () => {
+    const items: TurnItem[] = [
+      { type: 'activity' },
+      { type: 'usage', inputTokens: 1050 },
+      ROOT_INPUT,
+      { type: 'activity' },
+    ];
+
+    await expect(collect(loopEvents(() => turnOf(items)))).resolves.toStrictEqual([
+      { type: 'activity' },
+      { type: 'usage', inputTokens: 1050 },
+      ROOT_OP,
+      { type: 'activity' },
+    ]);
+  });
+
+  it('a turn of only usage and activity is still invalid output', async () => {
+    const attempt = loopEvents(() =>
+      turnOf([{ type: 'usage', inputTokens: 1 }, { type: 'activity' }]),
+    );
+
+    await expect(collect(attempt)).rejects.toBeInstanceOf(ProviderOutputError);
+  });
+
+  it('an abort while the consumer holds an activity rejects with signal.reason and closes the turn', async () => {
+    const controller = new AbortController();
+    const reason = new Error('client abort');
+    const body = turnOf([{ type: 'activity' }, ROOT_INPUT]);
+    let closed = false;
+    const attempt = loopEvents(
+      () => ({
+        next: () => body.next(),
+        return: () => {
+          closed = true;
+          return Promise.resolve({ done: true as const, value: 'natural' as const });
+        },
+      }),
+      { signal: controller.signal },
+    );
+
+    await expect(attempt.next()).resolves.toStrictEqual({
+      done: false,
+      value: { type: 'activity' },
+    });
+    controller.abort(reason);
+
+    await expect(attempt.next()).rejects.toBe(reason);
+    expect(closed).toBe(true);
   });
 });

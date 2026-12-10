@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { opsOf } from '../../../../tests/support/provider-transport';
 import { parseTreeOp, type TreeOp } from '../acl/map';
 import type { GrowAction } from '../domain/ai-mode';
 import { ProviderOutputError } from '../domain/errors';
@@ -77,7 +78,7 @@ function realLoop(
 ) {
   const turns: number[] = [];
   const toolName = GROW_TOOL_DEFINITIONS[action].name;
-  const stream = runTurnLoop({
+  const events = runTurnLoop({
     signal: new AbortController().signal,
     idFactory: (() => {
       let issued = 0;
@@ -105,7 +106,7 @@ function realLoop(
       };
     },
   });
-  return { stream, turns };
+  return { stream: opsOf(events), turns };
 }
 
 describe('Grow child assemblers (ai-provider)', () => {

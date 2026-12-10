@@ -32,7 +32,9 @@ describe('Provider port', () => {
     >();
   });
 
-  it('AiEvent wraps one validated TreeOp as an op event', () => {
-    expectTypeOf<AiEvent>().toEqualTypeOf<{ type: 'op'; op: TreeOp }>();
+  it('AiEvent is an op, a turn usage or an activity event', () => {
+    expectTypeOf<AiEvent>().toEqualTypeOf<
+      { type: 'op'; op: TreeOp } | { type: 'usage'; inputTokens: number } | { type: 'activity' }
+    >();
   });
 });

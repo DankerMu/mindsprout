@@ -162,9 +162,9 @@ Minimal mergeable slice: 1.1 - once admission stops calling the ledger, the rout
     - for a `stream` task, a transport error after one text delta is not retried, and a transport error before any event is retried once;
     - for a `collect` task with a scripted provider: a first attempt that emits text and then fails is retried once and the caller receives only the second attempt's text; two such failures end with `provider-error` after exactly two requests and no text; a refusal ends after one request.
   - Verify (docs): `grep -n "emits TreeOps only" AGENTS.md CONTEXT.md docs/engineering/architecture-discipline.md` finds nothing; `pnpm test:guardrails` and `pnpm docs:check` pass.
-- [ ] 2.4 Report usage and activity.
+- [x] 2.4 Report usage and activity.
   - Each adapter emits `usage` once per model turn with the input token count, cached input included, when the provider reports one, and `activity` for every chunk received, before any buffering.
-  - The mock emits a fixed `usage` and an `activity` before each item.
+  - The mock emits a fixed `usage` and an `activity` before each op and each text delta it yields.
   - `generate()` passes `usage` to its caller and consumes `activity`. The route stream frames neither.
   - Docs: TECH §5.2 and §5.3.
   - Verify (unit): per adapter, usage from a fixture that reports it and none from one that does not; activity observed while the OpenAI-compatible adapter is still buffering a turn; a first attempt that emitted only `usage` and `activity` is still retried; no `usage` or `activity` frame from either route.
