@@ -1,15 +1,21 @@
 import { nanoid } from 'nanoid';
 import { createStore, type StoreApi } from 'zustand/vanilla';
-import type { GenerateInput, GrowAction, AiSource } from '../../domain/generate-source';
+import type {
+  AiSource,
+  GenerateInput,
+  GrowAction,
+  ImportScope,
+} from '../../domain/generate-source';
 import type { MapRepository } from '../../domain/map-repository';
 import type { TreeOp } from '../../domain/tree-op';
-import type { MindMap, NodeId } from '../../domain/types';
+import type { MindMap, MindNode, NodeId } from '../../domain/types';
 import { GroupCancelledError, History } from '../history/history';
 import { renameMetadata } from '../rename-map';
 import { createAiSession, type AiSessionFlags } from './ai-session';
 import { createAutosave, type Autosave } from './autosave';
 import { SESSION_EXPIRED } from './generation-notice';
 import { createGrow } from './grow';
+import { createImport } from './import';
 import {
   findNode,
   prune,
@@ -33,9 +39,9 @@ export { SESSION_EXPIRED } from './generation-notice';
 // Autosave (design D7, "Fixture — issue #13") runs only when a repository is injected: it writes
 // the stable map (state.map observed while no group is open) after a change of identity, treats
 // load as a new baseline, and reports failures through the notice until the stable map saves.
-// AI sessions (design D9): Generate and Grow share one token, History group and `generating`
-// lock; every end path acts only while that session is active, so a stopped, reloaded or replaced
-// session never touches a later session's group or notice.
+// AI sessions (design D9, D11): Generate, Grow and Import share one token, History group and
+// `generating` lock; every end path acts only while that session is active, so a stopped, reloaded
+// or replaced session never touches a later session's group or notice.
 
 export type EditorStoreErrorCode =
   | 'no-map'
@@ -96,6 +102,8 @@ export interface EditorState extends SelectionSlice {
   // Refusals throw synchronously; the returned promise rejects only for a source defect.
   generate(topic: string): Promise<void>;
   grow(action: GrowAction, targetId: NodeId): Promise<void>;
+  // Map scope targets the primary root of an empty map; node scope needs `targetId`.
+  importText(text: string, scope: ImportScope, targetId?: NodeId): Promise<void>;
   stopGeneration(): void;
 }
 
@@ -283,6 +291,15 @@ export function createEditorStore(
       });
     };
 
+    // Generate and map-scope Import start only on a map whose single root has no children.
+    const requireEmptyRoot = (map: MindMap, action: string): MindNode => {
+      const [root, ...floating] = map.roots;
+      if (root === undefined || root.children.length > 0 || floating.length > 0) {
+        throw new EditorStoreError('not-empty', `${action} needs a map with only an empty root`);
+      }
+      return root;
+    };
+
     // Refusals of generate, in order; none of them changes state (design D9).
     const requireCanGenerate = (
       topic: string,
@@ -294,10 +311,7 @@ export function createEditorStore(
       }
       requireNotGenerating('generate');
       requireIdle('generate');
-      const [root, ...floating] = map.roots;
-      if (root === undefined || root.children.length > 0 || floating.length > 0) {
-        throw new EditorStoreError('not-empty', 'generate needs a map with only an empty root');
-      }
+      const root = requireEmptyRoot(map, 'generate');
       const trimmed = topic.trim();
       if (trimmed === '' || trimmed.length > TOPIC_MAX_LENGTH) {
         throw new EditorStoreError(
@@ -321,15 +335,26 @@ export function createEditorStore(
       },
       currentNotice: () => get().notice,
     });
+    const refuse = (code: EditorStoreErrorCode, message: string): never => {
+      throw new EditorStoreError(code, message);
+    };
     const grow = createGrow({
       requireMap,
       source: () => options.generateSource,
       requireNotGenerating,
       requireIdle,
-      refuse: (code, message): never => {
-        throw new EditorStoreError(code, message);
-      },
+      refuse,
       start: (map, source, input, behavior) => aiSession.grow(map, source, input, behavior),
+    });
+    const importText = createImport({
+      requireMap,
+      source: () => options.generateSource,
+      requireNotGenerating,
+      requireIdle,
+      requireEmptyRoot,
+      refuse,
+      start: (map, source, input, expandTarget) =>
+        aiSession.importText(map, source, input, expandTarget),
     });
 
     return {
@@ -566,6 +591,10 @@ export function createEditorStore(
 
       grow(action, targetId) {
         return grow(action, targetId);
+      },
+
+      importText(text, scope, targetId) {
+        return importText(text, scope, targetId);
       },
 
       stopGeneration() {

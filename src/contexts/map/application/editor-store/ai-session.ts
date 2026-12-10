@@ -1,5 +1,11 @@
 import { GenerateError, TreeOpError } from '../../domain/errors';
-import type { GenerateInput, GrowInput, AiSource } from '../../domain/generate-source';
+import type {
+  AiSource,
+  AiSourceEvent,
+  GenerateInput,
+  GrowInput,
+  ImportInput,
+} from '../../domain/generate-source';
 import type { TreeOp } from '../../domain/tree-op';
 import type { MindMap } from '../../domain/types';
 import type { History } from '../history/history';
@@ -22,7 +28,8 @@ interface AiSessionHost {
   currentNotice(): string | null;
 }
 
-// The title MapLibrary gives a new map; only this title is replaced by the topic.
+// The title MapLibrary gives a new map; only this title is replaced (by the topic or the
+// map-scope import root text).
 const DEFAULT_TITLE = '新导图';
 
 export interface GrowSessionBehavior {
@@ -34,17 +41,20 @@ export interface GrowSessionBehavior {
 
 interface SessionBase {
   readonly controller: AbortController;
-  readonly failureNotice: typeof generationNotice;
+  // Absent (Import until its notice table lands): a failure ends like Stop and sets no notice.
+  readonly failureNotice?: typeof generationNotice;
   readonly unavailableFlags: AiSessionFlags;
-  // Source ops dispatched; Generate's root-text and Grow's collapsed update are not counted.
+  // Source ops dispatched; Generate's root text and the Grow / Import target expansion are not
+  // counted.
   opsApplied: number;
+  // The default-title rename this session made (Generate, map-scope Import); null while none. Grow
+  // never renames. A reducer rejection restores `from` while the title still reads `to`.
+  renamed: { readonly from: string; readonly to: string } | null;
 }
 
 interface GenerationSession extends SessionBase {
   readonly mode: 'generate';
   readonly input: GenerateInput;
-  // The title this session replaced with the topic; null while it replaced none.
-  renamedFrom: string | null;
 }
 
 interface GrowSession extends SessionBase, GrowSessionBehavior {
@@ -52,7 +62,32 @@ interface GrowSession extends SessionBase, GrowSessionBehavior {
   readonly input: GrowInput;
 }
 
-type AiSession = GenerationSession | GrowSession;
+interface ImportSession extends SessionBase {
+  readonly mode: 'import';
+  readonly input: ImportInput;
+  // Node scope only: the target was collapsed when Import was admitted.
+  readonly expandTarget: boolean;
+}
+
+type AiSession = GenerationSession | GrowSession | ImportSession;
+
+function openStream(active: AiSession, source: AiSource): AsyncIterable<AiSourceEvent> {
+  switch (active.mode) {
+    case 'generate':
+      return source.generate(active.input, active.controller.signal);
+    case 'grow':
+      return source.grow(active.input, active.controller.signal);
+    case 'import':
+      return source.importText(active.input, active.controller.signal);
+  }
+}
+
+// A map-scope Import op that sets the primary root's text; collapse-only updates do not count.
+function importRootText(active: AiSession, op: TreeOp): string | undefined {
+  if (active.mode !== 'import' || active.input.scope !== 'map') return undefined;
+  if (op.op !== 'update_node' || op.id !== active.input.targetId) return undefined;
+  return op.text;
+}
 
 // One AI session at a time. The object itself is the token. The host supplies the current History
 // because load replaces it, and keeps generic GroupCancelledError translation in the editor store.
@@ -81,40 +116,45 @@ export function createAiSession(host: AiSessionHost) {
     if (session !== active) return;
     active.controller.abort();
     session = null;
-    if (active.mode === 'generate') {
-      const { renamedFrom, input } = active;
-      if (renamedFrom !== null && host.requireMap(active.mode).title === input.topic) {
-        host.rename(renamedFrom);
-      }
+    const { renamed } = active;
+    if (renamed !== null && host.requireMap(active.mode).title === renamed.to) {
+      host.rename(renamed.from);
+    }
+    if (active.failureNotice === undefined) {
+      host.setFlags({ generating: false });
+      return;
     }
     const notice = active.failureNotice('invalid-output', 0);
     aiNoticeShown = notice;
     host.setFlags({ generating: false, notice });
   };
 
-  // Generate's first op: root text, then the default title (metadata, not an undo step).
-  const prepareGenerate = (active: GenerationSession): void => {
-    const { rootId, topic } = active.input;
-    sessionDispatch(active, { op: 'update_node', id: rootId, text: topic });
+  // Replaces the default title (metadata, not an undo step) and records it for rejectSession.
+  const renameDefault = (active: AiSession, title: string): void => {
     if (host.requireMap(active.mode).title !== DEFAULT_TITLE) return;
-    active.renamedFrom = DEFAULT_TITLE;
-    host.rename(topic);
+    active.renamed = { from: DEFAULT_TITLE, to: title };
+    host.rename(title);
+  };
+
+  // Before the first source op: Generate sets the root text and title; Grow and node-scope Import
+  // expand a collapsed target. Both land inside the session's group.
+  const prepare = (active: AiSession): void => {
+    if (active.mode === 'generate') {
+      const { rootId, topic } = active.input;
+      sessionDispatch(active, { op: 'update_node', id: rootId, text: topic });
+      renameDefault(active, topic);
+    } else if (active.expandTarget) {
+      sessionDispatch(active, { op: 'update_node', id: active.input.targetId, collapsed: false });
+    }
   };
 
   // Returns false when the reducer rejected the op and the session ended.
   const receive = (active: AiSession, op: TreeOp): boolean => {
     try {
-      if (active.opsApplied === 0) {
-        if (active.mode === 'generate') prepareGenerate(active);
-        else if (active.expandTarget) {
-          sessionDispatch(active, {
-            op: 'update_node',
-            id: active.input.targetId,
-            collapsed: false,
-          });
-        }
-      }
+      if (active.opsApplied === 0) prepare(active);
       sessionDispatch(active, op);
+      const rootText = importRootText(active, op);
+      if (rootText !== undefined) renameDefault(active, rootText);
     } catch (error) {
       if (!(error instanceof TreeOpError)) throw error;
       rejectSession(active);
@@ -124,7 +164,8 @@ export function createAiSession(host: AiSessionHost) {
     return true;
   };
 
-  // A GenerateError picks the mode's notice; anything else is a defect and is rethrown.
+  // A GenerateError picks the mode's notice (none without a table); anything else is a defect and
+  // is rethrown.
   const failSession = (active: AiSession, error: unknown): void => {
     if (!(error instanceof GenerateError)) {
       endSession(active);
@@ -134,9 +175,8 @@ export function createAiSession(host: AiSessionHost) {
       endSession(active, { aiUnavailable: true, ...active.unavailableFlags });
       return;
     }
-    endSession(active, {
-      notice: active.failureNotice(error.code, active.opsApplied, error.source),
-    });
+    const notice = active.failureNotice?.(error.code, active.opsApplied, error.source);
+    endSession(active, notice === undefined ? {} : { notice });
   };
 
   const completionFlags = (active: AiSession): AiSessionFlags => {
@@ -150,11 +190,7 @@ export function createAiSession(host: AiSessionHost) {
   // session, late ops, returns and errors are ignored (leaving the loop runs the source's return()).
   const runSession = async (active: AiSession, source: AiSource): Promise<void> => {
     try {
-      const events =
-        active.mode === 'generate'
-          ? source.generate(active.input, active.controller.signal)
-          : source.grow(active.input, active.controller.signal);
-      for await (const event of events) {
+      for await (const event of openStream(active, source)) {
         if (session !== active || !receive(active, event.op)) return;
       }
     } catch (error) {
@@ -188,7 +224,7 @@ export function createAiSession(host: AiSessionHost) {
           unavailableFlags: {},
           input,
           opsApplied: 0,
-          renamedFrom: null,
+          renamed: null,
         },
         source,
       );
@@ -210,6 +246,28 @@ export function createAiSession(host: AiSessionHost) {
           input,
           ...behavior,
           opsApplied: 0,
+          renamed: null,
+        },
+        source,
+      );
+    },
+
+    importText(
+      map: MindMap,
+      source: AiSource,
+      input: ImportInput,
+      expandTarget: boolean,
+    ): Promise<void> {
+      return start(
+        map,
+        {
+          mode: 'import',
+          controller: new AbortController(),
+          unavailableFlags: {},
+          input,
+          expandTarget,
+          opsApplied: 0,
+          renamed: null,
         },
         source,
       );
