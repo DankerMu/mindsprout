@@ -591,10 +591,6 @@ describe('Grow endings before the first op', () => {
 
   it.each([
     { code: 'refused', notice: '生长失败：AI 拒绝了这个请求，请换一个节点' },
-    {
-      code: 'quota-exceeded',
-      notice: '今日平台 AI 次数已用完，请明天再试，或到设置页配置自己的模型',
-    },
     { code: 'too-large', notice: '生长失败：导图太大，无法发送给 AI' },
     { code: 'timeout', notice: '生长失败：生成超时，请重试' },
     {

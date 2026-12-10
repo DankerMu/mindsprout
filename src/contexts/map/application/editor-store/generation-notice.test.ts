@@ -3,7 +3,7 @@ import type { GenerateErrorCode } from '../../domain/errors';
 import { SESSION_EXPIRED as STORE_SESSION_EXPIRED } from './editor-store';
 import { generationNotice, SESSION_EXPIRED } from './generation-notice';
 
-// "Issue #308 Fixture Triage" and spec topic-generation "Failure notices use fixed texts": the
+// "Issue #308 Fixture Triage" and spec topic-generation "Generation failure notices use fixed texts": the
 // expected strings are copied from the spec table, never from the module under test.
 
 const FAILURES: [GenerateErrorCode, string][] = [
@@ -14,7 +14,7 @@ const FAILURES: [GenerateErrorCode, string][] = [
   ['network', '网络连接失败，请检查网络后重试'],
 ];
 
-describe('generationNotice (spec "Failure notices use fixed texts")', () => {
+describe('generationNotice (spec "Generation failure notices use fixed texts")', () => {
   it.each(FAILURES)('%s with no op applied reads 生成失败：%s', (code, text) => {
     expect(generationNotice(code, 0)).toBe(`生成失败：${text}`);
   });
@@ -40,12 +40,6 @@ describe('generationNotice (spec "Failure notices use fixed texts")', () => {
     const text = '生成失败：自定义模型配置无法使用，请到设置页重新填写 Key 或清除配置';
     expect(generationNotice('provider-settings-unavailable', 0)).toBe(text);
     expect(generationNotice('provider-settings-unavailable', 3, 'user')).toBe(text);
-  });
-
-  it('quota-exceeded has one exact notice without a prefix or user-source suffix', () => {
-    const text = '今日平台 AI 次数已用完，请明天再试，或到设置页配置自己的模型';
-    expect(generationNotice('quota-exceeded', 0)).toBe(text);
-    expect(generationNotice('quota-exceeded', 3, 'user')).toBe(text);
   });
 
   it('a user source appends the settings hint after either failure prefix', () => {

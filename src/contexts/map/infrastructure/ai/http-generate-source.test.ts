@@ -535,8 +535,9 @@ describe('HTTP generate source status', () => {
 
 describe('HTTP source status matrix', () => {
   it.each([
-    ['grow', 429, 'quota-exceeded'],
-    ['generate', 429, 'quota-exceeded'],
+    ['grow', 429, 'provider-error'],
+    ['generate', 429, 'provider-error'],
+    ['import', 429, 'provider-error'],
     ['grow', 413, 'too-large'],
     ['generate', 413, 'provider-error'],
     ['import', 413, 'too-large'],

@@ -116,7 +116,7 @@
   - Verify (unit): the admission-order test in `src/app/server/ai-route.test.ts` proves 415, 401, 413, 400 and 503 in order and that no ledger is called; each route test proves a platform-source request streams with no count.
   - Verify (contract, smoke): `pnpm test:contract` passes with the reviewed snapshot; `pnpm dev:bg && pnpm smoke` passes with two consecutive platform generations by one user.
   - Verify (docs): `pnpm docs:check` passes; `grep -n "每日配额\|AI_DAILY_QUOTA\|quota-exceeded\|daily quota" docs/TECH.md README.md CONTEXT.md` finds only the TECH §9 M4 milestone row, which stays as history (12.2), and the CONTEXT `account` row, which 1.3 owns.
-- [ ] 1.2 Drop the quota from the editor client.
+- [x] 1.2 Drop the quota from the editor client.
   - Remove the `quota-exceeded` error code from the map-side AI error, the HTTP 429 mapping in `HttpAiSource`, and the quota notices of Generate and Grow.
   - An unexpected 429 now maps like any other non-200 status.
   - The notice requirements are renamed by this change (`topic-generation` "Generation failure notices use fixed texts", `node-grow` "Grow failure notices use fixed texts"); update the code comments and test titles that cite the old names.

@@ -1,7 +1,7 @@
 import type { GenerateErrorCode, GenerateErrorSource } from '../../domain/errors';
 
 // The single source of the editor's generation notices (design D9, spec topic-generation
-// "Failure notices use fixed texts") and of the account-auth session-expiry notice, which the
+// "Generation failure notices use fixed texts") and of the account-auth session-expiry notice, which the
 // editor store re-exports for its autosave path.
 
 export const SESSION_EXPIRED = '登录已过期，请在新标签页重新登录后继续编辑';
@@ -11,7 +11,6 @@ const FAILURE_TEXTS: Record<
     GenerateErrorCode,
     | 'ai-unavailable'
     | 'provider-settings-unavailable'
-    | 'quota-exceeded'
     | 'too-large'
     | 'unauthenticated'
     | 'context-too-large'
@@ -25,7 +24,6 @@ const FAILURE_TEXTS: Record<
   refused: 'AI 拒绝了这个主题，请换一个主题',
   network: '网络连接失败，请检查网络后重试',
 };
-export const QUOTA_EXCEEDED = '今日平台 AI 次数已用完，请明天再试，或到设置页配置自己的模型';
 export const USER_SOURCE_SUFFIX = '（使用的是你在设置页配置的模型，请检查设置）';
 
 // `opsApplied` counts the source ops dispatched before the failure. `ai-unavailable` has no
@@ -39,7 +37,6 @@ export function generationNotice(
   if (code === 'provider-settings-unavailable') {
     return '生成失败：自定义模型配置无法使用，请到设置页重新填写 Key 或清除配置';
   }
-  if (code === 'quota-exceeded') return QUOTA_EXCEEDED;
   if (code === 'unauthenticated') return SESSION_EXPIRED;
   // Grow-only: Generate never emits this code and has no too-large notice.
   if (code === 'too-large') return null;
