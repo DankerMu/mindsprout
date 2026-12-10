@@ -33,4 +33,4 @@
 ### Requirement: Usage is stored per user, day and mode under RLS
 
 **Reason**: Migration `0004` drops the `ai_usage` table (design D2).
-**Migration**: Run the migrations on each local database; after `0004` the `ai_usage` table is absent. A revert of `0004` needs `pnpm db:setup` on a local database to restore the table.
+**Migration**: Run the migrations on each local database; after `0004` the `ai_usage` table is absent. Restoring the table needs a new migration that re-creates it; reverting `0004` alone does not, because `0003` stays recorded in `schema_migrations`.

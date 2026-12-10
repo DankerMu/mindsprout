@@ -382,5 +382,5 @@ Each of these lines has one owning task in tasks.md. The final grep of task 12.2
 ## Migration Plan
 
 - `0004` drops `ai_usage`; `0005` and `0006` are additive. All databases are local.
-- Rollback is `git revert` of the slice; a reverted `0004` needs `pnpm db:setup` on a local database to bring the table back.
+- Rollback is `git revert` of the slice; bringing `ai_usage` back after `0004` needs a new migration that re-creates it, because `0003` stays recorded in `schema_migrations`.
 - With no `context_tokens` value, every provider uses 500 000. With no `chat_turns` rows, every map starts with an empty history.
