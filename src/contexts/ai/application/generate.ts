@@ -1,11 +1,10 @@
-import type { TreeOp } from '../acl/map';
 import {
   type ProviderErrorCode,
   ProviderOutputError,
   ProviderRefusedError,
   ProviderTransportError,
 } from '../domain/errors';
-import type { AiTask, Provider } from './provider';
+import type { AiEvent, AiTask, Provider } from './provider';
 
 // Structurally the shared pino logger: one fields object, no message string. 4.1 passes `logger`.
 export interface GenerationLog {
@@ -110,13 +109,13 @@ async function* runAttempts(
   signal: AbortSignal,
   link: AbortLink,
   tally: Tally,
-): AsyncGenerator<TreeOp, void, undefined> {
+): AsyncGenerator<AiEvent, void, undefined> {
   for (;;) {
     tally.attempts += 1;
     try {
-      for await (const op of provider.streamOps(task, link.signal)) {
+      for await (const event of provider.streamEvents(task, link.signal)) {
         tally.ops += 1;
-        yield op;
+        yield event;
       }
       tally.outcome = 'done';
       return;
@@ -139,7 +138,7 @@ export async function* generate(
   task: AiTask,
   signal: AbortSignal,
   options: GenerateOptions,
-): AsyncGenerator<TreeOp, void, undefined> {
+): AsyncGenerator<AiEvent, void, undefined> {
   const startedAt = Date.now();
   // Stays `aborted` for a pre-aborted request and for a consumer return() mid-stream.
   const tally: Tally = { attempts: 0, ops: 0, outcome: 'aborted' };

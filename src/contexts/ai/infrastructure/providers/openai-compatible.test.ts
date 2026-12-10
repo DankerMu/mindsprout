@@ -6,12 +6,13 @@ import { describeRealProviderContract } from '../../../../../tests/support/provi
 import {
   attempt,
   call,
+  collectOps,
   counterIds,
+  opsOf,
   request,
   type SentRequest,
   sentAt,
   sequence,
-  streamOps,
   type ToolCall,
 } from '../../../../../tests/support/provider-transport';
 import type { TreeOp } from '../../acl/map';
@@ -147,7 +148,7 @@ const ROOT_TURN = turnSse([ROOT_WIRE], 'tool_calls');
 // One fixture turn with a sentinel tool-calls turn behind it, so a second request is counted.
 async function oneTurn(reply: Reply) {
   const { fetch, sent } = sequence([reply, ROOT_TURN], respond);
-  const result = await attempt(streamOps(providerOver(fetch), request(TOPIC)));
+  const result = await attempt(collectOps(providerOver(fetch), request(TOPIC)));
   return { ...result, sent };
 }
 
@@ -208,7 +209,7 @@ describe('OpenAI-compatible adapter: request', () => {
       return wire.fetch(input, init);
     };
 
-    const result = await attempt(streamOps(providerOver(fetch), request(TOPIC)));
+    const result = await attempt(collectOps(providerOver(fetch), request(TOPIC)));
 
     expect(result.error).toBeUndefined();
     expect(redirect).not.toBe('manual');
@@ -252,7 +253,7 @@ describe('OpenAI-compatible adapter: request', () => {
       return response;
     };
 
-    const result = await attempt(streamOps(providerOver(fetch, true, true), request(TOPIC)));
+    const result = await attempt(collectOps(providerOver(fetch, true, true), request(TOPIC)));
 
     expect(result.error).toBeInstanceOf(ProviderTransportError);
     expect((result.error as Error).message).toBe('OpenAI-compatible request failed');
@@ -268,7 +269,7 @@ describe('OpenAI-compatible adapter: request', () => {
       respond,
     );
 
-    await attempt(streamOps(providerOver(fetch), request(TOPIC)));
+    await attempt(collectOps(providerOver(fetch), request(TOPIC)));
 
     expect(sent).toHaveLength(2);
     for (const { headers, text, url } of sent) {
@@ -285,8 +286,8 @@ describe('OpenAI-compatible adapter: request', () => {
     const keyed = sequence(replies, respond);
     const keyless = sequence(replies, respond);
 
-    const expected = await attempt(streamOps(providerOver(keyed.fetch), request(TOPIC)));
-    const result = await attempt(streamOps(providerOver(keyless.fetch, false), request(TOPIC)));
+    const expected = await attempt(collectOps(providerOver(keyed.fetch), request(TOPIC)));
+    const result = await attempt(collectOps(providerOver(keyless.fetch, false), request(TOPIC)));
 
     expect(expected.error).toBeUndefined();
     expect(result.error).toBeUndefined();
@@ -313,7 +314,7 @@ describe('OpenAI-compatible adapter: turn loop', () => {
       respond,
     );
 
-    const result = await attempt(streamOps(providerOver(fetch), request(TOPIC)));
+    const result = await attempt(collectOps(providerOver(fetch), request(TOPIC)));
 
     expect(result.error).toBeUndefined();
     expect(result.emitted).toHaveLength(3);
@@ -350,8 +351,8 @@ describe('OpenAI-compatible adapter: turn loop', () => {
     const { fetch, sent } = sequence([ROOT_TURN, natural, ROOT_TURN, natural], respond);
     const provider = providerOver(fetch);
 
-    const one = await attempt(streamOps(provider, request(TOPIC)));
-    const two = await attempt(streamOps(provider, request(TOPIC)));
+    const one = await attempt(collectOps(provider, request(TOPIC)));
+    const two = await attempt(collectOps(provider, request(TOPIC)));
 
     expect(one.emitted).toHaveLength(2);
     expect(two.emitted).toHaveLength(2);
@@ -513,7 +514,7 @@ describe('OpenAI-compatible user response limit', () => {
       respond,
     );
 
-    const result = await attempt(streamOps(providerOver(wire.fetch, true, true), request(TOPIC)));
+    const result = await attempt(collectOps(providerOver(wire.fetch, true, true), request(TOPIC)));
 
     expectFailure({ ...result, sent: wire.sent }, FAILED);
     expect(String((result.error as Error).stack)).not.toContain('private-oversize-marker');
@@ -541,7 +542,7 @@ describe('OpenAI-compatible user response limit', () => {
       respond,
     );
 
-    const result = await attempt(streamOps(providerOver(wire.fetch, true, true), request(TOPIC)));
+    const result = await attempt(collectOps(providerOver(wire.fetch, true, true), request(TOPIC)));
 
     expect(result.error).toBeUndefined();
     expect(result.emitted).toHaveLength(1);
@@ -576,12 +577,14 @@ describe('OpenAI-compatible user response limit', () => {
     const log = { info: vi.fn() };
 
     const result = await attempt(
-      generate(providerOver(wire.fetch, true, true), ...request(TOPIC), {
-        providerId: 'openai-compatible',
-        model: MODEL,
-        log,
-        source: 'user',
-      }),
+      opsOf(
+        generate(providerOver(wire.fetch, true, true), ...request(TOPIC), {
+          providerId: 'openai-compatible',
+          model: MODEL,
+          log,
+          source: 'user',
+        }),
+      ),
     );
 
     expect(result.emitted).toStrictEqual([]);
@@ -616,7 +619,7 @@ describe('OpenAI-compatible adapter: abort', () => {
   it('aborts a stalled turn on the wire: the request init.signal is aborted', async () => {
     const { fetch, sent, waiting } = sequence([{ stall: true }], respond);
     const controller = new AbortController();
-    const pending = attempt(streamOps(providerOver(fetch), request(TOPIC, controller.signal)));
+    const pending = attempt(collectOps(providerOver(fetch), request(TOPIC, controller.signal)));
     await waiting;
     const reason = new Error('adapter abort');
 
@@ -666,7 +669,7 @@ describe('OpenAI-compatible adapter: telemetry', () => {
         respond,
       );
 
-      const result = await attempt(streamOps(providerOver(fetch), request(TOPIC)));
+      const result = await attempt(collectOps(providerOver(fetch), request(TOPIC)));
 
       expect(result.error).toBeUndefined();
       expect(sent).toHaveLength(2);

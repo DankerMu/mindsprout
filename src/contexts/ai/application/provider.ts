@@ -19,9 +19,15 @@ export interface AiTask {
   aliases: readonly string[];
 }
 
-// One attempt: validated ops with server ids, in emission order.
+// One event of an attempt: a validated op with server ids (design D3).
+export interface AiEvent {
+  type: 'op';
+  op: TreeOp;
+}
+
+// One attempt: its events in emission order.
 export interface Provider {
-  streamOps(task: AiTask, signal: AbortSignal): AsyncIterable<TreeOp>;
+  streamEvents(task: AiTask, signal: AbortSignal): AsyncIterable<AiEvent>;
 }
 
 export type ConnectionCheck = (signal: AbortSignal) => Promise<ConnectionResult>;

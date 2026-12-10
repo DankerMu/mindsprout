@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TreeOp } from '@/contexts/ai/acl/map';
 import { GenerationError, generate } from '@/contexts/ai/application/generate';
 import { generateTask } from '@/contexts/ai/application/generate-prompt';
+import type { AiEvent } from '@/contexts/ai/application/provider';
 import { ProviderTransportError } from '@/contexts/ai/domain/errors';
 import type * as MockAdapter from '@/contexts/ai/infrastructure/providers/mock';
 import type { AiServiceForResult } from './ai-services';
@@ -9,8 +10,8 @@ import type { AiServiceForResult } from './ai-services';
 // Collaborators, never the SUT: generation and probe factories return opaque sentinels; the mock
 // generation factory is a passthrough spy so the mapping rows and the real pacing row share one file.
 const mocks = vi.hoisted(() => ({
-  anthropicProvider: { streamOps: () => [] },
-  openAIProvider: { streamOps: () => [] },
+  anthropicProvider: { streamEvents: () => [] },
+  openAIProvider: { streamEvents: () => [] },
   anthropicCheck: vi.fn(),
   openAICheck: vi.fn(),
   mockCheck: vi.fn(),
@@ -84,10 +85,10 @@ function stubPlatform(provider: string): void {
   for (const [name, value] of Object.entries(fullEnv(provider))) vi.stubEnv(name, value);
 }
 
-async function drain(ops: AsyncIterable<TreeOp>): Promise<{ ops: TreeOp[]; error: unknown }> {
+async function drain(events: AsyncIterable<AiEvent>): Promise<{ ops: TreeOp[]; error: unknown }> {
   const out: TreeOp[] = [];
   try {
-    for await (const op of ops) out.push(op);
+    for await (const event of events) out.push(event.op);
     return { ops: out, error: undefined };
   } catch (error) {
     return { ops: out, error };
@@ -357,8 +358,8 @@ describe('mock pacing through the composition', () => {
     const ops: TreeOp[] = [];
     const drained = (async () => {
       const task = generateTask('fixture topic', 'root');
-      for await (const op of service.provider.streamOps(task, new AbortController().signal)) {
-        ops.push(op);
+      for await (const event of service.provider.streamEvents(task, new AbortController().signal)) {
+        ops.push(event.op);
       }
     })();
     await vi.advanceTimersByTimeAsync(149);
@@ -588,7 +589,7 @@ describe('aiServiceFor', () => {
       apiKey: USER_KEY,
     });
     const provider = {
-      streamOps: vi.fn(() => {
+      streamEvents: vi.fn(() => {
         throw new ProviderTransportError('fixture user endpoint failure');
       }),
     };
@@ -611,7 +612,7 @@ describe('aiServiceFor', () => {
     );
     expect(output.error).toBeInstanceOf(GenerationError);
     expect(output.error).toMatchObject({ code: 'provider-error' });
-    expect(provider.streamOps).toHaveBeenCalledTimes(2);
+    expect(provider.streamEvents).toHaveBeenCalledTimes(2);
     expect(mocks.createOpenAI).toHaveBeenCalledOnce();
     expect(mocks.createAnthropic).not.toHaveBeenCalled();
   });
@@ -667,7 +668,7 @@ describe('aiServiceFor', () => {
       model: USER_MODEL,
       apiKey: USER_KEY,
     });
-    mocks.createOpenAI.mockImplementation(() => ({ streamOps: mocks.openAIProvider.streamOps }));
+    mocks.createOpenAI.mockImplementation(() => ({ ...mocks.openAIProvider }));
     const { aiServiceFor } = await load();
     const first = await aiServiceFor(USER_ID);
     const second = await aiServiceFor(USER_ID);
@@ -694,13 +695,16 @@ describe('aiServiceFor', () => {
       apiKey: USER_KEY,
     });
     mocks.createOpenAI.mockReturnValue({
-      streamOps: async function* () {
+      streamEvents: async function* () {
         await Promise.resolve();
         yield {
-          op: 'add_children',
-          parentId: 'root',
-          children: [{ id: 'child', text: 'safe output' }],
-        } satisfies TreeOp;
+          type: 'op',
+          op: {
+            op: 'add_children',
+            parentId: 'root',
+            children: [{ id: 'child', text: 'safe output' }],
+          },
+        } satisfies AiEvent;
       },
     });
     const { aiServiceFor } = await load();

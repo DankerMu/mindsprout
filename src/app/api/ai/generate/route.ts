@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { admitAiRequest, streamTreeOps } from '@/app/server/ai-route';
+import { admitAiRequest, streamAiEvents } from '@/app/server/ai-route';
 import { MAX_JSON_BODY_BYTES } from '@/app/server/request-body';
 import { generateTask } from '@/contexts/ai/application/generate-prompt';
 import { logFailure } from '@/shared/failure-log';
@@ -18,7 +18,7 @@ export async function POST(request: Request): Promise<Response> {
       maxBytes: MAX_JSON_BODY_BYTES,
     });
     if (admitted instanceof Response) return admitted;
-    return streamTreeOps(
+    return streamAiEvents(
       admitted.resolved,
       generateTask(admitted.body.topic, admitted.body.rootId),
       request.signal,

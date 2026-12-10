@@ -292,14 +292,15 @@ export function createOpenAICompatibleProvider({
       : {}),
   });
   return {
-    streamOps(task, signal) {
-      return runTurnLoop({
+    async *streamEvents(task, signal) {
+      const ops = runTurnLoop({
         signal,
         idFactory,
         createAssembler: task.createAssembler,
         maxTurns: task.maxTurns,
         runTurn: attemptTurns(chatModel, task, signal),
       });
+      for await (const op of ops) yield { type: 'op', op };
     },
   };
 }

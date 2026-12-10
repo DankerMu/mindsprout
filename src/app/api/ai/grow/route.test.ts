@@ -48,9 +48,9 @@ const VALID: GrowRequest = {
   ],
 };
 
-let streamOps: MockInstance;
+let streamEvents: MockInstance;
 
-// The real mock adapter, paced at 0 ms, with counter ids; `streamOps` is spied, not replaced.
+// The real mock adapter, paced at 0 ms, with counter ids; `streamEvents` is spied, not replaced.
 function useProvider(script?: MockScript, source: 'platform' | 'user' = 'platform') {
   let next = 0;
   const provider = createMockProvider({
@@ -58,9 +58,9 @@ function useProvider(script?: MockScript, source: 'platform' | 'user' = 'platfor
     delayMs: 0,
     ...(script === undefined ? {} : { script }),
   });
-  streamOps = vi.fn(provider.streamOps.bind(provider));
+  streamEvents = vi.fn(provider.streamEvents.bind(provider));
   const service = {
-    provider: { streamOps },
+    provider: { streamEvents },
     providerId: 'mock' as const,
     model: 'mock',
     log: { info: mocks.info },
@@ -145,7 +145,7 @@ afterEach(() => {
 });
 
 function expectNoProviderWork(): void {
-  expect(streamOps).not.toHaveBeenCalled();
+  expect(streamEvents).not.toHaveBeenCalled();
   expect(mocks.info).not.toHaveBeenCalled();
 }
 
@@ -278,7 +278,7 @@ describe('POST /api/ai/grow checks', () => {
       op: 'add_children',
       parentId: 'node-19999',
     });
-    expect(streamOps).toHaveBeenCalledOnce();
+    expect(streamEvents).toHaveBeenCalledOnce();
     expect(mocks.consumeQuota).not.toHaveBeenCalled();
     expect(mocks.errorLog).not.toHaveBeenCalled();
   });
@@ -327,7 +327,7 @@ describe('POST /api/ai/grow stream', () => {
       ],
     });
     expect(frames[1]?.data).toBe('{}');
-    expect(streamOps).toHaveBeenCalledExactlyOnceWith(
+    expect(streamEvents).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         mode: 'grow',
         action: 'expand',
@@ -337,7 +337,7 @@ describe('POST /api/ai/grow stream', () => {
       }),
       expect.any(AbortSignal),
     );
-    const task = streamOps.mock.calls[0]?.[0] as { user: string };
+    const task = streamEvents.mock.calls[0]?.[0] as { user: string };
     expect(task.user).toContain(PRIVATE_TITLE);
     expect(task.user).toContain(PRIVATE_NODE);
     expect(mocks.aiServiceFor).toHaveBeenCalledExactlyOnceWith('authenticated-user');
@@ -427,7 +427,7 @@ describe('POST /api/ai/grow stream', () => {
     expect(frames.map((frame) => frame.event)).toEqual(['op']);
     await expect(reader.read()).resolves.toEqual({ done: true, value: undefined });
     expect(providerWait).toHaveBeenCalledOnce();
-    expect(streamOps).toHaveBeenCalledTimes(1);
+    expect(streamEvents).toHaveBeenCalledTimes(1);
     expect(mocks.info).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ outcome: 'aborted', attempts: 1, ops: 1 }),
     );

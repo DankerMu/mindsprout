@@ -138,7 +138,7 @@ Minimal mergeable slice: 1.1 - once admission stops calling the ledger, the rout
 
 ## 2. Event port (ai)
 
-- [ ] 2.1 Replace `streamOps` with `streamEvents` (design D3).
+- [x] 2.1 Replace `streamOps` with `streamEvents` (design D3).
   - Add `AiEvent` to `ai/application`. Every adapter and the mock wrap each op as an `op` event. `generate()` and the route stream consume events; `streamTreeOps` becomes `streamAiEvents` with unchanged frames.
   - Route every adapter-test call through the existing helper in `tests/support/provider-transport.ts`, so the swap edits the helper and not each call site.
   - Docs: TECH §5.1 (the port signature); decision 0002's Consequences cross-link to the new chat decision; the AGENTS Observability span-name example, where `ai.streamOps` becomes `ai.streamEvents`. No span exists in `src` to rename: both adapters defer spans.

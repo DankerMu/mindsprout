@@ -71,13 +71,13 @@ function eventStream(
       const { service, source } = resolved;
       const { provider, providerId, model, log } = service;
       try {
-        for await (const op of generate(provider, task, signal, {
+        for await (const event of generate(provider, task, signal, {
           providerId,
           model,
           log,
           source,
         })) {
-          write(frame('op', op));
+          write(frame('op', event.op));
         }
         if (!signal.aborted) write(frame('done', {}));
       } catch (error) {
@@ -92,7 +92,7 @@ function eventStream(
   });
 }
 
-export function streamTreeOps(
+export function streamAiEvents(
   resolved: ResolvedAiService,
   task: AiTask,
   signal: AbortSignal,

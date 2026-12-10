@@ -426,14 +426,15 @@ export function createAnthropicProvider(options: AnthropicProviderOptions): Prov
       : {}),
   });
   return {
-    streamOps(task, signal) {
-      return runTurnLoop({
+    async *streamEvents(task, signal) {
+      const ops = runTurnLoop({
         signal,
         idFactory,
         createAssembler: task.createAssembler,
         maxTurns: task.maxTurns,
         runTurn: attemptTurns(client, model, task, signal),
       });
+      for await (const op of ops) yield { type: 'op', op };
     },
   };
 }

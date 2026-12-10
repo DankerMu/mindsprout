@@ -18,11 +18,11 @@ import { describeRealProviderContract } from '../../../../../tests/support/provi
 import {
   attempt,
   call,
+  collectOps,
   counterIds,
   request,
   sentAt,
   sequence,
-  streamOps,
   transport,
 } from '../../../../../tests/support/provider-transport';
 import {
@@ -215,7 +215,7 @@ function providerOver(fetch: ReturnType<typeof transport>['fetch'], baseURL?: st
 // One fixture turn with a sentinel tool_use turn behind it, so a second request is counted.
 async function oneTurn(reply: Reply) {
   const wire = sequence([reply, ROOT_TURN], respond);
-  const result = await attempt(streamOps(providerOver(wire.fetch), request(TOPIC)));
+  const result = await attempt(collectOps(providerOver(wire.fetch), request(TOPIC)));
   return { ...result, wire };
 }
 
@@ -373,7 +373,7 @@ describe('Claude adapter: request', () => {
   it('sends the D4 settings, the shared prompt and tool, and the topic only in the user turn', async () => {
     const wire = sequence([SINGLE_TURN], respond);
 
-    await attempt(streamOps(providerOver(wire.fetch), request(TOPIC)));
+    await attempt(collectOps(providerOver(wire.fetch), request(TOPIC)));
 
     const { body, headers, url } = sentAt(wire.sent, 1);
     expect(body).toStrictEqual({
@@ -406,7 +406,7 @@ describe('Claude adapter: request', () => {
     const logged = consoleSpies();
     const wire = sequence([ROOT_TURN, NATURAL_TURN], respond);
 
-    await attempt(streamOps(providerOver(wire.fetch), request(TOPIC)));
+    await attempt(collectOps(providerOver(wire.fetch), request(TOPIC)));
 
     expect(wire.sent).toHaveLength(2);
     for (const sent of wire.sent) {
@@ -427,7 +427,7 @@ describe('Claude adapter: request', () => {
     const wire = sequence([SINGLE_TURN], respond);
 
     await attempt(
-      streamOps(providerOver(wire.fetch, 'https://gateway.example.test'), request(TOPIC)),
+      collectOps(providerOver(wire.fetch, 'https://gateway.example.test'), request(TOPIC)),
     );
 
     const { url } = sentAt(wire.sent, 1);
@@ -449,7 +449,7 @@ describe('Claude adapter: request', () => {
     try {
       const wire = sequence([ROOT_TURN, NATURAL_TURN], respond);
 
-      const result = await attempt(streamOps(providerOver(wire.fetch), request(TOPIC)));
+      const result = await attempt(collectOps(providerOver(wire.fetch), request(TOPIC)));
 
       expect(result.error).toBeUndefined();
       expect(wire.sent).toHaveLength(2);
@@ -496,7 +496,7 @@ describe('Claude adapter: turn loop', () => {
       respond,
     );
 
-    const result = await attempt(streamOps(providerOver(wire.fetch), request(TOPIC)));
+    const result = await attempt(collectOps(providerOver(wire.fetch), request(TOPIC)));
 
     expect(result.error).toBeUndefined();
     expect(result.emitted).toHaveLength(3);
@@ -531,8 +531,8 @@ describe('Claude adapter: turn loop', () => {
     const wire = sequence([ROOT_TURN, NATURAL_TURN, ROOT_TURN, NATURAL_TURN], respond);
     const provider = providerOver(wire.fetch);
 
-    const one = await attempt(streamOps(provider, request(TOPIC)));
-    const two = await attempt(streamOps(provider, request(TOPIC)));
+    const one = await attempt(collectOps(provider, request(TOPIC)));
+    const two = await attempt(collectOps(provider, request(TOPIC)));
 
     expect(one.emitted).toHaveLength(2);
     expect(two.emitted).toHaveLength(2);
@@ -545,7 +545,7 @@ describe('Claude adapter: turn loop', () => {
       respond,
     );
 
-    const result = await attempt(streamOps(providerOver(wire.fetch), request(TOPIC)));
+    const result = await attempt(collectOps(providerOver(wire.fetch), request(TOPIC)));
 
     expect(result.error).toBeUndefined();
     expect(result.emitted).toHaveLength(1);
@@ -617,7 +617,7 @@ describe('Claude adapter: turn-end verdict', () => {
       respond,
     );
 
-    const result = await attempt(streamOps(providerOver(wire.fetch), request(TOPIC)));
+    const result = await attempt(collectOps(providerOver(wire.fetch), request(TOPIC)));
 
     expect(result.emitted).toStrictEqual([]);
     expect(result.error).toBeInstanceOf(ProviderOutputError);
@@ -629,7 +629,7 @@ describe('Claude adapter: tool input and fallback', () => {
   it('rejects a truncated partial_json at block stop as invalid output, never repaired', async () => {
     const wire = sequence([turnOf([cutToolUse(0, true)], 'tool_use')], respond);
 
-    const result = await attempt(streamOps(providerOver(wire.fetch), request(TOPIC)));
+    const result = await attempt(collectOps(providerOver(wire.fetch), request(TOPIC)));
 
     expect(result.emitted).toStrictEqual([]);
     expect(result.error).toBeInstanceOf(ProviderOutputError);
@@ -665,7 +665,9 @@ describe('Claude adapter: tool input and fallback', () => {
     const controller = new AbortController();
     const malformed = rawToolUse(0, 'toolu_balanced', '{"parentId":"root","children":truX}');
     const wire = sequence([{ open: [messageStart(), ...malformed] }, ROOT_TURN], respond);
-    const pending = attempt(streamOps(providerOver(wire.fetch), request(TOPIC, controller.signal)));
+    const pending = attempt(
+      collectOps(providerOver(wire.fetch), request(TOPIC, controller.signal)),
+    );
 
     const result = await bounded(pending, () => {
       controller.abort();
@@ -686,7 +688,7 @@ describe('Claude adapter: tool input and fallback', () => {
       respond,
     );
 
-    const result = await attempt(streamOps(providerOver(wire.fetch), request(TOPIC)));
+    const result = await attempt(collectOps(providerOver(wire.fetch), request(TOPIC)));
 
     expect(result.error).toBeUndefined();
     expect(result.emitted).toHaveLength(2);
@@ -722,7 +724,7 @@ describe('Claude adapter: tool input and fallback', () => {
       respond,
     );
 
-    const result = await attempt(streamOps(providerOver(wire.fetch), request(TOPIC)));
+    const result = await attempt(collectOps(providerOver(wire.fetch), request(TOPIC)));
 
     expect(result.emitted).toHaveLength(1);
     expect(result.error).toBeInstanceOf(ProviderTransportError);
@@ -750,7 +752,7 @@ describe('Claude adapter: tool input and fallback', () => {
       respond,
     );
 
-    const result = await attempt(streamOps(providerOver(wire.fetch), request(TOPIC)));
+    const result = await attempt(collectOps(providerOver(wire.fetch), request(TOPIC)));
 
     expect(result.error).toBeUndefined();
     expect(result.emitted).toHaveLength(2);

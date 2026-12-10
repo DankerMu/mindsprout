@@ -6,7 +6,7 @@ import { growChildrenToolInputSchema, keepChildrenToolInputSchema } from '../dom
 import { GenerationError, generate } from './generate';
 import { GROW_SYSTEM_PROMPTS, GROW_TOOL_DEFINITIONS, growTask } from './grow-prompt';
 import { renderOutline } from './outline';
-import type { Provider } from './provider';
+import type { AiEvent, Provider } from './provider';
 import { runTurnLoop, type TurnEnd, type TurnItem } from './turn-loop';
 
 const ACTIONS = ['expand', 'reframe', 'condense', 'examples'] as const;
@@ -40,10 +40,10 @@ function jsonSchemaWithoutUnsupportedKeywords(schema: z.ZodType): unknown {
   return JSON.parse(serialized) as unknown;
 }
 
-async function outcome(stream: AsyncIterable<TreeOp>) {
+async function outcome(stream: AsyncIterable<AiEvent>) {
   const ops: TreeOp[] = [];
   try {
-    for await (const op of stream) ops.push(op);
+    for await (const event of stream) ops.push(event.op);
   } catch (error) {
     return { ops, error };
   }
@@ -188,8 +188,8 @@ describe('growTask', () => {
     const turns: number[] = [];
     const logs: object[] = [];
     const provider: Provider = {
-      streamOps(attemptTask, signal) {
-        return runTurnLoop({
+      async *streamEvents(attemptTask, signal) {
+        const ops = runTurnLoop({
           signal,
           idFactory: () => 'unused-server-id',
           createAssembler: attemptTask.createAssembler,
@@ -213,6 +213,7 @@ describe('growTask', () => {
             };
           },
         });
+        for await (const op of ops) yield { type: 'op', op };
       },
     };
 

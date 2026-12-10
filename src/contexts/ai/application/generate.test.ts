@@ -12,7 +12,7 @@ import {
 import { type GenerationLog, GenerationError, generate } from './generate';
 import { generateTask } from './generate-prompt';
 import { growTask } from './grow-prompt';
-import type { AiTask, Provider } from './provider';
+import type { AiEvent, AiTask, Provider } from './provider';
 import { runTurnLoop } from './turn-loop';
 
 // Fakes are async-generator providers that honour their signal; timers are Vitest fakes.
@@ -43,7 +43,7 @@ function op(id: string): TreeOp {
   return { op: 'add_children', parentId: ROOT_ID, children: [{ id, text: `text ${id}` }] };
 }
 
-type Attempt = Provider['streamOps'];
+type Attempt = Provider['streamEvents'];
 
 // Rejects with the signal's reason once it aborts.
 function untilAborted(signal: AbortSignal): Promise<void> {
@@ -68,7 +68,7 @@ function attempt(
   end: (signal: AbortSignal) => Promise<void> = () => Promise.resolve(),
 ): Attempt {
   return async function* (_task, signal) {
-    yield* ops;
+    for (const op of ops) yield { type: 'op', op };
     await end(signal);
   };
 }
@@ -96,20 +96,22 @@ const delayedFailure = (ms: number, error: Error): Attempt =>
   });
 
 // The real turn loop over a model turn that ends naturally without calling the tool.
-const noToolCall: Attempt = (task, signal) =>
-  runTurnLoop({
+const noToolCall: Attempt = async function* (task, signal) {
+  const ops = runTurnLoop({
     signal,
     idFactory: () => 'unused-id',
     createAssembler: task.createAssembler,
     maxTurns: task.maxTurns,
     runTurn: () => ({ next: () => Promise.resolve({ done: true, value: 'natural' }) }),
   });
+  for await (const op of ops) yield { type: 'op', op };
+};
 
-// Records the request of every streamOps call; an unscripted attempt is a test failure.
+// Records the request of every streamEvents call; an unscripted attempt is a test failure.
 function fakeProvider(...attempts: Attempt[]) {
   const requests: { task: AiTask; signal: AbortSignal }[] = [];
   const provider: Provider = {
-    streamOps(task, signal) {
+    streamEvents(task, signal) {
       requests.push({ task, signal });
       const attempt = attempts[requests.length - 1];
       if (attempt === undefined) throw new Error('unscripted attempt');
@@ -119,10 +121,10 @@ function fakeProvider(...attempts: Attempt[]) {
   return { provider, requests, signals: () => requests.map((request) => request.signal) };
 }
 
-async function drain(ops: AsyncIterable<TreeOp>): Promise<{ ops: TreeOp[]; error: unknown }> {
+async function drain(events: AsyncIterable<AiEvent>): Promise<{ ops: TreeOp[]; error: unknown }> {
   const out: TreeOp[] = [];
   try {
-    for await (const item of ops) out.push(item);
+    for await (const event of events) out.push(event.op);
     return { ops: out, error: undefined };
   } catch (error) {
     return { ops: out, error };
@@ -390,7 +392,10 @@ describe('generate', () => {
     const controller = new AbortController();
     const fake = fakeProvider(failsWhenAborted(op('a')), emits(op('retried')));
     const generation = generate(fake.provider, TASK, callerSignal(controller.signal), options());
-    await expect(generation.next()).resolves.toEqual({ done: false, value: op('a') });
+    await expect(generation.next()).resolves.toEqual({
+      done: false,
+      value: { type: 'op', op: op('a') },
+    });
     const next = generation.next();
     controller.abort();
     await expect(next).resolves.toEqual({ done: true, value: undefined });
@@ -401,7 +406,10 @@ describe('generate', () => {
   it('an early return() by the consumer aborts the provider signal', async () => {
     const fake = fakeProvider(waitsForAbort(op('a'), op('b')));
     const generation = generate(fake.provider, TASK, callerSignal(), options());
-    await expect(generation.next()).resolves.toEqual({ done: false, value: op('a') });
+    await expect(generation.next()).resolves.toEqual({
+      done: false,
+      value: { type: 'op', op: op('a') },
+    });
     expect(fake.signals()[0]?.aborted).toBe(false);
     await expect(generation.return()).resolves.toEqual({ done: true, value: undefined });
     expect(fake.signals()[0]?.aborted).toBe(true);

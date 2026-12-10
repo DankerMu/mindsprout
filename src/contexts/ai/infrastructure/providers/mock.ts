@@ -158,7 +158,7 @@ export function createMockConnectionCheck(): ConnectionCheck {
 
 export function createMockProvider({ idFactory, delayMs, script }: MockProviderOptions): Provider {
   return {
-    async *streamOps(task, signal) {
+    async *streamEvents(task, signal) {
       const turns = script ?? mockScriptFor(task);
       const ops = runTurnLoop({
         signal,
@@ -169,7 +169,7 @@ export function createMockProvider({ idFactory, delayMs, script }: MockProviderO
       });
       for await (const op of ops) {
         await pause(delayMs, signal);
-        yield op;
+        yield { type: 'op', op };
       }
     },
   };
