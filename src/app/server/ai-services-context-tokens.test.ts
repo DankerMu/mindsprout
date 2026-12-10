@@ -90,16 +90,20 @@ describe('aiServiceFor context length', () => {
     expect(contextTokensOf(await aiServiceFor(USER_ID), 'platform')).toBe(300_000);
   });
 
-  it('gives a user service 500000 whatever AI_CONTEXT_TOKENS is', async () => {
+  it.each([
+    ['its stored context length', { contextTokens: 128_000 }, 128_000],
+    ['500000 without a stored context length', {}, 500_000],
+  ])('gives a user service %s whatever AI_CONTEXT_TOKENS is', async (_label, stored, expected) => {
     stubPlatform('anthropic', '200000');
     mocks.resolveProviderCredentials.mockResolvedValue({
       protocol: 'openai-compatible',
       baseUrl: USER_URL,
       model: USER_MODEL,
       apiKey: USER_KEY,
+      ...stored,
     });
     const { aiServiceFor } = await import('./ai-services');
-    expect(contextTokensOf(await aiServiceFor(USER_ID), 'user')).toBe(500_000);
+    expect(contextTokensOf(await aiServiceFor(USER_ID), 'user')).toBe(expected);
     expect(mocks.createAnthropic).not.toHaveBeenCalled();
   });
 });

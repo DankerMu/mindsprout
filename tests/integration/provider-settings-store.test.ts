@@ -347,6 +347,7 @@ describe('PostgresProviderSettingsStore with real Postgres RLS', () => {
         baseUrl: 'https://claude.example.test',
         model: 'claude-fixture',
         hasKey: true,
+        contextTokens: null,
       });
 
       const [row] = await owner<[{ encryptedKey: string }]>`

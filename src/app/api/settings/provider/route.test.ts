@@ -1,8 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import type * as AccountServices from '@/app/server/account-services';
-import { saveProviderSettings } from '@/contexts/account/application/provider-settings';
+import {
+  getProviderSettings,
+  saveProviderSettings,
+} from '@/contexts/account/application/provider-settings';
 import { AccountError } from '@/contexts/account/domain/account';
-import type { ProviderSettingsView } from '@/contexts/account/domain/provider-settings';
+import type {
+  ProviderSettings,
+  ProviderSettingsRepository,
+  ProviderSettingsView,
+} from '@/contexts/account/domain/provider-settings';
 
 const {
   requireUser,
@@ -39,6 +46,7 @@ const keyedView: ProviderSettingsView = {
   baseUrl: 'https://provider.example.test/v1',
   model: 'qwen2.5',
   hasKey: true,
+  contextTokens: null,
 };
 const keylessView: ProviderSettingsView = { ...keyedView, hasKey: false };
 const validInput = {
@@ -338,14 +346,55 @@ describe('PUT /api/settings/provider', () => {
     },
   );
 
+  it('saves, reads back and clears a context length through real save and read', async () => {
+    let record: ProviderSettings | undefined;
+    const repository: ProviderSettingsRepository = {
+      get: () => Promise.resolve(record),
+      save: (mutation) => Promise.resolve((record = mutation(record))),
+      clear: () => Promise.reject(new Error('unexpected repository clear')),
+    };
+    const unexpected = (): never => {
+      throw new Error('unexpected cipher use');
+    };
+    const cipher = { encrypt: unexpected, decrypt: unexpected };
+    save.mockImplementation((input: unknown) =>
+      saveProviderSettings('provider-owner', input, { settings: repository, cipher }),
+    );
+    get.mockImplementation(() => getProviderSettings(repository));
+    const keyless = { ...validInput, apiKey: '' };
+
+    for (const contextTokens of [1000, 10_000_000, undefined]) {
+      const body = contextTokens === undefined ? keyless : { ...keyless, contextTokens };
+      const settings = { ...keylessView, contextTokens: contextTokens ?? null };
+      for (const response of [
+        await PUT(jsonPut(JSON.stringify(body))),
+        await GET(request('GET')),
+      ]) {
+        expect(response.status).toBe(200);
+        await expect(response.json()).resolves.toStrictEqual({ available: true, settings });
+      }
+    }
+    expect(record).toStrictEqual({
+      protocol: validInput.protocol,
+      baseUrl: validInput.baseUrl,
+      model: validInput.model,
+      encryptedKey: null,
+    });
+    expect(errorLog).not.toHaveBeenCalled();
+  });
+
   it.each([
-    ['trailing space', 'https://x/v1 '],
-    ['leading space', ' https://x/v1'],
-    ['trailing newline', 'https://x/v1\n'],
-    ['query', 'https://x/v1?a=1'],
-    ['fragment', 'https://x/v1#f'],
-    ['embedded control character', 'https://x/v1/\u0000tail'],
-  ])('rejects a base URL with %s through real save validation', async (_name, baseUrl) => {
+    ['a base URL with trailing space', { baseUrl: 'https://x/v1 ' }],
+    ['a base URL with leading space', { baseUrl: ' https://x/v1' }],
+    ['a base URL with trailing newline', { baseUrl: 'https://x/v1\n' }],
+    ['a base URL with query', { baseUrl: 'https://x/v1?a=1' }],
+    ['a base URL with fragment', { baseUrl: 'https://x/v1#f' }],
+    ['a base URL with embedded control character', { baseUrl: 'https://x/v1/\u0000tail' }],
+    ['a context length of 999', { contextTokens: 999 }],
+    ['a context length of 10000001', { contextTokens: 10_000_001 }],
+    ['a fractional context length', { contextTokens: 128000.5 }],
+    ['a string context length', { contextTokens: '128000' }],
+  ])('rejects %s through real save validation', async (_name, override) => {
     const repository = {
       get: vi.fn(() => Promise.resolve(undefined)),
       save: vi.fn(() => Promise.reject(new Error('unexpected repository save'))),
@@ -362,7 +411,7 @@ describe('PUT /api/settings/provider', () => {
     save.mockImplementation((input: unknown) =>
       saveProviderSettings('provider-owner', input, { settings: repository, cipher }),
     );
-    const input = { ...validInput, baseUrl };
+    const input = { ...validInput, ...override };
 
     const response = await PUT(jsonPut(JSON.stringify(input)));
 

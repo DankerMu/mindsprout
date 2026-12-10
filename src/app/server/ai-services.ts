@@ -24,8 +24,8 @@ export interface AiService {
   providerId: NonNullable<Env['AI_PROVIDER']>;
   model: string;
   log: GenerationLog;
-  // The model's context length in tokens: AI_CONTEXT_TOKENS for the platform and the mock,
-  // DEFAULT_CONTEXT_TOKENS for a user configuration.
+  // The model's context length in tokens: AI_CONTEXT_TOKENS for the platform and the mock; for a
+  // user configuration, its stored value or DEFAULT_CONTEXT_TOKENS.
   contextTokens: number;
 }
 
@@ -172,7 +172,7 @@ export async function aiServiceFor(userId: string): Promise<AiServiceForResult> 
         ...(credentials.apiKey === undefined ? {} : { apiKey: credentials.apiKey }),
       },
       // A user configuration never reads AI_CONTEXT_TOKENS (ai-context-budget spec).
-      DEFAULT_CONTEXT_TOKENS,
+      credentials.contextTokens ?? DEFAULT_CONTEXT_TOKENS,
       'user',
     );
     // User services and their plaintext configuration are deliberately not cached.

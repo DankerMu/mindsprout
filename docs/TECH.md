@@ -181,7 +181,7 @@ interface Provider {
 - **Generate 临时 id 重映射**：模型给每个子节点起临时 id，`root` 指主根。装配器按 Zod 严格校验每个输入（失败为 `ProviderOutputError`，从不修复），把父节点解析为主根或已产出节点的服务端 id，再给子节点换上服务端新生成的 id；未知父节点、重复临时 id 同样拒绝。超出层数 2、每父 7 个或总数 60 的子节点截断丢弃，挂在被丢弃节点下的调用静默丢弃
 - **Generate 确认循环**：需要下一轮时，适配器回放本轮 assistant 消息，并对每次工具调用回一个内容为 `ok` 的工具结果。Generate 的 `maxTurns` 为 4；模型自然结束，或装配器在轮末报告 `complete`（每个一级节点都已有子节点）时停止。轮次计数和停止判断只在共享的 `runTurnLoop` 里实现
 - **Grow 工具与首轮判定**：展开和举例使用不带 `parentId` 的 `add_children`，换个角度使用 `replace_children`，精简使用 `keep_children`；服务端只判定每个模型轮次交付的首个工具调用，首轮无效即拒绝，绝不修复。精简先对保留但文字变化的子节点按当前顺序发 `update_node`，再对未保留项按当前顺序发 `delete_node`；全部保留且文字未变时为零 op（决策 [0047](../decisions/implemented/architecture/0047-grow-task-protocol-and-whole-map-context.md)）
-- **配置来源**：按平台 mock → 用户配置 → 平台提供方 → 不可用的顺序解析。平台 mock 复用缓存服务且不读取用户配置；用户配置每次生成重新构建，不可用时返回 `provider-settings-unavailable`，绝不回退平台；仅在用户无配置时复用缓存的平台服务，平台也未配置则返回 `ai-unavailable`。Key 和 base URL 只在服务端使用；用户 Key 加密存库，解密后的明文不缓存。解析出的服务携带模型上下文长度（token）：平台提供方与 mock 取 `AI_CONTEXT_TOKENS`（正整数，留空为 500000，非法值在加载时报错且只报变量名），用户配置目前固定为 500000，不读取该变量
+- **配置来源**：按平台 mock → 用户配置 → 平台提供方 → 不可用的顺序解析。平台 mock 复用缓存服务且不读取用户配置；用户配置每次生成重新构建，不可用时返回 `provider-settings-unavailable`，绝不回退平台；仅在用户无配置时复用缓存的平台服务，平台也未配置则返回 `ai-unavailable`。Key 和 base URL 只在服务端使用；用户 Key 加密存库，解密后的明文不缓存。解析出的服务携带模型上下文长度（token）：平台提供方与 mock 取 `AI_CONTEXT_TOKENS`（正整数，留空为 500000，非法值在加载时报错且只报变量名），用户配置取其保存的上下文长度，未保存时为 500000，不读取该变量
 - **模型列表与选择器（M3.5 后暂缓）**：`Provider.listModels()` 和模型选择器仅在单个用户需要配置多个模型时恢复
 - **JSON 模式与能力路由（M3.5 后暂缓）**：JSON 模式通道、能力标记（`supportsToolCalling` 等）和按能力选通道的路由，仅在真实用户所需的模型无法调用工具时恢复
 - **按任务选模型（M3.5 后暂缓）**：当前所有任务共用同一配置中的模型；仅在 M4 Grow 已存在且某个任务需要不同模型时，才恢复按任务选模型及推荐组合
@@ -323,9 +323,9 @@ docs/                           PRD、技术与工程文档
 - 对话历史读取与清除（`GET` / `DELETE /api/maps/{id}/chat`）均要求有效登录会话并校验 Session binding；GET 依次以 401、404 拒绝，成功返回按时间从旧到新的 `{ entries }`，摘要只以 `{ id, kind: "summary", createdAt }` 标记出现，摘要原文与校准用的 token 数永不返回；DELETE 依次以 401、415、404 拒绝，不读取请求体，删除该导图的全部对话与摘要但不改动导图本身，历史已为空时仍返回无响应体的 204；导图不存在或属于其他用户时两者都返回 404 `not-found`
 - 密码只存 scrypt 哈希；会话为服务端记录，cookie 为 httpOnly；登录限流推迟到首次公网部署前（决策 0023）
 - 用户自定义提供方 Key 仅以 AES-256-GCM 密文存储：每次加密使用新的 12 字节 IV 和 16 字节认证标签，用户 ID 的 UTF-8 字节作为 AAD 绑定所有者；存储格式为 `aes-256-gcm$<iv>$<tag>$<ct>`，IV、标签和密文均为规范填充的标准 Base64；不支持加密密钥轮换
-- 提供方设置读取、保存与清除（`GET` / `PUT` / `DELETE /api/settings/provider`）均要求有效登录会话并校验 Session binding；GET 与成功 PUT 返回 `{ available, settings }`，其中 `settings` 为 `null` 或仅含 `protocol`、`baseUrl`、`model`、`hasKey` 的视图，Key 永不返回；DELETE 先检查 JSON Content-Type 再校验会话，重复清除仍返回无响应体的 204
-- PUT 按 JSON Content-Type、会话、请求体限长、输入校验、加密可用性的顺序执行检查，依次以 415、401、413、400、503 拒绝；未配置加密密钥时 `available` 为 `false`，有效保存返回 503 `settings-unavailable`，无效输入仍返回 400 `invalid-input`，GET 与 DELETE 仍可用
-- 连接测试（`POST /api/settings/provider/test`）采用相同的 415、401、413、400 检查顺序；mock 平台不解密且不访问网络，非 mock 平台按保存规则解析一次配置但不保存，缺少加密密钥或所选存储 Key 无法解密分别返回 503 `settings-unavailable` / `provider-settings-unavailable`；响应仅含固定 `result` 与 `http-error` 的 `status`，日志仅含 `event`、`protocol`、`result` 和可选 `status`
+- 提供方设置读取、保存与清除（`GET` / `PUT` / `DELETE /api/settings/provider`）均要求有效登录会话并校验 Session binding；GET 与成功 PUT 返回 `{ available, settings }`，其中 `settings` 为 `null` 或仅含 `protocol`、`baseUrl`、`model`、`hasKey`、`contextTokens` 的视图，`contextTokens` 为保存的上下文长度或 `null`，Key 永不返回；DELETE 先检查 JSON Content-Type 再校验会话，重复清除仍返回无响应体的 204
+- PUT 按 JSON Content-Type、会话、请求体限长、输入校验、加密可用性的顺序执行检查，依次以 415、401、413、400、503 拒绝；未配置加密密钥时 `available` 为 `false`，有效保存返回 503 `settings-unavailable`，无效输入仍返回 400 `invalid-input`，GET 与 DELETE 仍可用。可选的 `contextTokens` 为 1000 至 10000000 的 JSON 整数或 `null`，字符串、小数与越界值返回 400 `invalid-input`；每次保存都替换已存值，不带该字段或为 `null` 的保存清除它，未保存时 AI 请求按 500000 计
+- 连接测试（`POST /api/settings/provider/test`）采用相同的 415、401、413、400 检查顺序与同一输入校验（含 `contextTokens`），探测忽略上下文长度；mock 平台不解密且不访问网络，非 mock 平台按保存规则解析一次配置但不保存，缺少加密密钥或所选存储 Key 无法解密分别返回 503 `settings-unavailable` / `provider-settings-unavailable`；响应仅含固定 `result` 与 `http-error` 的 `status`，日志仅含 `event`、`protocol`、`result` 和可选 `status`
 - 本地-only 阶段服务端可按用户填写的任意 HTTP(S) base URL 发起请求，不限制内网或元数据地址；首次部署前必须加入 SSRF 防护，并与平台 Key 的提供方侧消费上限同为上线前置条件（决策 0044）
 - 用户自配提供方响应在 SDK 缓冲前按条限长：每个 2xx 生成响应最多 8 MiB，非 2xx 生成与连接探测响应继续最多 64 KiB；声明长度和实际流字节均计数，低于上限逐块转发，超限取消原响应体并以固定 `provider-error` 失败且不回退平台。该响应上限与 SSRF 防护、平台 Key 的提供方侧消费上限同为首次部署前置条件（决策 0046）
 

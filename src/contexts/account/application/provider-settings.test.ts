@@ -418,11 +418,13 @@ describe('saveProviderSettings concurrent saves', () => {
       baseUrl: 'http://localhost:11435/v1',
       model: 'qwen-endpoint-drop',
       hasKey: false,
+      contextTokens: null,
     });
     await expect(pending).resolves.toStrictEqual({
       ...OPENAI,
       model: 'qwen-model-only',
       hasKey: false,
+      contextTokens: null,
     });
     expect(settings.record).toStrictEqual({
       ...OPENAI,
@@ -487,11 +489,13 @@ describe('saveProviderSettings concurrent saves', () => {
       ...OPENAI,
       model: 'qwen-replacement',
       hasKey: true,
+      contextTokens: null,
     });
     await expect(pending).resolves.toStrictEqual({
       ...OPENAI,
       model: 'qwen-retain',
       hasKey: true,
+      contextTokens: null,
     });
     const replacementCiphertext = 'aes-256-gcm$fixture$1$ciphertext';
     expect(settings.record).toStrictEqual({
@@ -528,11 +532,13 @@ describe('saveProviderSettings concurrent saves', () => {
       ...OPENAI,
       model: 'qwen-model-a',
       hasKey: true,
+      contextTokens: null,
     });
     await expect(pending).resolves.toStrictEqual({
       ...OPENAI,
       model: 'qwen-model-b',
       hasKey: true,
+      contextTokens: null,
     });
     const replacementCiphertext = 'aes-256-gcm$fixture$1$ciphertext';
     expect(settings.record).toStrictEqual({
@@ -590,7 +596,7 @@ describe('Provider settings public views', () => {
       { settings, cipher },
     );
     const read = await getProviderSettings(settings);
-    const expected = { ...OPENAI, hasKey: true };
+    const expected = { ...OPENAI, hasKey: true, contextTokens: null };
 
     expect(saved).toStrictEqual(expected);
     expect(read).toStrictEqual(expected);
@@ -608,7 +614,7 @@ describe('Provider settings public views', () => {
 
     const saved = await saveProviderSettings(OWNER, OPENAI, { settings, cipher });
 
-    expect(saved).toStrictEqual({ ...OPENAI, hasKey: false });
+    expect(saved).toStrictEqual({ ...OPENAI, hasKey: false, contextTokens: null });
     expectWithoutSecrets(saved, [PLAINTEXT, STORED_CIPHERTEXT]);
   });
 

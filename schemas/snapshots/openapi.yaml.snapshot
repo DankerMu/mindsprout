@@ -1114,6 +1114,15 @@ components:
           type: string
           maxLength: 1024
           description: Optional key of at most 1024 UTF-16 code units; empty or omitted applies the stored-key rule
+        contextTokens:
+          anyOf:
+            - type: integer
+              minimum: 1000
+              maximum: 10000000
+            - type: "null"
+          description: >-
+            Optional model context length in tokens; null or omitted stores none (500000 is used),
+            and each save replaces the stored value. The connection test accepts and ignores it
     ConnectionResult:
       oneOf:
         - type: object
@@ -1147,7 +1156,7 @@ components:
     ProviderSettingsView:
       type: object
       additionalProperties: false
-      required: [protocol, baseUrl, model, hasKey]
+      required: [protocol, baseUrl, model, hasKey, contextTokens]
       properties:
         protocol:
           type: string
@@ -1163,6 +1172,13 @@ components:
         hasKey:
           type: boolean
           description: Whether a key is stored; key material is never returned
+        contextTokens:
+          anyOf:
+            - type: integer
+              minimum: 1000
+              maximum: 10000000
+            - type: "null"
+          description: The stored context length in tokens, or null when none is stored
     MapSummary:
       type: object
       additionalProperties: false

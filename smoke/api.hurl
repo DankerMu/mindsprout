@@ -151,6 +151,50 @@ jsonpath "$.username" == "{{username}}"
 jsonpath "$.isAdmin" == {{is_admin}}
 header "Set-Cookie" not exists
 
+# Signed in, PUT and the connection test share the context length rule; the mock probe reads no settings.
+POST {{base_url}}/api/settings/provider/test
+Content-Type: application/json
+{"protocol":"openai-compatible","baseUrl":"http://localhost:11434/v1","model":"smoke-model","apiKey":"","contextTokens":128000}
+
+HTTP 200
+[Asserts]
+body == "{\"result\":\"ok\"}"
+header "Set-Cookie" not exists
+
+POST {{base_url}}/api/settings/provider/test
+Content-Type: application/json
+{"protocol":"openai-compatible","baseUrl":"http://localhost:11434/v1","model":"smoke-model","apiKey":"","contextTokens":999}
+
+HTTP 400
+[Asserts]
+body == "{\"error\":\"invalid-input\"}"
+header "Set-Cookie" not exists
+
+POST {{base_url}}/api/settings/provider/test
+Content-Type: application/json
+{"protocol":"openai-compatible","baseUrl":"http://localhost:11434/v1","model":"smoke-model","apiKey":"","contextTokens":"128000"}
+
+HTTP 400
+[Asserts]
+body == "{\"error\":\"invalid-input\"}"
+header "Set-Cookie" not exists
+
+PUT {{base_url}}/api/settings/provider
+Content-Type: application/json
+{"protocol":"openai-compatible","baseUrl":"http://localhost:11434/v1","model":"smoke-model","apiKey":"","contextTokens":999}
+
+HTTP 400
+[Asserts]
+body == "{\"error\":\"invalid-input\"}"
+header "Set-Cookie" not exists
+
+GET {{base_url}}/api/settings/provider
+
+HTTP 200
+[Asserts]
+jsonpath "$.settings" == null
+header "Set-Cookie" not exists
+
 # The registered user's untouched library is empty.
 GET {{base_url}}/api/maps
 

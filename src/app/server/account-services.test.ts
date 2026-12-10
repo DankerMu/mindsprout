@@ -609,6 +609,7 @@ describe('provider settings composition', () => {
     baseUrl: 'http://localhost:11434/v1',
     model: 'qwen2.5',
   } as const;
+  const storedView = { ...openAIInput, hasKey: true, contextTokens: null } as const;
   const anthropicInput = {
     protocol: 'anthropic',
     baseUrl: 'https://api.example.test',
@@ -635,7 +636,7 @@ describe('provider settings composition', () => {
       const stored = providerRecord(openAIInput);
       const { repository, services } = await compose({ ...stored });
       expect(services.available).toBe(false);
-      await expect(services.get()).resolves.toEqual({ ...openAIInput, hasKey: true });
+      await expect(services.get()).resolves.toEqual(storedView);
       const supplied = { ...openAIInput, apiKey: 'plaintext-fixture-key' };
       await expect(services.save(supplied)).resolves.toBe('unavailable');
       await expect(services.resolveTestConfig(openAIInput)).resolves.toBe('unavailable');
@@ -714,7 +715,7 @@ describe('provider settings composition', () => {
     expect(saved.hasKey).toBe(true);
     expect(aliceRepo.record).toEqual(providerRecord(openAIInput, 'alice-ciphertext'));
     bobRepo.record = openAIRecord('bob-after', 'bob-ciphertext');
-    await expect(alice.get()).resolves.toEqual({ ...openAIInput, hasKey: true });
+    await expect(alice.get()).resolves.toEqual(storedView);
     await expect(bob.get()).resolves.toMatchObject({ model: 'bob-after' });
 
     for (const apiKey of ['first-plaintext', 'second-plaintext']) {
@@ -728,7 +729,7 @@ describe('provider settings composition', () => {
     });
     await bob.clear();
     await expect(bob.get()).resolves.toBeNull();
-    await expect(alice.get()).resolves.toEqual({ ...openAIInput, hasKey: true });
+    await expect(alice.get()).resolves.toEqual(storedView);
     expect(mocks.postgres).toHaveBeenCalledOnce();
     expect(mocks.providerStore).toHaveBeenCalledExactlyOnceWith(mocks.sql);
     expect(mocks.secretCipher).toHaveBeenCalledExactlyOnceWith(secret);
