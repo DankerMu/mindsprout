@@ -291,7 +291,7 @@ Minimal mergeable slice: 5.1 - the event shape is mechanical and green alone. 5.
   - `renderHistory(turns)` yields, for each turn, a user message with its user text and an assistant message of the reply text plus a bracketed count line, so roles always alternate. It never emits tool calls or aliases, and it takes only the turns after the latest summary.
   - Docs: TECH §5.4 (history).
   - Verify (unit): with and without a summary before the turns; `stopped` and `failed` turns; an empty reply text; six alternating messages for three turns.
-- [ ] 6.6 Add the Chat instruction and `chatTask`.
+- [x] 6.6 Add the Chat instruction and `chatTask`.
   - `AiMode` gains `chat`. The user message is the summary when one exists, then the addressable outline, then the message. Prior messages and the hide-notes flag are inputs.
   - `text: 'stream'`, `limit: 'idle'`, `maxTurns` 8, effort `medium`. The subject is the message.
   - Docs: TECH §5.5 (Chat content rules).
