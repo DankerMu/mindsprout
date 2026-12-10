@@ -236,6 +236,29 @@ describe('POST /api/ai/chat fit order', () => {
     expectTurnStored();
   });
 
+  it('At most one summary: step 2 summarises, the rebuild does not fit, step 3 sends without turns', async () => {
+    const bound = contextFor(candidate(LARGE, null, [], false));
+    expect(fits(requestText(candidate(LARGE, null, LONG_TURNS, false)), 1, bound)).toBe(false);
+    expect(fits(requestText(candidate(LARGE, null, [], false)), 1, bound)).toBe(true);
+    expect(fits(requestText(candidate(LARGE, SUMMARY, [], false)), 1, bound)).toBe(false);
+    expect(fits(requestText(candidate(LARGE, SUMMARY, LONG_TURNS, true)), 1, bound)).toBe(false);
+    const rebuilt = candidate(LARGE, SUMMARY, [], true);
+    expect(fits(requestText(rebuilt), 1, bound)).toBe(true);
+    mocks.modelView.mockResolvedValue(viewOf(LONG_TURNS));
+    useProvider(bound);
+
+    const frames = await framesOf(LARGE);
+
+    expect(frames.at(-1)?.event).toBe('done');
+    expect(modesOf(streamEvents)).toEqual(['summary', 'chat']);
+    expect(mocks.append).toHaveBeenCalledTimes(2);
+    expect(mocks.append).toHaveBeenNthCalledWith(1, 'map-id', { kind: 'summary', text: SUMMARY });
+    const sent = taskOf(streamEvents, 'chat');
+    expect(sent.user).toBe(rebuilt.user);
+    expect(sent.messages).toEqual([]);
+    expectTurnStored();
+  });
+
   it.each([
     ['Refusal: no stored turns', []],
     ['Map too large with stored turns', LONG_TURNS],
@@ -340,6 +363,46 @@ describe('POST /api/ai/chat fit ratio', () => {
 
     expect(modesOf(streamEvents)).toEqual(['chat']);
     expect(taskOf(streamEvents, 'chat').messages).toHaveLength(6);
+  });
+
+  // One stored turn and a bound at ratio 2: the same request is sent whole at ratios 1 and 2, needs
+  // a summary at 3 and is refused at 4, so only the ratio 3 row asks for a summary.
+  const oneTurn = LONG_TURNS.slice(0, 1);
+  it.each([
+    ['no stored pair (ratio 1): sent with its turn', null, ['chat'], null, oneTurn],
+    [
+      'a stored pair of ratio 3: summarised, then sent without turns',
+      { inputTokens: 3000, estimatedTokens: 1000 },
+      ['summary', 'chat'],
+      SUMMARY,
+      [],
+    ],
+  ])('Same request, %s', async (_name, pair, modes, summary, sentTurns) => {
+    const bound = contextFor(candidate(VALID, null, oneTurn, false), 2);
+    const sendable = (text: string | null, turns: typeof oneTurn, hide: boolean, ratio: number) =>
+      fits(requestText(candidate(VALID, text, turns, hide)), ratio, bound);
+    expect([1, 2, 3].map((ratio) => sendable(null, oneTurn, false, ratio))).toEqual([
+      true,
+      true,
+      false,
+    ]);
+    expect(sendable(null, [], false, 3)).toBe(true);
+    expect(sendable(SUMMARY, [], false, 3)).toBe(true);
+    expect(sendable(null, [], false, 4)).toBe(false);
+    expect(sendable(null, [], true, 4)).toBe(false);
+    mocks.modelView.mockResolvedValue({ ...viewOf(oneTurn), calibration: pair });
+    useProvider(bound);
+
+    const frames = await framesOf(VALID);
+
+    expect(frames.at(-1)?.event).toBe('done');
+    expect(modesOf(streamEvents)).toEqual(modes);
+    const expected = candidate(VALID, summary, sentTurns, false);
+    expect(taskOf(streamEvents, 'chat').user).toBe(expected.user);
+    expect(taskOf(streamEvents, 'chat').messages).toEqual(expected.messages);
+    const summaries = summary === null ? [] : [['map-id', { kind: 'summary', text: summary }]];
+    expect(mocks.append.mock.calls.slice(0, -1)).toEqual(summaries);
+    expectTurnStored();
   });
 
   it('Calibrated ratio 3 from the stored pair turns a request that fits at 1 into a refusal', async () => {
