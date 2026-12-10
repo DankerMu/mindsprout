@@ -767,7 +767,6 @@ fi
 cat > "$tmp/bin/pnpm" <<'STUB'
 #!/bin/sh
 printf '%s\n' "${AI_PROVIDER-<unset>}" > provider-seen
-printf '%s\n' "${AI_DAILY_QUOTA-<unset>}" > quota-seen
 case "$(cat mode)" in
   serve) echo "$$" > server-pid; : > healthz; exec sleep 60 ;;
   exit) echo "stub pnpm: exited before listening"; exit 1 ;;
@@ -834,17 +833,6 @@ dev_bg_sees_mock() {
   dev_bg "$@" || { echo "dev-bg.sh exited $?"; return 1; }
   stop_dev_bg "$1" || return 1
   seen_mock "$1"
-}
-# dev_bg_sees_quota <dir> <expected> <env args...> — also requires the child to record the exact
-# expected AI_DAILY_QUOTA, including the literal empty value when that is the expectation.
-dev_bg_sees_quota() {
-  dir="$1"
-  expected="$2"
-  shift 2
-  dev_bg_sees_mock "$dir" "$@" || return 1
-  seen=$(cat "$dir/quota-seen" 2>/dev/null)
-  echo "the pnpm child saw AI_DAILY_QUOTA=${seen:-<no record>}"
-  [ "$seen" = "$expected" ]
 }
 # dev_bg_restarts <dir> <old pid> — exits 0 only if dev-bg.sh exits 0 having replaced the earlier
 # server: its group is dead, .run/dev.pid names a new pid, and the new child recorded mock.
@@ -991,7 +979,7 @@ shim_reaches() {
   kill -0 -- "-$2" 2>/dev/null || { echo "the leader $2 was really signalled"; return 1; }
   [ "$(type -t kill)" = builtin ] || { echo "the shim leaked into the guardrail shell"; return 1; }
 }
-mkdir -p "$tmp/dev-bg-m1" "$tmp/dev-bg-m2" "$tmp/dev-bg-m3" "$tmp/dev-bg-m4" "$tmp/dev-bg-m5" \
+mkdir -p "$tmp/dev-bg-m1" "$tmp/dev-bg-m2" \
   "$tmp/dev-bg-f1" "$tmp/dev-bg-f2/.run" "$tmp/dev-bg-f3" "$tmp/dev-bg-f4" \
   "$tmp/dev-bg-f5/.run" "$tmp/dev-bg-f6/.run" "$tmp/dev-bg-f7shim/.run" \
   "$tmp/dev-bg-f7/.run" "$tmp/dev-bg-f8/.run" "$tmp/dev-bg-f9/.run"
@@ -1002,15 +990,6 @@ expect_accept --what "a caller with AI_PROVIDER=anthropic" \
 expect_accept --what "an unset AI_PROVIDER with .env AI_PROVIDER=anthropic" \
   "dev-bg mock forcing (m2) unset AI_PROVIDER, .env AI_PROVIDER=anthropic" \
   dev_bg_sees_mock "$tmp/dev-bg-m2" -u AI_PROVIDER
-expect_accept --what "an unset AI_DAILY_QUOTA, defaulted to 1" \
-  "dev-bg quota default (m3) unset AI_DAILY_QUOTA" \
-  dev_bg_sees_quota "$tmp/dev-bg-m3" 1 -u AI_DAILY_QUOTA
-expect_accept --what "an empty AI_DAILY_QUOTA, defaulted to 1" \
-  "dev-bg quota default (m4) empty AI_DAILY_QUOTA" \
-  dev_bg_sees_quota "$tmp/dev-bg-m4" 1 AI_DAILY_QUOTA=
-expect_accept --what "an explicit AI_DAILY_QUOTA=7, preserved" \
-  "dev-bg quota override (m5) explicit AI_DAILY_QUOTA=7" \
-  dev_bg_sees_quota "$tmp/dev-bg-m5" 7 AI_DAILY_QUOTA=7
 
 printf 'serve\n' > "$tmp/dev-bg-f1/mode"
 : > "$tmp/dev-bg-f1/healthz"

@@ -576,8 +576,8 @@ HTTP 200
 jsonpath "$.username" == "{{grow_username}}"
 jsonpath "$.isAdmin" == false
 
-# The binding-mismatch 401 and invalid-target 400 are uncounted: the first valid request below
-# still succeeds under AI_DAILY_QUOTA=1. dev:bg forces the mock provider; no real provider is used.
+# Grow's binding-mismatch 401 and invalid-target 400 run before its valid request; dev:bg forces
+# the mock provider, so no real provider is used.
 POST {{base_url}}/api/ai/grow
 x-mindsprout-session-binding: not-this-user
 Content-Type: application/json
