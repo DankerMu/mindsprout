@@ -281,6 +281,78 @@ describe('ordered database migrations', () => {
     });
   });
 
+  it('Actual 0005: rolls back its table, policy, grants and record while retaining 0001–0004', async () => {
+    await withScratchDatabase(async ({ migrationDatabaseUrl }) => {
+      await fixture(async (_root, directory) => {
+        const earlier = [
+          '0001_accounts_and_maps.sql',
+          '0002_user_providers.sql',
+          '0003_ai_usage.sql',
+          '0004_drop_ai_usage.sql',
+        ];
+        const fifth = '0005_chat_turns.sql';
+        for (const name of earlier) {
+          await copyFile(resolve('db/migrations', name), join(directory, name));
+        }
+        const options = { migrationsDir: directory, databaseUrl: migrationDatabaseUrl };
+        await migrateDatabase(options);
+        const sql = postgres(migrationDatabaseUrl, { max: 1 });
+        const state = async () => ({
+          records: await sql`select name from schema_migrations order by name`.values(),
+          table: await sql`select to_regclass('public.chat_turns')::text`.values(),
+          policies: await sql`select policyname from pg_policies where schemaname = 'public'
+            and tablename = 'chat_turns'`.values(),
+          grants: await sql`select privilege_type from information_schema.role_table_grants
+            where table_schema = 'public' and table_name = 'chat_turns'
+              and grantee = 'mindsprout_app' order by privilege_type`.values(),
+        });
+        try {
+          await sql
+            .unsafe(
+              `
+            create function reject_0005_chat_record() returns trigger
+            language plpgsql as $$
+            begin
+              if new.name = '0005_chat_turns.sql' then
+                raise exception 'reject 0005 chat record';
+              end if;
+              return new;
+            end;
+            $$;
+            create trigger reject_0005_chat_record before insert on schema_migrations
+            for each row execute function reject_0005_chat_record();
+          `,
+            )
+            .simple();
+          await copyFile(resolve('db/migrations', fifth), join(directory, fifth));
+          await expect(migrateDatabase(options)).rejects.toMatchObject({ code: 'P0001' });
+          expect(await state()).toEqual({
+            records: earlier.map((name) => [name]),
+            table: [[null]],
+            policies: [],
+            grants: [],
+          });
+          await sql`drop trigger reject_0005_chat_record on schema_migrations`;
+          await sql`drop function reject_0005_chat_record()`;
+          await migrateDatabase(options);
+          expect(await state()).toEqual({
+            records: [...earlier, fifth].map((name) => [name]),
+            table: [['chat_turns']],
+            policies: [['chat_turns_owner']],
+            grants: [['DELETE'], ['INSERT'], ['SELECT']],
+          });
+          const records = await sql`select name, applied_at from schema_migrations order by name`;
+          await migrateDatabase(options);
+          expect(await sql`select name, applied_at from schema_migrations order by name`).toEqual(
+            records,
+          );
+        } finally {
+          await sql.end();
+        }
+      });
+    });
+  });
+
   it.each(['missing', 'empty'])(
     '%s migration directory exits zero with only metadata',
     async (kind) => {
