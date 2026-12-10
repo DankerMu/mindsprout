@@ -254,7 +254,7 @@ Minimal mergeable slice: atomic - the route, its contract entry and its smoke en
   - Docs: README Known Limitations; one changeset.
   - Verify (unit, jsdom): mode switch, blank text, submit calls the store with map scope, a running session, `ai-unavailable` state.
   - Verify (e2e): `pnpm verify-ui "topic-generation New map"` with a screenshot of the 粘贴文本 mode in `.run/ui-evidence/` and zero console errors.
-- [ ] 5.7 Add 导入文本… to the node menu, with its dialog.
+- [x] 5.7 Add 导入文本… to the node menu, with its dialog.
   - A tenth menu item under the `AI 生长` enablement rule; `ImportDialog` with a textarea, 导入 and 取消; submit calls the store with node scope for the right-clicked node.
   - Update `menu.test.ts` and `e2e/context-menu.spec.ts` to ten items; keep the menu inside the 640×480 viewport case.
   - Docs: one changeset.

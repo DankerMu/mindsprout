@@ -12,6 +12,7 @@ import { isCompositionKey } from './selection-input';
 export interface CanvasMenu {
   getState(): EditorState;
   readonly requestNoteFocus: (target: NodeId) => void;
+  readonly requestImport: (target: NodeId) => void;
 }
 interface MenuSession {
   target: NodeId;
@@ -40,6 +41,7 @@ function menuContext(
     positions,
     actions: state,
     requestNoteFocus: controls.requestNoteFocus,
+    requestImport: controls.requestImport,
   };
 }
 
@@ -147,6 +149,11 @@ function navigateMenu(menu: HTMLElement, key: string): void {
   if (activatesMenuItem(key, buttons[index])) buttons[index]?.click();
   else buttons[next]?.focus();
 }
+
+// Fixed row height (18px line, 4px padding) keeps all ten items with the open AI 生长 submenu
+// inside a 480px-high viewport whatever the platform's CJK font metrics; at 6px padding and the
+// font's own line height the menu scrolled and 导入文本… was cut off (issue #553).
+const ITEM_STYLE = { textAlign: 'left', padding: '4px 12px', lineHeight: '18px' } as const;
 
 function MenuShortcut({ text }: { text: string }) {
   return (
@@ -275,7 +282,7 @@ function ContextMenu({
             onClick={() => {
               activate(entry);
             }}
-            style={{ textAlign: 'left', padding: '6px 12px' }}
+            style={ITEM_STYLE}
           >
             {entry.label}
             {entry.shortcut !== undefined && <MenuShortcut text={entry.shortcut} />}
@@ -291,7 +298,7 @@ function ContextMenu({
                   onClick={() => {
                     activate(child);
                   }}
-                  style={{ textAlign: 'left', padding: '6px 12px' }}
+                  style={ITEM_STYLE}
                 >
                   {child.colorToken !== undefined && (
                     <span
