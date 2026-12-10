@@ -251,7 +251,8 @@ describe('POST /api/ai/chat storing order and failure', () => {
 
     release();
     const { value } = await last;
-    expect(new TextDecoder().decode(value)).toMatch(new RegExp(`^event: ${terminal}\n`));
+    const head = `event: ${terminal}\n`;
+    expect(new TextDecoder().decode(value).slice(0, head.length)).toBe(head);
     await expect(reader.read()).resolves.toEqual({ done: true, value: undefined });
   });
 
