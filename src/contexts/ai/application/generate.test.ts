@@ -2,6 +2,7 @@ import { getEventListeners } from 'node:events';
 import { inspect } from 'node:util';
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { createLogger } from '@/shared/logger';
+import { opsOf } from '../../../../tests/support/provider-transport';
 import type { TreeOp } from '../acl/map';
 import {
   type ProviderErrorCode,
@@ -62,20 +63,21 @@ function untilAborted(signal: AbortSignal): Promise<void> {
   });
 }
 
-// One fake attempt: yields its ops, then awaits `end`; a rejection of `end` fails the attempt.
+// One fake attempt: yields its items (a bare op as an op event), then awaits `end`; a rejection
+// of `end` fails the attempt.
 function attempt(
-  ops: TreeOp[],
+  items: (TreeOp | AiEvent)[],
   end: (signal: AbortSignal) => Promise<void> = () => Promise.resolve(),
 ): Attempt {
   return async function* (_task, signal) {
-    for (const op of ops) yield { type: 'op', op };
+    for (const item of items) yield 'type' in item ? item : { type: 'op', op: item };
     await end(signal);
   };
 }
 
-const emits = (...ops: TreeOp[]): Attempt => attempt(ops);
+const emits = (...items: (TreeOp | AiEvent)[]): Attempt => attempt(items);
 
-const failsAfter = (error: Error, ...ops: TreeOp[]): Attempt =>
+const failsAfter = (error: Error, ...ops: (TreeOp | AiEvent)[]): Attempt =>
   attempt(ops, () => Promise.reject(error));
 
 // Waits on its signal and rejects with signal.reason (the port precondition).
@@ -105,7 +107,7 @@ const noToolCall: Attempt = async function* (task, signal) {
     tools: task.tools,
     runTurn: () => ({ next: () => Promise.resolve({ done: true, value: 'natural' }) }),
   });
-  for await (const op of ops) yield { type: 'op', op };
+  yield* ops;
 };
 
 // Records the request of every streamEvents call; an unscripted attempt is a test failure.
@@ -125,11 +127,20 @@ function fakeProvider(...attempts: Attempt[]) {
 async function drain(events: AsyncIterable<AiEvent>): Promise<{ ops: TreeOp[]; error: unknown }> {
   const out: TreeOp[] = [];
   try {
-    for await (const event of events) out.push(event.op);
+    for await (const op of opsOf(events)) out.push(op);
     return { ops: out, error: undefined };
   } catch (error) {
     return { ops: out, error };
   }
+}
+
+const USAGE: AiEvent = { type: 'usage', inputTokens: 1050 };
+const ACTIVITY: AiEvent = { type: 'activity' };
+
+async function collectEvents(events: AsyncIterable<AiEvent>): Promise<AiEvent[]> {
+  const out: AiEvent[] = [];
+  for await (const event of events) out.push(event);
+  return out;
 }
 
 let log: { info: ReturnType<typeof vi.fn<(fields: object) => void>> };
@@ -201,6 +212,24 @@ describe('generate', () => {
     expect(fake.requests).toHaveLength(1);
     expect(fake.requests[0]?.task).toBe(TASK);
     expectLogged(1, 2, 'done');
+  });
+
+  it('passes usage on, consumes activity and counts only ops as emitted', async () => {
+    const fake = fakeProvider(emits(ACTIVITY, USAGE, ACTIVITY, op('a'), ACTIVITY, op('b')));
+    const events = await collectEvents(generate(fake.provider, TASK, callerSignal(), options()));
+    expect(events).toStrictEqual([USAGE, { type: 'op', op: op('a') }, { type: 'op', op: op('b') }]);
+    expectLogged(1, 2, 'done');
+  });
+
+  it('a first attempt that emitted only usage and activity is still retried', async () => {
+    const fake = fakeProvider(
+      failsAfter(new ProviderTransportError('reset'), ACTIVITY, USAGE, ACTIVITY),
+      emits(USAGE, op('a')),
+    );
+    const events = await collectEvents(generate(fake.provider, TASK, callerSignal(), options()));
+    expect(events).toStrictEqual([USAGE, USAGE, { type: 'op', op: op('a') }]);
+    expect(fake.requests).toHaveLength(2);
+    expectLogged(2, 1, 'done');
   });
 
   it('logs an explicit user source', async () => {

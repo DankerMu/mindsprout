@@ -22,11 +22,11 @@ export interface AiTask {
   aliases: readonly string[];
 }
 
-// One event of an attempt: a validated op with server ids (design D3).
-export interface AiEvent {
-  type: 'op';
-  op: TreeOp;
-}
+// One event of an attempt (design D3): a validated op with server ids; the input token count of
+// one model turn, cached input included, only when the provider reports one; or one chunk received
+// from the provider, before any buffering. usage and activity carry no request or reply text.
+export type AiEvent =
+  { type: 'op'; op: TreeOp } | { type: 'usage'; inputTokens: number } | { type: 'activity' };
 
 // One attempt: its events in emission order.
 export interface Provider {

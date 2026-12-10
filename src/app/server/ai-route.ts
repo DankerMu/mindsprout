@@ -77,7 +77,8 @@ function eventStream(
           log,
           source,
         })) {
-          write(frame('op', event.op));
+          // usage stays on the server; only ops are framed.
+          if (event.type === 'op') write(frame('op', event.op));
         }
         if (!signal.aborted) write(frame('done', {}));
       } catch (error) {

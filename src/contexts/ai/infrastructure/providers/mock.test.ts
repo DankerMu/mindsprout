@@ -286,6 +286,37 @@ describe('mock provider: Grow scripts selected by action and subject', () => {
   });
 });
 
+describe('mock provider: usage and activity', () => {
+  // The design fixes no value; the mock's count is pinned here, not imported from mock.ts.
+  const USAGE = { type: 'usage', inputTokens: 1200 };
+
+  async function tagsOf(subject: string) {
+    const provider = createMockProvider({ idFactory: counterIds('id-'), delayMs: 0 });
+    const tags: unknown[] = [];
+    try {
+      for await (const event of provider.streamEvents(...request(subject))) {
+        tags.push(event.type === 'op' ? 'op' : event);
+      }
+    } catch (error) {
+      tags.push(error);
+    }
+    return tags;
+  }
+
+  it('emits one fixed usage at the start of each turn and an activity before each op', async () => {
+    const tags = await tagsOf('学习 TypeScript');
+
+    const step = [{ type: 'activity' }, 'op'];
+    expect(tags).toStrictEqual([USAGE, ...step, USAGE, ...step, ...step, ...step, ...step]);
+  });
+
+  it('reports the usage of a turn that fails on its first step', async () => {
+    const tags = await tagsOf('mock:invalid-first');
+
+    expect(tags).toStrictEqual([USAGE, expect.any(ProviderOutputError)]);
+  });
+});
+
 describe('mock provider: per-op delay', () => {
   afterEach(() => {
     vi.useRealTimers();

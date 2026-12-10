@@ -22,6 +22,7 @@ vi.mock('@/shared/logger', () => ({
   logger: { warn: mocks.warnLog, error: mocks.errorLog },
 }));
 
+import { counterIds, tapEvents } from '../../../../../tests/support/provider-transport';
 import { POST } from './route';
 
 const MAP_BODY_BYTES = 1_048_576;
@@ -290,6 +291,17 @@ describe('POST /api/ai/grow checks', () => {
 });
 
 describe('POST /api/ai/grow stream', () => {
+  it('frames neither the usage nor the activity events the provider emits', async () => {
+    const tap = tapEvents(createMockProvider({ idFactory: counterIds('t'), delayMs: 0 }));
+    const service = { ...useProvider(), provider: tap.provider };
+    mocks.aiServiceFor.mockReturnValue({ kind: 'service', service, source: 'platform' });
+
+    const frames = parseFrames(await (await POST(post(JSON.stringify(VALID)))).text());
+
+    expect(new Set(tap.tags)).toStrictEqual(new Set(['usage', 'activity', 'op']));
+    expect(frames.map((frame) => frame.event)).toEqual(['op', 'done']);
+  });
+
   it('Mock expand streams exactly one add_children with three children then done', async () => {
     vi.stubEnv('ANTHROPIC_API_KEY', PRIVATE_KEY);
     mocks.requireUser.mockResolvedValue({

@@ -16,6 +16,7 @@ import {
   type ToolCall,
 } from '../../../../../tests/support/provider-transport';
 import type { TreeOp } from '../../acl/map';
+import type { AiEvent } from '../../application/provider';
 import { GenerationError, generate } from '../../application/generate';
 import {
   GENERATE_SYSTEM_PROMPT,
@@ -231,6 +232,7 @@ describe('OpenAI-compatible adapter: request', () => {
       ],
       tool_choice: 'auto',
       stream: true,
+      stream_options: { include_usage: true },
     });
     expect(JSON.stringify({ ...body, messages: SYSTEM_AND_TOPIC.slice(0, 1) })).not.toContain(
       TOPIC,
@@ -612,6 +614,76 @@ describe('OpenAI-compatible user response limit', () => {
     for (const secret of [marker, API_KEY, BASE_URL, TOPIC]) {
       expect(exposed).not.toContain(secret);
     }
+  });
+});
+
+// The usage-only trailer an endpoint sends after the finish chunk when include_usage is set.
+function usageSse(usage: object): string {
+  const chunk = { id: 'chatcmpl-fixture', object: 'chat.completion.chunk', choices: [], usage };
+  return `data: ${JSON.stringify({ ...chunk, created: 1764201600, model: MODEL })}\n\n`;
+}
+
+async function eventsOf(reply: Reply): Promise<(AiEvent | 'op')[]> {
+  const { fetch } = sequence([reply], respond);
+  const out: (AiEvent | 'op')[] = [];
+  for await (const event of providerOver(fetch).streamEvents(...request(TOPIC))) {
+    out.push(event.type === 'op' ? 'op' : event);
+  }
+  return out;
+}
+
+const ACTIVITY = { type: 'activity' };
+const activities = (count: number) => Array<object>(count).fill(ACTIVITY);
+
+describe('OpenAI-compatible adapter: usage and activity', () => {
+  it('reports one activity per data chunk, all before the buffered op', async () => {
+    // Five data chunks: the role delta, three tool-call fragments and the finish chunk.
+    const events = await eventsOf(turnSse([ROOT_WIRE], 'stop'));
+
+    expect(events).toStrictEqual([...activities(5), 'op']);
+  });
+
+  it('reports prompt_tokens, cached input included, once after the chunks and before the op', async () => {
+    const usage = { prompt_tokens: 1000, prompt_tokens_details: { cached_tokens: 800 } };
+    const reply = turnSse([ROOT_WIRE], 'stop', { done: false }) + usageSse(usage) + DONE;
+
+    const events = await eventsOf(reply);
+
+    expect(events).toStrictEqual([...activities(6), { type: 'usage', inputTokens: 1000 }, 'op']);
+  });
+
+  it('emits no usage for a usage trailer without prompt_tokens', async () => {
+    const reply = turnSse([ROOT_WIRE], 'stop', { done: false }) + usageSse({}) + DONE;
+
+    expect(await eventsOf(reply)).toStrictEqual([...activities(6), 'op']);
+  });
+
+  // generate() aborts the attempt's signal whenever its consumer stops, as the controller does here.
+  it('reports activity while the turn is still buffering; a stop then leaves nothing pending', async () => {
+    const cancel = vi.fn();
+    const prefix = new TextEncoder().encode(turnSse([ROOT_WIRE], 'tool_calls', { done: false }));
+    const body = new ReadableStream<Uint8Array>({
+      start: (stream) => {
+        stream.enqueue(prefix);
+      },
+      cancel,
+    });
+    const { fetch, sent } = sequence([new Response(body, SSE_INIT)], respond);
+    const controller = new AbortController();
+    const attempt = providerOver(fetch).streamEvents(...request(TOPIC, controller.signal));
+    const events = attempt[Symbol.asyncIterator]();
+
+    for (let chunk = 0; chunk < 5; chunk += 1) {
+      await expect(events.next()).resolves.toStrictEqual({ done: false, value: ACTIVITY });
+    }
+    await events.return?.();
+    controller.abort();
+
+    await expect(events.next()).resolves.toStrictEqual({ done: true, value: undefined });
+    expect(sentAt(sent, 1).signal?.aborted).toBe(true);
+    await vi.waitFor(() => {
+      expect(cancel).toHaveBeenCalledOnce();
+    });
   });
 });
 

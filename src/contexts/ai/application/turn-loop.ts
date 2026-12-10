@@ -1,17 +1,20 @@
-import type { NodeId, TreeOp } from '../acl/map';
+import type { NodeId } from '../acl/map';
 import { ProviderOutputError } from '../domain/errors';
 import type { OpAssembler } from './op-assembler';
-import type { ToolDefinition } from './provider';
+import type { AiEvent, ToolDefinition } from './provider';
 
 // How a model turn ended, after the adapter applied the D3 turn-end mapping.
 export type TurnEnd = 'natural' | 'tool-use';
 
 // One completed tool call of a turn: the tool it names and its input, JSON-parsed by the adapter.
-export interface TurnItem {
+export interface ToolInput {
   type: 'tool-input';
   name: string;
   input: unknown;
 }
+
+// One item of a turn: a tool call, or a usage or activity report passed through to the caller.
+export type TurnItem = ToolInput | Extract<AiEvent, { type: 'usage' | 'activity' }>;
 
 interface TurnLoopOptions {
   signal: AbortSignal;
@@ -24,7 +27,8 @@ interface TurnLoopOptions {
   tools: readonly ToolDefinition[];
 }
 
-// Drains one turn, yielding each op as soon as its input is assembled. `open` is true only while
+// Drains one turn, yielding each op as soon as its input is assembled and each usage or activity
+// item as it arrives; those never reach the assembler. `open` is true only while
 // the turn is suspended on an item being processed: an assembler error, an abort or a consumer
 // stop then closes it, while a turn that finished or whose next() rejected is left alone (as for
 // await does). The abort check runs on each handed-over item and again when the consumer resumes.
@@ -33,7 +37,7 @@ async function* drainTurn(
   assembler: OpAssembler,
   offered: ReadonlySet<string>,
   signal: AbortSignal,
-): AsyncGenerator<TreeOp, TurnEnd, undefined> {
+): AsyncGenerator<AiEvent, TurnEnd, undefined> {
   let open = false;
   try {
     for (;;) {
@@ -42,10 +46,16 @@ async function* drainTurn(
       if (step.done === true) return step.value;
       open = true;
       signal.throwIfAborted();
-      const { name, input } = step.value;
+      const item = step.value;
+      if (item.type !== 'tool-input') {
+        yield item;
+        signal.throwIfAborted();
+        continue;
+      }
+      const { name, input } = item;
       if (!offered.has(name)) throw new ProviderOutputError('tool call names an unoffered tool');
       for (const op of assembler.assemble({ name, input })) {
-        yield op;
+        yield { type: 'op', op };
         signal.throwIfAborted();
       }
     }
@@ -71,7 +81,7 @@ export async function* runTurnLoop({
   runTurn,
   maxTurns,
   tools,
-}: TurnLoopOptions): AsyncGenerator<TreeOp, void, undefined> {
+}: TurnLoopOptions): AsyncGenerator<AiEvent, void, undefined> {
   const assembler = createAssembler(idFactory);
   const offered = new Set(tools.map((tool) => tool.name));
   try {

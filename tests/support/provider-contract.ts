@@ -83,6 +83,7 @@ function expectTaskWire(wire: ProviderHarness['wire'], task: AiTask): void {
       ...common,
       messages: [{ role: 'system', content: task.system }, user],
       ...offered(tools, 'auto'),
+      stream_options: { include_usage: true },
     });
   }
 }
@@ -223,9 +224,9 @@ function request(signal?: AbortSignal) {
   return providerRequest('契约测试', signal, ROOT_ID);
 }
 
-async function collect(ops: AsyncIterable<TreeOp>): Promise<TreeOp[]> {
-  const out: TreeOp[] = [];
-  for await (const op of ops) out.push(op);
+async function collect<T>(items: AsyncIterable<T>): Promise<T[]> {
+  const out: T[] = [];
+  for await (const item of items) out.push(item);
   return out;
 }
 
@@ -274,6 +275,19 @@ export function describeProviderContract(
         ids.slice(0, 4),
       );
       expect(harness.turnsRequested()).toBe(2);
+    });
+
+    // Design D3: usage at most once per model turn, and bytes reported before the first op.
+    it('event tags: only op, usage and activity; an activity precedes the first op', async () => {
+      const harness = makeHarness('skeleton');
+
+      const tags = (await collect(harness.provider.streamEvents(...request()))).map((e) => e.type);
+
+      const known: readonly string[] = ['op', 'usage', 'activity'];
+      expect(tags.filter((tag) => !known.includes(tag))).toStrictEqual([]);
+      expect(tags.filter((tag) => tag === 'op')).toHaveLength(5);
+      expect(tags.filter((tag) => tag === 'usage').length).toBeLessThanOrEqual(2);
+      expect(tags.slice(0, tags.indexOf('op'))).toContain('activity');
     });
 
     it('endless: the turn limit stops after 4 turns, keeps 4 ops and ends normally', async () => {

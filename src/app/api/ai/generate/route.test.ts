@@ -28,6 +28,7 @@ vi.mock('@/shared/logger', () => ({
   logger: { warn: mocks.warnLog, error: mocks.errorLog },
 }));
 
+import { counterIds, tapEvents } from '../../../../../tests/support/provider-transport';
 import { POST } from './route';
 
 const VALID = { topic: 'Learning plan', rootId: 'r1' };
@@ -271,6 +272,17 @@ describe('POST /api/ai/generate checks', () => {
 });
 
 describe('POST /api/ai/generate stream', () => {
+  it('frames neither the usage nor the activity events the provider emits', async () => {
+    const tap = tapEvents(createMockProvider({ idFactory: counterIds('t'), delayMs: 0 }));
+    const service = { ...useProvider(), provider: tap.provider };
+    mocks.aiServiceFor.mockReturnValue({ kind: 'service', service, source: 'platform' });
+
+    const frames = parseFrames(await (await POST(post(JSON.stringify(VALID)))).text());
+
+    expect(new Set(tap.tags)).toStrictEqual(new Set(['usage', 'activity', 'op']));
+    expect(frames.map((frame) => frame.event)).toEqual([...Array<string>(5).fill('op'), 'done']);
+  });
+
   it('Mock generation streams a platform-source request to done', async () => {
     mocks.requireUser.mockResolvedValue({
       id: 'authenticated-user',

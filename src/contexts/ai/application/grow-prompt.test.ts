@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { opsOf } from '../../../../tests/support/provider-transport';
 import { z } from 'zod';
 import type { TreeOp } from '../acl/map';
 import type { GrowRequest } from '../domain/grow-request';
@@ -43,7 +44,7 @@ function jsonSchemaWithoutUnsupportedKeywords(schema: z.ZodType): unknown {
 async function outcome(stream: AsyncIterable<AiEvent>) {
   const ops: TreeOp[] = [];
   try {
-    for await (const event of stream) ops.push(event.op);
+    for await (const op of opsOf(stream)) ops.push(op);
   } catch (error) {
     return { ops, error };
   }
@@ -192,7 +193,7 @@ describe('growTask', () => {
     const logs: object[] = [];
     const provider: Provider = {
       async *streamEvents(attemptTask, signal) {
-        const ops = runTurnLoop({
+        yield* runTurnLoop({
           signal,
           idFactory: () => 'unused-server-id',
           createAssembler: attemptTask.createAssembler,
@@ -217,7 +218,6 @@ describe('growTask', () => {
             };
           },
         });
-        for await (const op of ops) yield { type: 'op', op };
       },
     };
 

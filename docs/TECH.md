@@ -147,7 +147,7 @@ type TreeOp =
 
 ### 5.1 多提供方架构
 
-AI 层对上只暴露一个端口：给定 `AiTask` 和中止信号，流式返回事件 `AiEvent`；目前只有 `op` 事件，每个包着一个已校验的 `TreeOp`。服务端可配置两个真实提供方之一，或使用 mock：
+AI 层对上只暴露一个端口：给定 `AiTask` 和中止信号，流式返回事件 `AiEvent`：`op` 包着一个已校验的 `TreeOp`；`usage` 是一个模型轮次的输入 token 数（含缓存输入），提供方报告了才发；`activity` 表示收到提供方的一个分块，在任何缓冲之前发出。`generate()` 把 `usage` 交给调用方、自己消化 `activity`，两者都不算已产出，不挡重试；路由流只发 `op`。服务端可配置两个真实提供方之一，或使用 mock：
 
 | 提供方          | 接入方式                                         | 典型模型                                      | 说明                                                              |
 | --------------- | ------------------------------------------------ | --------------------------------------------- | ----------------------------------------------------------------- |
@@ -159,10 +159,10 @@ AI 层对上只暴露一个端口：给定 `AiTask` 和中止信号，流式返�
 // src/contexts/ai/application/provider.ts（决策 0002、0055）
 import type { AiTask } from '@/contexts/ai/application/provider';
 
-interface AiEvent {
-  type: 'op';
-  op: TreeOp;
-}
+type AiEvent =
+  | { type: 'op'; op: TreeOp }
+  | { type: 'usage'; inputTokens: number } // 每个模型轮次至多一次，含缓存输入
+  | { type: 'activity' }; // 收到的每个分块
 
 interface Provider {
   streamEvents(task: AiTask, signal: AbortSignal): AsyncIterable<AiEvent>; // 一次尝试，事件按产出顺序
@@ -196,13 +196,15 @@ interface Provider {
 - 对任务的 `system` 设置 `cache_control` 断点，稳定前缀吃缓存
 - 失败映射，按以下顺序判定：`stop_reason: refusal` 为 `ProviderRefusedError`（即使本轮有未完成的工具输入，或已产出 op）；否则本轮有未完成的工具输入（严格解析失败，或块到消息结束都未关闭）为 `ProviderOutputError`；`tool_use` 交给轮次循环判断是否继续；`end_turn`、`stop_sequence`，以及输入全部完整的 `max_tokens` 为自然结束；其他值或缺失（`pause_turn`、`model_context_window_exceeded` 等）为 `ProviderTransportError`。其余 SDK 错误（HTTP 状态、连接等）为 `ProviderTransportError`，客户端中止由轮次循环归一为 `signal.reason`；错误消息固定，不带 `cause`，从不包含模型 JSON、响应体、Key 或请求 id
 - 客户端 `maxRetries: 0`：适配器从不重试，HTTP 错误只请求一次，唯一一次重试由 `generate()` 负责
+- 用量与活动：每个 SSE 事件先发一个 `activity`；`usage` 只取 `message_start` 的 `input_tokens + cache_creation_input_tokens + cache_read_input_tokens`，没有 `input_tokens` 或合计为 0 时不发；`message_delta` 的 usage 是累计值，忽略。SDK 丢弃 `ping`，所以保活事件不产生 `activity`
 
 ### 5.3 OpenAI 兼容与开源模型要点
 
 - 统一用 `@ai-sdk/openai-compatible`，差异只在 base URL、可选 Key 和模型名；省略 Key 时，任何请求都不发送 `Authorization` 头。适配器用 `createOpenAICompatible({ name, baseURL, apiKey, fetch })` 建一个提供方，再用 `.chatModel(model)` 建模型对象；从不传字符串模型 id，因为字符串会经 AI Gateway 解析
 - 每轮一次单步 `streamText`（不设 `stopWhen`，默认只走一步）：`instructions` 取自任务的 `system`，首条 user 消息取自 `user`，Generate 只传主题；用 `jsonSchema(...)` 包装任务 `tools` 中每个工具的输入定义（为空时请求不带 `tools` 和 `tool_choice`），不带 `execute`、`validate` 和 `strict`，校验只在装配器里做
+- 用量：`createOpenAICompatible` 设 `includeUsage: true`，请求带 `stream_options: { include_usage: true }`；`finish-step` 片段的 `usage.inputTokens`（即 `prompt_tokens`，已含缓存命中）大于 0 时，在该轮缓冲的工具输入之前发一个 `usage`，端点没报则不发。拒绝未知字段的端点会让生成失败，而连接探测走非流式请求，测不出这一点
 - 请求设置：每轮 `maxOutputTokens: 8000`；`maxRetries: 0`，HTTP 错误只请求一次，唯一一次重试由 `generate()` 负责；`abortSignal` 为请求的 signal；`onError` 为空函数，替换 SDK 默认的 `console.error`（它会打印带主题和响应体的错误对象），错误一律从流里读；`telemetry: { isEnabled: false }`
-- 整轮缓冲：SDK 只在流结束时发出工具调用（紧挨 `finish` 之前），所以适配器读完整轮再判定，不增加延迟。失败的一轮不产出 op，`generate()` 仍可在首个 op 前重试。代价是同一轮内节点不逐个出现，首个节点要等第 1 轮的流结束
+- 整轮缓冲：SDK 只在流结束时发出工具调用（紧挨 `finish` 之前），所以适配器读完整轮再判定，不增加延迟。缓冲期间每个 `data:` 分块（`include: { rawChunks: true }` 的 `raw` 片段，从不保留其 `rawValue`）立即发一个 `activity`。失败的一轮不产出 op，`generate()` 仍可在首个 op 前重试。代价是同一轮内节点不逐个出现，首个节点要等第 1 轮的流结束
 - 轮末判定，按以下顺序：`error` 或 `abort` 片段、迭代时抛错（如响应体中途读取失败）、缺少 `finish` 片段，以及 `finishReason` 为 `error`、`interrupted`、`other`（未知的 `finish_reason`；缺少 `finish_reason` 时 SDK 报 `error`）为 `ProviderTransportError`；`content-filter`（SDK 把带 refusal 的 `stop` 也映射为它）为 `ProviderRefusedError`，即使本轮有无效调用；任一 `invalid` 工具调用（参数截断或不是合法 JSON、工具名不在任务 `tools` 里）为 `ProviderOutputError`；否则按序交出缓冲的工具输入，`tool-calls` 交给轮次循环判断是否继续，`stop` 和 `length` 为自然结束。错误消息固定，不带 `cause`，从不包含响应体、Key、请求 id 或主题
 - Generate 确认循环的历史：`tool-calls` 后若继续请求下一轮，先追加 SDK 返回的 assistant 消息（保留 reasoning 部分，DeepSeek 思考模式的 `reasoning_content` 因此能回传），再追加一条 `role: 'tool'` 消息，按顺序给每次调用一个内容为 `ok` 的结果
 - Grow 只缓冲并判定一个模型轮次：`maxTurns` 为 1，`tool-calls` 后停止，不追加 assistant 或 `tool` 确认消息，也不发起第二轮

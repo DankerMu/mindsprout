@@ -88,7 +88,7 @@ function stubPlatform(provider: string): void {
 async function drain(events: AsyncIterable<AiEvent>): Promise<{ ops: TreeOp[]; error: unknown }> {
   const out: TreeOp[] = [];
   try {
-    for await (const event of events) out.push(event.op);
+    for await (const event of events) if (event.type === 'op') out.push(event.op);
     return { ops: out, error: undefined };
   } catch (error) {
     return { ops: out, error };
@@ -359,7 +359,7 @@ describe('mock pacing through the composition', () => {
     const drained = (async () => {
       const task = generateTask('fixture topic', 'root');
       for await (const event of service.provider.streamEvents(task, new AbortController().signal)) {
-        ops.push(event.op);
+        if (event.type === 'op') ops.push(event.op);
       }
     })();
     await vi.advanceTimersByTimeAsync(149);

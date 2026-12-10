@@ -151,6 +151,14 @@ function acknowledged(calls: readonly ToolCall[]): ToolModelMessage {
   };
 }
 
+// One activity per raw chunk (never its rawValue, which holds model text) and the finish-step
+// prompt_tokens, which already count cached input (design D3); no usage event without a count.
+function reportOf(part: Part): TurnItem | undefined {
+  if (part.type === 'raw') return { type: 'activity' };
+  const inputTokens = part.type === 'finish-step' ? part.usage.inputTokens : undefined;
+  return inputTokens !== undefined && inputTokens > 0 ? { type: 'usage', inputTokens } : undefined;
+}
+
 function ignoreError(): void {
   // Replaces the SDK default, console.error: its errors carry the topic and response bodies.
   // The adapter reads every error from the stream instead.
@@ -161,16 +169,17 @@ interface TurnOutcome {
   calls: ToolCall[];
 }
 
-// Runs one turn to its verdict, then extends the history after a tool-use end with the SDK's
-// assistant message (it keeps reasoning parts) and one `ok` result per call. The final step is
-// read only after a tool-use verdict, so a failed turn never leaves a result promise unobserved.
-async function streamTurn(
+// Runs one turn to its verdict, yielding its activity and usage while it buffers the tool calls,
+// then extends the history after a tool-use end with the SDK's assistant message (it keeps
+// reasoning parts) and one `ok` result per call. The final step is read only after a tool-use
+// verdict, so a failed or stopped turn never leaves a result promise unobserved.
+async function* streamTurn(
   model: LanguageModel,
   instructions: string,
   tools: ToolSet,
   history: ModelMessage[],
   signal: AbortSignal,
-): Promise<TurnOutcome> {
+): AsyncGenerator<TurnItem, TurnOutcome, undefined> {
   const turn: TurnParts = { calls: [], invalid: false, failed: false, finish: 'error' };
   let end: TurnEnd | Error;
   try {
@@ -186,8 +195,13 @@ async function streamTurn(
       onError: ignoreError,
       // The SDK's spans and integrations can carry the topic and model output; D5 defers spans.
       telemetry: { isEnabled: false },
+      include: { rawChunks: true },
     });
-    for await (const part of result.stream) collect(part, turn);
+    for await (const part of result.stream) {
+      const report = reportOf(part);
+      if (report !== undefined) yield report;
+      collect(part, turn);
+    }
     end = verdict(turn);
     if (end === 'tool-use') {
       const { messages } = (await result.finalStep).response;
@@ -207,7 +221,7 @@ function attemptTurns(model: LanguageModel, task: AiTask, signal: AbortSignal) {
   const history: ModelMessage[] = [{ role: 'user', content: task.user }];
   const tools = toolsFor(task.tools);
   return async function* runTurn(): AsyncGenerator<TurnItem, TurnEnd, undefined> {
-    const { end, calls } = await streamTurn(model, task.system, tools, history, signal);
+    const { end, calls } = yield* streamTurn(model, task.system, tools, history, signal);
     for (const { toolName, input } of calls) yield { type: 'tool-input', name: toolName, input };
     return end;
   };
@@ -219,6 +233,8 @@ function createChatModel({ model, apiKey, baseURL, fetch }: OpenAICompatibleOpti
   return createOpenAICompatible({
     name: 'openai-compatible',
     baseURL,
+    // Sends stream_options.include_usage, so the endpoint reports the turn's prompt tokens.
+    includeUsage: true,
     ...(fetch === undefined ? {} : { fetch }),
     ...(apiKey === undefined ? {} : { apiKey }),
   }).chatModel(model);
@@ -299,7 +315,7 @@ export function createOpenAICompatibleProvider({
   });
   return {
     async *streamEvents(task, signal) {
-      const ops = runTurnLoop({
+      yield* runTurnLoop({
         signal,
         idFactory,
         createAssembler: task.createAssembler,
@@ -307,7 +323,6 @@ export function createOpenAICompatibleProvider({
         tools: task.tools,
         runTurn: attemptTurns(chatModel, task, signal),
       });
-      for await (const op of ops) yield { type: 'op', op };
     },
   };
 }
