@@ -244,7 +244,7 @@ Minimal mergeable slice: atomic - the route, its contract entry and its smoke en
   - One History group labelled `import`. Nothing changes before the first op. In map scope, an `update_node` on the primary root renames a map still titled 新导图. In node scope a collapsed target is expanded inside the group, and a menu import on the empty primary root changes neither the root text nor the title.
   - Stop and leaving keep applied ops as one undo step with no notice. Autosave waits for the session to end.
   - Verify (unit, fake `AiSource`): each refusal, including Import refused during Grow and Grow and Generate refused during Import; one undo step restoring the exact map in both scopes, and redo; the rename, the custom-title and the no-title cases; collapsed target; a floating-root target; Stop before and after the first op; a stream that completes without ops; no autosave during the session.
-- [ ] 5.5 Add the import failure paths.
+- [x] 5.5 Add the import failure paths.
   - A stream error, a network failure, an error answer or a stream without a terminal event shows the notice from 5.3 and unlocks editing. Applied ops stay as one undo step; with none applied, the map, title, collapsed state and undo history are unchanged.
   - `ai-unavailable` sets the visit-wide flag that disables the AI entries. A reducer rejection rolls the group back, restores the title and aborts the request.
   - Verify (unit, fake `AiSource`): every code before and after the first op; `source: "user"`; `ai-unavailable`, `provider-settings-unavailable` and `unauthenticated`; a collapsed target untouched on an early failure; reducer rejection with and without a rename.
