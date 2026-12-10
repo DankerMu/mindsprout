@@ -311,7 +311,7 @@ The mock stays the only provider in verification.
 - **Import.** The default script sets a title and adds a three-level tree over two turns. Subjects `mock:invalid-first` and `mock:refused` behave as they do for Generate; `mock:error-after-1` emits one op and then a transport error, as it does for Grow. In node scope no script calls `set_title`. The subject is the first line of the pasted text.
 - **Chat.** The subject is the message. The default script replies with fixed text and adds one child under the first selected node, or under the primary root. Further subjects: `mock:text-only`, `mock:edit-all` (one op of each kind against the first-level nodes), `mock:invalid-first`, `mock:refused`, `mock:error-after-1`.
 - **Summary.** A fixed summary text. The subject `mock:summary-fails` in any covered turn makes every attempt fail before any text; `mock:summary-fails-late` makes every attempt emit one text delta and then fail. The mock behaves the same on every attempt, so "fails after text, then succeeds" is proven with a scripted provider in the port and route tests, not with a mock subject.
-- The mock emits `usage` with a fixed token count and `activity` before each item, so the budget and idle paths run without a real provider.
+- The mock emits `usage` with a fixed token count and `activity` before each op and each text delta it yields, so the budget and idle paths run without a real provider.
 
 ### D14. Live acceptance
 
