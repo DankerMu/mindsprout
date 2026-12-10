@@ -569,3 +569,51 @@ HTTP 200
 header "Content-Type" == "text/event-stream"
 header "Cache-Control" == "no-store"
 body matches /^event: op\ndata: \{"op":"add_children","parentId":"root","children":\[\{"id":"[^"]+","text":"展开 1"\},\{"id":"[^"]+","text":"展开 2"\},\{"id":"[^"]+","text":"展开 3"\}\]\}\n\nevent: done\ndata: \{\}\n\n$/
+
+# Import reuses the grow user's session; the 401 case is a binding mismatch. The 200 case is the
+# mock's default map-scope script: the title, then six add_children, then done.
+POST {{base_url}}/api/ai/import
+x-mindsprout-session-binding: not-this-user
+Content-Type: application/json
+{
+  "text": "Smoke import\nFirst chapter",
+  "scope": "map",
+  "targetId": "root",
+  "title": "",
+  "roots": [{"id":"root","text":"","children":[]}]
+}
+
+HTTP 401
+[Asserts]
+body == "{\"error\":\"unauthenticated\"}"
+
+POST {{base_url}}/api/ai/import
+Content-Type: application/json
+{
+  "text": "   ",
+  "scope": "map",
+  "targetId": "root",
+  "title": "",
+  "roots": [{"id":"root","text":"","children":[]}]
+}
+
+HTTP 400
+[Asserts]
+body == "{\"error\":\"invalid-input\"}"
+
+POST {{base_url}}/api/ai/import
+Content-Type: application/json
+{
+  "text": "Smoke import\nFirst chapter",
+  "scope": "map",
+  "targetId": "root",
+  "title": "",
+  "roots": [{"id":"root","text":"","children":[]}]
+}
+
+HTTP 200
+[Asserts]
+header "Content-Type" == "text/event-stream"
+header "Cache-Control" == "no-store"
+body matches /^event: op\ndata: \{"op":"update_node","id":"root","text":"导入示例"\}\n\n(event: op\ndata: \{"op":"add_children","parentId":"[^"]+","children":\[[^\n]*\]\}\n\n){6}event: done\ndata: \{\}\n\n$/
+body contains "要点 1.1.2"

@@ -211,7 +211,7 @@ Minimal mergeable slice: 3.1 - the tools and assembler are pure and unreferenced
 
 ## 4. Import API (app)
 
-- [ ] 4.1 Add `POST /api/ai/import` (design D10).
+- [x] 4.1 Add `POST /api/ai/import` (design D10).
   - `admitAiRequest` with `importRequestSchema` and the 1 MiB bound, then `streamAiEvents` with the Import task. Frames are `op`, `done` `{}` and `error`.
   - A client abort stops the provider call. Failures log `ai.import.failed` with no pasted text, title or node text.
   - Register the route in `schemas/openapi.yaml` (`ImportRequest`), add its smoke entries (401, 400, 200) and its `constraints.yaml` `verification.key_api_routes` line.

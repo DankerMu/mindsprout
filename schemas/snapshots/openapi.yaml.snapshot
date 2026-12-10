@@ -368,6 +368,78 @@ paths:
                 provider-settings-unavailable:
                   value:
                     error: provider-settings-unavailable
+  /api/ai/import:
+    parameters:
+      - $ref: "#/components/parameters/SessionBinding"
+    post:
+      summary: Distil a pasted text into new mind-map nodes under one target as a stream of TreeOps
+      description: Stateless; no stored map is read or written, and the pasted text is neither stored nor logged. No usage quota applies. A client disconnect aborts the provider call and ends the stream without a terminal event.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImportRequest"
+      responses:
+        "200":
+          description: "Server-sent events, each `event: <name>` then `data: <JSON>` and a blank line. Zero or more `op` events carry one add_children TreeOp, or in map scope at most one update_node TreeOp on targetId setting its text; exactly one terminal event follows, `error` with a GenerateError or `done` with a GenerateDone."
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "400":
+          description: Malformed JSON or UTF-8, a missing or extra field, blank text, an unknown scope, duplicate or unknown node ids, an unknown target, or a map-scope request whose target is not the only, childless root; checked at any depth before the provider configuration
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: invalid-input
+        "401":
+          description: The session is missing or invalid, or a present session binding differs from it; checked before the body is read
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: unauthenticated
+        "413":
+          description: Declared Content-Length or actual body size exceeds 1048576 bytes; no provider is resolved or called
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: too-large
+        "415":
+          description: Content-Type is not application/json; checked before the session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: unsupported-media-type
+        "500":
+          description: An unexpected internal failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: internal
+        "503":
+          description: No provider is configured, or the signed-in user's provider settings are unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                ai-unavailable:
+                  value:
+                    error: ai-unavailable
+                provider-settings-unavailable:
+                  value:
+                    error: provider-settings-unavailable
   /api/settings/provider:
     parameters:
       - $ref: "#/components/parameters/SessionBinding"
@@ -1121,6 +1193,27 @@ components:
         action:
           type: string
           enum: [expand, reframe, condense, examples]
+        targetId:
+          type: string
+          minLength: 1
+        title:
+          type: string
+        roots:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/OutlineNode"
+    ImportRequest:
+      type: object
+      additionalProperties: false
+      description: The pasted text and a client-assembled forest with unique node ids across all depths. text must not be blank after trimming and has no length limit beyond the 1048576-byte request bound. targetId must name a node; in map scope it must be the only root, which must have no children. No depth limit applies within the request bound.
+      required: [text, scope, targetId, title, roots]
+      properties:
+        text:
+          type: string
+        scope:
+          type: string
+          enum: [map, node]
         targetId:
           type: string
           minLength: 1
