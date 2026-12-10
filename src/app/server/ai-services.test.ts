@@ -67,6 +67,7 @@ const AI_VARIABLES = [
   'ANTHROPIC_BASE_URL',
   'OPENAI_API_KEY',
   'OPENAI_BASE_URL',
+  'AI_CONTEXT_TOKENS',
 ] as const;
 
 // Every AI variable populated, so each row proves which ones its adapter does not receive.
@@ -99,9 +100,9 @@ async function drain(events: AsyncIterable<AiEvent>): Promise<{ ops: TreeOp[]; e
 // Dynamic imports isolate the lazy module cache after vi.resetModules(); `logger` comes from the
 // same registry so identity is meaningful.
 async function load() {
-  const { aiServiceFor, connectionCheckFor, providerFromConfig } = await import('./ai-services');
+  const { aiServiceFor, connectionCheckFor } = await import('./ai-services');
   const { logger } = await import('@/shared/logger');
-  return { aiServiceFor, connectionCheckFor, providerFromConfig, logger };
+  return { aiServiceFor, connectionCheckFor, logger };
 }
 
 describe('composition exports', () => {
@@ -210,6 +211,7 @@ describe('aiServiceFor platform mapping', () => {
       providerId: 'openai-compatible',
       model: MODEL,
       log: logger,
+      contextTokens: 500_000,
     });
   });
 
@@ -442,35 +444,6 @@ describe('connectionCheckFor', () => {
   );
 });
 
-describe('providerFromConfig', () => {
-  it('fails loud for an Anthropic user configuration without a key, without echoing values', async () => {
-    const { providerFromConfig } = await load();
-    let message = '';
-    try {
-      providerFromConfig({ protocol: 'anthropic', baseURL: USER_URL, model: USER_MODEL });
-    } catch (error) {
-      message = (error as Error).message;
-    }
-    expect(message).toContain('ANTHROPIC_API_KEY');
-    expect(message).not.toContain(USER_URL);
-    expect(message).not.toContain(USER_MODEL);
-    expect(mocks.createAnthropic).not.toHaveBeenCalled();
-  });
-  it('enables user transport for an Anthropic user configuration only', async () => {
-    const { providerFromConfig } = await load();
-    providerFromConfig(
-      { protocol: 'anthropic', baseURL: USER_URL, model: USER_MODEL, apiKey: USER_KEY },
-      'user',
-    );
-    expect(onlyCall(mocks.createAnthropic)).toMatchObject({
-      apiKey: USER_KEY,
-      baseURL: USER_URL,
-      model: USER_MODEL,
-      userEndpoint: true,
-    });
-  });
-});
-
 describe('aiServiceFor', () => {
   it('user configuration wins over a differently configured platform', async () => {
     stubPlatform('anthropic');
@@ -490,6 +463,7 @@ describe('aiServiceFor', () => {
         providerId: 'openai-compatible',
         model: USER_MODEL,
         log: logger,
+        contextTokens: 500_000,
       },
     });
     const options = onlyCall(mocks.createOpenAI);

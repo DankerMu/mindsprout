@@ -181,7 +181,7 @@ interface Provider {
 - **Generate 临时 id 重映射**：模型给每个子节点起临时 id，`root` 指主根。装配器按 Zod 严格校验每个输入（失败为 `ProviderOutputError`，从不修复），把父节点解析为主根或已产出节点的服务端 id，再给子节点换上服务端新生成的 id；未知父节点、重复临时 id 同样拒绝。超出层数 2、每父 7 个或总数 60 的子节点截断丢弃，挂在被丢弃节点下的调用静默丢弃
 - **Generate 确认循环**：需要下一轮时，适配器回放本轮 assistant 消息，并对每次工具调用回一个内容为 `ok` 的工具结果。Generate 的 `maxTurns` 为 4；模型自然结束，或装配器在轮末报告 `complete`（每个一级节点都已有子节点）时停止。轮次计数和停止判断只在共享的 `runTurnLoop` 里实现
 - **Grow 工具与首轮判定**：展开和举例使用不带 `parentId` 的 `add_children`，换个角度使用 `replace_children`，精简使用 `keep_children`；服务端只判定每个模型轮次交付的首个工具调用，首轮无效即拒绝，绝不修复。精简先对保留但文字变化的子节点按当前顺序发 `update_node`，再对未保留项按当前顺序发 `delete_node`；全部保留且文字未变时为零 op（决策 [0047](../decisions/implemented/architecture/0047-grow-task-protocol-and-whole-map-context.md)）
-- **配置来源**：按平台 mock → 用户配置 → 平台提供方 → 不可用的顺序解析。平台 mock 复用缓存服务且不读取用户配置；用户配置每次生成重新构建，不可用时返回 `provider-settings-unavailable`，绝不回退平台；仅在用户无配置时复用缓存的平台服务，平台也未配置则返回 `ai-unavailable`。Key 和 base URL 只在服务端使用；用户 Key 加密存库，解密后的明文不缓存
+- **配置来源**：按平台 mock → 用户配置 → 平台提供方 → 不可用的顺序解析。平台 mock 复用缓存服务且不读取用户配置；用户配置每次生成重新构建，不可用时返回 `provider-settings-unavailable`，绝不回退平台；仅在用户无配置时复用缓存的平台服务，平台也未配置则返回 `ai-unavailable`。Key 和 base URL 只在服务端使用；用户 Key 加密存库，解密后的明文不缓存。解析出的服务携带模型上下文长度（token）：平台提供方与 mock 取 `AI_CONTEXT_TOKENS`（正整数，留空为 500000，非法值在加载时报错且只报变量名），用户配置目前固定为 500000，不读取该变量
 - **模型列表与选择器（M3.5 后暂缓）**：`Provider.listModels()` 和模型选择器仅在单个用户需要配置多个模型时恢复
 - **JSON 模式与能力路由（M3.5 后暂缓）**：JSON 模式通道、能力标记（`supportsToolCalling` 等）和按能力选通道的路由，仅在真实用户所需的模型无法调用工具时恢复
 - **按任务选模型（M3.5 后暂缓）**：当前所有任务共用同一配置中的模型；仅在 M4 Grow 已存在且某个任务需要不同模型时，才恢复按任务选模型及推荐组合

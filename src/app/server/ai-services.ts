@@ -13,7 +13,7 @@ import {
   createOpenAICompatibleConnectionCheck,
   createOpenAICompatibleProvider,
 } from '@/contexts/ai/infrastructure/providers/openai-compatible';
-import { type Env, loadEnv } from '@/shared/env';
+import { DEFAULT_CONTEXT_TOKENS, type Env, loadEnv } from '@/shared/env';
 import { logger } from '@/shared/logger';
 import { providerSettingsForUser } from './account-services';
 
@@ -24,6 +24,9 @@ export interface AiService {
   providerId: NonNullable<Env['AI_PROVIDER']>;
   model: string;
   log: GenerationLog;
+  // The model's context length in tokens: AI_CONTEXT_TOKENS for the platform and the mock,
+  // DEFAULT_CONTEXT_TOKENS for a user configuration.
+  contextTokens: number;
 }
 
 export interface ProviderConfig {
@@ -50,8 +53,11 @@ function required(value: string | undefined, name: string): string {
   return value;
 }
 
+// The context length is an argument, not part of ProviderConfig: the connection probe shares that
+// configuration and never needs it.
 export function providerFromConfig(
   config: ProviderConfig,
+  contextTokens: number,
   source: 'platform' | 'user' = 'platform',
 ): AiService {
   const { model } = config;
@@ -64,7 +70,7 @@ export function providerFromConfig(
       ...(config.baseURL === undefined ? {} : { baseURL: config.baseURL }),
       ...(source === 'user' ? { userEndpoint: true } : {}),
     });
-    return { provider, providerId: 'anthropic', model, log: logger };
+    return { provider, providerId: 'anthropic', model, log: logger, contextTokens };
   }
   const provider = createOpenAICompatibleProvider({
     baseURL: required(config.baseURL, 'OPENAI_BASE_URL'),
@@ -73,7 +79,7 @@ export function providerFromConfig(
     ...(config.apiKey === undefined ? {} : { apiKey: config.apiKey }),
     ...(source === 'user' ? { userEndpoint: true } : {}),
   });
-  return { provider, providerId: 'openai-compatible', model, log: logger };
+  return { provider, providerId: 'openai-compatible', model, log: logger, contextTokens };
 }
 
 export function connectionCheckFor(config: ProviderConfig): ConnectionCheck {
@@ -96,17 +102,19 @@ export function connectionCheckFor(config: ProviderConfig): ConnectionCheck {
 }
 
 // No vendor model is called, so `model` is a constant even when the owner's `.env` sets AI_MODEL.
-// This cache is independent of the platform cache, which may already hold another provider.
+// This cache is independent of the platform cache, which may already hold another provider. It is
+// keyed on the context length, so a changed AI_CONTEXT_TOKENS composes a new mock, never a stale one.
 let cachedMock: AiService | undefined;
-function mockService(): AiService {
-  if (cachedMock) return cachedMock;
+function mockService(contextTokens: number): AiService {
+  if (cachedMock?.contextTokens === contextTokens) return cachedMock;
   const provider = createMockProvider({ idFactory, delayMs: MOCK_DELAY_MS });
-  cachedMock = { provider, providerId: 'mock', model: 'mock', log: logger };
+  cachedMock = { provider, providerId: 'mock', model: 'mock', log: logger, contextTokens };
   return cachedMock;
 }
 
 // Boxed so an unset provider (`undefined`) is cached too. Only the no-user-configuration branch
-// calls this helper, with the env already parsed by `aiServiceFor`. A throw is never cached.
+// calls this helper, with the env already parsed by `aiServiceFor`. A throw is never cached. Like
+// the provider, the context length is fixed by the first composition until the module reloads.
 let cachedPlatform: { service: AiService | undefined } | undefined;
 function platformService(
   env: Env,
@@ -119,20 +127,26 @@ function platformService(
       service = undefined;
       break;
     case 'anthropic':
-      service = providerFromConfig({
-        protocol: 'anthropic',
-        model: required(env.AI_MODEL, 'AI_MODEL'),
-        ...(env.ANTHROPIC_API_KEY === undefined ? {} : { apiKey: env.ANTHROPIC_API_KEY }),
-        ...(env.ANTHROPIC_BASE_URL === undefined ? {} : { baseURL: env.ANTHROPIC_BASE_URL }),
-      });
+      service = providerFromConfig(
+        {
+          protocol: 'anthropic',
+          model: required(env.AI_MODEL, 'AI_MODEL'),
+          ...(env.ANTHROPIC_API_KEY === undefined ? {} : { apiKey: env.ANTHROPIC_API_KEY }),
+          ...(env.ANTHROPIC_BASE_URL === undefined ? {} : { baseURL: env.ANTHROPIC_BASE_URL }),
+        },
+        env.AI_CONTEXT_TOKENS,
+      );
       break;
     case 'openai-compatible':
-      service = providerFromConfig({
-        protocol: 'openai-compatible',
-        model: required(env.AI_MODEL, 'AI_MODEL'),
-        apiKey: required(env.OPENAI_API_KEY, 'OPENAI_API_KEY'),
-        ...(env.OPENAI_BASE_URL === undefined ? {} : { baseURL: env.OPENAI_BASE_URL }),
-      });
+      service = providerFromConfig(
+        {
+          protocol: 'openai-compatible',
+          model: required(env.AI_MODEL, 'AI_MODEL'),
+          apiKey: required(env.OPENAI_API_KEY, 'OPENAI_API_KEY'),
+          ...(env.OPENAI_BASE_URL === undefined ? {} : { baseURL: env.OPENAI_BASE_URL }),
+        },
+        env.AI_CONTEXT_TOKENS,
+      );
       break;
   }
   cachedPlatform = { service };
@@ -144,7 +158,7 @@ export async function aiServiceFor(userId: string): Promise<AiServiceForResult> 
   // account resources, while non-mock user resolution precedes every platform factory call.
   const env = loadEnv(process.env);
   if (env.AI_PROVIDER === 'mock') {
-    return { kind: 'service', service: mockService(), source: 'platform' };
+    return { kind: 'service', service: mockService(env.AI_CONTEXT_TOKENS), source: 'platform' };
   }
 
   const credentials = await providerSettingsForUser(userId).resolveProviderCredentials();
@@ -157,6 +171,8 @@ export async function aiServiceFor(userId: string): Promise<AiServiceForResult> 
         model: credentials.model,
         ...(credentials.apiKey === undefined ? {} : { apiKey: credentials.apiKey }),
       },
+      // A user configuration never reads AI_CONTEXT_TOKENS (ai-context-budget spec).
+      DEFAULT_CONTEXT_TOKENS,
       'user',
     );
     // User services and their plaintext configuration are deliberately not cached.

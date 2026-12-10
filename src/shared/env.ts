@@ -2,9 +2,32 @@ import { z } from 'zod';
 import { decodeCanonical } from './canonical-base64';
 
 // `cp .env.example .env` leaves AI variables as `KEY=`; an empty value means unset, not invalid.
+const emptyToUndefined = (value: unknown) => (value === '' ? undefined : value);
 function emptyAsUnset<T extends z.ZodType>(schema: T) {
-  return z.preprocess((value) => (value === '' ? undefined : value), schema.optional());
+  return z.preprocess(emptyToUndefined, schema.optional());
 }
+
+// The platform and mock context length when AI_CONTEXT_TOKENS is unset, and every user
+// configuration's until it stores its own (ai-context-budget spec).
+export const DEFAULT_CONTEXT_TOKENS = 500_000;
+
+// Decimal digits only: z.coerce would accept `1e3`, ` 5` and `0x10`. One fixed message for the
+// pattern, a digit string that overflows to Infinity and the safe-integer bound, so a rejected value
+// never reaches the error.
+const CONTEXT_TOKENS_MESSAGE = 'must be a positive decimal integer';
+const contextTokens = z.preprocess(
+  emptyToUndefined,
+  z
+    .string()
+    .regex(/^[1-9][0-9]*$/, CONTEXT_TOKENS_MESSAGE)
+    .transform(Number)
+    .pipe(
+      z
+        .number({ error: CONTEXT_TOKENS_MESSAGE })
+        .max(Number.MAX_SAFE_INTEGER, CONTEXT_TOKENS_MESSAGE),
+    )
+    .default(DEFAULT_CONTEXT_TOKENS),
+);
 
 // The protocol check rejects scheme-less typos such as `localhost:11434/v1`, which WHATWG parses
 // as scheme `localhost:`.
@@ -43,6 +66,7 @@ const envSchema = z
     ANTHROPIC_BASE_URL: emptyAsUnset(httpBaseUrlSchema),
     OPENAI_API_KEY: emptyAsUnset(z.string().min(1)),
     OPENAI_BASE_URL: emptyAsUnset(httpBaseUrlSchema),
+    AI_CONTEXT_TOKENS: contextTokens,
     PROVIDER_KEY_ENCRYPTION_SECRET: providerKeyEncryptionSecret,
   })
   .superRefine((env, ctx) => {
