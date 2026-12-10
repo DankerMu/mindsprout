@@ -208,7 +208,7 @@ Alternatives:
 **Occupancy.** Functions in `ai/application`:
 
 - `estimateTokens(text)`: non-ASCII code units × 1.5 plus ASCII code units ÷ 3, rounded up. It leans high for CJK on purpose.
-- `calibration(stored)`: the latest stored turn of the map that has both `input_tokens` and `estimated_tokens` gives the ratio `input_tokens / estimated_tokens`, clamped to 0.25–4. Without one the ratio is 1.
+- `calibration(pair)`: the pair is the latest stored turn of the map that has both `input_tokens` and `estimated_tokens` (chosen by the history store, D7), and it gives the ratio `input_tokens / estimated_tokens`, clamped to 0.25–4. Without a pair, or with a pair holding a number that is not positive, the ratio is 1.
 - `fits(text, ratio, contextTokens)`: `ceil(estimateTokens(text) × ratio) ≤ floor(contextTokens × 0.8)`. The remaining fifth is left for output across the turns of one attempt.
 
 The provider reports usage only after a call, so it cannot size the next request directly. It calibrates the estimate instead: the route stores, with each turn, the estimate of the request it sent and the input tokens the provider reported for the first model turn. A map with no stored turn that carries both numbers, and every Import, use the uncalibrated estimate. The estimate covers the whole request text (instruction, prior messages and user message) and not the tool definitions.
