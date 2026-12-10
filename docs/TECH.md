@@ -169,7 +169,7 @@ interface Provider {
 }
 ```
 
-`AiTask` 指定 `mode`、可选的 `action`、系统指令 `system`、用户消息 `user` 和唯一的工具 `tool`。每次尝试用 `createAssembler(idFactory)` 创建独立装配器；`maxTurns` 限制轮数，`effort` 供 Claude 使用。`generateTask(topic, rootId)` 把主题放在用户消息中，将装配器的 `root` 绑定到导图主根。mock 按 `subject` 选择脚本；Generate 的 `subject` 是主题，子节点别名 `aliases` 为空。`ai.generate` 日志记录 `mode`，不记录任务内容或凭据。
+`AiTask` 指定 `mode`、可选的 `action`、系统指令 `system`、用户消息 `user` 和工具列表 `tools`（`ToolDefinition` 的数组，Generate 和每个 Grow 动作各一个工具）。每次尝试用 `createAssembler(idFactory)` 创建独立装配器，装配器收到 `{ name, input }`；工具名不在任务 `tools` 里的调用由 `runTurnLoop` 在装配前判为 `ProviderOutputError`；`maxTurns` 限制轮数，`effort` 供 Claude 使用。`generateTask(topic, rootId)` 把主题放在用户消息中，将装配器的 `root` 绑定到导图主根。mock 按 `subject` 选择脚本；Generate 的 `subject` 是主题，子节点别名 `aliases` 为空。`ai.generate` 日志记录 `mode`，不记录任务内容或凭据。
 
 关键设计：
 
@@ -190,7 +190,7 @@ interface Provider {
 - Generate 工具结果循环：若 `tool_use` 后继续请求下一轮，先回放本轮的 assistant 内容，其中每个工具输入换成严格 `JSON.parse` 的结果，并按回退回放规则处理（`fallback` 块留在原位，最后一个 `fallback` 块之前的 `thinking`、`redacted_thinking`、`connector_text` 块丢弃）；再对每次调用回一个内容为 `ok` 的 `tool_result`。是否继续由任务的轮数上限和装配器决定
 - Grow 只请求一个模型轮次：`maxTurns` 为 1，`tool_use` 后停止，不回放 assistant，不发送 `tool_result` 或其他确认消息
 - 自适应思考（省略 `thinking` 参数即可），`output_config.effort` 来自任务的 `effort`，Generate 为 `medium`，Grow 为 `low`
-- 任务的 `tool` 映射为 Claude 工具，`strict: true` 保证参数结构合法；初始 user 消息取自任务的 `user`，Generate 只传主题
+- 任务的 `tools` 按顺序映射为 Claude 工具，`strict: true` 保证参数结构合法；`tools` 为空时请求不带 `tools` 和 `tool_choice`；初始 user 消息取自任务的 `user`，Generate 只传主题
 - 当前模型不支持强制 `tool_choice`，用 `auto` 加系统提示明确要求"只通过工具修改导图"
 - 开启服务端 `fallbacks: "default"`，避免偶发拒答导致整次失败；工具调用块尚未关闭时的拒答不会回退，直接作为拒答返回
 - 对任务的 `system` 设置 `cache_control` 断点，稳定前缀吃缓存
@@ -200,10 +200,10 @@ interface Provider {
 ### 5.3 OpenAI 兼容与开源模型要点
 
 - 统一用 `@ai-sdk/openai-compatible`，差异只在 base URL、可选 Key 和模型名；省略 Key 时，任何请求都不发送 `Authorization` 头。适配器用 `createOpenAICompatible({ name, baseURL, apiKey, fetch })` 建一个提供方，再用 `.chatModel(model)` 建模型对象；从不传字符串模型 id，因为字符串会经 AI Gateway 解析
-- 每轮一次单步 `streamText`（不设 `stopWhen`，默认只走一步）：`instructions` 取自任务的 `system`，首条 user 消息取自 `user`，Generate 只传主题；用 `jsonSchema(...)` 包装任务的工具输入定义，不带 `execute`、`validate` 和 `strict`，校验只在装配器里做
+- 每轮一次单步 `streamText`（不设 `stopWhen`，默认只走一步）：`instructions` 取自任务的 `system`，首条 user 消息取自 `user`，Generate 只传主题；用 `jsonSchema(...)` 包装任务 `tools` 中每个工具的输入定义（为空时请求不带 `tools` 和 `tool_choice`），不带 `execute`、`validate` 和 `strict`，校验只在装配器里做
 - 请求设置：每轮 `maxOutputTokens: 8000`；`maxRetries: 0`，HTTP 错误只请求一次，唯一一次重试由 `generate()` 负责；`abortSignal` 为请求的 signal；`onError` 为空函数，替换 SDK 默认的 `console.error`（它会打印带主题和响应体的错误对象），错误一律从流里读；`telemetry: { isEnabled: false }`
 - 整轮缓冲：SDK 只在流结束时发出工具调用（紧挨 `finish` 之前），所以适配器读完整轮再判定，不增加延迟。失败的一轮不产出 op，`generate()` 仍可在首个 op 前重试。代价是同一轮内节点不逐个出现，首个节点要等第 1 轮的流结束
-- 轮末判定，按以下顺序：`error` 或 `abort` 片段、迭代时抛错（如响应体中途读取失败）、缺少 `finish` 片段，以及 `finishReason` 为 `error`、`interrupted`、`other`（未知的 `finish_reason`；缺少 `finish_reason` 时 SDK 报 `error`）为 `ProviderTransportError`；`content-filter`（SDK 把带 refusal 的 `stop` 也映射为它）为 `ProviderRefusedError`，即使本轮有无效调用；任一 `invalid` 工具调用（参数截断或不是合法 JSON、工具名未知）为 `ProviderOutputError`；否则按序交出缓冲的工具输入，`tool-calls` 交给轮次循环判断是否继续，`stop` 和 `length` 为自然结束。错误消息固定，不带 `cause`，从不包含响应体、Key、请求 id 或主题
+- 轮末判定，按以下顺序：`error` 或 `abort` 片段、迭代时抛错（如响应体中途读取失败）、缺少 `finish` 片段，以及 `finishReason` 为 `error`、`interrupted`、`other`（未知的 `finish_reason`；缺少 `finish_reason` 时 SDK 报 `error`）为 `ProviderTransportError`；`content-filter`（SDK 把带 refusal 的 `stop` 也映射为它）为 `ProviderRefusedError`，即使本轮有无效调用；任一 `invalid` 工具调用（参数截断或不是合法 JSON、工具名不在任务 `tools` 里）为 `ProviderOutputError`；否则按序交出缓冲的工具输入，`tool-calls` 交给轮次循环判断是否继续，`stop` 和 `length` 为自然结束。错误消息固定，不带 `cause`，从不包含响应体、Key、请求 id 或主题
 - Generate 确认循环的历史：`tool-calls` 后若继续请求下一轮，先追加 SDK 返回的 assistant 消息（保留 reasoning 部分，DeepSeek 思考模式的 `reasoning_content` 因此能回传），再追加一条 `role: 'tool'` 消息，按顺序给每次调用一个内容为 `ok` 的结果
 - Grow 只缓冲并判定一个模型轮次：`maxTurns` 为 1，`tool-calls` 后停止，不追加 assistant 或 `tool` 确认消息，也不发起第二轮
 - 开源小模型容易多生成或格式漂移，服务端做三道防线：Zod 校验、超出层数或节点数截断、失败重试一次后向用户报错。仅支持可调用工具的模型

@@ -1,13 +1,18 @@
 import { type NewNode, type NodeId, parseTreeOp, type TreeOp } from '../acl/map';
 import { ProviderOutputError } from '../domain/errors';
-import { type GenerationCaps, generateToolInputSchema } from '../domain/generate-tool';
+import {
+  GENERATE_TOOL_NAME,
+  type GenerationCaps,
+  generateToolInputSchema,
+} from '../domain/generate-tool';
 
 // The model's name for the primary root (design D2).
 const ROOT_ALIAS = 'root';
 
 export interface OpAssembler {
-  // A valid tool input can emit zero or more ops. Invalid input throws ProviderOutputError.
-  assemble(input: unknown): TreeOp[];
+  // A valid call of an offered tool can emit zero or more ops. Invalid input throws
+  // ProviderOutputError.
+  assemble(call: { name: string; input: unknown }): TreeOp[];
   // Number of validated calls, including ones that emitted nothing.
   readonly accepted: number;
   // No further model turn is needed after the current one.
@@ -37,7 +42,8 @@ export function createOpAssembler({ rootId, idFactory, caps }: OpAssemblerOption
   let total = 0;
   let accepted = 0;
 
-  function parseCall(input: unknown) {
+  function parseCall(name: string, input: unknown) {
+    if (name !== GENERATE_TOOL_NAME) throw new ProviderOutputError('tool call names another tool');
     const result = generateToolInputSchema.safeParse(input);
     if (!result.success) {
       throw new ProviderOutputError('tool input does not match the add_children schema');
@@ -80,8 +86,8 @@ export function createOpAssembler({ rootId, idFactory, caps }: OpAssemblerOption
   }
 
   return {
-    assemble(input) {
-      const call = parseCall(input);
+    assemble({ name, input }) {
+      const call = parseCall(name, input);
       const parent = resolveParent(call.parentId);
       assertFresh(call.children.map((child) => child.id));
       const ops: TreeOp[] = [];

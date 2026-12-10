@@ -24,22 +24,25 @@ import {
 } from '../../domain/errors';
 import { createMockProvider, type MockScript, mockScriptFor } from './mock';
 
-// Mock harness: the injected script replays the canonical inputs, counts each turn the loop
-// requests, and turns a stalled turn into a wait step whose onWait resolves `waiting`.
+// Mock harness: the injected script replays the canonical turns by request count across attempts,
+// as the real harnesses do, and turns a stalled turn into a wait step whose onWait resolves `waiting`.
 function mockHarness(scenario: ProviderScenarioName): ProviderHarness {
   let turns = 0;
   const box: { release?: () => void } = {};
   const waiting = new Promise<void>((resolve) => {
     box.release = resolve;
   });
-  const script: MockScript = (turn) => {
+  const script: MockScript = () => {
     turns += 1;
-    const canonical = PROVIDER_SCENARIOS[scenario][turn - 1];
-    if (canonical === undefined) throw new Error(`turn ${String(turn)} is not in ${scenario}`);
+    const canonical = PROVIDER_SCENARIOS[scenario][turns - 1];
+    if (canonical === undefined) throw new Error(`turn ${String(turns)} is not in ${scenario}`);
     if (canonical === 'stall') {
       return { steps: [{ type: 'wait', onWait: () => box.release?.() }], end: 'tool-use' };
     }
-    const steps = canonical.calls.map((input) => ({ type: 'tool-input' as const, input }));
+    const steps = canonical.calls.map((input, index) => {
+      const name = canonical.names?.[index] ?? 'add_children';
+      return { type: 'tool-input' as const, name, input };
+    });
     return { steps, end: canonical.end };
   };
   return {
@@ -354,5 +357,43 @@ describe('mock provider: per-op delay', () => {
     await outcome;
 
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('mock provider: tool names', () => {
+  it('names only the task tool in every scripted call, invalid-first included', () => {
+    const actions = ['expand', 'examples', 'reframe', 'condense'] as const;
+    const tasks = [request('主题')[0], ...actions.map((action) => growRequest(action)[0])];
+    for (const task of tasks) {
+      for (const subject of [task.subject, 'mock:invalid-first']) {
+        const script = mockScriptFor({ ...task, subject });
+        const steps = [1, 2].flatMap((turn) => script(turn).steps);
+        const names = steps.flatMap((step) => (step.type === 'tool-input' ? [step.name] : []));
+        expect(new Set(names)).toStrictEqual(new Set(task.tools.map((tool) => tool.name)));
+      }
+    }
+  });
+
+  it('rejects an unoffered Grow call after a valid first call, without a retry', async () => {
+    const script = vi.fn<MockScript>(() => ({
+      steps: [
+        { type: 'tool-input', name: 'add_children', input: { children: [{ text: '一' }] } },
+        { type: 'tool-input', name: 'keep_children', input: { keep: [{ id: 'c1' }] } },
+      ],
+      end: 'tool-use',
+    }));
+    const provider = createMockProvider({ idFactory: counterIds('id-'), delayMs: 0, script });
+    const log = { info: vi.fn() };
+
+    const events = generate(provider, ...growRequest('expand'), {
+      providerId: 'm',
+      model: 'm',
+      log,
+    });
+    const result = await attempt(opsOf(events));
+
+    expect(result.emitted).toHaveLength(1);
+    expect(result.error).toMatchObject({ code: 'invalid-output' });
+    expect(script).toHaveBeenCalledOnce();
   });
 });

@@ -2,7 +2,7 @@ import type { GrowAction } from '../domain/ai-mode';
 import type { GrowRequest } from '../domain/grow-request';
 import { createGrowAssembler } from './grow-assembler';
 import { renderOutline } from './outline';
-import type { AiTask } from './provider';
+import type { AiTask, ToolDefinition } from './provider';
 
 const ADD_CHILDREN_TOOL_DEFINITION = {
   name: 'add_children',
@@ -57,7 +57,7 @@ export const GROW_TOOL_DEFINITIONS = {
     },
   },
   examples: ADD_CHILDREN_TOOL_DEFINITION,
-} as const satisfies Record<GrowAction, AiTask['tool']>;
+} as const satisfies Record<GrowAction, ToolDefinition>;
 
 function growInstruction(toolName: string, contentRule: string): string {
   return `You grow one target node in the mind map outlined in the user's message.
@@ -104,10 +104,11 @@ export function growTask(action: GrowAction, input: GrowRequest): AiTask {
     action,
     system: GROW_SYSTEM_PROMPTS[action],
     user: outline.text,
-    tool: GROW_TOOL_DEFINITIONS[action],
+    tools: [GROW_TOOL_DEFINITIONS[action]],
     createAssembler: (idFactory) =>
       createGrowAssembler({
         action,
+        toolName: GROW_TOOL_DEFINITIONS[action].name,
         targetId,
         currentChildren: target.children,
         idFactory,

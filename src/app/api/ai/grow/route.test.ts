@@ -400,10 +400,15 @@ describe('POST /api/ai/grow stream', () => {
       steps: [
         {
           type: 'tool-input',
+          name: 'add_children',
           input: { children: [{ text: 'one' }, { text: 'two' }, { text: 'three' }] },
         },
         { type: 'wait', onWait: providerWait },
-        { type: 'tool-input', input: { children: [{ text: 'must not run' }] } },
+        {
+          type: 'tool-input',
+          name: 'add_children',
+          input: { children: [{ text: 'must not run' }] },
+        },
       ],
       end: 'tool-use',
     });

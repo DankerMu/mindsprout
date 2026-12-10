@@ -100,6 +100,7 @@ async function readFrames(response: Response): Promise<Frame[]> {
 
 const ROOT_STEP = {
   type: 'tool-input' as const,
+  name: 'add_children',
   input: {
     parentId: 'root',
     children: [

@@ -144,7 +144,7 @@ Minimal mergeable slice: 1.1 - once admission stops calling the ledger, the rout
   - Docs: TECH §5.1 (the port signature); decision 0002's Consequences cross-link to the new chat decision; the AGENTS Observability span-name example, where `ai.streamOps` becomes `ai.streamEvents`. No span exists in `src` to rename: both adapters defer spans.
   - Verify (unit): the shared provider contract tests pass unchanged in behaviour for Generate and every Grow action on all three providers; both route tests pass with unchanged frames.
   - Verify (docs): `grep -rn "streamOps" src AGENTS.md docs/TECH.md` finds nothing; `pnpm test:guardrails` and `pnpm docs:check` pass.
-- [ ] 2.2 Let a task carry several tools.
+- [x] 2.2 Let a task carry several tools.
   - `AiTask.tools` replaces `tool`. A turn item carries the tool name, and `OpAssembler.assemble` receives `{ name, input }`. A call to a tool the task did not offer is a `ProviderOutputError`.
   - Adapters send every tool of the task, and send none for an empty list.
   - Generate and each Grow action pass their one tool; their assemblers ignore the name after checking it.

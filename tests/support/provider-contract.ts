@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { parseTreeOp, type TreeOp } from '../../src/contexts/ai/acl/map';
 import { GenerationError, generate } from '../../src/contexts/ai/application/generate';
-import type { AiTask, Provider } from '../../src/contexts/ai/application/provider';
+import { generateTask } from '../../src/contexts/ai/application/generate-prompt';
+import type { AiTask, Provider, ToolDefinition } from '../../src/contexts/ai/application/provider';
 import type { TurnEnd } from '../../src/contexts/ai/application/turn-loop';
 import type { GrowAction } from '../../src/contexts/ai/domain/ai-mode';
+import { ProviderOutputError } from '../../src/contexts/ai/domain/errors';
 import {
   attempt,
   call,
@@ -26,14 +28,18 @@ import {
 // `waiting` once a stalled turn's transport is waiting. A stalled transport settles only through
 // the signal the adapter passed to it, so a dropped signal fails as a hang.
 
-// One model turn: completed tool inputs in order, then how the turn ended. `stall` is a turn
-// whose request never answers until its own signal aborts.
-type CanonicalTurn<Input = unknown> = { toolName?: string; calls: Input[]; end: TurnEnd } | 'stall';
+// One model turn: completed tool inputs in order, each named by `names` at its index
+// (`add_children` when absent), then how the turn ended. `stall` is a turn whose request never
+// answers until its own signal aborts.
+type CanonicalTurn<Input = unknown> =
+  { names?: readonly string[]; calls: Input[]; end: TurnEnd } | 'stall';
 
 type GenerateProviderScenarioName = 'skeleton' | 'endless' | 'natural' | 'stalled';
+type ToolsScenarioName = 'two-tools' | 'zero-tools' | 'unoffered-first';
 const GROW_ACTIONS = ['expand', 'examples', 'reframe', 'condense'] as const;
 type GrowProviderScenarioName = `grow-${GrowAction}`;
-export type ProviderScenarioName = GenerateProviderScenarioName | GrowProviderScenarioName;
+export type ProviderScenarioName =
+  GenerateProviderScenarioName | GrowProviderScenarioName | ToolsScenarioName;
 
 export interface ProviderHarness {
   provider: Provider;
@@ -44,39 +50,83 @@ export interface ProviderHarness {
   wire: 'script' | { protocol: 'claude' | 'openai'; model: string; sent: readonly SentRequest[] };
 }
 
-function expectGrowWire(wire: ProviderHarness['wire'], task: AiTask): void {
+// The first request carries exactly the task's tools, in order, and no tool keys for none.
+function expectTaskWire(wire: ProviderHarness['wire'], task: AiTask): void {
   if (wire === 'script') return;
   const { body } = sentAt(wire.sent, 1);
   const common = { model: wire.model, max_tokens: 8000, stream: true };
   const user = { role: 'user', content: task.user };
-  const { name, description, inputSchema } = task.tool;
+  const offered = (tools: unknown[], choice: unknown) =>
+    task.tools.length === 0 ? {} : { tools, tool_choice: choice };
   if (wire.protocol === 'claude') {
+    const tools = task.tools.map(({ name, description, inputSchema }) => ({
+      name,
+      description,
+      input_schema: inputSchema,
+      strict: true,
+      eager_input_streaming: true,
+    }));
     expect(body).toStrictEqual({
       ...common,
       fallbacks: 'default',
-      output_config: { effort: 'low' },
+      output_config: { effort: task.effort },
       system: [{ type: 'text', text: task.system, cache_control: { type: 'ephemeral' } }],
-      tools: [
-        { name, description, input_schema: inputSchema, strict: true, eager_input_streaming: true },
-      ],
-      tool_choice: { type: 'auto' },
+      ...offered(tools, { type: 'auto' }),
       messages: [user],
     });
   } else {
+    const tools = task.tools.map(({ name, description, inputSchema }) => ({
+      type: 'function',
+      function: { name, description, parameters: inputSchema },
+    }));
     expect(body).toStrictEqual({
       ...common,
       messages: [{ role: 'system', content: task.system }, user],
-      tools: [{ type: 'function', function: { name, description, parameters: inputSchema } }],
-      tool_choice: 'auto',
+      ...offered(tools, 'auto'),
     });
   }
 }
+
+const TOOL_A: ToolDefinition = {
+  name: 'tool_a',
+  description: 'Contract tool A.',
+  inputSchema: { type: 'object', properties: { a: { type: 'string' } } },
+};
+const TOOL_B: ToolDefinition = { ...TOOL_A, name: 'tool_b', description: 'Contract tool B.' };
+
+// A task offering `tools`, whose assembler records each call and emits one op naming its tool.
+function toolTask(tools: readonly ToolDefinition[], seen: unknown[] = []): AiTask {
+  return {
+    ...generateTask('多工具契约', ROOT_ID),
+    tools,
+    createAssembler: (idFactory) => ({
+      assemble(call) {
+        seen.push(call);
+        const child = { id: idFactory(), text: call.name };
+        return [{ op: 'add_children', parentId: ROOT_ID, children: [child] }];
+      },
+      get accepted() {
+        return seen.length;
+      },
+      complete: false,
+    }),
+  };
+}
+
+const TOOLS_SCENARIOS: Record<ToolsScenarioName, readonly CanonicalTurn[]> = {
+  'two-tools': [{ names: ['tool_b', 'tool_a'], calls: [{ a: 'b1' }, { a: 'a1' }], end: 'natural' }],
+  'zero-tools': [{ calls: [], end: 'natural' }],
+  'unoffered-first': [
+    { names: ['tool_b'], calls: [{ a: 'b1' }], end: 'tool-use' },
+    { names: ['tool_a'], calls: [{ a: 'a1' }], end: 'natural' },
+  ],
+};
 
 const ROOT_ID = 'contract-root';
 const SETTLE_MS = 1000;
 
 function growTurn(toolName: string, input: unknown): CanonicalTurn[] {
-  return [{ toolName, calls: [input], end: 'tool-use' }];
+  return [{ names: [toolName], calls: [input], end: 'tool-use' }];
 }
 
 const FIRST_LEVEL = ['n1', 'n2', 'n3', 'n4'];
@@ -117,6 +167,7 @@ const GENERATE_SCENARIOS: Record<GenerateProviderScenarioName, readonly Canonica
 
 export const PROVIDER_SCENARIOS: Record<ProviderScenarioName, readonly CanonicalTurn[]> = {
   ...GENERATE_SCENARIOS,
+  ...TOOLS_SCENARIOS,
   'grow-expand': growTurn('add_children', { children: [{ text: '扩展一' }, { text: '扩展二' }] }),
   'grow-examples': growTurn('add_children', { children: [{ text: '例子一' }, { text: '例子二' }] }),
   'grow-reframe': growTurn('replace_children', {
@@ -271,7 +322,55 @@ export function describeProviderContract(
       for (const op of ops) expect(parseTreeOp(op)).toStrictEqual(op);
       expect(ops).toStrictEqual(GROW_EXPECTED[action]);
       expect(harness.turnsRequested()).toBe(1);
-      expectGrowWire(harness.wire, input[0]);
+      expectTaskWire(harness.wire, input[0]);
+    });
+  });
+
+  describe(`${name} satisfies the task tools contract`, () => {
+    const signal = () => new AbortController().signal;
+    it('two tools: both on the wire, and the calls reach the assembler by name in order', async () => {
+      const harness = makeHarness('two-tools');
+      const seen: unknown[] = [];
+      const task = toolTask([TOOL_A, TOOL_B], seen);
+
+      const ops = await collect(collectOps(harness.provider, [task, signal()]));
+
+      expect(seen).toStrictEqual([
+        { name: 'tool_b', input: { a: 'b1' } },
+        { name: 'tool_a', input: { a: 'a1' } },
+      ]);
+      expect(ops).toMatchObject([
+        { children: [{ text: 'tool_b' }] },
+        { children: [{ text: 'tool_a' }] },
+      ]);
+      expectTaskWire(harness.wire, task);
+    });
+
+    it('zero tools: no tool definition on the wire; an attempt with no call is invalid', async () => {
+      const harness = makeHarness('zero-tools');
+      const task = toolTask([]);
+
+      const result = await attempt(collectOps(harness.provider, [task, signal()]));
+
+      expect(result.emitted).toStrictEqual([]);
+      expect(result.error).toBeInstanceOf(ProviderOutputError);
+      expectTaskWire(harness.wire, task);
+    });
+
+    it('unoffered first call: never assembled, nothing emitted, retried once', async () => {
+      const harness = makeHarness('unoffered-first');
+      const seen: unknown[] = [];
+
+      const log = { info: vi.fn() };
+      const events = generate(harness.provider, toolTask([TOOL_A], seen), signal(), {
+        ...{ providerId: name, model: 'fixture', log },
+      });
+      const result = await attempt(opsOf(events));
+
+      expect(result.error).toBeUndefined();
+      expect(seen).toStrictEqual([{ name: 'tool_a', input: { a: 'a1' } }]);
+      expect(result.emitted).toMatchObject([{ children: [{ text: 'tool_a' }] }]);
+      expect(harness.turnsRequested()).toBe(2);
     });
   });
 }
@@ -462,7 +561,7 @@ export function describeRealProviderContract<Reply>({
       if (turn === undefined) throw new Error(`turn ${String(n)} is not in ${scenario}`);
       if (turn === 'stall') return stall;
       return encode(
-        turn.calls.map((input) => rawCall(input, turn.toolName)),
+        turn.calls.map((input, index) => rawCall(input, turn.names?.[index])),
         turn.end,
       );
     }, respond);

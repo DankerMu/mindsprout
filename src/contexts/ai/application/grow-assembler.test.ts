@@ -3,6 +3,7 @@ import { parseTreeOp, type TreeOp } from '../acl/map';
 import type { GrowAction } from '../domain/ai-mode';
 import { ProviderOutputError } from '../domain/errors';
 import { createGrowAssembler, type GrowCurrentChild } from './grow-assembler';
+import { GROW_TOOL_DEFINITIONS } from './grow-prompt';
 import { runTurnLoop, type TurnEnd, type TurnItem } from './turn-loop';
 
 const TARGET_ID = 'target-server-id';
@@ -18,12 +19,25 @@ function setup(
   currentChildren: readonly GrowCurrentChild[] = CURRENT_CHILDREN,
 ) {
   let issued = 0;
-  const assembler = createGrowAssembler({
+  const toolName = GROW_TOOL_DEFINITIONS[action].name;
+  const raw = createGrowAssembler({
     action,
+    toolName,
     targetId: TARGET_ID,
     currentChildren,
     idFactory: () => `s${String((issued += 1))}`,
   });
+  // `assemble` names the action's own tool; `raw` takes a whole call.
+  const assembler = {
+    raw,
+    assemble: (input: unknown) => raw.assemble({ name: toolName, input }),
+    get accepted() {
+      return raw.accepted;
+    },
+    get complete() {
+      return raw.complete;
+    },
+  };
   return { assembler, issued: () => issued };
 }
 
@@ -62,6 +76,7 @@ function realLoop(
   currentChildren: readonly GrowCurrentChild[] = CURRENT_CHILDREN,
 ) {
   const turns: number[] = [];
+  const toolName = GROW_TOOL_DEFINITIONS[action].name;
   const stream = runTurnLoop({
     signal: new AbortController().signal,
     idFactory: (() => {
@@ -69,8 +84,9 @@ function realLoop(
       return () => `s${String((issued += 1))}`;
     })(),
     createAssembler: (idFactory) =>
-      createGrowAssembler({ action, targetId: TARGET_ID, currentChildren, idFactory }),
+      createGrowAssembler({ action, toolName, targetId: TARGET_ID, currentChildren, idFactory }),
     maxTurns: 1,
+    tools: [GROW_TOOL_DEFINITIONS[action]],
     runTurn: (turn): AsyncIterator<TurnItem, TurnEnd> => {
       turns.push(turn);
       let index = 0;
@@ -81,7 +97,7 @@ function realLoop(
             index += 1;
             return Promise.resolve({
               done: false as const,
-              value: { type: 'tool-input' as const, input },
+              value: { type: 'tool-input' as const, name: toolName, input },
             });
           }
           return Promise.resolve({ done: true as const, value: 'tool-use' as const });
@@ -193,6 +209,19 @@ describe('Grow child assemblers (ai-provider)', () => {
     expect(later).toStrictEqual([]);
     expect(assembler.accepted).toBe(1);
     expect(issued()).toBe(1);
+  });
+});
+
+describe('Grow assembler tool name', () => {
+  it.each([
+    ['expand', 'keep_children', childCall('own tool'), 'add_children'],
+    ['condense', 'add_children', { keep: [{ id: 'c1' }] }, 'keep_children'],
+  ] as const)('%s rejects a call to %s before judging it', (action, other, input, own) => {
+    const { assembler } = setup(action);
+
+    expect(() => assembler.raw.assemble({ name: other, input })).toThrow(ProviderOutputError);
+    expect(assembler.complete).toBe(false);
+    expect(assembler.raw.assemble({ name: own, input })).not.toStrictEqual([]);
   });
 });
 
