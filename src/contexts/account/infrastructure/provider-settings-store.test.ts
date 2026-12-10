@@ -53,45 +53,53 @@ const operations: [
 ];
 
 describe('PostgresProviderSettingsStore', () => {
-  it('gets only the bound user settings after awaiting transaction-local identity', async () => {
-    const db = database();
-    const identity = deferred<unknown[]>();
-    db.transaction.mockReturnValueOnce(identity.promise).mockResolvedValueOnce([
-      {
+  it.each([
+    ['without a stored context length', null, {}],
+    ['with a stored context length', 128000, { contextTokens: 128000 }],
+  ] as const)(
+    'gets only the bound user settings %s after awaiting transaction-local identity',
+    async (_, contextTokens, expected) => {
+      const db = database();
+      const identity = deferred<unknown[]>();
+      db.transaction.mockReturnValueOnce(identity.promise).mockResolvedValueOnce([
+        {
+          protocol: 'anthropic',
+          base_url: 'https://claude.example.test',
+          encrypted_key: 'owner-bound-ciphertext',
+          model: 'claude-sonnet-fixture',
+          context_tokens: contextTokens,
+        },
+      ]);
+      const repository = new PostgresProviderSettingsStore(db.sql).forUser('alice');
+
+      const pending = repository.get();
+      expect(db.begin).toHaveBeenCalledTimes(1);
+      expect(db.transaction).toHaveBeenCalledTimes(1);
+      expect(statement(db.transaction.mock.calls[0])).toBe(
+        "select set_config('app.user_id', ?, true)",
+      );
+      expect(db.transaction.mock.calls[0]?.slice(1)).toEqual(['alice']);
+
+      identity.resolve([]);
+      await expect(pending).resolves.toStrictEqual({
         protocol: 'anthropic',
-        base_url: 'https://claude.example.test',
-        encrypted_key: 'owner-bound-ciphertext',
+        baseUrl: 'https://claude.example.test',
+        encryptedKey: 'owner-bound-ciphertext',
         model: 'claude-sonnet-fixture',
-      },
-    ]);
-    const repository = new PostgresProviderSettingsStore(db.sql).forUser('alice');
+        ...expected,
+      });
+      expect(statement(db.transaction.mock.calls[1])).toBe(
+        'select protocol, base_url, encrypted_key, model, context_tokens from user_providers where user_id = ?',
+      );
+      expect(db.transaction.mock.calls[1]?.slice(1)).toEqual(['alice']);
+      expect(db.transaction).toHaveBeenCalledTimes(2);
+      expect(db.query).not.toHaveBeenCalled();
 
-    const pending = repository.get();
-    expect(db.begin).toHaveBeenCalledTimes(1);
-    expect(db.transaction).toHaveBeenCalledTimes(1);
-    expect(statement(db.transaction.mock.calls[0])).toBe(
-      "select set_config('app.user_id', ?, true)",
-    );
-    expect(db.transaction.mock.calls[0]?.slice(1)).toEqual(['alice']);
-
-    identity.resolve([]);
-    await expect(pending).resolves.toEqual({
-      protocol: 'anthropic',
-      baseUrl: 'https://claude.example.test',
-      encryptedKey: 'owner-bound-ciphertext',
-      model: 'claude-sonnet-fixture',
-    });
-    expect(statement(db.transaction.mock.calls[1])).toBe(
-      'select protocol, base_url, encrypted_key, model from user_providers where user_id = ?',
-    );
-    expect(db.transaction.mock.calls[1]?.slice(1)).toEqual(['alice']);
-    expect(db.transaction).toHaveBeenCalledTimes(2);
-    expect(db.query).not.toHaveBeenCalled();
-
-    await expect(repository.get()).resolves.toBeUndefined();
-    expect(db.begin).toHaveBeenCalledTimes(2);
-    expect(db.transaction).toHaveBeenCalledTimes(4);
-  });
+      await expect(repository.get()).resolves.toBeUndefined();
+      expect(db.begin).toHaveBeenCalledTimes(2);
+      expect(db.transaction).toHaveBeenCalledTimes(4);
+    },
+  );
 
   it.each(['save', 'clear'] as const)(
     '%s awaits transaction-local identity before locking or writing',
@@ -109,6 +117,7 @@ describe('PostgresProviderSettingsStore', () => {
               base_url: 'https://provider.example.test/v1',
               encrypted_key: 'new-ciphertext',
               model: 'new-model',
+              context_tokens: null,
             },
           ]);
       }
@@ -134,76 +143,102 @@ describe('PostgresProviderSettingsStore', () => {
     },
   );
 
-  it('locks, mutates and upserts one current record in order and returns the saved row', async () => {
-    const db = database();
-    db.transaction
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([
-        {
+  it.each([
+    {
+      name: 'replaces a stored context length with none',
+      stored: 64000,
+      current: { contextTokens: 64000 },
+      requested: {},
+      written: null,
+      saved: {},
+    },
+    {
+      name: 'writes a requested context length',
+      stored: null,
+      current: {},
+      requested: { contextTokens: 128000 },
+      written: 128000,
+      saved: { contextTokens: 128000 },
+    },
+  ])(
+    'locks, mutates and upserts one current record in order and returns the saved row ($name)',
+    async ({ stored, current: currentExtra, requested, written, saved }) => {
+      const db = database();
+      db.transaction
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([
+          {
+            protocol: 'openai-compatible',
+            base_url: 'https://old.example.test/v1',
+            encrypted_key: 'old-ciphertext',
+            model: 'old-model',
+            context_tokens: stored,
+          },
+        ])
+        .mockResolvedValueOnce([
+          {
+            protocol: 'openai-compatible',
+            base_url: 'https://new.example.test/v1',
+            encrypted_key: null,
+            model: 'actual-saved-model',
+            context_tokens: written,
+          },
+        ]);
+      const mutation = vi.fn((current: ProviderSettings | undefined): ProviderSettings => {
+        expect(current).toStrictEqual({
           protocol: 'openai-compatible',
-          base_url: 'https://old.example.test/v1',
-          encrypted_key: 'old-ciphertext',
+          baseUrl: 'https://old.example.test/v1',
+          encryptedKey: 'old-ciphertext',
           model: 'old-model',
-        },
-      ])
-      .mockResolvedValueOnce([
-        {
+          ...currentExtra,
+        });
+        expect(db.transaction).toHaveBeenCalledTimes(3);
+        return {
           protocol: 'openai-compatible',
-          base_url: 'https://new.example.test/v1',
-          encrypted_key: null,
-          model: 'actual-saved-model',
-        },
-      ]);
-    const mutation = vi.fn((current: ProviderSettings | undefined): ProviderSettings => {
-      expect(current).toEqual({
-        protocol: 'openai-compatible',
-        baseUrl: 'https://old.example.test/v1',
-        encryptedKey: 'old-ciphertext',
-        model: 'old-model',
+          baseUrl: 'https://new.example.test/v1',
+          encryptedKey: null,
+          model: 'requested-model',
+          ...requested,
+        };
       });
-      expect(db.transaction).toHaveBeenCalledTimes(3);
-      return {
+      const repository = new PostgresProviderSettingsStore(db.sql).forUser('alice');
+
+      await expect(repository.save(mutation)).resolves.toStrictEqual({
         protocol: 'openai-compatible',
         baseUrl: 'https://new.example.test/v1',
         encryptedKey: null,
-        model: 'requested-model',
-      };
-    });
-    const repository = new PostgresProviderSettingsStore(db.sql).forUser('alice');
-
-    await expect(repository.save(mutation)).resolves.toEqual({
-      protocol: 'openai-compatible',
-      baseUrl: 'https://new.example.test/v1',
-      encryptedKey: null,
-      model: 'actual-saved-model',
-    });
-    expect(mutation).toHaveBeenCalledTimes(1);
-    expect(db.begin).toHaveBeenCalledTimes(1);
-    expect(db.transaction).toHaveBeenCalledTimes(4);
-    expect(statement(db.transaction.mock.calls[0])).toBe(
-      "select set_config('app.user_id', ?, true)",
-    );
-    expect(statement(db.transaction.mock.calls[1])).toBe(
-      'select pg_advisory_xact_lock(hashtext(?))',
-    );
-    expect(db.transaction.mock.calls[1]?.slice(1)).toEqual(['user_providers:alice']);
-    expect(statement(db.transaction.mock.calls[2])).toBe(
-      'select protocol, base_url, encrypted_key, model from user_providers where user_id = ? for update',
-    );
-    expect(db.transaction.mock.calls[2]?.slice(1)).toEqual(['alice']);
-    expect(statement(db.transaction.mock.calls[3])).toBe(
-      'insert into user_providers (user_id, protocol, base_url, encrypted_key, model) values (?, ?, ?, ?, ?) on conflict (user_id) do update set protocol = excluded.protocol, base_url = excluded.base_url, encrypted_key = excluded.encrypted_key, model = excluded.model, updated_at = now() returning protocol, base_url, encrypted_key, model',
-    );
-    expect(db.transaction.mock.calls[3]?.slice(1)).toEqual([
-      'alice',
-      'openai-compatible',
-      'https://new.example.test/v1',
-      null,
-      'requested-model',
-    ]);
-    expect(db.query).not.toHaveBeenCalled();
-  });
+        model: 'actual-saved-model',
+        ...saved,
+      });
+      expect(mutation).toHaveBeenCalledTimes(1);
+      expect(db.begin).toHaveBeenCalledTimes(1);
+      expect(db.transaction).toHaveBeenCalledTimes(4);
+      expect(statement(db.transaction.mock.calls[0])).toBe(
+        "select set_config('app.user_id', ?, true)",
+      );
+      expect(statement(db.transaction.mock.calls[1])).toBe(
+        'select pg_advisory_xact_lock(hashtext(?))',
+      );
+      expect(db.transaction.mock.calls[1]?.slice(1)).toEqual(['user_providers:alice']);
+      expect(statement(db.transaction.mock.calls[2])).toBe(
+        'select protocol, base_url, encrypted_key, model, context_tokens from user_providers where user_id = ? for update',
+      );
+      expect(db.transaction.mock.calls[2]?.slice(1)).toEqual(['alice']);
+      expect(statement(db.transaction.mock.calls[3])).toBe(
+        'insert into user_providers (user_id, protocol, base_url, encrypted_key, model, context_tokens) values (?, ?, ?, ?, ?, ?) on conflict (user_id) do update set protocol = excluded.protocol, base_url = excluded.base_url, encrypted_key = excluded.encrypted_key, model = excluded.model, context_tokens = excluded.context_tokens, updated_at = now() returning protocol, base_url, encrypted_key, model, context_tokens',
+      );
+      expect(db.transaction.mock.calls[3]?.slice(1)).toEqual([
+        'alice',
+        'openai-compatible',
+        'https://new.example.test/v1',
+        null,
+        'requested-model',
+        written,
+      ]);
+      expect(db.query).not.toHaveBeenCalled();
+    },
+  );
 
   it('clears idempotently under the same user lock without a read', async () => {
     const db = database();

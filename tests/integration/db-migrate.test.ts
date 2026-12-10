@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { copyFile, mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -6,6 +7,7 @@ import postgres from 'postgres';
 import { describe, expect, it } from 'vitest';
 import { migrateDatabase } from '../../scripts/db-migrate.mjs';
 import { withScratchDatabase } from '../../scripts/test-database.mjs';
+import { PostgresProviderSettingsStore } from '../../src/contexts/account/infrastructure/provider-settings-store';
 
 const cli = resolve('scripts/db-migrate.mjs');
 
@@ -341,6 +343,108 @@ describe('ordered database migrations', () => {
             policies: [['chat_turns_owner']],
             grants: [['DELETE'], ['INSERT'], ['SELECT']],
           });
+          const records = await sql`select name, applied_at from schema_migrations order by name`;
+          await migrateDatabase(options);
+          expect(await sql`select name, applied_at from schema_migrations order by name`).toEqual(
+            records,
+          );
+        } finally {
+          await sql.end();
+        }
+      });
+    });
+  });
+
+  it('Actual 0006: rolls back its column, check and record while retaining 0001–0005; existing rows read as absent', async () => {
+    await withScratchDatabase(async ({ migrationDatabaseUrl }) => {
+      await fixture(async (_root, directory) => {
+        const earlier = [
+          '0001_accounts_and_maps.sql',
+          '0002_user_providers.sql',
+          '0003_ai_usage.sql',
+          '0004_drop_ai_usage.sql',
+          '0005_chat_turns.sql',
+        ];
+        const sixth = '0006_user_provider_context_tokens.sql';
+        for (const name of earlier) {
+          await copyFile(resolve('db/migrations', name), join(directory, name));
+        }
+        const options = { migrationsDir: directory, databaseUrl: migrationDatabaseUrl };
+        await migrateDatabase(options);
+        const sql = postgres(migrationDatabaseUrl, { max: 1 });
+        const userId = randomUUID();
+        const existing = {
+          protocol: 'openai-compatible',
+          baseUrl: 'https://provider.example.test/v1',
+          encryptedKey: null,
+          model: 'existing-model',
+        } as const;
+        const state = async () => ({
+          records: await sql`select name from schema_migrations order by name`.values(),
+          columns: await sql`select data_type, is_nullable, column_default
+            from information_schema.columns where table_schema = 'public'
+              and table_name = 'user_providers' and column_name = 'context_tokens'`.values(),
+          constraints: await sql`select conname from pg_constraint
+            where conrelid = 'user_providers'::regclass order by conname`.values(),
+          models: await sql.begin(async (tx) => {
+            await tx`select set_config('app.user_id', ${userId}, true)`;
+            return tx`select model from user_providers`.values();
+          }),
+        });
+        const constraints = [
+          ['user_providers_check'],
+          ['user_providers_pkey'],
+          ['user_providers_protocol_check'],
+          ['user_providers_user_id_fkey'],
+        ];
+        try {
+          await sql`insert into users (id, username, password_hash) values (${userId}, ${userId}, 'hash')`;
+          await sql.begin(async (tx) => {
+            await tx`select set_config('app.user_id', ${userId}, true)`;
+            await tx`insert into user_providers (user_id, protocol, base_url, model)
+              values (${userId}, ${existing.protocol}, ${existing.baseUrl}, ${existing.model})`;
+          });
+          await sql
+            .unsafe(
+              `
+            create function reject_0006_context_record() returns trigger
+            language plpgsql as $$
+            begin
+              if new.name = '0006_user_provider_context_tokens.sql' then
+                raise exception 'reject 0006 context record';
+              end if;
+              return new;
+            end;
+            $$;
+            create trigger reject_0006_context_record before insert on schema_migrations
+            for each row execute function reject_0006_context_record();
+          `,
+            )
+            .simple();
+          await copyFile(resolve('db/migrations', sixth), join(directory, sixth));
+          await expect(migrateDatabase(options)).rejects.toMatchObject({ code: 'P0001' });
+          expect(await state()).toEqual({
+            records: earlier.map((name) => [name]),
+            columns: [],
+            constraints,
+            models: [[existing.model]],
+          });
+          await sql`drop trigger reject_0006_context_record on schema_migrations`;
+          await sql`drop function reject_0006_context_record()`;
+          await migrateDatabase(options);
+          expect(await state()).toEqual({
+            records: [...earlier, sixth].map((name) => [name]),
+            columns: [['integer', 'YES', null]],
+            constraints: [
+              constraints[0],
+              ['user_providers_context_tokens_check'],
+              ...constraints.slice(1),
+            ],
+            models: [[existing.model]],
+          });
+          const read = await new PostgresProviderSettingsStore(sql).forUser(userId).get();
+          expect(read).toStrictEqual(existing);
+          expect(read).not.toHaveProperty('contextTokens');
           const records = await sql`select name, applied_at from schema_migrations order by name`;
           await migrateDatabase(options);
           expect(await sql`select name, applied_at from schema_migrations order by name`).toEqual(

@@ -86,6 +86,7 @@ describe('provider settings database boundary', () => {
           nullable: 'NO',
           default: 'now()',
         },
+        { position: 7, name: 'context_tokens', type: 'integer', nullable: 'YES', default: null },
       ]);
       expect(
         await owner`select conname as name, contype as type, pg_get_constraintdef(oid) as definition
@@ -95,6 +96,11 @@ describe('provider settings database boundary', () => {
           name: 'user_providers_check',
           type: 'c',
           definition: "CHECK (((protocol <> 'anthropic'::text) OR (encrypted_key IS NOT NULL)))",
+        },
+        {
+          name: 'user_providers_context_tokens_check',
+          type: 'c',
+          definition: 'CHECK (((context_tokens >= 1000) AND (context_tokens <= 10000000)))',
         },
         { name: 'user_providers_pkey', type: 'p', definition: 'PRIMARY KEY (user_id)' },
         {
@@ -158,6 +164,32 @@ describe('provider settings database boundary', () => {
         });
       }
       expect(await providersFor(app, id)).toHaveLength(0);
+    });
+  });
+
+  it('accepts context lengths 1000, 10000000 and null and rejects 999, 10000001, 0 and -1', async () => {
+    await withProviderDatabase(async ({ owner, app }) => {
+      const id = await createUser(owner);
+      const insert = (value: number | null) =>
+        asUser(app, id, async (tx) => {
+          await tx`insert into user_providers (user_id, protocol, base_url, model, context_tokens)
+            values (${id}, 'openai-compatible', 'https://provider.example.test', 'test-model', ${value})`;
+        });
+      for (const value of [999, 10000001, 0, -1]) {
+        await expect(insert(value)).rejects.toMatchObject({
+          code: '23514',
+          constraint_name: 'user_providers_context_tokens_check',
+        });
+      }
+      expect(await providersFor(app, id)).toHaveLength(0);
+      for (const value of [1000, 10000000, null]) {
+        await insert(value);
+        await asUser(app, id, async (tx) => {
+          expect(
+            await tx`delete from user_providers returning context_tokens as "contextTokens"`,
+          ).toEqual([{ contextTokens: value }]);
+        });
+      }
     });
   });
 

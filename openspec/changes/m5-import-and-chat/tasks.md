@@ -356,7 +356,7 @@ Minimal mergeable slice: 7.2 - the types and port are pure and merge alone. 7.1 
   - A positive integer in `src/shared/env.ts`, default 500 000, in `.env.example`. The platform and mock services carry it; a user service carries 500 000 until 8.4.
   - Docs: TECH §5.1 (配置来源).
   - Verify (unit): env accept, default and reject cases; the resolved value for each source.
-- [ ] 8.3 Add migration `0006_user_provider_context_tokens.sql` and store the column.
+- [x] 8.3 Add migration `0006_user_provider_context_tokens.sql` and store the column.
   - `context_tokens integer` with a check of 1 000 to 10 000 000.
   - The stored settings type and the Postgres provider settings store read and write the optional value; it is absent for every row until 8.4.
   - The input schema, the settings view and the routes do not change in this task, so no published contract changes.

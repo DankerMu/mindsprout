@@ -32,6 +32,8 @@ pnpm db:migrate
 
 Migration 按文件名顺序执行并记录在 `schema_migrations`，已应用的文件不会重复执行。每个文件与其记录在同一事务中提交；如果后续文件失败，先前已提交的文件保持已应用状态。
 
+`0006_user_provider_context_tokens.sql` 只为 `user_providers` 增加可空列 `context_tokens`；已有行读到 NULL，不做回填。
+
 ## 部署
 
 ### 1. 备份
