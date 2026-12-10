@@ -118,6 +118,7 @@ describe('growTask', () => {
       subject: 'Private floating target',
       aliases: ['c1', 'c2', 'c3'],
       text: 'none',
+      limit: 'total',
     });
 
     const fixedRequestText = `${fields.system}\n${JSON.stringify(fields.tools)}`;

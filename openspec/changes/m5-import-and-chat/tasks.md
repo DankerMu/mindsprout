@@ -168,7 +168,7 @@ Minimal mergeable slice: 1.1 - once admission stops calling the ledger, the rout
   - `generate()` passes `usage` to its caller and consumes `activity`. The route stream frames neither.
   - Docs: TECH §5.2 and §5.3.
   - Verify (unit): per adapter, usage from a fixture that reports it and none from one that does not; activity observed while the OpenAI-compatible adapter is still buffering a turn; a first attempt that emitted only `usage` and `activity` is still retried; no `usage` or `activity` frame from either route.
-- [ ] 2.5 Add the per-task limit.
+- [x] 2.5 Add the per-task limit.
   - `AiTask.limit` is `total` or `idle`, both using the existing 120 s constant. `generate()` restarts the idle timer on every event from the adapter. Generate and Grow tasks set `total`.
   - Docs: TECH §5.1 (生成总时限 becomes the two limits); decision 0045 cross-link.
   - Verify (unit, fake timers): a `total` task times out at 120 s despite steady activity; an `idle` task survives 10 minutes of steady activity and times out 120 s after the last event; the retry shares the `total` timer as today; a first attempt that reaches either limit is not retried; both end with `timeout`.

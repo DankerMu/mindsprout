@@ -62,6 +62,7 @@ describe('generateTask', () => {
         subject: topic,
         aliases: [],
         text: 'none',
+        limit: 'total',
       });
       expect(fields.system).not.toContain(topic);
     },

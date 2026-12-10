@@ -29,3 +29,4 @@ The 30 s default generation limit can abort slower local and self-hosted models 
 - The existing generation caps continue to bound work, and M4 quota remains the spend bound required before deployment.
 - The default applies only when `timeoutMs` is omitted; it does not change caller cancellation or an explicit timeout.
 - [Decision 0053](../../proposed/feature/0053-remove-platform-ai-daily-quota.md), proposed, removes the M4 quota named above as the spend bound; once it is implemented, a provider-side spending cap is the deployment precondition.
+- [Decision 0056](../../proposed/architecture/0056-context-length-compaction-and-idle-limit.md), proposed, makes the limit per task: this single timer applies to `total` tasks (Generate, Grow), while Import, Chat and Summary use an `idle` timer with the same 120 s constant.

@@ -23,6 +23,9 @@ export interface AiTask {
   // Model reply text: discarded (`none`), or forwarded as `text` events in arrival order. `stream`
   // and `collect` differ only in generate(): a collect attempt's text waits for its normal end.
   text: 'none' | 'stream' | 'collect';
+  // The time limit generate() applies (design D9): `total` runs from the start and spans the
+  // retry; `idle` restarts on every adapter event. Both use the same 120 s constant.
+  limit: 'total' | 'idle';
 }
 
 // One event of an attempt (design D3): a validated op with server ids; a reply text delta, only

@@ -170,12 +170,12 @@ interface Provider {
 }
 ```
 
-`AiTask` 指定 `mode`、可选的 `action`、系统指令 `system`、用户消息 `user` 和工具列表 `tools`（`ToolDefinition` 的数组，Generate 和每个 Grow 动作各一个工具）。每次尝试用 `createAssembler(idFactory)` 创建独立装配器，装配器收到 `{ name, input }`；工具名不在任务 `tools` 里的调用由 `runTurnLoop` 在装配前判为 `ProviderOutputError`；`maxTurns` 限制轮数，`effort` 供 Claude 使用。`text` 为 `none`（Generate、Grow）时模型文本被丢弃，为 `stream` 或 `collect` 时按到达顺序转发为 `text` 事件，工具调用前的文本先于该调用的 op；适配器总是交出文本，只由 `runTurnLoop` 丢弃（`none` 任务的文本和空文本）。文本任务的尝试只有文本、没有被接受的调用也算正常结束；其他任务仍为 `ProviderOutputError`。`generateTask(topic, rootId)` 把主题放在用户消息中，将装配器的 `root` 绑定到导图主根。mock 按 `subject` 选择脚本；Generate 的 `subject` 是主题，子节点别名 `aliases` 为空。`ai.generate` 日志记录 `mode`，不记录任务内容或凭据。
+`AiTask` 指定 `mode`、可选的 `action`、系统指令 `system`、用户消息 `user` 和工具列表 `tools`（`ToolDefinition` 的数组，Generate 和每个 Grow 动作各一个工具）。每次尝试用 `createAssembler(idFactory)` 创建独立装配器，装配器收到 `{ name, input }`；工具名不在任务 `tools` 里的调用由 `runTurnLoop` 在装配前判为 `ProviderOutputError`；`maxTurns` 限制轮数，`effort` 供 Claude 使用，`limit` 为 `total` 或 `idle`，选择 `generate()` 的时限（Generate、Grow 为 `total`）。`text` 为 `none`（Generate、Grow）时模型文本被丢弃，为 `stream` 或 `collect` 时按到达顺序转发为 `text` 事件，工具调用前的文本先于该调用的 op；适配器总是交出文本，只由 `runTurnLoop` 丢弃（`none` 任务的文本和空文本）。文本任务的尝试只有文本、没有被接受的调用也算正常结束；其他任务仍为 `ProviderOutputError`。`generateTask(topic, rootId)` 把主题放在用户消息中，将装配器的 `root` 绑定到导图主根。mock 按 `subject` 选择脚本；Generate 的 `subject` 是主题，子节点别名 `aliases` 为空。`ai.generate` 日志记录 `mode`，不记录任务内容或凭据。
 
 关键设计：
 
 - **输出协议统一**：所有提供方都必须产出 `TreeOp`，画布不关心背后是谁
-- **生成总时限**：未显式传入 `timeoutMs` 时，`generate()` 对所有提供方使用 120 秒默认总时限；一个计时器从生成开始覆盖唯一一次重试，超时中止提供方调用并返回 `timeout`，调用方取消仍可提前结束
+- **两种时限**：未显式传入 `timeoutMs` 时，`generate()` 对所有提供方使用同一个 120 秒默认值，按任务的 `limit` 计时（决策 [0045](../decisions/implemented/feature/0045-generation-time-limit-120s.md)、[0056](../decisions/proposed/architecture/0056-context-length-compaction-and-idle-limit.md)）。`total`（生成总时限）：一个计时器从生成开始覆盖唯一一次重试；`idle`：计时器在生成开始时启动，每收到适配器的一个事件（`op`、`text`、`usage`、`activity`）就重新计时，开始重试本身不重新计时。任一时限到达都中止提供方调用并返回 `timeout`，不重试，调用方取消仍可提前结束。Anthropic SDK 丢弃 `ping` 保活事件，保活不产生 `activity`
 - **Generate 按父调用**：模型只看到一个工具 `add_children`，每次调用给一个父节点挂一组扁平的子节点，不嵌套；先为 `root` 调用，再在同一轮里为每个一级节点各调用一次
 - **Generate 临时 id 重映射**：模型给每个子节点起临时 id，`root` 指主根。装配器按 Zod 严格校验每个输入（失败为 `ProviderOutputError`，从不修复），把父节点解析为主根或已产出节点的服务端 id，再给子节点换上服务端新生成的 id；未知父节点、重复临时 id 同样拒绝。超出层数 2、每父 7 个或总数 60 的子节点截断丢弃，挂在被丢弃节点下的调用静默丢弃
 - **Generate 确认循环**：需要下一轮时，适配器回放本轮 assistant 消息，并对每次工具调用回一个内容为 `ok` 的工具结果。Generate 的 `maxTurns` 为 4；模型自然结束，或装配器在轮末报告 `complete`（每个一级节点都已有子节点）时停止。轮次计数和停止判断只在共享的 `runTurnLoop` 里实现

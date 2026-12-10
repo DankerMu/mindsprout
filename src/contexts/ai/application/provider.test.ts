@@ -23,6 +23,7 @@ describe('Provider port', () => {
       subject: string;
       aliases: readonly string[];
       text: 'none' | 'stream' | 'collect';
+      limit: 'total' | 'idle';
     }>();
   });
 
