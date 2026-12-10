@@ -49,9 +49,11 @@ type GenerateEvent = Exclude<AiEvent, { type: 'activity' }>;
 
 interface Tally {
   attempts: number;
-  // Ops of the attempt that counts: a retry happens only after an attempt yielded none. usage
-  // and activity never count as emitted.
+  // Ops that reached the caller, for the log.
   ops: number;
+  // Ops and text that reached the caller: a retry happens only while none did. usage and activity
+  // never count as emitted.
+  emitted: number;
   outcome: Outcome;
 }
 
@@ -103,8 +105,15 @@ function classify(
   if (caller.aborted) return 'aborted';
   if (link.timedOut()) return 'timeout';
   const retryable = error instanceof ProviderTransportError || error instanceof ProviderOutputError;
-  if (retryable && tally.ops === 0 && tally.attempts === 1) return 'retry';
+  if (retryable && tally.emitted === 0 && tally.attempts === 1) return 'retry';
   return codeOf(error);
+}
+
+// Yields one event to the caller and counts it.
+function* emit(event: GenerateEvent, tally: Tally): Generator<GenerateEvent, void, undefined> {
+  if (event.type !== 'usage') tally.emitted += 1;
+  if (event.type === 'op') tally.ops += 1;
+  yield event;
 }
 
 async function* runAttempts(
@@ -116,12 +125,15 @@ async function* runAttempts(
 ): AsyncGenerator<GenerateEvent, void, undefined> {
   for (;;) {
     tally.attempts += 1;
+    // A collect attempt's text, held until the attempt ends normally; a failed one is dropped.
+    const held: GenerateEvent[] = [];
     try {
       for await (const event of provider.streamEvents(task, link.signal)) {
         if (event.type === 'activity') continue;
-        if (event.type === 'op') tally.ops += 1;
-        yield event;
+        if (event.type === 'text' && task.text === 'collect') held.push(event);
+        else yield* emit(event, tally);
       }
+      for (const event of held) yield* emit(event, tally);
       tally.outcome = 'done';
       return;
     } catch (error) {
@@ -146,7 +158,7 @@ export async function* generate(
 ): AsyncGenerator<GenerateEvent, void, undefined> {
   const startedAt = Date.now();
   // Stays `aborted` for a pre-aborted request and for a consumer return() mid-stream.
-  const tally: Tally = { attempts: 0, ops: 0, outcome: 'aborted' };
+  const tally: Tally = { attempts: 0, ops: 0, emitted: 0, outcome: 'aborted' };
   // A listener added to an already aborted signal never fires, so such a call never starts.
   const link = signal.aborted
     ? undefined

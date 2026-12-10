@@ -63,5 +63,6 @@ export function generateTask(topic: string, rootId: NodeId): AiTask {
     effort: 'medium',
     subject: topic,
     aliases: NO_ALIASES,
+    text: 'none',
   };
 }

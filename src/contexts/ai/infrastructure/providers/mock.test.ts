@@ -39,11 +39,12 @@ function mockHarness(scenario: ProviderScenarioName): ProviderHarness {
     if (canonical === 'stall') {
       return { steps: [{ type: 'wait', onWait: () => box.release?.() }], end: 'tool-use' };
     }
-    const steps = canonical.calls.map((input, index) => {
+    const texts = (canonical.texts ?? []).map((delta) => ({ type: 'text' as const, delta }));
+    const calls = canonical.calls.map((input, index) => {
       const name = canonical.names?.[index] ?? 'add_children';
       return { type: 'tool-input' as const, name, input };
     });
-    return { steps, end: canonical.end };
+    return { steps: [...texts, ...calls], end: canonical.end };
   };
   return {
     provider: createMockProvider({ idFactory: counterIds('srv-'), delayMs: 0, script }),
@@ -314,6 +315,17 @@ describe('mock provider: usage and activity', () => {
     const tags = await tagsOf('mock:invalid-first');
 
     expect(tags).toStrictEqual([USAGE, expect.any(ProviderOutputError)]);
+  });
+
+  it('paces a text delta like an op, its activity first', async () => {
+    const script: MockScript = () => ({ steps: [{ type: 'text', delta: '好的' }], end: 'natural' });
+    const provider = createMockProvider({ idFactory: counterIds('id-'), delayMs: 0, script });
+    const [task, signal] = request('回答');
+
+    const result = await attempt(provider.streamEvents({ ...task, text: 'stream' }, signal));
+
+    const text = { type: 'text', delta: '好的' };
+    expect(result.emitted).toStrictEqual([USAGE, { type: 'activity' }, text]);
   });
 });
 

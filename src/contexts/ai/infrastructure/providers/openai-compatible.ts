@@ -162,10 +162,12 @@ const dropRawValue: StreamTextTransform<ToolSet> = () =>
     },
   });
 
-// One activity per raw chunk (its rawValue is already dropped) and the finish-step
+// One activity per raw chunk (its rawValue is already dropped), each reply text delta as it
+// arrives (never reasoning; the SDK also streams a refusal as text), and the finish-step
 // prompt_tokens, which already count cached input (design D3); no usage event without a count.
 function reportOf(part: Part): TurnItem | undefined {
   if (part.type === 'raw') return { type: 'activity' };
+  if (part.type === 'text-delta') return { type: 'text', delta: part.text };
   const inputTokens = part.type === 'finish-step' ? part.usage.inputTokens : undefined;
   return inputTokens !== undefined && inputTokens > 0 ? { type: 'usage', inputTokens } : undefined;
 }
@@ -180,7 +182,7 @@ interface TurnOutcome {
   calls: ToolCall[];
 }
 
-// Runs one turn to its verdict, yielding its activity and usage while it buffers the tool calls,
+// Runs one turn to its verdict, yielding its activity, text and usage while it buffers the tool calls,
 // then extends the history after a tool-use end with the SDK's assistant message (it keeps
 // reasoning parts) and one `ok` result per call. The final step is read only after a tool-use
 // verdict, so a failed or stopped turn never leaves a result promise unobserved.
@@ -333,6 +335,7 @@ export function createOpenAICompatibleProvider({
         createAssembler: task.createAssembler,
         maxTurns: task.maxTurns,
         tools: task.tools,
+        text: task.text,
         runTurn: attemptTurns(chatModel, task, signal),
       });
     },

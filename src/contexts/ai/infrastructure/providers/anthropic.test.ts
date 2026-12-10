@@ -728,7 +728,7 @@ describe('Claude adapter: tool input and fallback', () => {
 
     expect(result.emitted).toHaveLength(1);
     expect(result.error).toBeInstanceOf(ProviderTransportError);
-    expect((result.error as Error).message).toBe('Claude fell back after a tool input was yielded');
+    expect((result.error as Error).message).toBe('Claude fell back after output was yielded');
     expect(wire.sent).toHaveLength(1);
   });
 

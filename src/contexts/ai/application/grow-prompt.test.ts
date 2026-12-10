@@ -117,6 +117,7 @@ describe('growTask', () => {
       effort: 'low',
       subject: 'Private floating target',
       aliases: ['c1', 'c2', 'c3'],
+      text: 'none',
     });
 
     const fixedRequestText = `${fields.system}\n${JSON.stringify(fields.tools)}`;
@@ -199,6 +200,7 @@ describe('growTask', () => {
           createAssembler: attemptTask.createAssembler,
           maxTurns: attemptTask.maxTurns,
           tools: attemptTask.tools,
+          text: attemptTask.text,
           runTurn: (turn): AsyncIterator<TurnItem, TurnEnd> => {
             turns.push(turn);
             const inputs = [{ keep: [{ id: 'c9' }] }, { keep: [{ id: 'c1' }] }];

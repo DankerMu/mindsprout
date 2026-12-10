@@ -71,6 +71,7 @@ interface LoopOptions {
   signal?: AbortSignal;
   caps?: GenerationCaps;
   maxTurns?: number;
+  text?: 'none' | 'stream' | 'collect';
 }
 
 function loopEvents(runTurn: RunTurn, options: LoopOptions = {}) {
@@ -84,6 +85,7 @@ function loopEvents(runTurn: RunTurn, options: LoopOptions = {}) {
     runTurn,
     maxTurns: options.maxTurns ?? 4,
     tools: [GENERATE_TOOL_DEFINITION],
+    text: options.text ?? 'none',
   });
 }
 
@@ -586,6 +588,29 @@ describe('turn loop: usage and activity', () => {
       ROOT_OP,
       { type: 'activity' },
     ]);
+  });
+
+  const TEXT: TurnItem = { type: 'text', delta: '好的' };
+
+  it.each([
+    ['forwards text in order around the op for a text task', 'stream', [TEXT, ROOT_OP, TEXT]],
+    ['drops text for a none task', 'none', [ROOT_OP]],
+  ] as const)('%s', async (_, text, expected) => {
+    const events = await collect(loopEvents(() => turnOf([TEXT, ROOT_INPUT, TEXT]), { text }));
+
+    expect(events).toStrictEqual(expected);
+  });
+
+  it('accepts a text-only attempt for a text task', async () => {
+    const attempt = loopEvents(() => turnOf([TEXT]), { text: 'collect' });
+
+    await expect(collect(attempt)).resolves.toStrictEqual([TEXT]);
+  });
+
+  it('rejects a text task attempt with only an empty delta as invalid output', async () => {
+    const attempt = loopEvents(() => turnOf([{ type: 'text', delta: '' }]), { text: 'stream' });
+
+    await expect(collect(attempt)).rejects.toBeInstanceOf(ProviderOutputError);
   });
 
   it('a turn of only usage and activity is still invalid output', async () => {

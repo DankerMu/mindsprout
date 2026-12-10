@@ -88,6 +88,7 @@ function realLoop(
       createGrowAssembler({ action, toolName, targetId: TARGET_ID, currentChildren, idFactory }),
     maxTurns: 1,
     tools: [GROW_TOOL_DEFINITIONS[action]],
+    text: 'none',
     runTurn: (turn): AsyncIterator<TurnItem, TurnEnd> => {
       turns.push(turn);
       let index = 0;

@@ -28,14 +28,14 @@ import {
 // `waiting` once a stalled turn's transport is waiting. A stalled transport settles only through
 // the signal the adapter passed to it, so a dropped signal fails as a hang.
 
-// One model turn: completed tool inputs in order, each named by `names` at its index
-// (`add_children` when absent), then how the turn ended. `stall` is a turn whose request never
-// answers until its own signal aborts.
+// One model turn: text deltas `texts`, then completed tool inputs in order, each named by `names`
+// at its index (`add_children` when absent), then how the turn ended. `stall` is a turn whose
+// request never answers until its own signal aborts.
 type CanonicalTurn<Input = unknown> =
-  { names?: readonly string[]; calls: Input[]; end: TurnEnd } | 'stall';
+  { texts?: readonly string[]; names?: readonly string[]; calls: Input[]; end: TurnEnd } | 'stall';
 
 type GenerateProviderScenarioName = 'skeleton' | 'endless' | 'natural' | 'stalled';
-type ToolsScenarioName = 'two-tools' | 'zero-tools' | 'unoffered-first';
+type ToolsScenarioName = 'two-tools' | 'zero-tools' | 'unoffered-first' | 'text-call' | 'text-only';
 const GROW_ACTIONS = ['expand', 'examples', 'reframe', 'condense'] as const;
 type GrowProviderScenarioName = `grow-${GrowAction}`;
 export type ProviderScenarioName =
@@ -121,6 +121,10 @@ const TOOLS_SCENARIOS: Record<ToolsScenarioName, readonly CanonicalTurn[]> = {
     { names: ['tool_b'], calls: [{ a: 'b1' }], end: 'tool-use' },
     { names: ['tool_a'], calls: [{ a: 'a1' }], end: 'natural' },
   ],
+  'text-call': [
+    { texts: ['好的', '，马上改'], names: ['tool_a'], calls: [{ a: 'a1' }], end: 'natural' },
+  ],
+  'text-only': [{ texts: ['只回答'], calls: [], end: 'natural' }],
 };
 
 const ROOT_ID = 'contract-root';
@@ -387,6 +391,33 @@ export function describeProviderContract(
       expect(harness.turnsRequested()).toBe(2);
     });
   });
+
+  // ai-provider "The provider port streams events" and "A text task may answer in words only".
+  describe(`${name} satisfies the reply text contract`, () => {
+    it.each([
+      ['Text keeps arrival order (stream)', 'text-call', 'stream', ['好的', '，马上改', 'op']],
+      ['Text keeps arrival order (collect)', 'text-call', 'collect', ['好的', '，马上改', 'op']],
+      ['a none task discards the text and keeps the op', 'text-call', 'none', ['op']],
+      ['a text-only attempt is accepted for a text task', 'text-only', 'stream', ['只回答']],
+      ['a none task text-only attempt is invalid', 'text-only', 'none', [ProviderOutputError]],
+    ] as const)('%s', async (_, scenario, text, expected) => {
+      const task = { ...toolTask([TOOL_A]), text };
+      const events = makeHarness(scenario).provider.streamEvents(
+        task,
+        new AbortController().signal,
+      );
+
+      const { emitted, error } = await attempt(events);
+
+      const said = emitted.flatMap((event) =>
+        event.type === 'text' ? [event.delta] : event.type === 'op' ? ['op'] : [],
+      );
+      expect([
+        ...said,
+        ...(error === undefined ? [] : [(error as Error).constructor]),
+      ]).toStrictEqual(expected);
+    });
+  });
 }
 
 interface RawCall {
@@ -574,10 +605,9 @@ export function describeRealProviderContract<Reply>({
       const turn = PROVIDER_SCENARIOS[scenario][n - 1];
       if (turn === undefined) throw new Error(`turn ${String(n)} is not in ${scenario}`);
       if (turn === 'stall') return stall;
-      return encode(
-        turn.calls.map((input, index) => rawCall(input, turn.names?.[index])),
-        turn.end,
-      );
+      const texts = (turn.texts ?? []).map((text) => ({ text }));
+      const calls = turn.calls.map((input, index) => rawCall(input, turn.names?.[index]));
+      return encode([...texts, ...calls], turn.end);
     }, respond);
     return {
       provider: providerOver(wire.fetch),

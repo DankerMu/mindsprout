@@ -147,7 +147,7 @@ type TreeOp =
 
 ### 5.1 多提供方架构
 
-AI 层对上只暴露一个端口：给定 `AiTask` 和中止信号，流式返回事件 `AiEvent`：`op` 包着一个已校验的 `TreeOp`；`usage` 是一个模型轮次的输入 token 数（含缓存输入），提供方报告了才发；`activity` 表示收到提供方的一个分块，在任何缓冲之前发出。`generate()` 把 `usage` 交给调用方、自己消化 `activity`，两者都不算已产出，不挡重试；路由流只发 `op`。服务端可配置两个真实提供方之一，或使用 mock：
+AI 层对上只暴露一个端口：给定 `AiTask` 和中止信号，流式返回事件 `AiEvent`：`op` 包着一个已校验的 `TreeOp`；`text` 是一段模型回复文本，只有 `text` 不为 `none` 的任务才有；`usage` 是一个模型轮次的输入 token 数（含缓存输入），提供方报告了才发；`activity` 表示收到提供方的一个分块，在任何缓冲之前发出。`generate()` 把 `usage` 交给调用方、自己消化 `activity`，两者都不算已产出，不挡重试；路由流只发 `op`。`generate()` 只在还没有 `op` 或 `text` 到达调用方时重试一次，拒答和超时从不重试；`collect` 任务的文本由 `generate()` 收着，尝试正常结束才交出，所以失败的尝试什么也没产出，半截文本丢弃，仍可重试。服务端可配置两个真实提供方之一，或使用 mock：
 
 | 提供方          | 接入方式                                         | 典型模型                                      | 说明                                                              |
 | --------------- | ------------------------------------------------ | --------------------------------------------- | ----------------------------------------------------------------- |
@@ -161,6 +161,7 @@ import type { AiTask } from '@/contexts/ai/application/provider';
 
 type AiEvent =
   | { type: 'op'; op: TreeOp }
+  | { type: 'text'; delta: string } // 只有 text 不为 none 的任务
   | { type: 'usage'; inputTokens: number } // 每个模型轮次至多一次，含缓存输入
   | { type: 'activity' }; // 收到的每个分块
 
@@ -169,7 +170,7 @@ interface Provider {
 }
 ```
 
-`AiTask` 指定 `mode`、可选的 `action`、系统指令 `system`、用户消息 `user` 和工具列表 `tools`（`ToolDefinition` 的数组，Generate 和每个 Grow 动作各一个工具）。每次尝试用 `createAssembler(idFactory)` 创建独立装配器，装配器收到 `{ name, input }`；工具名不在任务 `tools` 里的调用由 `runTurnLoop` 在装配前判为 `ProviderOutputError`；`maxTurns` 限制轮数，`effort` 供 Claude 使用。`generateTask(topic, rootId)` 把主题放在用户消息中，将装配器的 `root` 绑定到导图主根。mock 按 `subject` 选择脚本；Generate 的 `subject` 是主题，子节点别名 `aliases` 为空。`ai.generate` 日志记录 `mode`，不记录任务内容或凭据。
+`AiTask` 指定 `mode`、可选的 `action`、系统指令 `system`、用户消息 `user` 和工具列表 `tools`（`ToolDefinition` 的数组，Generate 和每个 Grow 动作各一个工具）。每次尝试用 `createAssembler(idFactory)` 创建独立装配器，装配器收到 `{ name, input }`；工具名不在任务 `tools` 里的调用由 `runTurnLoop` 在装配前判为 `ProviderOutputError`；`maxTurns` 限制轮数，`effort` 供 Claude 使用。`text` 为 `none`（Generate、Grow）时模型文本被丢弃，为 `stream` 或 `collect` 时按到达顺序转发为 `text` 事件，工具调用前的文本先于该调用的 op；适配器总是交出文本，只由 `runTurnLoop` 丢弃（`none` 任务的文本和空文本）。文本任务的尝试只有文本、没有被接受的调用也算正常结束；其他任务仍为 `ProviderOutputError`。`generateTask(topic, rootId)` 把主题放在用户消息中，将装配器的 `root` 绑定到导图主根。mock 按 `subject` 选择脚本；Generate 的 `subject` 是主题，子节点别名 `aliases` 为空。`ai.generate` 日志记录 `mode`，不记录任务内容或凭据。
 
 关键设计：
 
@@ -196,6 +197,7 @@ interface Provider {
 - 对任务的 `system` 设置 `cache_control` 断点，稳定前缀吃缓存
 - 失败映射，按以下顺序判定：`stop_reason: refusal` 为 `ProviderRefusedError`（即使本轮有未完成的工具输入，或已产出 op）；否则本轮有未完成的工具输入（严格解析失败，或块到消息结束都未关闭）为 `ProviderOutputError`；`tool_use` 交给轮次循环判断是否继续；`end_turn`、`stop_sequence`，以及输入全部完整的 `max_tokens` 为自然结束；其他值或缺失（`pause_turn`、`model_context_window_exceeded` 等）为 `ProviderTransportError`。其余 SDK 错误（HTTP 状态、连接等）为 `ProviderTransportError`，客户端中止由轮次循环归一为 `signal.reason`；错误消息固定，不带 `cause`，从不包含模型 JSON、响应体、Key 或请求 id
 - 客户端 `maxRetries: 0`：适配器从不重试，HTTP 错误只请求一次，唯一一次重试由 `generate()` 负责
+- 回复文本：每个 `text_delta` 即时交出。文本任务在本轮已交出文本后遇到 `fallback` 块，和已交出工具输入一样以 `ProviderTransportError` 结束尝试；`refusal` 前已交出的文本保留
 - 用量与活动：每个 SSE 事件先发一个 `activity`；`usage` 只取 `message_start` 的 `input_tokens + cache_creation_input_tokens + cache_read_input_tokens`，没有 `input_tokens` 或合计为 0 时不发；`message_delta` 的 usage 是累计值，忽略。SDK 丢弃 `ping`，所以保活事件不产生 `activity`
 
 ### 5.3 OpenAI 兼容与开源模型要点
@@ -204,7 +206,7 @@ interface Provider {
 - 每轮一次单步 `streamText`（不设 `stopWhen`，默认只走一步）：`instructions` 取自任务的 `system`，首条 user 消息取自 `user`，Generate 只传主题；用 `jsonSchema(...)` 包装任务 `tools` 中每个工具的输入定义（为空时请求不带 `tools` 和 `tool_choice`），不带 `execute`、`validate` 和 `strict`，校验只在装配器里做
 - 用量：`createOpenAICompatible` 设 `includeUsage: true`，请求带 `stream_options: { include_usage: true }`；`finish-step` 片段的 `usage.inputTokens`（即 `prompt_tokens`，已含缓存命中）大于 0 时，在该轮缓冲的工具输入之前发一个 `usage`，端点没报则不发。拒绝未知字段的端点会让生成失败，而连接探测走非流式请求，测不出这一点
 - 请求设置：每轮 `maxOutputTokens: 8000`；`maxRetries: 0`，HTTP 错误只请求一次，唯一一次重试由 `generate()` 负责；`abortSignal` 为请求的 signal；`onError` 为空函数，替换 SDK 默认的 `console.error`（它会打印带主题和响应体的错误对象），错误一律从流里读；`telemetry: { isEnabled: false }`
-- 整轮缓冲：SDK 只在流结束时发出工具调用（紧挨 `finish` 之前），所以适配器读完整轮再判定，不增加延迟。缓冲期间每个 `data:` 分块（`include: { rawChunks: true }` 的 `raw` 片段）立即发一个 `activity`；`experimental_transform` 在 SDK 缓冲之前就丢掉其 `rawValue`（解析后的分块，含模型文本），所以 SDK 为回放保留到本轮结束的只是每块一个无载荷的 `raw` 标记。失败的一轮不产出 op，`generate()` 仍可在首个 op 前重试。代价是同一轮内节点不逐个出现，首个节点要等第 1 轮的流结束
+- 整轮缓冲：SDK 只在流结束时发出工具调用（紧挨 `finish` 之前），所以适配器读完整轮再判定，不增加延迟。缓冲期间每个 `data:` 分块（`include: { rawChunks: true }` 的 `raw` 片段）立即发一个 `activity`；`experimental_transform` 在 SDK 缓冲之前就丢掉其 `rawValue`（解析后的分块，含模型文本），所以 SDK 为回放保留到本轮结束的只是每块一个无载荷的 `raw` 标记。失败的一轮不产出 op，`generate()` 仍可在首个 op 前重试。代价是同一轮内节点不逐个出现，首个节点要等第 1 轮的流结束。回复文本不缓冲：`text-delta` 片段到达即交出，`reasoning-delta` 从不转发；SDK 把 `delta.refusal` 也作为文本发出，所以拒答文字先于拒答判定到达。已交出文本后本轮失败，`stream` 任务不再重试
 - 轮末判定，按以下顺序：`error` 或 `abort` 片段、迭代时抛错（如响应体中途读取失败）、缺少 `finish` 片段，以及 `finishReason` 为 `error`、`interrupted`、`other`（未知的 `finish_reason`；缺少 `finish_reason` 时 SDK 报 `error`）为 `ProviderTransportError`；`content-filter`（SDK 把带 refusal 的 `stop` 也映射为它）为 `ProviderRefusedError`，即使本轮有无效调用；任一 `invalid` 工具调用（参数截断或不是合法 JSON、工具名不在任务 `tools` 里）为 `ProviderOutputError`；否则按序交出缓冲的工具输入，`tool-calls` 交给轮次循环判断是否继续，`stop` 和 `length` 为自然结束。错误消息固定，不带 `cause`，从不包含响应体、Key、请求 id 或主题
 - Generate 确认循环的历史：`tool-calls` 后若继续请求下一轮，先追加 SDK 返回的 assistant 消息（保留 reasoning 部分，DeepSeek 思考模式的 `reasoning_content` 因此能回传），再追加一条 `role: 'tool'` 消息，按顺序给每次调用一个内容为 `ok` 的结果
 - Grow 只缓冲并判定一个模型轮次：`maxTurns` 为 1，`tool-calls` 后停止，不追加 assistant 或 `tool` 确认消息，也不发起第二轮

@@ -117,5 +117,6 @@ export function growTask(action: GrowAction, input: GrowRequest): AiTask {
     effort: 'low',
     subject: target.text,
     aliases: outline.aliases,
+    text: 'none',
   };
 }

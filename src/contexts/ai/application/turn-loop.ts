@@ -1,7 +1,7 @@
 import type { NodeId } from '../acl/map';
 import { ProviderOutputError } from '../domain/errors';
 import type { OpAssembler } from './op-assembler';
-import type { AiEvent, ToolDefinition } from './provider';
+import type { AiEvent, AiTask, ToolDefinition } from './provider';
 
 // How a model turn ended, after the adapter applied the D3 turn-end mapping.
 export type TurnEnd = 'natural' | 'tool-use';
@@ -13,8 +13,9 @@ export interface ToolInput {
   input: unknown;
 }
 
-// One item of a turn: a tool call, or a usage or activity report passed through to the caller.
-export type TurnItem = ToolInput | Extract<AiEvent, { type: 'usage' | 'activity' }>;
+// One item of a turn: a tool call, or a text delta, usage or activity passed through to the caller.
+// Adapters always yield model text; this loop is the one place that drops it (`none`, or empty).
+export type TurnItem = ToolInput | Exclude<AiEvent, { type: 'op' }>;
 
 interface TurnLoopOptions {
   signal: AbortSignal;
@@ -25,9 +26,16 @@ interface TurnLoopOptions {
   maxTurns: number;
   // The task's tools: a call naming any other tool is invalid output.
   tools: readonly ToolDefinition[];
+  text: AiTask['text'];
 }
 
-// Drains one turn, yielding each op as soon as its input is assembled and each usage or activity
+// Whether text items reach the caller, and whether one did in this attempt.
+interface Reply {
+  forward: boolean;
+  said: boolean;
+}
+
+// Drains one turn, yielding each op once its input is assembled and each text, usage or activity
 // item as it arrives; those never reach the assembler. `open` is true only while
 // the turn is suspended on an item being processed: an assembler error, an abort or a consumer
 // stop then closes it, while a turn that finished or whose next() rejected is left alone (as for
@@ -37,6 +45,7 @@ async function* drainTurn(
   assembler: OpAssembler,
   offered: ReadonlySet<string>,
   signal: AbortSignal,
+  reply: Reply,
 ): AsyncGenerator<AiEvent, TurnEnd, undefined> {
   let open = false;
   try {
@@ -47,6 +56,10 @@ async function* drainTurn(
       open = true;
       signal.throwIfAborted();
       const item = step.value;
+      if (item.type === 'text') {
+        if (!reply.forward || item.delta === '') continue;
+        reply.said = true;
+      }
       if (item.type !== 'tool-input') {
         yield item;
         signal.throwIfAborted();
@@ -81,13 +94,15 @@ export async function* runTurnLoop({
   runTurn,
   maxTurns,
   tools,
+  text,
 }: TurnLoopOptions): AsyncGenerator<AiEvent, void, undefined> {
   const assembler = createAssembler(idFactory);
   const offered = new Set(tools.map((tool) => tool.name));
+  const reply: Reply = { forward: text !== 'none', said: false };
   try {
     for (let turn = 1; turn <= maxTurns; turn += 1) {
       signal.throwIfAborted();
-      const end = yield* drainTurn(runTurn(turn), assembler, offered, signal);
+      const end = yield* drainTurn(runTurn(turn), assembler, offered, signal, reply);
       if (end !== 'tool-use' || assembler.complete) break;
     }
   } catch (error) {
@@ -97,7 +112,8 @@ export async function* runTurnLoop({
   }
   // An abort during the last turn wins over both normal completion and invalid output.
   signal.throwIfAborted();
-  if (assembler.accepted === 0) {
-    throw new ProviderOutputError('attempt ended without emitting any op');
+  // A text task may answer in words only; any other task needs an accepted call.
+  if (assembler.accepted === 0 && !reply.said) {
+    throw new ProviderOutputError('attempt ended without an accepted call or reply text');
   }
 }
