@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   describeProviderContract,
   PROVIDER_SCENARIOS,
-  type ProviderHarness,
   type ProviderScenarioName,
 } from '../../../../../tests/support/provider-contract';
 import {
@@ -10,13 +9,15 @@ import {
   collectOps,
   counterIds,
   growRequest,
+  importRequest,
   opsOf,
+  type ProviderHarness,
   request,
   ROOT_ID,
 } from '../../../../../tests/support/provider-transport';
 import type { TreeOp } from '../../acl/map';
 import { GenerationError, generate } from '../../application/generate';
-import type { GrowAction } from '../../domain/ai-mode';
+import type { GrowAction, ImportScope } from '../../domain/ai-mode';
 import {
   ProviderOutputError,
   ProviderRefusedError,
@@ -438,5 +439,210 @@ describe('mock provider: tool names', () => {
     expect(result.emitted).toHaveLength(1);
     expect(result.error).toMatchObject({ code: 'invalid-output' });
     expect(script).toHaveBeenCalledOnce();
+  });
+});
+
+// The default Import tree below `target`, ids counted from `start` (ai-provider "Mock Import,
+// Chat and Summary scripts are deterministic"): four first-level nodes, three children each, and
+// two third-level children under the first second-level node.
+function importTree(target: string, start: number): TreeOp[] {
+  const id = (offset: number) => `id-${String(start + offset)}`;
+  const add = (parentId: string, from: number, texts: readonly string[]): TreeOp => ({
+    op: 'add_children',
+    parentId,
+    children: texts.map((text, i) => ({ id: id(from + i), text })),
+  });
+  return [
+    add(target, 0, ['要点 1', '要点 2', '要点 3', '要点 4']),
+    add(id(0), 4, ['要点 1.1', '要点 1.2', '要点 1.3']),
+    add(id(1), 7, ['要点 2.1', '要点 2.2', '要点 2.3']),
+    add(id(2), 10, ['要点 3.1', '要点 3.2', '要点 3.3']),
+    add(id(3), 13, ['要点 4.1', '要点 4.2', '要点 4.3']),
+    add(id(4), 16, ['要点 1.1.1', '要点 1.1.2']),
+  ];
+}
+const MAP_TITLE: TreeOp = { op: 'update_node', id: ROOT_ID, text: '导入示例' };
+const IMPORT_TARGET = { map: ROOT_ID, node: 'grow-target' } as const;
+const SCOPES = ['map', 'node'] as const;
+
+async function scriptedImport(
+  scope: ImportScope,
+  text: string,
+  provider = createMockProvider({ idFactory: counterIds('id-'), delayMs: 0 }),
+) {
+  // One spy per provider: a second spyOn returns it, so count this run's calls only.
+  const attempts = vi.spyOn(provider, 'streamEvents');
+  const before = attempts.mock.calls.length;
+  const events = generate(provider, ...importRequest(scope, text), {
+    providerId: 'mock',
+    model: 'mock',
+    log: { info: vi.fn() },
+  });
+  const { emitted, error } = await attempt(events);
+  const ops = emitted.flatMap((event) => (event.type === 'op' ? [event.op] : []));
+  const usage = emitted.filter((event) => event.type === 'usage').length;
+  return { ops, usage, error, attempts: attempts.mock.calls.length - before };
+}
+
+describe('mock provider: Import scripts selected by scope and first line', () => {
+  it('Deterministic import: map scope sets the title and a three-level tree over two turns, twice', async () => {
+    const provider = createMockProvider({ idFactory: counterIds('id-'), delayMs: 0 });
+
+    const one = await scriptedImport('map', '读书笔记\n第一章', provider);
+    const two = await scriptedImport('map', '读书笔记\n第一章', provider);
+
+    expect(one).toStrictEqual({
+      ops: [MAP_TITLE, ...importTree(ROOT_ID, 1)],
+      usage: 2,
+      error: undefined,
+      attempts: 1,
+    });
+    expect(two).toStrictEqual({
+      ops: [MAP_TITLE, ...importTree(ROOT_ID, 19)],
+      usage: 2,
+      error: undefined,
+      attempts: 1,
+    });
+  });
+
+  it('Mock node import sets no title: the tree under the target, ending normally', async () => {
+    const result = await scriptedImport('node', '读书笔记');
+
+    expect(result).toStrictEqual({
+      ops: importTree('grow-target', 1),
+      usage: 2,
+      error: undefined,
+      attempts: 1,
+    });
+  });
+
+  it.each(
+    SCOPES.flatMap(
+      (scope) =>
+        [
+          [scope, 'mock:invalid-first', 'invalid-output', 2],
+          [scope, 'mock:refused', 'refused', 1],
+          [scope, 'mock:refused\n其他', 'refused', 1],
+        ] as const,
+    ),
+  )(
+    '%s scope: %j ends with %s after %i requests and no op',
+    async (scope, text, code, attempts) => {
+      const result = await scriptedImport(scope, text);
+
+      expect(result.ops).toStrictEqual([]);
+      expect(result.error).toBeInstanceOf(GenerationError);
+      expect(result.error).toMatchObject({ code });
+      expect(result.attempts).toBe(attempts);
+    },
+  );
+
+  it.each(SCOPES)(
+    'Mock import error after one op (%s scope): one op, then provider-error',
+    async (scope) => {
+      const result = await scriptedImport(scope, 'mock:error-after-1\n正文');
+
+      expect(result.ops).toStrictEqual(importTree(IMPORT_TARGET[scope], 1).slice(0, 1));
+      expect(result.error).toBeInstanceOf(GenerationError);
+      expect(result.error).toMatchObject({ code: 'provider-error' });
+      expect(result.attempts).toBe(1);
+    },
+  );
+
+  it.each(['mock:error-after-2', 'mock:keep-all', '其他\nmock:refused'])(
+    'plays the default Import script for %j',
+    async (text) => {
+      const result = await scriptedImport('map', text);
+
+      expect(result.error).toBeUndefined();
+      expect(result.ops).toStrictEqual([MAP_TITLE, ...importTree(ROOT_ID, 1)]);
+    },
+  );
+
+  const SUBJECTS = [
+    '读书笔记',
+    ...['invalid-first', 'refused', 'error-after-1', 'error-after-2', 'keep-all'].map(
+      (s) => `mock:${s}`,
+    ),
+  ];
+
+  it('no node-scope script names set_title, and every script names only offered tools', () => {
+    for (const scope of SCOPES) {
+      const [task] = importRequest(scope, '读书笔记');
+      const offered = new Set(task.tools.map((tool) => tool.name));
+      for (const subject of SUBJECTS) {
+        const script = mockScriptFor({ ...task, subject });
+        const steps = [1, 2, 3].flatMap((turn) => script(turn).steps);
+        const names = steps.flatMap((step) => (step.type === 'tool-input' ? [step.name] : []));
+        for (const name of names) expect(offered).toContain(name);
+        if (scope === 'node') expect(names).not.toContain('set_title');
+      }
+    }
+  });
+});
+
+describe('mock provider: Import idle limit', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  // Ten single-child calls under the target in one natural turn, each op paced 30 s apart.
+  const steady: MockScript = (turn) => ({
+    steps:
+      turn === 1
+        ? Array.from({ length: 10 }, (_, i) => ({
+            type: 'tool-input' as const,
+            name: 'add_children',
+            input: {
+              parentId: 'root',
+              children: [{ id: `s${String(i)}`, text: `步骤 ${String(i)}` }],
+            },
+          }))
+        : [],
+    end: 'natural',
+  });
+
+  // `total` overrides the real task's limit for the negative control; otherwise it runs as built.
+  async function timed(settleAt: number, limit?: 'total') {
+    vi.useFakeTimers();
+    const provider = createMockProvider({
+      idFactory: counterIds('id-'),
+      delayMs: 30_000,
+      script: steady,
+    });
+    const [task, signal] = importRequest('map', '稳定导入');
+    const settled = vi.fn();
+    const running = attempt(
+      opsOf(
+        generate(provider, limit === undefined ? task : { ...task, limit }, signal, {
+          providerId: 'mock',
+          model: 'mock',
+          log: { info: vi.fn() },
+        }),
+      ),
+    ).then((result) => {
+      settled();
+      return result;
+    });
+    await vi.advanceTimersByTimeAsync(settleAt - 1);
+    expect(settled).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(settled).toHaveBeenCalledOnce();
+    return running;
+  }
+
+  it('Steady import outlives 120 seconds: an op every 30 s, done at 300 s', async () => {
+    const result = await timed(300_000);
+
+    expect(result.error).toBeUndefined();
+    expect(result.emitted).toHaveLength(10);
+  });
+
+  it('the same import under a total limit times out at 120 s, keeping its ops', async () => {
+    const result = await timed(120_000, 'total');
+
+    expect(result.error).toBeInstanceOf(GenerationError);
+    expect(result.error).toMatchObject({ code: 'timeout' });
+    expect(result.emitted).toHaveLength(3);
   });
 });

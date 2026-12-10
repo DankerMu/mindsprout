@@ -7,13 +7,20 @@ import type { TurnEnd } from '../../src/contexts/ai/application/turn-loop';
 import type { GrowAction } from '../../src/contexts/ai/domain/ai-mode';
 import { ProviderOutputError } from '../../src/contexts/ai/domain/errors';
 import {
+  describeImportContract,
+  IMPORT_SCENARIOS,
+  type ImportScenarioName,
+} from './import-contract';
+import {
   attempt,
   call,
+  type CanonicalTurn,
   collectOps,
   growRequest,
   request as providerRequest,
   sentAt,
   opsOf,
+  type ProviderHarness,
   sequence,
   trackAttemptRequests,
   transport,
@@ -28,27 +35,12 @@ import {
 // `waiting` once a stalled turn's transport is waiting. A stalled transport settles only through
 // the signal the adapter passed to it, so a dropped signal fails as a hang.
 
-// One model turn: text deltas `texts`, then completed tool inputs in order, each named by `names`
-// at its index (`add_children` when absent), then how the turn ended. `stall` is a turn whose
-// request never answers until its own signal aborts.
-type CanonicalTurn<Input = unknown> =
-  { texts?: readonly string[]; names?: readonly string[]; calls: Input[]; end: TurnEnd } | 'stall';
-
 type GenerateProviderScenarioName = 'skeleton' | 'endless' | 'natural' | 'stalled';
 type ToolsScenarioName = 'two-tools' | 'zero-tools' | 'unoffered-first' | 'text-call' | 'text-only';
 const GROW_ACTIONS = ['expand', 'examples', 'reframe', 'condense'] as const;
 type GrowProviderScenarioName = `grow-${GrowAction}`;
 export type ProviderScenarioName =
-  GenerateProviderScenarioName | GrowProviderScenarioName | ToolsScenarioName;
-
-export interface ProviderHarness {
-  provider: Provider;
-  // Turn requests the transport has received so far.
-  turnsRequested(): number;
-  // Resolves once a stalled turn's transport is waiting on the signal.
-  waiting: Promise<void>;
-  wire: 'script' | { protocol: 'claude' | 'openai'; model: string; sent: readonly SentRequest[] };
-}
+  GenerateProviderScenarioName | GrowProviderScenarioName | ImportScenarioName | ToolsScenarioName;
 
 // A Claude user message carrying the cache breakpoint (ai-provider "A task carries its tools and
 // prior messages"): one text block with an ephemeral cache_control.
@@ -182,6 +174,7 @@ const GENERATE_SCENARIOS: Record<GenerateProviderScenarioName, readonly Canonica
 
 export const PROVIDER_SCENARIOS: Record<ProviderScenarioName, readonly CanonicalTurn[]> = {
   ...GENERATE_SCENARIOS,
+  ...IMPORT_SCENARIOS,
   ...TOOLS_SCENARIOS,
   'grow-expand': growTurn('add_children', { children: [{ text: '扩展一' }, { text: '扩展二' }] }),
   'grow-examples': growTurn('add_children', { children: [{ text: '例子一' }, { text: '例子二' }] }),
@@ -353,6 +346,8 @@ export function describeProviderContract(
       expectTaskWire(harness.wire, input[0]);
     });
   });
+
+  describeImportContract(name, makeHarness, expectTaskWire);
 
   describe(`${name} satisfies the task tools contract`, () => {
     const signal = () => new AbortController().signal;

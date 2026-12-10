@@ -2,7 +2,11 @@ import { getEventListeners } from 'node:events';
 import { inspect } from 'node:util';
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { createLogger } from '@/shared/logger';
-import { attempt as settle, opsOf } from '../../../../tests/support/provider-transport';
+import {
+  attempt as settle,
+  importRequest,
+  opsOf,
+} from '../../../../tests/support/provider-transport';
 import type { TreeOp } from '../acl/map';
 import {
   type ProviderErrorCode,
@@ -704,6 +708,17 @@ describe('generate', () => {
     expect(log.info.mock.calls[0]).toHaveLength(1);
     const logged = inspect(log.info.mock.calls, { depth: null });
     for (const secret of [PRIVATE_TITLE, PRIVATE_NODE, key]) expect(logged).not.toContain(secret);
+  });
+
+  it('Import logged without pasted text: a refusal carrying the user turn stays out of the log', async () => {
+    const [task] = importRequest('map', '机密材料');
+    const key = 'fixture-credential-import';
+    const fake = fakeProvider(failsAfter(new ProviderRefusedError(`${key} ${task.user}`)));
+    const result = await drain(generate(fake.provider, task, callerSignal(), options()));
+    expectGenerationError(result.error, 'refused');
+    expectLogged(1, 0, 'refused', 0, 'platform', 'import');
+    const logged = inspect(log.info.mock.calls, { depth: null });
+    for (const secret of ['机密材料', key]) expect(logged).not.toContain(secret);
   });
 
   it('logs successful Grow completion without private emitted text or credentials', async () => {

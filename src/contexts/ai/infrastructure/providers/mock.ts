@@ -1,6 +1,7 @@
 import type { NodeId } from '../../acl/map';
 import { GROW_TOOL_DEFINITIONS } from '../../application/grow-prompt';
 import type { AiTask, ConnectionCheck, Provider } from '../../application/provider';
+import type { GrowAction } from '../../domain/ai-mode';
 import {
   runTurnLoop,
   type ToolInput,
@@ -9,6 +10,7 @@ import {
 } from '../../application/turn-loop';
 import { ProviderRefusedError, ProviderTransportError } from '../../domain/errors';
 import { GENERATE_TOOL_NAME } from '../../domain/generate-tool';
+import { SET_TITLE_TOOL_NAME } from '../../domain/import-tool';
 
 // The deterministic mock adapter (design D11). Every scenario, reserved or injected, is a turn
 // script played by the same `runTurn` through `runTurnLoop` with the task's assembler, so its output
@@ -86,8 +88,31 @@ function transportFailure(): MockStep {
   return { type: 'error', error: new ProviderTransportError('mock transport failed') };
 }
 
-// The scripted model calls only the one tool its task offers.
-export function mockScriptFor({ subject, action, aliases }: AiTask): MockScript {
+const TITLE: MockStep = {
+  type: 'tool-input',
+  name: SET_TITLE_TOOL_NAME,
+  input: { text: '导入示例' },
+};
+const THIRD_LEVEL_CALL = call(
+  'p1-1',
+  ['p1-1-1', 'p1-1-2'],
+  (id) => `要点 ${id.slice(1).split('-').join('.')}`,
+);
+
+// Import (design D13): a title only where set_title is offered (map scope), then a tree three
+// levels deep over two turns, the second ending naturally. error-after-1 emits one op, as for Grow.
+function importScript(subject: string, titled: boolean): MockScript {
+  if (subject === 'mock:error-after-1') {
+    return scriptOf([{ steps: [ROOT_CALL, transportFailure()], end: 'tool-use' }]);
+  }
+  return scriptOf([
+    { steps: titled ? [TITLE, ROOT_CALL] : [ROOT_CALL], end: 'tool-use' },
+    { steps: [...FIRST_LEVEL.map(firstLevelCall), THIRD_LEVEL_CALL], end: 'natural' },
+  ]);
+}
+
+// The scripted model calls only the tools its task offers.
+export function mockScriptFor({ mode, subject, action, aliases, tools }: AiTask): MockScript {
   const name = action === undefined ? GENERATE_TOOL_NAME : GROW_TOOL_DEFINITIONS[action].name;
   if (subject === 'mock:invalid-first') {
     return scriptOf([{ steps: [{ type: 'tool-input', name, input: {} }], end: 'natural' }]);
@@ -96,6 +121,12 @@ export function mockScriptFor({ subject, action, aliases }: AiTask): MockScript 
     const refusal: MockStep = { type: 'error', error: new ProviderRefusedError('mock refused') };
     return scriptOf([{ steps: [refusal], end: 'natural' }]);
   }
+  if (mode === 'import') {
+    return importScript(
+      subject,
+      tools.some((tool) => tool.name === SET_TITLE_TOOL_NAME),
+    );
+  }
   if (action === undefined) {
     if (subject !== 'mock:error-after-2') return SKELETON;
     return scriptOf([
@@ -103,7 +134,15 @@ export function mockScriptFor({ subject, action, aliases }: AiTask): MockScript 
       { steps: [firstLevelCall('p1'), transportFailure()], end: 'tool-use' },
     ]);
   }
+  return growScript(name, action, subject, aliases);
+}
 
+function growScript(
+  name: string,
+  action: GrowAction,
+  subject: string,
+  aliases: readonly string[],
+): MockScript {
   const fail = subject === 'mock:error-after-1';
   let input: unknown;
   if (action === 'condense') {

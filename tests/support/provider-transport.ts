@@ -1,8 +1,11 @@
+import { vi } from 'vitest';
 import type { TreeOp } from '../../src/contexts/ai/acl/map';
 import { generateTask } from '../../src/contexts/ai/application/generate-prompt';
 import { growTask } from '../../src/contexts/ai/application/grow-prompt';
+import { importTask } from '../../src/contexts/ai/application/import-prompt';
 import type { AiEvent, AiTask, Provider } from '../../src/contexts/ai/application/provider';
-import type { GrowAction } from '../../src/contexts/ai/domain/ai-mode';
+import type { TurnEnd } from '../../src/contexts/ai/application/turn-loop';
+import type { GrowAction, ImportScope } from '../../src/contexts/ai/domain/ai-mode';
 
 // Generic provider adapter test helpers: an id counter, a drain helper, a request
 // builder, a tool-call builder and the injected per-turn fetch transport. Each adapter test keeps
@@ -21,6 +24,22 @@ export interface SentRequest {
   body: Record<string, unknown>;
   text: string;
   signal: AbortSignal | undefined;
+}
+
+// One model turn: text deltas `texts`, then completed tool inputs in order, each named by `names`
+// at its index (`add_children` when absent), then how the turn ended. `stall` is a turn whose
+// request never answers until its own signal aborts.
+export type CanonicalTurn<Input = unknown> =
+  { texts?: readonly string[]; names?: readonly string[]; calls: Input[]; end: TurnEnd } | 'stall';
+
+// What the shared contract tests drive: an adapter over canonical turns (provider-contract.ts).
+export interface ProviderHarness {
+  provider: Provider;
+  // Turn requests the transport has received so far.
+  turnsRequested(): number;
+  // Resolves once a stalled turn's transport is waiting on the signal.
+  waiting: Promise<void>;
+  wire: 'script' | { protocol: 'claude' | 'openai'; model: string; sent: readonly SentRequest[] };
 }
 
 export function counterIds(prefix: string) {
@@ -65,37 +84,51 @@ export function request(
   return [generateTask(topic, rootId), signal];
 }
 
+// The Grow and node-scope Import outline: one root whose child `grow-target` holds `childTexts`.
+function growForest(subject: string, childTexts: readonly string[]) {
+  return {
+    targetId: 'grow-target',
+    title: '契约导图',
+    roots: [
+      {
+        id: 'grow-root',
+        text: '根节点',
+        children: [
+          {
+            id: 'grow-target',
+            text: subject,
+            children: childTexts.map((text, index) => ({
+              id: `n${String(index + 1)}`,
+              text,
+              children: [],
+            })),
+          },
+        ],
+      },
+    ],
+  };
+}
+
 export function growRequest(
   action: GrowAction,
   signal: AbortSignal = new AbortController().signal,
   subject = '生长目标',
   childTexts: readonly string[] = ['旧 1', '旧 2', '旧 3', '旧 4'],
 ): AttemptInput {
-  return [
-    growTask(action, {
-      action,
-      targetId: 'grow-target',
-      title: '契约导图',
-      roots: [
-        {
-          id: 'grow-root',
-          text: '根节点',
-          children: [
-            {
-              id: 'grow-target',
-              text: subject,
-              children: childTexts.map((text, index) => ({
-                id: `n${String(index + 1)}`,
-                text,
-                children: [],
-              })),
-            },
-          ],
-        },
-      ],
-    }),
-    signal,
-  ];
+  return [growTask(action, { action, ...growForest(subject, childTexts) }), signal];
+}
+
+// Map scope imports under a single childless primary root; node scope under Grow's target.
+export function importRequest(
+  scope: ImportScope,
+  text: string,
+  signal: AbortSignal = new AbortController().signal,
+): AttemptInput {
+  const target =
+    scope === 'map'
+      ? { targetId: ROOT_ID, title: '', roots: [{ id: ROOT_ID, text: '', children: [] }] }
+      : growForest('导入目标', ['旧 1', '旧 2', '旧 3', '旧 4']);
+  return [importTask({ text, scope, ...target }), signal];
 }
 
 // Drains an attempt, keeping the items emitted before it settled and how it settled.
@@ -187,4 +220,30 @@ export function sentAt(sent: readonly SentRequest[], turn: number): SentRequest 
   const found = sent[turn - 1];
   if (found === undefined) throw new Error(`turn ${String(turn)} was not requested`);
   return found;
+}
+
+// Successful 2xx SSE bodies that each write 8 MiB + 1 byte with no newline in 64 KiB pulls,
+// opening with `prefix`; each keeps its pull and cancel spies (ai-provider "User endpoint
+// responses are byte-bounded").
+export function oversizedSuccesses(prefix: string, count = 2) {
+  const head = new TextEncoder().encode(prefix);
+  return Array.from({ length: count }, () => {
+    let supplied = 0;
+    const pull = vi.fn((controller: ReadableStreamDefaultController<Uint8Array>) => {
+      const remaining = 8_388_609 - supplied;
+      if (remaining === 0) {
+        controller.close();
+        return;
+      }
+      const chunk = new Uint8Array(Math.min(65_536, remaining));
+      chunk.fill(120);
+      if (supplied === 0) chunk.set(head);
+      supplied += chunk.byteLength;
+      controller.enqueue(chunk);
+    });
+    const cancel = vi.fn();
+    const body = new ReadableStream<Uint8Array>({ pull, cancel }, { highWaterMark: 0 });
+    const response = new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+    return { response, body, pull, cancel };
+  });
 }
