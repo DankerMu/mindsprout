@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   put: vi.fn(),
   remove: vi.fn(),
   chatHistoryForUser: vi.fn(),
+  modelView: vi.fn(),
   aiServiceFor: vi.fn(),
   info: vi.fn(),
   warnLog: vi.fn(),
@@ -36,11 +37,28 @@ const PRIVATE_TITLE = '私密计划';
 const PRIVATE_NOTE = '私密备注';
 const PRIVATE_MESSAGE = '私密问题';
 const PRIVATE_KEY = 'private-chat-key-sentinel';
+const PRIVATE_HISTORY = '私密往事';
 // The mock's two fixed replies (mock.ts CHAT_REPLY and CHAT_TEXT_ONLY).
 const REPLY = '好的，已按你的要求调整导图。';
 const TEXT_ONLY_REPLY = '这是一条只用文字的回答。';
-const SENTINELS = [PRIVATE_TITLE, PRIVATE_NOTE, PRIVATE_MESSAGE, PRIVATE_KEY, REPLY];
+const SENTINELS = [
+  PRIVATE_TITLE,
+  PRIVATE_NOTE,
+  PRIVATE_MESSAGE,
+  PRIVATE_KEY,
+  REPLY,
+  PRIVATE_HISTORY,
+];
 const NO_CHANGES = { added: 0, updated: 0, deleted: 0, moved: 0 };
+const SUMMARY_LABEL = '此前对话的总结';
+
+// One turn of the store's model view (ChatTurnText): no kind, id, status or timestamp.
+function turn(userText: string, assistantText: string, added = 0) {
+  return { userText, assistantText, changes: { ...NO_CHANGES, added } };
+}
+
+// The store's model view of a map with no history.
+const EMPTY_VIEW = { summary: null, turns: [], calibration: null };
 
 function node(id: string, extra: Partial<ChatNode> = {}): ChatNode {
   return { id, text: id.toUpperCase(), children: [], ...extra };
@@ -154,11 +172,12 @@ beforeEach(() => {
   mocks.requireUser.mockResolvedValue({ id: 'user-id', username: 'alice', isAdmin: false });
   mocks.mapsForUser.mockReturnValue({ get: mocks.get, put: mocks.put, delete: mocks.remove });
   mocks.get.mockResolvedValue({ id: 'map-id' });
+  mocks.chatHistoryForUser.mockReturnValue({ modelView: mocks.modelView });
+  mocks.modelView.mockResolvedValue(EMPTY_VIEW);
   useProvider();
 });
 afterEach(() => {
-  // Task 9.1 stores nothing: no case reads or writes chat history or writes the stored map.
-  expect(mocks.chatHistoryForUser).not.toHaveBeenCalled();
+  // The route reads the chat history but never writes the stored map.
   expect(mocks.put).not.toHaveBeenCalled();
   expect(mocks.remove).not.toHaveBeenCalled();
   vi.resetAllMocks();
@@ -170,9 +189,20 @@ function expectNoProviderWork(): void {
   expect(mocks.info).not.toHaveBeenCalled();
 }
 
+// The global order of a mock's first call; NaN (never less than anything) when it was not called.
+function firstCall(fn: { mock: { invocationCallOrder: number[] } }): number {
+  return fn.mock.invocationCallOrder[0] ?? Number.NaN;
+}
+
+function expectNoHistoryRead(): void {
+  expect(mocks.chatHistoryForUser).not.toHaveBeenCalled();
+  expect(mocks.modelView).not.toHaveBeenCalled();
+}
+
 function expectNothingAfterBody(): void {
   expect(mocks.mapsForUser).not.toHaveBeenCalled();
   expect(mocks.aiServiceFor).not.toHaveBeenCalled();
+  expectNoHistoryRead();
   expectNoProviderWork();
 }
 
@@ -295,6 +325,7 @@ describe('POST /api/ai/chat admission', () => {
     expect(mocks.mapsForUser).toHaveBeenCalledExactlyOnceWith('user-id');
     expect(mocks.get).toHaveBeenCalledExactlyOnceWith('map-id');
     expect(mocks.aiServiceFor).not.toHaveBeenCalled();
+    expectNoHistoryRead();
     expectNoProviderWork();
   });
 
@@ -311,16 +342,20 @@ describe('POST /api/ai/chat admission', () => {
 
     await expectError(post(JSON.stringify(VALID)), 404, 'not-found');
     expect(mocks.aiServiceFor).not.toHaveBeenCalled();
+    expectNoHistoryRead();
   });
 
+  // History read follows provider resolution: a read that would fail is never reached.
   it.each(['ai-unavailable', 'provider-settings-unavailable'] as const)(
-    'Own map with provider resolution %s: 503 without provider work',
+    'Own map with provider resolution %s: 503, not 500, without a history read',
     async (kind) => {
       mocks.aiServiceFor.mockReturnValue({ kind });
+      mocks.modelView.mockRejectedValue(new Error(PRIVATE_HISTORY));
 
       await expectError(post(JSON.stringify(VALID)), 503, kind);
       expect(mocks.get).toHaveBeenCalledExactlyOnceWith('map-id');
       expect(mocks.aiServiceFor).toHaveBeenCalledExactlyOnceWith('user-id');
+      expectNoHistoryRead();
       expectNoProviderWork();
     },
   );
@@ -331,11 +366,18 @@ describe('POST /api/ai/chat admission', () => {
       expect(frames.at(-1)?.event).toBe('done');
     }
     expect(streamEvents).toHaveBeenCalledTimes(20);
+    expect(mocks.modelView).toHaveBeenCalledTimes(20);
   });
 
-  it.each(['session', 'map check', 'resolver'] as const)(
-    'Safe 500 when the %s throws: ai.chat.failed without private text',
-    async (source) => {
+  // `resolutions`: provider resolution runs before the history read, so a failed read follows it.
+  it.each([
+    ['session', 0],
+    ['map check', 0],
+    ['resolver', 1],
+    ['history read', 1],
+  ] as const)(
+    'Safe 500 when the %s throws: JSON ai.chat.failed without private text',
+    async (source, resolutions) => {
       const failure = new Error(SENTINELS.join(' '));
       if (source === 'session') mocks.requireUser.mockRejectedValue(failure);
       if (source === 'map check') mocks.get.mockRejectedValue(failure);
@@ -344,16 +386,19 @@ describe('POST /api/ai/chat admission', () => {
           throw failure;
         });
       }
+      if (source === 'history read') mocks.modelView.mockRejectedValue(failure);
 
       const response = await POST(post(JSON.stringify(VALID)));
 
       expect(response.status).toBe(500);
+      expect(response.headers.get('content-type')).toMatch(/^application\/json/);
       await expect(response.text()).resolves.toBe('{"error":"internal"}');
       expect(mocks.errorLog).toHaveBeenCalledExactlyOnceWith({
         event: 'ai.chat.failed',
         errorName: 'Error',
       });
       for (const sentinel of SENTINELS) expect(logText()).not.toContain(sentinel);
+      expect(mocks.aiServiceFor).toHaveBeenCalledTimes(resolutions);
       expectNoProviderWork();
     },
   );
@@ -368,15 +413,58 @@ describe('POST /api/ai/chat stream', () => {
         'event: op\ndata: {"op":"add_children","parentId":"b","children":[{"id":"srv1","text":"新想法"}]}\n\n' +
         'event: done\ndata: {"changes":{"added":1,"updated":0,"deleted":0,"moved":0}}\n\n',
     );
+    // Empty history: the empty model view gives no prior messages.
     expect(streamEvents).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ mode: 'chat', messages: [], text: 'stream', limit: 'idle' }),
       expect.any(AbortSignal),
     );
+    // One history read per request, as the signed-in user, after resolution and before the stream.
+    expect(mocks.chatHistoryForUser).toHaveBeenCalledExactlyOnceWith('user-id');
+    expect(mocks.modelView).toHaveBeenCalledExactlyOnceWith('map-id');
+    expect(firstCall(mocks.aiServiceFor)).toBeLessThan(firstCall(mocks.modelView));
+    expect(firstCall(mocks.modelView)).toBeLessThan(firstCall(streamEvents));
     // No summary, the notes in full, and the message last.
     const task = streamEvents.mock.calls[0]?.[0] as { user: string };
-    expect(task.user.startsWith('此前对话的总结')).toBe(false);
+    expect(task.user.startsWith(SUMMARY_LABEL)).toBe(false);
     expect(task.user).toContain(`<<NOTE ${PRIVATE_NOTE}>>`);
     expect(task.user.endsWith('\n\n用户消息：\n你好')).toBe(true);
+  });
+
+  // The store's view already ends at the latest summary (#565): turns before it never reach the
+  // route, so the route test checks only how the view it is given becomes the request.
+  it.each([
+    [
+      'Model view without a summary: both turns, in order, as prior messages',
+      null,
+      [turn('先问的', '先答的', 1), turn('被停下的', '')],
+      [
+        { role: 'user', text: '先问的' },
+        { role: 'assistant', text: '先答的\n[改动：新增 1，修改 0，删除 0，移动 0]' },
+        { role: 'user', text: '被停下的' },
+        { role: 'assistant', text: '[改动：新增 0，修改 0，删除 0，移动 0]' },
+      ],
+      '',
+    ],
+    [
+      'Model view after a summary: the summary opens the user message, turn 3 is the history',
+      '摘要正文',
+      [turn('第三问', '第三答')],
+      [
+        { role: 'user', text: '第三问' },
+        { role: 'assistant', text: '第三答\n[改动：新增 0，修改 0，删除 0，移动 0]' },
+      ],
+      `${SUMMARY_LABEL}：\n摘要正文\n\n`,
+    ],
+    ['An empty summary still opens the user message', '', [], [], `${SUMMARY_LABEL}：\n\n\n`],
+  ])('%s', async (_name, summary, turns, messages, opening) => {
+    mocks.modelView.mockResolvedValue({ summary, turns, calibration: null });
+
+    const { frames } = await streamOf(VALID);
+
+    expect(frames.at(-1)?.event).toBe('done');
+    const task = streamEvents.mock.calls[0]?.[0] as { user: string; messages: unknown };
+    expect(task.messages).toStrictEqual(messages);
+    expect(task.user.startsWith(`${opening}Map title: ${PRIVATE_TITLE}\n`)).toBe(true);
   });
 
   it('Mock chat without a selection: the one op adds under the primary root', async () => {
@@ -496,9 +584,11 @@ describe('POST /api/ai/chat stream', () => {
     );
   });
 
-  it('Chat route logs without content: mode chat, then a failed map check logs ai.chat.failed', async () => {
+  it('Chat route logs without content: mode chat, then a failed history read logs ai.chat.failed', async () => {
     vi.stubEnv('ANTHROPIC_API_KEY', PRIVATE_KEY);
     const body = { ...VALID, message: PRIVATE_MESSAGE, selectedIds: ['a'] };
+    const view = { ...EMPTY_VIEW, summary: PRIVATE_HISTORY, turns: [turn(PRIVATE_HISTORY, REPLY)] };
+    mocks.modelView.mockResolvedValue(view);
 
     const { frames } = await streamOf(body);
     expect(frames.at(-1)?.event).toBe('done');
@@ -506,7 +596,8 @@ describe('POST /api/ai/chat stream', () => {
       expect.objectContaining({ event: 'ai.generate', mode: 'chat', source: 'platform' }),
     );
 
-    mocks.get.mockRejectedValue(new Error('database down'));
+    // Postgres errors carry the query parameters; the failure log must not.
+    mocks.modelView.mockRejectedValue(new Error(`history down: ${PRIVATE_HISTORY}`));
     await expectError(post(JSON.stringify(body)), 500, 'internal');
     expect(mocks.errorLog).toHaveBeenCalledExactlyOnceWith({
       event: 'ai.chat.failed',
