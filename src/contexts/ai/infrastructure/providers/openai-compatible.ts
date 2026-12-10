@@ -54,8 +54,14 @@ const CONNECTION_TIMEOUT_MS = 15_000;
 
 // No `execute`: the SDK runs nothing and adds no tool result. No `validate`: the assembler's zod
 // parse is the only validation. No `strict`: the request carries the schema as is.
-function toolsFor({ name, description, inputSchema }: AiTask['tool']): ToolSet {
-  return { [name]: { description, inputSchema: jsonSchema(inputSchema) } };
+// An empty set sends no tool definition and no tool_choice.
+function toolsFor(tools: AiTask['tools']): ToolSet {
+  return Object.fromEntries(
+    tools.map(({ name, description, inputSchema }) => [
+      name,
+      { description, inputSchema: jsonSchema(inputSchema) },
+    ]),
+  );
 }
 
 type Part = TextStreamPart<ToolSet>;
@@ -199,10 +205,10 @@ async function streamTurn(
 // A turn yields its buffered inputs only after its verdict, so a failed turn yields no op.
 function attemptTurns(model: LanguageModel, task: AiTask, signal: AbortSignal) {
   const history: ModelMessage[] = [{ role: 'user', content: task.user }];
-  const tools = toolsFor(task.tool);
+  const tools = toolsFor(task.tools);
   return async function* runTurn(): AsyncGenerator<TurnItem, TurnEnd, undefined> {
     const { end, calls } = await streamTurn(model, task.system, tools, history, signal);
-    for (const { input } of calls) yield { type: 'tool-input', input };
+    for (const { toolName, input } of calls) yield { type: 'tool-input', name: toolName, input };
     return end;
   };
 }
@@ -298,6 +304,7 @@ export function createOpenAICompatibleProvider({
         idFactory,
         createAssembler: task.createAssembler,
         maxTurns: task.maxTurns,
+        tools: task.tools,
         runTurn: attemptTurns(chatModel, task, signal),
       });
       for await (const op of ops) yield { type: 'op', op };

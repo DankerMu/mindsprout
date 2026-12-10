@@ -1,7 +1,9 @@
 import type { NodeId } from '../../acl/map';
+import { GROW_TOOL_DEFINITIONS } from '../../application/grow-prompt';
 import type { AiTask, ConnectionCheck, Provider } from '../../application/provider';
 import { runTurnLoop, type TurnEnd, type TurnItem } from '../../application/turn-loop';
 import { ProviderRefusedError, ProviderTransportError } from '../../domain/errors';
+import { GENERATE_TOOL_NAME } from '../../domain/generate-tool';
 
 // The deterministic mock adapter (design D11). Every scenario, reserved or injected, is a turn
 // script played by the same `runTurn` through `runTurnLoop` with the task's assembler, so its output
@@ -33,6 +35,7 @@ const SECOND_LEVEL = ['1', '2', '3'];
 function call(parentId: string, ids: readonly string[], text: (id: string) => string): MockStep {
   return {
     type: 'tool-input',
+    name: GENERATE_TOOL_NAME,
     input: { parentId, children: ids.map((id) => ({ id, text: text(id) })) },
   };
 }
@@ -71,9 +74,11 @@ function transportFailure(): MockStep {
   return { type: 'error', error: new ProviderTransportError('mock transport failed') };
 }
 
+// The scripted model calls only the one tool its task offers.
 export function mockScriptFor({ subject, action, aliases }: AiTask): MockScript {
+  const name = action === undefined ? GENERATE_TOOL_NAME : GROW_TOOL_DEFINITIONS[action].name;
   if (subject === 'mock:invalid-first') {
-    return scriptOf([{ steps: [{ type: 'tool-input', input: {} }], end: 'natural' }]);
+    return scriptOf([{ steps: [{ type: 'tool-input', name, input: {} }], end: 'natural' }]);
   }
   if (subject === 'mock:refused') {
     const refusal: MockStep = { type: 'error', error: new ProviderRefusedError('mock refused') };
@@ -98,7 +103,7 @@ export function mockScriptFor({ subject, action, aliases }: AiTask): MockScript 
   } else {
     input = { children: GROW_CHILDREN[action] };
   }
-  const steps: MockStep[] = [{ type: 'tool-input', input }];
+  const steps: MockStep[] = [{ type: 'tool-input', name, input }];
   if (fail) steps.push(transportFailure());
   return scriptOf([{ steps, end: 'tool-use' }]);
 }
@@ -165,6 +170,7 @@ export function createMockProvider({ idFactory, delayMs, script }: MockProviderO
         idFactory,
         createAssembler: task.createAssembler,
         maxTurns: task.maxTurns,
+        tools: task.tools,
         runTurn: (turn) => playTurn(turns(turn), signal),
       });
       for await (const op of ops) {

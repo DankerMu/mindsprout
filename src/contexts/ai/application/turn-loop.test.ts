@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { TreeOp } from '../acl/map';
 import { ProviderOutputError, ProviderTransportError } from '../domain/errors';
 import { type GenerationCaps, PRODUCTION_CAPS } from '../domain/generate-tool';
+import { GENERATE_TOOL_DEFINITION } from './generate-prompt';
 import { createOpAssembler } from './op-assembler';
 import { runTurnLoop, type TurnEnd, type TurnItem } from './turn-loop';
 
@@ -9,10 +10,12 @@ const ROOT_ID = 'primary-root';
 
 type RunTurn = (turn: number) => AsyncIterator<TurnItem, TurnEnd>;
 
-// One scripted turn: tool inputs in order, then the end reason. `hook.run` runs ahead of input
-// `hook.at` (or ahead of the end when `at` equals the input count), so a turn can block or abort.
+// One scripted turn: tool inputs in order (each named by `names`, else `add_children`), then the
+// end reason. `hook.run` runs ahead of input `hook.at` (or ahead of the end when `at` equals the
+// input count), so a turn can block or abort.
 interface ScriptedTurn {
   inputs: unknown[];
+  names?: string[];
   end: TurnEnd;
   hook?: { at: number; run: () => Promise<void> | void };
 }
@@ -43,7 +46,11 @@ function script(turns: ScriptedTurn[]) {
     const body = (async function* () {
       for (const [index, input] of scripted.inputs.entries()) {
         if (scripted.hook?.at === index) await scripted.hook.run();
-        yield { type: 'tool-input' as const, input };
+        yield {
+          type: 'tool-input' as const,
+          name: scripted.names?.[index] ?? 'add_children',
+          input,
+        };
       }
       if (scripted.hook?.at === scripted.inputs.length) await scripted.hook.run();
       return scripted.end;
@@ -72,6 +79,7 @@ function loop(
       createOpAssembler({ rootId: ROOT_ID, idFactory, caps: options.caps ?? PRODUCTION_CAPS }),
     runTurn,
     maxTurns: options.maxTurns ?? 4,
+    tools: [GENERATE_TOOL_DEFINITION],
   });
 }
 
@@ -493,7 +501,7 @@ describe('turn loop: closing the turn', () => {
         return Promise.resolve(
           input === undefined
             ? { done: true, value: 'natural' }
-            : { done: false, value: { type: 'tool-input', input } },
+            : { done: false, value: { type: 'tool-input', name: 'add_children', input } },
         );
       },
     });
@@ -501,11 +509,33 @@ describe('turn loop: closing the turn', () => {
     await expect(collect(loop(runTurn))).rejects.toBeInstanceOf(ProviderOutputError);
   });
 
+  it('rejects a call to an unoffered tool after earlier ops and closes its turn', async () => {
+    const fake = script([
+      {
+        inputs: [call('root', 'a'), call('root', 'b')],
+        names: ['add_children', 'set_title'],
+        end: 'natural',
+      },
+    ]);
+    const emitted: TreeOp[] = [];
+
+    const drained = (async () => {
+      for await (const op of loop(fake.runTurn)) emitted.push(op);
+    })();
+
+    await expect(drained).rejects.toBeInstanceOf(ProviderOutputError);
+    expect(emitted).toStrictEqual([addChildren(ROOT_ID, ['s1', 'a'])]);
+    expect(fake.returned).toStrictEqual([1]);
+  });
+
   it('a rejecting return() does not replace the assembler error that stopped the turn', async () => {
     const inputs: unknown[] = [{ parentId: 'root' }];
     const runTurn: RunTurn = () => ({
       next: () =>
-        Promise.resolve({ done: false, value: { type: 'tool-input', input: inputs.shift() } }),
+        Promise.resolve({
+          done: false,
+          value: { type: 'tool-input', name: 'add_children', input: inputs.shift() },
+        }),
       return: () => Promise.reject(new Error('cleanup failed')),
     });
 

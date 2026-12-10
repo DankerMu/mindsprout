@@ -12,6 +12,7 @@ export interface GrowCurrentChild {
 
 interface GrowAssemblerOptions {
   action: GrowAction;
+  toolName: string;
   targetId: NodeId;
   currentChildren: readonly GrowCurrentChild[];
   idFactory: () => NodeId;
@@ -68,10 +69,12 @@ function assembleCondense(input: unknown, currentChildren: readonly GrowCurrentC
   return [...updates, ...deletions];
 }
 
-// One assembler judges one attempt. The first call is marked judged before validation, so no later
-// call can rescue an invalid first call; after success, later inputs are ignored without parsing.
+// One assembler judges one attempt. A call naming another tool is rejected before judgement. The
+// first call is marked judged before validation, so no later call can rescue an invalid first call;
+// after success, later inputs are ignored without parsing.
 export function createGrowAssembler({
   action,
+  toolName,
   targetId,
   currentChildren,
   idFactory,
@@ -80,7 +83,8 @@ export function createGrowAssembler({
   let accepted = 0;
 
   return {
-    assemble(input) {
+    assemble({ name, input }) {
+      if (name !== toolName) throw invalidInput('tool call names another tool');
       if (judged) return [];
       judged = true;
       const ops =

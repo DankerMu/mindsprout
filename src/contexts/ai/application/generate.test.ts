@@ -102,6 +102,7 @@ const noToolCall: Attempt = async function* (task, signal) {
     idFactory: () => 'unused-id',
     createAssembler: task.createAssembler,
     maxTurns: task.maxTurns,
+    tools: task.tools,
     runTurn: () => ({ next: () => Promise.resolve({ done: true, value: 'natural' }) }),
   });
   for await (const op of ops) yield { type: 'op', op };

@@ -16,10 +16,8 @@ function setup(caps: GenerationCaps = PRODUCTION_CAPS) {
     caps,
   });
   const offer = (parentId: string, ...ids: string[]): TreeOp[] => {
-    const ops = assembler.assemble({
-      parentId,
-      children: ids.map((id) => ({ id, text: `text ${id}` })),
-    });
+    const input = { parentId, children: ids.map((id) => ({ id, text: `text ${id}` })) };
+    const ops = assembler.assemble({ name: 'add_children', input });
     for (const op of ops) expect(parseTreeOp(op)).toStrictEqual(op);
     return ops;
   };
@@ -62,7 +60,8 @@ describe('op assembler: temporary ids', () => {
     const { assembler } = setup();
     const text = '一'.repeat(41);
 
-    expect(assembler.assemble({ parentId: 'root', children: [{ id: 'a', text }] })).toStrictEqual([
+    const input = { parentId: 'root', children: [{ id: 'a', text }] };
+    expect(assembler.assemble({ name: 'add_children', input })).toStrictEqual([
       addChildren(ROOT_ID, [['s1', text]]),
     ]);
   });
@@ -110,6 +109,19 @@ describe('op assembler: temporary ids', () => {
   });
 });
 
+describe('op assembler: tool name', () => {
+  it('rejects a call to another tool without changing state', () => {
+    const { assembler } = setup();
+    const input = { parentId: 'root', children: [{ id: 'a', text: 'text a' }] };
+
+    expect(() => assembler.assemble({ name: 'keep_children', input })).toThrow(ProviderOutputError);
+    expect(assembler.accepted).toBe(0);
+    expect(assembler.assemble({ name: 'add_children', input })).toStrictEqual([
+      addChildren(ROOT_ID, [['s1', 'text a']]),
+    ]);
+  });
+});
+
 describe('op assembler: malformed tool input', () => {
   it.each([
     ['an unknown field', { parentId: 'root', children: [{ id: 'a', text: 'x' }], index: 0 }],
@@ -119,14 +131,17 @@ describe('op assembler: malformed tool input', () => {
   ])('Malformed tool input is invalid output: %s', (_label, input) => {
     const { assembler } = setup();
 
-    expect(() => assembler.assemble(input)).toThrow(ProviderOutputError);
+    expect(() => assembler.assemble({ name: 'add_children', input })).toThrow(ProviderOutputError);
     expect(assembler.accepted).toBe(0);
   });
 
   it('uses a fixed message per failure, never echoing model output', () => {
     const { assembler } = setup();
     const call = (parentId: string, id: string, extra = {}) =>
-      assembler.assemble({ parentId, children: [{ id, text: 'secret text' }], ...extra });
+      assembler.assemble({
+        name: 'add_children',
+        input: { parentId, children: [{ id, text: 'secret text' }], ...extra },
+      });
 
     expect(() => call('root', 'secret-id', { secret: 1 })).toThrow(
       /^tool input does not match the add_children schema$/,

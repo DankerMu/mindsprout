@@ -111,14 +111,14 @@ describe('growTask', () => {
       action,
       system: GROW_SYSTEM_PROMPTS[action],
       user: outline.text,
-      tool: GROW_TOOL_DEFINITIONS[action],
+      tools: [GROW_TOOL_DEFINITIONS[action]],
       maxTurns: 1,
       effort: 'low',
       subject: 'Private floating target',
       aliases: ['c1', 'c2', 'c3'],
     });
 
-    const fixedRequestText = `${fields.system}\n${JSON.stringify(fields.tool)}`;
+    const fixedRequestText = `${fields.system}\n${JSON.stringify(fields.tools)}`;
     for (const privateText of [
       REQUEST.title,
       'Private primary root',
@@ -146,7 +146,8 @@ describe('growTask', () => {
 
     const assembler = task.createAssembler(() => 'fresh-id');
 
-    expect(assembler.assemble({ children: [{ text: 'new child' }] })).toStrictEqual([
+    const call = { name: 'replace_children', input: { children: [{ text: 'new child' }] } };
+    expect(assembler.assemble(call)).toStrictEqual([
       {
         op: 'replace_children',
         parentId: 'private-floating-target',
@@ -160,7 +161,8 @@ describe('growTask', () => {
     const task = growTask('condense', { ...REQUEST, action: 'condense' });
     const assembler = task.createAssembler(() => 'unused-server-id');
 
-    expect(assembler.assemble({ keep: [{ id: 'c1', text: 'new' }, { id: 'c3' }] })).toStrictEqual([
+    const input = { keep: [{ id: 'c1', text: 'new' }, { id: 'c3' }] };
+    expect(assembler.assemble({ name: 'keep_children', input })).toStrictEqual([
       { op: 'update_node', id: 'private-n1', text: 'new' },
       { op: 'delete_node', id: 'private-n2' },
     ]);
@@ -172,7 +174,8 @@ describe('growTask', () => {
 
     for (const id of ['first-attempt-id', 'retry-attempt-id']) {
       const assembler = task.createAssembler(() => id);
-      expect(assembler.assemble({ children: [{ text: 'new child' }] })).toStrictEqual([
+      const input = { children: [{ text: 'new child' }] };
+      expect(assembler.assemble({ name: 'add_children', input })).toStrictEqual([
         {
           op: 'add_children',
           parentId: REQUEST.targetId,
@@ -194,6 +197,7 @@ describe('growTask', () => {
           idFactory: () => 'unused-server-id',
           createAssembler: attemptTask.createAssembler,
           maxTurns: attemptTask.maxTurns,
+          tools: attemptTask.tools,
           runTurn: (turn): AsyncIterator<TurnItem, TurnEnd> => {
             turns.push(turn);
             const inputs = [{ keep: [{ id: 'c9' }] }, { keep: [{ id: 'c1' }] }];
@@ -205,7 +209,7 @@ describe('growTask', () => {
                   index += 1;
                   return Promise.resolve({
                     done: false as const,
-                    value: { type: 'tool-input' as const, input },
+                    value: { type: 'tool-input' as const, name: 'keep_children', input },
                   });
                 }
                 return Promise.resolve({ done: true as const, value: 'tool-use' as const });

@@ -64,31 +64,34 @@ function requestBody(
     fallbacks: 'default',
     output_config: { effort: task.effort },
     system: [{ type: 'text', text: task.system, cache_control: { type: 'ephemeral' } }],
-    tools: [
-      {
-        name: task.tool.name,
-        description: task.tool.description,
-        input_schema: task.tool.inputSchema,
-        strict: true,
-        eager_input_streaming: true,
-      },
-    ],
-    tool_choice: { type: 'auto' },
+    // A task with no tools sends neither key.
+    ...(task.tools.length === 0
+      ? {}
+      : {
+          tools: task.tools.map(({ name, description, inputSchema }) => ({
+            name,
+            description,
+            input_schema: inputSchema,
+            strict: true,
+            eager_input_streaming: true,
+          })),
+          tool_choice: { type: 'auto' },
+        }),
     messages: [...messages],
   };
 }
 
 const UNFINISHED_INPUT = 'Claude tool input is unfinished or not valid JSON';
 
-// One turn's tool inputs by content index. `json` holds the `partial_json` text of each open
-// tool_use block; `inputs` the strict parse of each stopped one. The SDK's `block.input` is never
-// read: it is a partial-JSON parse that silently completes truncated input. Unknown tools are
-// deferred to the stop reason and suppress every later tool input. Unfinished input still aborts
+// One turn's tool inputs by content index. `json` holds the tool name and `partial_json` text of
+// each open tool_use block; `inputs` the strict parse of each stopped one. The SDK's `block.input`
+// is never read: it is a partial-JSON parse that silently completes truncated input. Tools the task
+// did not offer are deferred to the stop reason and suppress every later tool input. Unfinished input still aborts
 // when another block starts; only a terminal refusal can supersede either invalidity.
 interface TurnInputs {
-  json: Map<number, string>;
+  json: Map<number, { name: string; json: string }>;
   inputs: Map<number, unknown>;
-  toolName: string;
+  toolNames: ReadonlySet<string>;
   unfinished: boolean;
   unknownTool: boolean;
 }
@@ -131,7 +134,7 @@ function startBlock(
   if (turn.unfinished) throw new ProviderOutputError(UNFINISHED_INPUT);
   const block = event.content_block;
   if (block.type === 'tool_use' && !turn.unknownTool) {
-    if (block.name === turn.toolName) turn.json.set(event.index, '');
+    if (turn.toolNames.has(block.name)) turn.json.set(event.index, { name: block.name, json: '' });
     else turn.unknownTool = true;
   }
   // An emitted op cannot be withdrawn, so a fallback hop after one ends the attempt.
@@ -141,16 +144,16 @@ function startBlock(
 }
 
 function stopBlock(index: number, turn: TurnInputs): TurnItem | undefined {
-  const json = turn.json.get(index);
-  if (json === undefined) return undefined;
+  const open = turn.json.get(index);
+  if (open === undefined) return undefined;
   turn.json.delete(index);
-  const parsed = parseStrict(json);
+  const parsed = parseStrict(open.json);
   if (parsed === undefined) {
     turn.unfinished = true;
     return undefined;
   }
   turn.inputs.set(index, parsed.input);
-  return { type: 'tool-input', input: parsed.input };
+  return { type: 'tool-input', name: open.name, input: parsed.input };
 }
 
 // Returns the tool input completed by `event`, if any.
@@ -158,8 +161,8 @@ function acceptEvent(event: BetaRawMessageStreamEvent, turn: TurnInputs): TurnIt
   if (event.type === 'content_block_start') {
     startBlock(event, turn);
   } else if (event.type === 'content_block_delta' && event.delta.type === 'input_json_delta') {
-    const json = turn.json.get(event.index);
-    if (json !== undefined) turn.json.set(event.index, json + event.delta.partial_json);
+    const open = turn.json.get(event.index);
+    if (open !== undefined) open.json += event.delta.partial_json;
   } else if (event.type === 'content_block_stop') {
     return stopBlock(event.index, turn);
   }
@@ -297,7 +300,7 @@ function attemptTurns(client: Anthropic, model: string, task: AiTask, signal: Ab
     const turn: TurnInputs = {
       json: new Map(),
       inputs: new Map(),
-      toolName: task.tool.name,
+      toolNames: new Set(task.tools.map((tool) => tool.name)),
       unfinished: false,
       unknownTool: false,
     };
@@ -432,6 +435,7 @@ export function createAnthropicProvider(options: AnthropicProviderOptions): Prov
         idFactory,
         createAssembler: task.createAssembler,
         maxTurns: task.maxTurns,
+        tools: task.tools,
         runTurn: attemptTurns(client, model, task, signal),
       });
       for await (const op of ops) yield { type: 'op', op };

@@ -6,17 +6,17 @@ import type { AiEvent, AiTask, Provider } from './provider';
 
 // provider.ts is type-only; these assertions are checked by `pnpm typecheck` (tsc), not at runtime.
 describe('Provider port', () => {
-  it('AiTask carries the instruction, wire tool, assembly policy and mock script inputs', () => {
+  it('AiTask carries the instruction, wire tools, assembly policy and mock script inputs', () => {
     expectTypeOf<AiTask>().toEqualTypeOf<{
       mode: AiMode;
       action?: GrowAction;
       system: string;
       user: string;
-      tool: {
+      tools: readonly {
         name: string;
         description: string;
         inputSchema: { type: 'object'; [keyword: string]: unknown };
-      };
+      }[];
       createAssembler: (idFactory: () => NodeId) => OpAssembler;
       maxTurns: number;
       effort: 'low' | 'medium';

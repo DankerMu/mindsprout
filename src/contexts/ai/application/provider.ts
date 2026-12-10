@@ -2,16 +2,19 @@ import type { NodeId, TreeOp } from '../acl/map';
 import type { AiMode, GrowAction } from '../domain/ai-mode';
 import type { OpAssembler } from './op-assembler';
 
+// One tool offered to the model; adapters send each tool of a task in list order.
+export interface ToolDefinition {
+  name: string;
+  description: string;
+  inputSchema: { type: 'object'; [keyword: string]: unknown };
+}
+
 export interface AiTask {
   mode: AiMode;
   action?: GrowAction;
   system: string;
   user: string;
-  tool: {
-    name: string;
-    description: string;
-    inputSchema: { type: 'object'; [keyword: string]: unknown };
-  };
+  tools: readonly ToolDefinition[];
   createAssembler: (idFactory: () => NodeId) => OpAssembler;
   maxTurns: number;
   effort: 'low' | 'medium';

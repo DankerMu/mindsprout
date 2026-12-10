@@ -57,7 +57,7 @@ export function generateTask(topic: string, rootId: NodeId): AiTask {
     mode: 'generate',
     system: GENERATE_SYSTEM_PROMPT,
     user: topic,
-    tool: GENERATE_TOOL_DEFINITION,
+    tools: [GENERATE_TOOL_DEFINITION],
     createAssembler: (idFactory) => createOpAssembler({ rootId, idFactory, caps: PRODUCTION_CAPS }),
     maxTurns: 4,
     effort: 'medium',

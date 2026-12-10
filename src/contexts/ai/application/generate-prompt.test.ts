@@ -56,7 +56,7 @@ describe('generateTask', () => {
         mode: 'generate',
         system: GENERATE_SYSTEM_PROMPT,
         user: topic,
-        tool: GENERATE_TOOL_DEFINITION,
+        tools: [GENERATE_TOOL_DEFINITION],
         maxTurns: 4,
         effort: 'medium',
         subject: topic,
@@ -71,7 +71,7 @@ describe('generateTask', () => {
     const call = { parentId: 'root', children: [{ id: 'a', text: 'Types' }] };
     for (const id of ['first-attempt-id', 'retry-id']) {
       const assembler = task.createAssembler(() => id);
-      expect(assembler.assemble(call)).toStrictEqual([
+      expect(assembler.assemble({ name: 'add_children', input: call })).toStrictEqual([
         { op: 'add_children', parentId: 'map-root', children: [{ id, text: 'Types' }] },
       ]);
     }
