@@ -59,6 +59,10 @@ _Avoid_: Distill, Generate（指导入时）
 侧边栏对话面板里的 AI 模式：模型看到整张 MindMap（含全部备注），用文字回复，并可通过 TreeOp 增加、改写、删除、移动节点或改颜色。每条用户消息是一个 AI 会话和一个撤销步骤；对话历史按 MindMap 保存在服务端。
 _Avoid_: Conversation, Assistant, Copilot
 
+**ChatTurn**（对话轮次）:
+Chat 历史里的一条记录：一条用户消息、流式返回的回复文本、本轮的节点变更计数（新增、修改、删除、移动），以及状态 `completed`、`stopped` 或 `failed`。按 MindMap 保存在服务端，只追加、不修改。总结标记只表示总结在历史中的位置，不是 ChatTurn。
+_Avoid_: Message（指整轮时）, Exchange, Round
+
 **Context length**（上下文长度）:
 随模型配置的单次请求 token 上限：平台读 `AI_CONTEXT_TOKENS`，Provider settings 可选填写，默认都是 500 000。Import 与 Chat 调用 Provider 前按它检查请求是否放得下；Chat 放不下时先总结早期对话或隐藏未选中节点的备注，仍放不下则拒绝。
 _Avoid_: Context window, Token limit, Max tokens（指输出上限时）

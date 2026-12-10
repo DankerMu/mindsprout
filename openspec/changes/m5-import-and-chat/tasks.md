@@ -323,7 +323,7 @@ Minimal mergeable slice: 6.1 - the renderer change is pure and Grow's snapshot p
   - The table, its foreign key to `maps (owner_id, id)` with cascade, the `kind` and `status` checks, forced RLS with the owner policy, grants `select, insert, delete`, and the `(owner_id, map_id, id)` index.
   - Docs: TECH §3; `docs/engineering/database.md`.
   - Verify (integration): schema; a second user sees and can write nothing; deleting a map deletes its rows; an `update` is refused for the app role; a row with an unknown kind or status is refused; migration atomicity.
-- [ ] 7.2 Add the chat entry types and the `ChatHistory` port in `map/domain`.
+- [x] 7.2 Add the chat entry types and the `ChatHistory` port in `map/domain`.
   - `ChatEntry` (turn or summary marker), `ChatChanges`, the turn status union, and the port with `list(mapId)` and `clear(mapId)`.
   - Docs: glossary (**ChatTurn**); CONTEXT `map` row (the `ChatHistory` port joins what `map` owns, and **ChatTurn** joins its key terms); `pnpm docs:check` passes.
   - Verify (unit): the entry parser accepts both kinds and rejects an unknown kind or status.
