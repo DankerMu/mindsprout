@@ -3,6 +3,7 @@ import type { Message } from '@anthropic-ai/sdk/resources/messages';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   attempt,
+  chatRequest,
   collectOps,
   counterIds,
   importRequest,
@@ -448,6 +449,7 @@ describe('Claude connection check: wire and outcomes', () => {
     it.each([
       ['Generate', request],
       ['Import', (text: string) => importRequest('map', text)],
+      ['Chat', (text: string) => chatRequest(text)],
     ] as const)(
       'fails an unterminated successful %s SSE body over 8 MiB on each retry without leaking it',
       async (_, input) => {

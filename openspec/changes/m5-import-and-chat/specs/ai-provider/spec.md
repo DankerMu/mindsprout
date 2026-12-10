@@ -471,7 +471,7 @@ The following SHALL be the same as for Generate: abort handling, refusal handlin
 For the same request, the mock provider SHALL produce the same events, with fresh ids each run. Its ops SHALL pass through the same validation and id replacement as real providers. For every task, the mock SHALL emit an `activity` event before each op and each text delta it yields and one `usage` event with a fixed input token count per model turn.
 
 - **Import.** The subject SHALL be the first line of the pasted text. The default script SHALL, in scope `map`, set a title, and in either scope add a tree three levels deep below the target over two model turns. In scope `node`, no Import script, default or reserved, SHALL call `set_title`.
-- **Chat.** The subject SHALL be the message. The default script SHALL reply with fixed text and add one child under the first selected node, or under the primary root when nothing is selected. `mock:text-only` SHALL reply with fixed text and call no tool. `mock:edit-all` SHALL emit one `add_children`, one `update_node`, one `delete_node` and one `move_node`, each acting on a first-level node.
+- **Chat.** The subject SHALL be the message. The default script SHALL reply with fixed text and add one child under the first node marked `<<SELECTED>>` in outline order, or under the primary root when nothing is selected. `mock:text-only` SHALL reply with fixed text and call no tool. `mock:edit-all` SHALL emit one `add_children`, one `update_node`, one `delete_node` and one `move_node`, each acting on a first-level node.
 - **Summary.** The script SHALL reply with a fixed summary text. When any condensed turn's user text is `mock:summary-fails`, every attempt SHALL fail with a transport error before any text. When any condensed turn's user text is `mock:summary-fails-late`, every attempt SHALL emit one text delta and then fail with a transport error.
 
 For Import and Chat, these reserved subjects SHALL override the script:
@@ -512,7 +512,7 @@ For Import and Chat, these reserved subjects SHALL override the script:
 
 #### Scenario: Mock chat follows the selection
 
-- **WHEN** the mock answers an ordinary message while nodes B and then A are selected
+- **WHEN** the mock answers an ordinary message while nodes A and B are selected and B comes first in the outline
 - **THEN** its one child is added under B
 
 #### Scenario: Mock chat invalid output

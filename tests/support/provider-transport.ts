@@ -1,11 +1,13 @@
 import { vi } from 'vitest';
 import type { TreeOp } from '../../src/contexts/ai/acl/map';
+import { chatTask, type ChatTaskInput } from '../../src/contexts/ai/application/chat-prompt';
 import { generateTask } from '../../src/contexts/ai/application/generate-prompt';
 import { growTask } from '../../src/contexts/ai/application/grow-prompt';
 import { importTask } from '../../src/contexts/ai/application/import-prompt';
 import type { AiEvent, AiTask, Provider } from '../../src/contexts/ai/application/provider';
 import type { TurnEnd } from '../../src/contexts/ai/application/turn-loop';
 import type { GrowAction, ImportScope } from '../../src/contexts/ai/domain/ai-mode';
+import type { ChatNode } from '../../src/contexts/ai/domain/chat-tool';
 
 // Generic provider adapter test helpers: an id counter, a drain helper, a request
 // builder, a tool-call builder and the injected per-turn fetch transport. Each adapter test keeps
@@ -129,6 +131,36 @@ export function importRequest(
       ? { targetId: ROOT_ID, title: '', roots: [{ id: ROOT_ID, text: '', children: [] }] }
       : growForest('导入目标', ['旧 1', '旧 2', '旧 3', '旧 4']);
   return [importTask({ text, scope, ...target }), signal];
+}
+
+// The Chat forest, aliased n1..n5 in pre-order: the primary root with 节点甲 (noted), 节点乙
+// (noted) and 节点丙 below it, then one floating root.
+export const CHAT_ROOTS: readonly ChatNode[] = [
+  {
+    id: ROOT_ID,
+    text: '契约根',
+    children: [
+      { id: 'chat-a', text: '节点甲', note: '私密备注', children: [] },
+      { id: 'chat-b', text: '节点乙', note: '隐藏备注', children: [] },
+      { id: 'chat-c', text: '节点丙', children: [] },
+    ],
+  },
+  { id: 'chat-f', text: '浮动节点', children: [] },
+];
+
+// A Chat task over CHAT_ROOTS titled 私密导图, with no selection, summary or prior messages and
+// every note shown, unless `input` says otherwise.
+export function chatRequest(
+  message: string,
+  {
+    signal = new AbortController().signal,
+    ...input
+  }: Partial<ChatTaskInput> & {
+    signal?: AbortSignal;
+  } = {},
+): AttemptInput {
+  const defaults = { title: '私密导图', roots: CHAT_ROOTS, selectedIds: [], summary: null };
+  return [chatTask({ ...defaults, messages: [], hideNotes: false, ...input, message }), signal];
 }
 
 // Drains an attempt, keeping the items emitted before it settled and how it settled.
