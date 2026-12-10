@@ -821,6 +821,92 @@ paths:
                 $ref: "#/components/schemas/Error"
               example:
                 error: internal
+  /api/maps/{id}/chat:
+    parameters:
+      - $ref: "#/components/parameters/SessionBinding"
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      summary: Read the chat history of one of the current user's maps
+      responses:
+        "200":
+          description: Every turn and summary marker of the map, oldest first; empty when the map has none. Summary text and calibration numbers are never returned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatHistory"
+        "401":
+          description: The session is missing or invalid, or the Session binding differs from the session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: unauthenticated
+        "404":
+          description: The map is absent or held only by another user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: not-found
+        "500":
+          description: An unexpected internal failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: internal
+    delete:
+      summary: Clear the chat history of one of the current user's maps
+      requestBody:
+        description: Canonical empty object; no payload fields are consumed
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+            example: {}
+      responses:
+        "204":
+          description: Every turn and summary of the map was deleted, also when the history was already empty; the map itself is unchanged; no response body
+        "401":
+          description: The session is missing or invalid, or the Session binding differs from the session; checked before media type
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: unauthenticated
+        "404":
+          description: The map is absent or held only by another user; checked after media type; nothing deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: not-found
+        "415":
+          description: Content-Type is not application/json; checked before the map; nothing deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: unsupported-media-type
+        "500":
+          description: An unexpected internal failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: internal
   /api/admin/users:
     get:
       summary: List accounts as the administrator
@@ -1171,6 +1257,70 @@ components:
         found:
           type: integer
           minimum: 2
+    ChatHistory:
+      type: object
+      additionalProperties: false
+      required: [entries]
+      properties:
+        entries:
+          type: array
+          description: Oldest first
+          items:
+            $ref: "#/components/schemas/ChatEntry"
+    ChatEntry:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          description: One user message and its streamed reply
+          required: [id, kind, userText, assistantText, changes, status, createdAt]
+          properties:
+            id:
+              type: string
+            kind:
+              type: string
+              enum: [turn]
+            userText:
+              type: string
+            assistantText:
+              type: string
+            changes:
+              $ref: "#/components/schemas/ChatChanges"
+            status:
+              type: string
+              enum: [completed, stopped, failed]
+            createdAt:
+              type: string
+              format: date-time
+        - type: object
+          additionalProperties: false
+          description: Where a summary took over the model's view; the summary text is never returned
+          required: [id, kind, createdAt]
+          properties:
+            id:
+              type: string
+            kind:
+              type: string
+              enum: [summary]
+            createdAt:
+              type: string
+              format: date-time
+    ChatChanges:
+      type: object
+      additionalProperties: false
+      required: [added, updated, deleted, moved]
+      properties:
+        added:
+          type: integer
+          minimum: 0
+        updated:
+          type: integer
+          minimum: 0
+        deleted:
+          type: integer
+          minimum: 0
+        moved:
+          type: integer
+          minimum: 0
     GenerateRequest:
       type: object
       additionalProperties: false

@@ -69,6 +69,14 @@ HTTP 415
 body == "{\"error\":\"unsupported-media-type\"}"
 header "Set-Cookie" not exists
 
+# Chat history requires a session before the map is looked up.
+GET {{base_url}}/api/maps/x/chat
+
+HTTP 401
+[Asserts]
+body == "{\"error\":\"unauthenticated\"}"
+header "Set-Cookie" not exists
+
 # Native form submission must stay signed out and return a relative Location.
 POST {{base_url}}/native-auth/login
 [Form]
@@ -158,6 +166,22 @@ HTTP 404
 body == "{\"error\":\"not-found\"}"
 header "Set-Cookie" not exists
 
+GET {{base_url}}/api/maps/absent-{{newUuid}}/chat
+
+HTTP 404
+[Asserts]
+body == "{\"error\":\"not-found\"}"
+header "Set-Cookie" not exists
+
+DELETE {{base_url}}/api/maps/absent-{{newUuid}}/chat
+Content-Type: application/json
+{}
+
+HTTP 404
+[Asserts]
+body == "{\"error\":\"not-found\"}"
+header "Set-Cookie" not exists
+
 # A unique id shares the fresh account's UUID; the full envelope must survive storage.
 PUT {{base_url}}/api/maps/{{username}}
 Content-Type: application/json
@@ -209,6 +233,32 @@ jsonpath "$[0].id" == "{{username}}"
 jsonpath "$[0].title" == "Smoke forest"
 jsonpath "$[0].updatedAt" == "2026-11-14T01:00:00.000Z"
 jsonpath "$" count == 1
+
+# The saved map's chat history starts empty; clearing it is JSON-only and leaves the map in place.
+GET {{base_url}}/api/maps/{{username}}/chat
+
+HTTP 200
+[Asserts]
+body == "{\"entries\":[]}"
+header "Set-Cookie" not exists
+
+DELETE {{base_url}}/api/maps/{{username}}/chat
+[FormParams]
+clear: true
+
+HTTP 415
+[Asserts]
+body == "{\"error\":\"unsupported-media-type\"}"
+header "Set-Cookie" not exists
+
+DELETE {{base_url}}/api/maps/{{username}}/chat
+Content-Type: application/json
+{}
+
+HTTP 204
+[Asserts]
+body == ""
+header "Set-Cookie" not exists
 
 DELETE {{base_url}}/api/maps/{{username}}
 Content-Type: application/json
