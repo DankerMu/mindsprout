@@ -41,7 +41,11 @@ function without(source: Record<string, string>, key: string): Record<string, st
 
 describe('loadEnv', () => {
   it('applies defaults when optional values are absent', () => {
-    expect(loadEnv({})).toEqual({ NODE_ENV: 'development', LOG_LEVEL: 'info' });
+    expect(loadEnv({})).toEqual({
+      NODE_ENV: 'development',
+      LOG_LEVEL: 'info',
+      AI_CONTEXT_TOKENS: 500_000,
+    });
   });
 
   it('accepts a valid database url and explicit log level', () => {
@@ -106,10 +110,12 @@ describe('Example environment loads', () => {
       'DATABASE_URL',
       'MIGRATION_DATABASE_URL',
       'OTEL_EXPORTER_OTLP_ENDPOINT',
+      'AI_CONTEXT_TOKENS',
       ...AI_KEYS,
     ];
     expect(Object.keys(example).sort()).toEqual(declared.sort());
     for (const key of AI_KEYS) expect(example[key]).toBe('');
+    expect(example.AI_CONTEXT_TOKENS).toBe('');
   });
 
   it('loads a verbatim copy with AI unconfigured and the encryption secret unset', () => {
@@ -117,6 +123,7 @@ describe('Example environment loads', () => {
 
     expect(env.AI_PROVIDER).toBeUndefined();
     expect(env.PROVIDER_KEY_ENCRYPTION_SECRET).toBeUndefined();
+    expect(env.AI_CONTEXT_TOKENS).toBe(500_000);
   });
 
   it('fails naming the key when only AI_PROVIDER=anthropic is filled in', () => {
@@ -163,6 +170,45 @@ describe('Malformed encryption secret', () => {
     expect(error.message).toContain('PROVIDER_KEY_ENCRYPTION_SECRET');
     expect(error.message).not.toContain(value);
     expect(error.fields.join('\n')).not.toContain(value);
+  });
+});
+
+describe('Context length', () => {
+  it.each([
+    { case: 'absent', source: {}, expected: 500_000 },
+    { case: 'empty', source: { AI_CONTEXT_TOKENS: '' }, expected: 500_000 },
+    { case: 'a positive integer', source: { AI_CONTEXT_TOKENS: '200000' }, expected: 200_000 },
+    {
+      case: 'the largest safe integer',
+      source: { AI_CONTEXT_TOKENS: '9007199254740991' },
+      expected: Number.MAX_SAFE_INTEGER,
+    },
+  ])('loads $case as $expected', ({ source, expected }) => {
+    expect(loadEnv(source).AI_CONTEXT_TOKENS).toBe(expected);
+  });
+
+  it.each(['0', '-5', '1.5', 'abc', '1e3', ' 5', '05', '9007199254740993'])(
+    'rejects %j naming AI_CONTEXT_TOKENS once, without its value',
+    (value) => {
+      const message = loadError({ AI_CONTEXT_TOKENS: value });
+
+      expect(message).toBe(
+        'Invalid environment configuration — AI_CONTEXT_TOKENS: must be a positive decimal integer',
+      );
+    },
+  );
+
+  it('rejects a digit string that overflows to Infinity with the same message', () => {
+    expect(loadError({ AI_CONTEXT_TOKENS: '9'.repeat(400) })).toBe(
+      'Invalid environment configuration — AI_CONTEXT_TOKENS: must be a positive decimal integer',
+    );
+  });
+
+  it('never echoes a rejected value', () => {
+    const message = loadError({ AI_CONTEXT_TOKENS: '-12345' });
+
+    expect(message).toContain('AI_CONTEXT_TOKENS');
+    expect(message).not.toContain('12345');
   });
 });
 

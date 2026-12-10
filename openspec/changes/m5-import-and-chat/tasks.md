@@ -352,7 +352,7 @@ Minimal mergeable slice: 7.2 - the types and port are pure and merge alone. 7.1 
   - `estimateTokens(text)`, `calibration(pair)` with the 0.25–4 clamp and ratio 1 without a pair, and `fits(text, ratio, contextTokens)` at 80%.
   - Docs: TECH §5.4 (the context budget).
   - Verify (unit): ASCII, CJK, mixed text and a surrogate pair; the clamp at both ends; the boundary at exactly 80%.
-- [ ] 8.2 Add `AI_CONTEXT_TOKENS` and carry `contextTokens` on the resolved service.
+- [x] 8.2 Add `AI_CONTEXT_TOKENS` and carry `contextTokens` on the resolved service.
   - A positive integer in `src/shared/env.ts`, default 500 000, in `.env.example`. The platform and mock services carry it; a user service carries 500 000 until 8.4.
   - Docs: TECH §5.1 (配置来源).
   - Verify (unit): env accept, default and reject cases; the resolved value for each source.
