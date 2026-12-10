@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
+import { isCompositionKey } from '../canvas/selection-input';
 import { useEditorStore } from './EditorSession';
 import styles from './ImportDialog.module.css';
 
 // The node menu's 导入文本… dialog ("Issue #553 triage, Revision 1"): non-modal like the library's
 // dialogs, opened with the text input focused. 导入 is disabled while the text is blank after
-// trimming or an AI session runs; it hands the text over as typed. 取消 and Escape only close.
-// The caller owns the target, the store guards and where focus goes on close.
+// trimming, an AI session runs or AI is unavailable; it hands the text over as typed. 取消 and
+// Escape only close. The caller owns the target, the store guards and where focus goes on close.
 export function ImportDialog({
   onSubmit,
   onCancel,
@@ -13,7 +14,7 @@ export function ImportDialog({
   onSubmit: (text: string) => void;
   onCancel: () => void;
 }) {
-  const generating = useEditorStore((state) => state.generating);
+  const busy = useEditorStore((state) => state.generating || state.aiUnavailable);
   const [text, setText] = useState('');
   const input = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -26,7 +27,8 @@ export function ImportDialog({
       aria-label="导入文本"
       className={styles.dialog}
       onKeyDown={(event) => {
-        if (event.key !== 'Escape') return;
+        // An Escape that ends IME composition belongs to the input method, not the dialog.
+        if (event.key !== 'Escape' || isCompositionKey(event.nativeEvent)) return;
         event.preventDefault();
         onCancel();
       }}
@@ -49,7 +51,7 @@ export function ImportDialog({
           }}
         />
         <div className={styles.actions}>
-          <button type="submit" disabled={blank || generating}>
+          <button type="submit" disabled={blank || busy}>
             导入
           </button>
           <button type="button" onClick={onCancel}>

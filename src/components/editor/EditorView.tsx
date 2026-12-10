@@ -20,11 +20,13 @@ interface ImportRequest {
   key: number;
 }
 
-// The store throws for an import on another map, an unknown node, a running session or an edit.
+// The store throws for an import on another map, an unknown node, a running session or an edit;
+// once AI is unavailable an import would only fail again.
 function canImport(state: EditorState, request: ImportRequest): boolean {
   return (
     state.map?.id === request.mapId &&
     !state.generating &&
+    !state.aiUnavailable &&
     state.editing === null &&
     findNode(state.map, request.target) !== undefined
   );

@@ -10,6 +10,7 @@ import { FakeAiSource } from '../../../tests/support/generate-source';
 import { mapOf, node } from '../../../tests/support/map-domain';
 import { RecordingRepository } from '../../../tests/support/map-repository-stub';
 import type { EditorState } from '../../contexts/map/application/editor-store/editor-store';
+import { GenerateError } from '../../contexts/map/domain/errors';
 import { EditorSession, useEditorStoreApi } from './EditorSession';
 import { EditorView } from './EditorView';
 
@@ -132,6 +133,35 @@ it('disables 导入 while another session runs and refuses a forced submit', asy
     source.growRun(0).finish();
     await done;
   });
+});
+
+it('disables 导入 once AI becomes unavailable and refuses a forced submit', async () => {
+  const { source, state } = setup();
+  chooseImport('a');
+  type('正文');
+  await act(async () => {
+    const done = state().grow('expand', 'b');
+    source.growRun(0).fail(new GenerateError('ai-unavailable'));
+    await done;
+  });
+  expect(state()).toMatchObject({ aiUnavailable: true, generating: false });
+  expect(importButton().disabled).toBe(true);
+  fireEvent.submit(form());
+  expect(dialog()).toBeNull();
+  expect(source.importRuns).toHaveLength(0);
+});
+
+it.each([
+  ['isComposing', { isComposing: true }],
+  ['keyCode 229', { keyCode: 229 }],
+])('keeps the dialog and its text on an Escape that ends IME composition (%s)', (_, ime) => {
+  const { source } = setup();
+  chooseImport('a');
+  type('输入中');
+  fireEvent.keyDown(textInput(), { key: 'Escape', ...ime });
+  expect(dialog()).not.toBeNull();
+  expect(textInput().value).toBe('输入中');
+  expect(source.importRuns).toHaveLength(0);
 });
 
 it.each([
