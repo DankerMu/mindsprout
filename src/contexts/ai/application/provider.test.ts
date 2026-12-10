@@ -2,7 +2,7 @@ import { describe, expectTypeOf, it } from 'vitest';
 import type { NodeId, TreeOp } from '../acl/map';
 import type { AiMode, GrowAction } from '../domain/ai-mode';
 import type { OpAssembler } from './op-assembler';
-import type { AiTask, Provider } from './provider';
+import type { AiEvent, AiTask, Provider } from './provider';
 
 // provider.ts is type-only; these assertions are checked by `pnpm typecheck` (tsc), not at runtime.
 describe('Provider port', () => {
@@ -25,10 +25,14 @@ describe('Provider port', () => {
     }>();
   });
 
-  it('Provider exposes only streamOps, an async stream of TreeOps', () => {
-    expectTypeOf<keyof Provider>().toEqualTypeOf<'streamOps'>();
-    expectTypeOf<Provider['streamOps']>().toEqualTypeOf<
-      (task: AiTask, signal: AbortSignal) => AsyncIterable<TreeOp>
+  it('Provider exposes only streamEvents, an async stream of AiEvents', () => {
+    expectTypeOf<keyof Provider>().toEqualTypeOf<'streamEvents'>();
+    expectTypeOf<Provider['streamEvents']>().toEqualTypeOf<
+      (task: AiTask, signal: AbortSignal) => AsyncIterable<AiEvent>
     >();
+  });
+
+  it('AiEvent wraps one validated TreeOp as an op event', () => {
+    expectTypeOf<AiEvent>().toEqualTypeOf<{ type: 'op'; op: TreeOp }>();
   });
 });

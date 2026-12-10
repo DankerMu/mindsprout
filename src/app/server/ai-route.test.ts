@@ -28,7 +28,7 @@ const schema = z.strictObject({
   rootId: z.string().min(1),
 });
 
-let streamOps: ReturnType<typeof vi.fn>;
+let streamEvents: ReturnType<typeof vi.fn>;
 
 function post(
   body: BodyInit,
@@ -64,11 +64,11 @@ beforeEach(() => {
   vi.stubEnv('NODE_ENV', 'test');
   vi.stubEnv('AI_PROVIDER', 'mock');
   mocks.requireUser.mockResolvedValue({ id: 'user-id', username: 'alice', isAdmin: false });
-  streamOps = vi.fn();
+  streamEvents = vi.fn();
   mocks.aiServiceFor.mockReturnValue({
     kind: 'service',
     service: {
-      provider: { streamOps },
+      provider: { streamEvents },
       providerId: 'mock',
       model: 'mock',
       log: { info: mocks.info },
@@ -82,7 +82,7 @@ afterEach(() => {
 });
 
 function expectNoProviderWork(): void {
-  expect(streamOps).not.toHaveBeenCalled();
+  expect(streamEvents).not.toHaveBeenCalled();
   expect(mocks.info).not.toHaveBeenCalled();
 }
 
@@ -220,7 +220,7 @@ describe('admitAiRequest without a quota', () => {
 
   it('User source: admitted with the resolved user service and no ledger call', async () => {
     const service = {
-      provider: { streamOps },
+      provider: { streamEvents },
       providerId: 'mock' as const,
       model: 'mock',
       log: { info: mocks.info },

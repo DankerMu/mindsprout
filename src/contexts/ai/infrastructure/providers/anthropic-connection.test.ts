@@ -3,11 +3,12 @@ import type { Message } from '@anthropic-ai/sdk/resources/messages';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   attempt,
+  collectOps,
   counterIds,
+  opsOf,
   request,
   sentAt,
   sequence,
-  streamOps,
   transport,
 } from '../../../../../tests/support/provider-transport';
 import { GenerationError, generate } from '../../application/generate';
@@ -286,8 +287,8 @@ describe('Claude connection check: wire and outcomes', () => {
       const platformWire = replies(failure());
 
       const [user, platform] = await Promise.all([
-        attempt(streamOps(generationOver(userWire.fetch, true), request('user topic'))),
-        attempt(streamOps(generationOver(platformWire.fetch), request('platform topic'))),
+        attempt(collectOps(generationOver(userWire.fetch, true), request('user topic'))),
+        attempt(collectOps(generationOver(platformWire.fetch), request('platform topic'))),
       ]);
 
       expect(user.error).toBeInstanceOf(ProviderTransportError);
@@ -305,7 +306,7 @@ describe('Claude connection check: wire and outcomes', () => {
       const wire = replies(failure());
 
       const result = await attempt(
-        streamOps(generationOver(wire.fetch, true), request('user topic')),
+        collectOps(generationOver(wire.fetch, true), request('user topic')),
       );
 
       expect(result.error).toBeInstanceOf(ProviderTransportError);
@@ -323,7 +324,7 @@ describe('Claude connection check: wire and outcomes', () => {
         return observer.fetch(input, init);
       };
 
-      const result = await attempt(streamOps(generationOver(fetch, true), request('user topic')));
+      const result = await attempt(collectOps(generationOver(fetch, true), request('user topic')));
 
       expect(result.error).toBeInstanceOf(ProviderTransportError);
       expect((result.error as Error).message).toBe('Claude request failed');
@@ -339,7 +340,7 @@ describe('Claude connection check: wire and outcomes', () => {
       const observer = observeRedirect(wire.fetch);
 
       const result = await attempt(
-        streamOps(generationOver(observer.fetch), request('platform topic')),
+        collectOps(generationOver(observer.fetch), request('platform topic')),
       );
 
       expect(result.error).toBeInstanceOf(ProviderTransportError);
@@ -377,7 +378,7 @@ describe('Claude connection check: wire and outcomes', () => {
       );
 
       const result = await attempt(
-        streamOps(generationOver(wire.fetch, true), request('user topic')),
+        collectOps(generationOver(wire.fetch, true), request('user topic')),
       );
 
       expect(result.error).toBeInstanceOf(ProviderTransportError);
@@ -434,7 +435,7 @@ describe('Claude connection check: wire and outcomes', () => {
       );
 
       const result = await attempt(
-        streamOps(generationOver(wire.fetch, true), request('user topic')),
+        collectOps(generationOver(wire.fetch, true), request('user topic')),
       );
 
       expect(result.error).toBeUndefined();
@@ -485,12 +486,14 @@ describe('Claude connection check: wire and outcomes', () => {
       vi.stubGlobal('fetch', platform);
 
       const result = await attempt(
-        generate(generationOver(wire.fetch, true), ...request(topic), {
-          providerId: 'anthropic',
-          model: SETTINGS.model,
-          log,
-          source: 'user',
-        }),
+        opsOf(
+          generate(generationOver(wire.fetch, true), ...request(topic), {
+            providerId: 'anthropic',
+            model: SETTINGS.model,
+            log,
+            source: 'user',
+          }),
+        ),
       ).finally(() => vi.unstubAllGlobals());
 
       expect(result.emitted).toStrictEqual([]);
@@ -559,7 +562,7 @@ describe('Claude connection check: wire and outcomes', () => {
       const wire = replies(
         new Response(body, { headers: { 'content-type': 'text/event-stream' } }),
       );
-      const iterator = streamOps(generationOver(wire.fetch, true), request('user topic'))[
+      const iterator = collectOps(generationOver(wire.fetch, true), request('user topic'))[
         Symbol.asyncIterator
       ]();
 

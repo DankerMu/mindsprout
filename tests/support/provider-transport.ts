@@ -1,7 +1,7 @@
 import type { TreeOp } from '../../src/contexts/ai/acl/map';
 import { generateTask } from '../../src/contexts/ai/application/generate-prompt';
 import { growTask } from '../../src/contexts/ai/application/grow-prompt';
-import type { AiTask, Provider } from '../../src/contexts/ai/application/provider';
+import type { AiEvent, AiTask, Provider } from '../../src/contexts/ai/application/provider';
 import type { GrowAction } from '../../src/contexts/ai/domain/ai-mode';
 
 // Generic provider adapter test helpers: an id counter, a drain helper, a request
@@ -34,8 +34,15 @@ export function call(parentId: string, ...ids: string[]): ToolCall {
 
 type AttemptInput = readonly [task: AiTask, signal: AbortSignal];
 
-export function streamOps(provider: Provider, input: AttemptInput): AsyncIterable<TreeOp> {
-  return provider.streamOps(...input);
+// The ops of an event stream, in order. AiEvent has only the `op` variant so far.
+export async function* opsOf(
+  events: AsyncIterable<AiEvent>,
+): AsyncGenerator<TreeOp, void, undefined> {
+  for await (const event of events) yield event.op;
+}
+
+export function collectOps(provider: Provider, input: AttemptInput): AsyncIterable<TreeOp> {
+  return opsOf(provider.streamEvents(...input));
 }
 
 export function request(
@@ -90,15 +97,15 @@ export async function attempt(ops: AsyncIterable<TreeOp>) {
   }
 }
 
-// Attributes injected fetches to each public streamOps invocation. generate() retries serially,
+// Attributes injected fetches to each public streamEvents invocation. generate() retries serially,
 // so the next attempt's starting offset closes the previous attempt's request count.
 export function trackAttemptRequests(provider: Provider, sent: readonly SentRequest[]) {
   const offsets: number[] = [];
   return {
     provider: {
-      streamOps(task: AiTask, signal: AbortSignal): AsyncIterable<TreeOp> {
+      streamEvents(task: AiTask, signal: AbortSignal): AsyncIterable<AiEvent> {
         offsets.push(sent.length);
-        return provider.streamOps(task, signal);
+        return provider.streamEvents(task, signal);
       },
     } satisfies Provider,
     requests(): number[] {

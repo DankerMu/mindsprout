@@ -34,9 +34,9 @@ import { POST } from './route';
 
 const VALID = { topic: 'Learning plan', rootId: 'r1' };
 
-let streamOps: ReturnType<typeof vi.fn>;
+let streamEvents: ReturnType<typeof vi.fn>;
 
-// The real mock adapter, paced at 0 ms, with counter ids; `streamOps` is spied, not replaced.
+// The real mock adapter, paced at 0 ms, with counter ids; `streamEvents` is spied, not replaced.
 function useProvider(script?: MockScript, source: 'platform' | 'user' = 'platform') {
   let next = 0;
   const provider = createMockProvider({
@@ -44,9 +44,9 @@ function useProvider(script?: MockScript, source: 'platform' | 'user' = 'platfor
     delayMs: 0,
     ...(script === undefined ? {} : { script }),
   });
-  streamOps = vi.fn(provider.streamOps.bind(provider));
+  streamEvents = vi.fn(provider.streamEvents.bind(provider));
   const service = {
-    provider: { streamOps },
+    provider: { streamEvents },
     providerId: 'mock' as const,
     model: 'mock',
     log: { info: mocks.info },
@@ -147,7 +147,7 @@ afterEach(() => {
 });
 
 function expectNoProviderWork(): void {
-  expect(streamOps).not.toHaveBeenCalled();
+  expect(streamEvents).not.toHaveBeenCalled();
   expect(mocks.info).not.toHaveBeenCalled();
 }
 
@@ -220,7 +220,7 @@ describe('POST /api/ai/generate checks', () => {
       op: 'add_children',
       parentId: 'limit-root',
     });
-    expect(streamOps).toHaveBeenCalledExactlyOnceWith(
+    expect(streamEvents).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ user: topic, subject: topic }),
       expect.any(AbortSignal),
     );
@@ -361,7 +361,7 @@ describe('POST /api/ai/generate stream', () => {
         data: '{"code":"invalid-output","message":"The AI provider returned unusable output","source":"platform"}',
       },
     ]);
-    expect(streamOps).toHaveBeenCalledTimes(2);
+    expect(streamEvents).toHaveBeenCalledTimes(2);
     expect(mocks.generate).toHaveBeenCalledOnce();
     expect(mocks.consumeQuota).not.toHaveBeenCalled();
     expect(mocks.info).toHaveBeenCalledExactlyOnceWith(
@@ -459,7 +459,7 @@ describe('POST /api/ai/generate stream', () => {
     expect(response.status).toBe(200);
     const reader = readerOf(response);
     await expect(reader.read()).resolves.toEqual({ done: true, value: undefined });
-    expect(streamOps).not.toHaveBeenCalled();
+    expect(streamEvents).not.toHaveBeenCalled();
     expect(mocks.info).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ outcome: 'aborted', attempts: 0 }),
     );

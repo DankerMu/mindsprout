@@ -148,7 +148,7 @@ type TreeOp =
 
 ### 5.1 多提供方架构
 
-AI 层对上只暴露一个端口：给定 `AiTask` 和中止信号，流式返回已校验的 `TreeOp`。服务端可配置两个真实提供方之一，或使用 mock：
+AI 层对上只暴露一个端口：给定 `AiTask` 和中止信号，流式返回事件 `AiEvent`；目前只有 `op` 事件，每个包着一个已校验的 `TreeOp`。服务端可配置两个真实提供方之一，或使用 mock：
 
 | 提供方          | 接入方式                                         | 典型模型                                      | 说明                                                              |
 | --------------- | ------------------------------------------------ | --------------------------------------------- | ----------------------------------------------------------------- |
@@ -157,11 +157,16 @@ AI 层对上只暴露一个端口：给定 `AiTask` 和中止信号，流式返�
 | 本地开源模型    | Ollama / vLLM / LM Studio 的 OpenAI 兼容端点     | Llama、Qwen、Gemma 等                         | 复用同一个 openai-compatible 适配器，base URL 指向本地或自托管    |
 
 ```ts
-// src/contexts/ai/application/provider.ts（决策 0002）
+// src/contexts/ai/application/provider.ts（决策 0002、0055）
 import type { AiTask } from '@/contexts/ai/application/provider';
 
+interface AiEvent {
+  type: 'op';
+  op: TreeOp;
+}
+
 interface Provider {
-  streamOps(task: AiTask, signal: AbortSignal): AsyncIterable<TreeOp>; // 一次尝试，op 按产出顺序
+  streamEvents(task: AiTask, signal: AbortSignal): AsyncIterable<AiEvent>; // 一次尝试，事件按产出顺序
 }
 ```
 

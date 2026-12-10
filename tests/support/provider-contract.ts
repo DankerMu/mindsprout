@@ -7,11 +7,12 @@ import type { GrowAction } from '../../src/contexts/ai/domain/ai-mode';
 import {
   attempt,
   call,
+  collectOps,
   growRequest,
   request as providerRequest,
   sentAt,
+  opsOf,
   sequence,
-  streamOps,
   trackAttemptRequests,
   transport,
   type Respond,
@@ -206,7 +207,7 @@ export function describeProviderContract(
     it('skeleton: 5 valid ops with fresh distinct ids, stopped by `complete` after 2 turns', async () => {
       const harness = makeHarness('skeleton');
 
-      const ops = await collect(streamOps(harness.provider, request()));
+      const ops = await collect(collectOps(harness.provider, request()));
 
       expect(ops).toHaveLength(5);
       for (const op of ops) expect(parseTreeOp(op)).toStrictEqual(op);
@@ -227,7 +228,7 @@ export function describeProviderContract(
     it('endless: the turn limit stops after 4 turns, keeps 4 ops and ends normally', async () => {
       const harness = makeHarness('endless');
 
-      const ops = await collect(streamOps(harness.provider, request()));
+      const ops = await collect(collectOps(harness.provider, request()));
 
       expect(ops).toHaveLength(4);
       expect(harness.turnsRequested()).toBe(4);
@@ -236,7 +237,7 @@ export function describeProviderContract(
     it('natural: a natural end stops after 1 turn and keeps its op', async () => {
       const harness = makeHarness('natural');
 
-      const ops = await collect(streamOps(harness.provider, request()));
+      const ops = await collect(collectOps(harness.provider, request()));
 
       expect(ops).toHaveLength(1);
       expect(harness.turnsRequested()).toBe(1);
@@ -245,7 +246,7 @@ export function describeProviderContract(
     it('stalled: an abort while the transport waits rejects with signal.reason', async () => {
       const harness = makeHarness('stalled');
       const controller = new AbortController();
-      const ops = streamOps(harness.provider, request(controller.signal))[Symbol.asyncIterator]();
+      const ops = collectOps(harness.provider, request(controller.signal))[Symbol.asyncIterator]();
 
       const first = await within(ops.next(), 'the first op');
       expect(first.done).toBe(false);
@@ -265,7 +266,7 @@ export function describeProviderContract(
       const harness = makeHarness(scenario);
 
       const input = growRequest(action);
-      const ops = await collect(streamOps(harness.provider, input));
+      const ops = await collect(collectOps(harness.provider, input));
 
       for (const op of ops) expect(parseTreeOp(op)).toStrictEqual(op);
       expect(ops).toStrictEqual(GROW_EXPECTED[action]);
@@ -319,12 +320,12 @@ function describeRawGrowContract(
   async function run(action: GrowAction, ...turns: RawTurn[]) {
     const { provider, sent } = wire(turns);
     const tracked = trackAttemptRequests(provider, sent);
-    const ops = generate(tracked.provider, ...growRequest(action), {
+    const events = generate(tracked.provider, ...growRequest(action), {
       providerId: name,
       model: 'fixture',
       log: { info: vi.fn() },
     });
-    const result = await attempt(ops);
+    const result = await attempt(opsOf(events));
     return { ...result, requests: tracked.requests() };
   }
   describe(`${name} satisfies the raw Grow later-call contract`, () => {

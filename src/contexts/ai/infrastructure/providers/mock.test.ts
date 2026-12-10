@@ -7,11 +7,12 @@ import {
 } from '../../../../../tests/support/provider-contract';
 import {
   attempt,
+  collectOps,
   counterIds,
   growRequest,
+  opsOf,
   request,
   ROOT_ID,
-  streamOps,
 } from '../../../../../tests/support/provider-transport';
 import type { TreeOp } from '../../acl/map';
 import { GenerationError, generate } from '../../application/generate';
@@ -73,8 +74,8 @@ describe('mock provider: default script', () => {
   it('Deterministic skeleton: two runs give 5 ops, 16 nodes, same texts and shape, new ids', async () => {
     const provider = createMockProvider({ idFactory: counterIds('id-'), delayMs: 0 });
 
-    const one = await attempt(streamOps(provider, request('学习 TypeScript')));
-    const two = await attempt(streamOps(provider, request('学习 TypeScript')));
+    const one = await attempt(collectOps(provider, request('学习 TypeScript')));
+    const two = await attempt(collectOps(provider, request('学习 TypeScript')));
 
     expect(one.error).toBeUndefined();
     expect(two.error).toBeUndefined();
@@ -97,8 +98,8 @@ describe('mock provider: default script', () => {
   it('gives an unreserved topic the same skeleton whatever the topic says', async () => {
     const provider = createMockProvider({ idFactory: counterIds('id-'), delayMs: 0 });
 
-    const typescript = await attempt(streamOps(provider, request('学习 TypeScript')));
-    const other = await attempt(streamOps(provider, request('mock:unknown')));
+    const typescript = await attempt(collectOps(provider, request('学习 TypeScript')));
+    const other = await attempt(collectOps(provider, request('mock:unknown')));
 
     expect(shapeOf(other.emitted)).toStrictEqual(shapeOf(typescript.emitted));
   });
@@ -115,7 +116,7 @@ describe('mock provider: reserved topics', () => {
   it('Scripted mid-stream error: mock:error-after-2 emits 2 ops (7 nodes), then a transport error', async () => {
     const provider = createMockProvider({ idFactory: counterIds('id-'), delayMs: 0 });
 
-    const result = await attempt(streamOps(provider, request('mock:error-after-2')));
+    const result = await attempt(collectOps(provider, request('mock:error-after-2')));
 
     expect(result.emitted).toHaveLength(2);
     expect(result.emitted.flatMap((op) => children(op))).toHaveLength(7);
@@ -127,8 +128,8 @@ describe('mock provider: reserved topics', () => {
   it('mock:invalid-first gives invalid output on each of two fresh attempts', async () => {
     const provider = createMockProvider({ idFactory: counterIds('id-'), delayMs: 0 });
 
-    const one = await attempt(streamOps(provider, request('mock:invalid-first')));
-    const two = await attempt(streamOps(provider, request('mock:invalid-first')));
+    const one = await attempt(collectOps(provider, request('mock:invalid-first')));
+    const two = await attempt(collectOps(provider, request('mock:invalid-first')));
 
     for (const result of [one, two]) {
       expect(result.emitted).toStrictEqual([]);
@@ -140,7 +141,7 @@ describe('mock provider: reserved topics', () => {
   it('mock:refused refuses with zero ops', async () => {
     const provider = createMockProvider({ idFactory: counterIds('id-'), delayMs: 0 });
 
-    const result = await attempt(streamOps(provider, request('mock:refused')));
+    const result = await attempt(collectOps(provider, request('mock:refused')));
 
     expect(result.emitted).toStrictEqual([]);
     expect(result.error).toBeInstanceOf(ProviderRefusedError);
@@ -151,8 +152,8 @@ describe('mock provider: reserved topics', () => {
   it('builds a fresh error object for every attempt', async () => {
     const provider = createMockProvider({ idFactory: counterIds('id-'), delayMs: 0 });
 
-    const one = await attempt(streamOps(provider, request('mock:refused')));
-    const two = await attempt(streamOps(provider, request('mock:refused')));
+    const one = await attempt(collectOps(provider, request('mock:refused')));
+    const two = await attempt(collectOps(provider, request('mock:refused')));
 
     expect(two.error).not.toBe(one.error);
   });
@@ -184,10 +185,12 @@ function growChildOp(
 
 async function scriptedGrow(action: GrowAction, subject: string, childTexts = OLD_CHILDREN) {
   const provider = createMockProvider({ idFactory: counterIds('id-'), delayMs: 0 });
-  const attempts = vi.spyOn(provider, 'streamOps');
+  const attempts = vi.spyOn(provider, 'streamEvents');
   const input = growRequest(action, undefined, subject, childTexts);
   const result = await attempt(
-    generate(provider, ...input, { providerId: 'mock', model: 'mock', log: { info: vi.fn() } }),
+    opsOf(
+      generate(provider, ...input, { providerId: 'mock', model: 'mock', log: { info: vi.fn() } }),
+    ),
   );
   return { ...result, attempts: attempts.mock.calls.length };
 }
@@ -204,7 +207,7 @@ describe('mock provider: Grow scripts selected by action and subject', () => {
     const provider = createMockProvider({ idFactory: counterIds('id-'), delayMs: 0 });
     const input = growRequest('expand');
     for (const start of [1, 4]) {
-      const result = await attempt(streamOps(provider, input));
+      const result = await attempt(collectOps(provider, input));
       expect(result).toStrictEqual({
         emitted: [growChildOp('add_children', ['展开 1', '展开 2', '展开 3'], start)],
         error: undefined,
@@ -270,10 +273,10 @@ describe('mock provider: Grow scripts selected by action and subject', () => {
       growChildOp('add_children', ['展开 1', '展开 2', '展开 3']),
     ]);
     const provider = createMockProvider({ idFactory: counterIds('id-'), delayMs: 0 });
-    const ordinary = await attempt(streamOps(provider, request('普通主题')));
+    const ordinary = await attempt(collectOps(provider, request('普通主题')));
     expect(ordinary.error).toBeUndefined();
     for (const subject of ['mock:error-after-1', 'mock:keep-all']) {
-      const otherMode = await attempt(streamOps(provider, request(subject)));
+      const otherMode = await attempt(collectOps(provider, request(subject)));
       expect(otherMode.error).toBeUndefined();
       expect(shapeOf(otherMode.emitted)).toStrictEqual(shapeOf(ordinary.emitted));
     }
@@ -288,7 +291,7 @@ describe('mock provider: per-op delay', () => {
   it('awaits the injected delay before each op', async () => {
     vi.useFakeTimers();
     const provider = createMockProvider({ idFactory: counterIds('id-'), delayMs: 150 });
-    const ops = streamOps(provider, request('学习 TypeScript'))[Symbol.asyncIterator]();
+    const ops = collectOps(provider, request('学习 TypeScript'))[Symbol.asyncIterator]();
     let settled = 0;
 
     const first = ops.next().then((step) => {
@@ -313,7 +316,7 @@ describe('mock provider: per-op delay', () => {
     const input = growRequest('condense', undefined, '普通目标', OLD_CHILDREN);
     const seen: TreeOp[] = [];
     const draining = (async () => {
-      for await (const op of streamOps(provider, input)) seen.push(op);
+      for await (const op of collectOps(provider, input)) seen.push(op);
     })();
     for (let emitted = 0; emitted < DEFAULT_CONDENSE.length; emitted += 1) {
       await vi.advanceTimersByTimeAsync(149);
@@ -330,7 +333,7 @@ describe('mock provider: per-op delay', () => {
     const provider = createMockProvider({ idFactory: counterIds('id-'), delayMs: 150 });
     const input = growRequest('condense', undefined, 'mock:keep-all', OLD_CHILDREN);
     const settled = vi.fn();
-    const draining = attempt(streamOps(provider, input)).then(settled);
+    const draining = attempt(collectOps(provider, input)).then(settled);
     await vi.advanceTimersByTimeAsync(0);
     expect(settled).toHaveBeenCalledWith({ emitted: [], error: undefined });
     await draining;
@@ -341,7 +344,7 @@ describe('mock provider: per-op delay', () => {
     vi.useFakeTimers();
     const provider = createMockProvider({ idFactory: counterIds('id-'), delayMs: 150 });
     const controller = new AbortController();
-    const ops = streamOps(provider, request('学习 TypeScript', controller.signal));
+    const ops = collectOps(provider, request('学习 TypeScript', controller.signal));
     const pending = ops[Symbol.asyncIterator]().next();
     await vi.advanceTimersByTimeAsync(50);
     const reason = new Error('stop');
