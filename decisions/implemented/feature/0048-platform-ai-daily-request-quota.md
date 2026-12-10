@@ -33,3 +33,4 @@ Platform-source Generate and Grow calls spend the platform provider key, but the
 - The quota complements generation caps and the 120-second limit in [decision 0045](0045-generation-time-limit-120s.md); it does not change their per-request behaviour.
 - This supplies the daily-quota deployment prerequisite named by [decision 0044](../architecture/0044-user-supplied-provider-settings.md). It does not change user-provider resolution, user-provider live acceptance or the independent response-byte bound.
 - Users have no remaining-quota display or endpoint, and no paid tier is introduced. Those product questions remain open.
+- [Decision 0053](../../proposed/feature/0053-remove-platform-ai-daily-quota.md), proposed, supersedes this record entirely: it removes the quota and makes a provider-side spending cap the deployment precondition. This record stays in force until 0053 is implemented.

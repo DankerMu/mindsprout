@@ -28,3 +28,4 @@ The 30 s default generation limit can abort slower local and self-hosted models 
 - Risk: platform calls held up to 120 s, bounded by the caps and M4 quota.
 - The existing generation caps continue to bound work, and M4 quota remains the spend bound required before deployment.
 - The default applies only when `timeoutMs` is omitted; it does not change caller cancellation or an explicit timeout.
+- [Decision 0053](../../proposed/feature/0053-remove-platform-ai-daily-quota.md), proposed, removes the M4 quota named above as the spend bound; once it is implemented, a provider-side spending cap is the deployment precondition.
