@@ -4,7 +4,6 @@ import type * as AccountServices from '@/app/server/account-services';
 
 const mocks = vi.hoisted(() => ({
   requireUser: vi.fn(),
-  consumeQuota: vi.fn(),
   aiServiceFor: vi.fn(),
   info: vi.fn(),
   warnLog: vi.fn(),
@@ -13,7 +12,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/app/server/account-services', async (importOriginal) => ({
   ...(await importOriginal<typeof AccountServices>()),
   requireUser: mocks.requireUser,
-  consumeAiQuota: mocks.consumeQuota,
 }));
 vi.mock('@/app/server/ai-services', () => ({ aiServiceFor: mocks.aiServiceFor }));
 vi.mock('@/shared/logger', () => ({
@@ -86,7 +84,7 @@ function expectNoProviderWork(): void {
   expect(mocks.info).not.toHaveBeenCalled();
 }
 
-// Admission order: 415, 401, 413, 400, then provider resolution (503); no ledger is ever called.
+// Admission order: 415, 401, 413, 400, then provider resolution (503).
 describe('admitAiRequest checks', () => {
   it('Form-encoded body: 415 before session, service or provider', async () => {
     const request = post('topic=x&rootId=r1', {
@@ -99,7 +97,6 @@ describe('admitAiRequest checks', () => {
     expect(mocks.aiServiceFor).not.toHaveBeenCalled();
     expect(request.bodyUsed).toBe(false);
     expectNoProviderWork();
-    expect(mocks.consumeQuota).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -120,7 +117,6 @@ describe('admitAiRequest checks', () => {
     expect(request.bodyUsed).toBe(false);
     expect(mocks.aiServiceFor).not.toHaveBeenCalled();
     expectNoProviderWork();
-    expect(mocks.consumeQuota).not.toHaveBeenCalled();
   });
 
   it('rejects declared body overflow before reading or resolving a provider', async () => {
@@ -137,7 +133,6 @@ describe('admitAiRequest checks', () => {
     expect(bodyRead).not.toHaveBeenCalled();
     expect(mocks.aiServiceFor).not.toHaveBeenCalled();
     expectNoProviderWork();
-    expect(mocks.consumeQuota).not.toHaveBeenCalled();
     expect(mocks.errorLog).not.toHaveBeenCalled();
   });
 
@@ -148,7 +143,6 @@ describe('admitAiRequest checks', () => {
     await expect(response.json()).resolves.toEqual({ error: 'invalid-input' });
     expect(mocks.aiServiceFor).not.toHaveBeenCalled();
     expectNoProviderWork();
-    expect(mocks.consumeQuota).not.toHaveBeenCalled();
   });
 
   it('invalid JSON: 400 invalid-input without a provider call', async () => {
@@ -157,7 +151,6 @@ describe('admitAiRequest checks', () => {
     await expect(response.json()).resolves.toEqual({ error: 'invalid-input' });
     expect(mocks.aiServiceFor).not.toHaveBeenCalled();
     expectNoProviderWork();
-    expect(mocks.consumeQuota).not.toHaveBeenCalled();
     expect(mocks.errorLog).not.toHaveBeenCalled();
   });
 
@@ -168,7 +161,6 @@ describe('admitAiRequest checks', () => {
     await expect(response.json()).resolves.toEqual({ error: 'invalid-input' });
     expect(mocks.aiServiceFor).not.toHaveBeenCalled();
     expectNoProviderWork();
-    expect(mocks.consumeQuota).not.toHaveBeenCalled();
   });
 
   it.each(['ai-unavailable', 'provider-settings-unavailable'] as const)(
@@ -182,43 +174,31 @@ describe('admitAiRequest checks', () => {
       expect(mocks.aiServiceFor).toHaveBeenCalledExactlyOnceWith('user-id');
       expect(mocks.errorLog).not.toHaveBeenCalled();
       expectNoProviderWork();
-      expect(mocks.consumeQuota).not.toHaveBeenCalled();
     },
   );
 });
 
 describe('admitAiRequest without a quota', () => {
-  it.each([
-    ['refuse', () => mocks.consumeQuota.mockResolvedValue('exceeded')],
-    ['fail', () => mocks.consumeQuota.mockRejectedValue(new Error('ledger unavailable'))],
-  ])(
-    'Platform source: admitted with no ledger call, even if the ledger would %s',
-    async (_name, arrange) => {
-      arrange();
+  it('Platform source: admitted with the parsed body and the platform service', async () => {
+    const admitted = await admitSuccess(post(JSON.stringify(VALID)));
 
-      const admitted = await admitSuccess(post(JSON.stringify(VALID)));
+    expect(admitted.body).toEqual(VALID);
+    expect(admitted.resolved.source).toBe('platform');
+    expect(mocks.aiServiceFor).toHaveBeenCalledExactlyOnceWith('user-id');
+    expect(mocks.warnLog).not.toHaveBeenCalled();
+    expectNoProviderWork();
+  });
 
-      expect(admitted.body).toEqual(VALID);
-      expect(admitted.resolved.source).toBe('platform');
-      expect(mocks.aiServiceFor).toHaveBeenCalledExactlyOnceWith('user-id');
-      expect(mocks.consumeQuota).not.toHaveBeenCalled();
-      expect(mocks.warnLog).not.toHaveBeenCalled();
-      expectNoProviderWork();
-    },
-  );
-
-  it('Administrator: a platform-source request is admitted with no ledger call', async () => {
+  it('Administrator: a platform-source request is admitted like any other', async () => {
     mocks.requireUser.mockResolvedValue({ id: 'admin-id', username: 'root', isAdmin: true });
-    mocks.consumeQuota.mockResolvedValue('exceeded');
 
     const admitted = await admitSuccess(post(JSON.stringify(VALID)));
 
     expect(admitted.resolved.source).toBe('platform');
     expect(mocks.aiServiceFor).toHaveBeenCalledExactlyOnceWith('admin-id');
-    expect(mocks.consumeQuota).not.toHaveBeenCalled();
   });
 
-  it('User source: admitted with the resolved user service and no ledger call', async () => {
+  it('User source: admitted with the resolved user service', async () => {
     const service = {
       provider: { streamEvents },
       providerId: 'mock' as const,
@@ -230,7 +210,6 @@ describe('admitAiRequest without a quota', () => {
     const admitted = await admitSuccess(post(JSON.stringify(VALID)));
 
     expect(admitted.resolved).toEqual({ kind: 'service', service, source: 'user' });
-    expect(mocks.consumeQuota).not.toHaveBeenCalled();
     expect(mocks.warnLog).not.toHaveBeenCalled();
   });
 });

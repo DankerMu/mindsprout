@@ -6,7 +6,6 @@ import { createMockProvider, type MockScript } from '@/contexts/ai/infrastructur
 
 const mocks = vi.hoisted(() => ({
   requireUser: vi.fn(),
-  consumeQuota: vi.fn(),
   mapsForUser: vi.fn(),
   aiServiceFor: vi.fn(),
   info: vi.fn(),
@@ -16,7 +15,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/app/server/account-services', async (importOriginal) => ({
   ...(await importOriginal<typeof AccountServices>()),
   requireUser: mocks.requireUser,
-  consumeAiQuota: mocks.consumeQuota,
   mapsForUser: mocks.mapsForUser,
 }));
 vi.mock('@/app/server/ai-services', () => ({ aiServiceFor: mocks.aiServiceFor }));
@@ -134,8 +132,6 @@ beforeEach(() => {
     vi.stubEnv(name, '');
   }
   mocks.requireUser.mockResolvedValue({ id: 'user-id', username: 'alice', isAdmin: false });
-  // A ledger that would refuse: any call to it fails the no-count assertions below.
-  mocks.consumeQuota.mockResolvedValue('exceeded');
   useProvider();
 });
 afterEach(() => {
@@ -152,7 +148,6 @@ function expectNoProviderWork(): void {
 function expectNoResolutionOrProviderWork(): void {
   expect(mocks.aiServiceFor).not.toHaveBeenCalled();
   expectNoProviderWork();
-  expect(mocks.consumeQuota).not.toHaveBeenCalled();
   expect(mocks.mapsForUser).not.toHaveBeenCalled();
 }
 
@@ -260,7 +255,6 @@ describe('POST /api/ai/grow checks', () => {
       await expect(response.json()).resolves.toEqual({ error: kind });
       expect(mocks.aiServiceFor).toHaveBeenCalledExactlyOnceWith('user-id');
       expectNoProviderWork();
-      expect(mocks.consumeQuota).not.toHaveBeenCalled();
       expect(mocks.mapsForUser).not.toHaveBeenCalled();
     },
   );
@@ -279,7 +273,6 @@ describe('POST /api/ai/grow checks', () => {
       parentId: 'node-19999',
     });
     expect(streamEvents).toHaveBeenCalledOnce();
-    expect(mocks.consumeQuota).not.toHaveBeenCalled();
     expect(mocks.errorLog).not.toHaveBeenCalled();
   });
 
@@ -297,7 +290,7 @@ describe('POST /api/ai/grow checks', () => {
 });
 
 describe('POST /api/ai/grow stream', () => {
-  it('Mock expand streams exactly one add_children with three children then done, with no count', async () => {
+  it('Mock expand streams exactly one add_children with three children then done', async () => {
     vi.stubEnv('ANTHROPIC_API_KEY', PRIVATE_KEY);
     mocks.requireUser.mockResolvedValue({
       id: 'authenticated-user',
@@ -341,7 +334,6 @@ describe('POST /api/ai/grow stream', () => {
     expect(task.user).toContain(PRIVATE_TITLE);
     expect(task.user).toContain(PRIVATE_NODE);
     expect(mocks.aiServiceFor).toHaveBeenCalledExactlyOnceWith('authenticated-user');
-    expect(mocks.consumeQuota).not.toHaveBeenCalled();
     expect(mocks.info).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         event: 'ai.generate',
@@ -379,7 +371,7 @@ describe('POST /api/ai/grow stream', () => {
     expect(frames[3]?.data).toBe('{}');
   });
 
-  it('User provider: streams to done with its source and no count', async () => {
+  it('User provider: streams to done with its source', async () => {
     useProvider(undefined, 'user');
 
     const response = await POST(post(JSON.stringify(VALID)));
@@ -387,7 +379,6 @@ describe('POST /api/ai/grow stream', () => {
     expect(response.status).toBe(200);
     const frames = parseFrames(await response.text());
     expect(frames.at(-1)).toEqual({ event: 'done', data: '{}' });
-    expect(mocks.consumeQuota).not.toHaveBeenCalled();
     expect(mocks.info).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ event: 'ai.generate', mode: 'grow', source: 'user' }),
     );
@@ -466,7 +457,6 @@ describe('POST /api/ai/grow stream', () => {
       if (source === 'session') expect(mocks.aiServiceFor).not.toHaveBeenCalled();
       else expect(mocks.aiServiceFor).toHaveBeenCalledExactlyOnceWith('user-id');
       expectNoProviderWork();
-      expect(mocks.consumeQuota).not.toHaveBeenCalled();
       expect(mocks.mapsForUser).not.toHaveBeenCalled();
       expect(mocks.warnLog).not.toHaveBeenCalled();
     },

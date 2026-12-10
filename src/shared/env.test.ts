@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
-import { describe, expect, expectTypeOf, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { EnvConfigError, httpBaseUrlSchema, loadEnv } from './env';
 
 const AI_KEYS = [
@@ -41,13 +41,7 @@ function without(source: Record<string, string>, key: string): Record<string, st
 
 describe('loadEnv', () => {
   it('applies defaults when optional values are absent', () => {
-    const env = loadEnv({});
-
-    expect(env.NODE_ENV).toBe('development');
-    expect(env.LOG_LEVEL).toBe('info');
-    expect(env.DATABASE_URL).toBeUndefined();
-    expectTypeOf(env.AI_DAILY_QUOTA).toEqualTypeOf<number>();
-    expect(env.AI_DAILY_QUOTA).toBe(200);
+    expect(loadEnv({})).toEqual({ NODE_ENV: 'development', LOG_LEVEL: 'info' });
   });
 
   it('accepts a valid database url and explicit log level', () => {
@@ -63,16 +57,6 @@ describe('loadEnv', () => {
   it('fails loud on an unexpected value instead of defaulting', () => {
     expect(() => loadEnv({ LOG_LEVEL: 'loud' })).toThrow(/Invalid environment configuration/);
     expect(() => loadEnv({ DATABASE_URL: 'not-a-url' })).toThrow(/DATABASE_URL/);
-  });
-});
-
-describe('Daily AI quota', () => {
-  it.each([
-    ['', 200],
-    ['1', 1],
-    ['250', 250],
-  ] as const)('loads "%s" as %i', (value, expected) => {
-    expect(loadEnv({ AI_DAILY_QUOTA: value }).AI_DAILY_QUOTA).toBe(expected);
   });
 });
 
@@ -115,10 +99,17 @@ describe('Shared HTTP base URL', () => {
 describe('Example environment loads', () => {
   const example = parseEnv(readFileSync(new URL('../../.env.example', import.meta.url), 'utf8'));
 
-  it('declares optional AI variables empty, the daily quota at its default and no OLLAMA_BASE_URL', () => {
+  it('declares exactly the runtime variables, with optional AI variables empty', () => {
+    const declared = [
+      'NODE_ENV',
+      'LOG_LEVEL',
+      'DATABASE_URL',
+      'MIGRATION_DATABASE_URL',
+      'OTEL_EXPORTER_OTLP_ENDPOINT',
+      ...AI_KEYS,
+    ];
+    expect(Object.keys(example).sort()).toEqual(declared.sort());
     for (const key of AI_KEYS) expect(example[key]).toBe('');
-    expect(example.AI_DAILY_QUOTA).toBe('200');
-    expect(example).not.toHaveProperty('OLLAMA_BASE_URL');
   });
 
   it('loads a verbatim copy with AI unconfigured and the encryption secret unset', () => {
@@ -126,7 +117,6 @@ describe('Example environment loads', () => {
 
     expect(env.AI_PROVIDER).toBeUndefined();
     expect(env.PROVIDER_KEY_ENCRYPTION_SECRET).toBeUndefined();
-    expect(env.AI_DAILY_QUOTA).toBe(200);
   });
 
   it('fails naming the key when only AI_PROVIDER=anthropic is filled in', () => {
@@ -292,39 +282,6 @@ describe('EnvConfigError', () => {
     }
     throw new Error('expected loadEnv to throw');
   }
-
-  it.each(['0', '-1', '1.5', 'ten', '1.0000000000000001'])(
-    'rejects invalid daily quota %s without exposing its value',
-    (value) => {
-      const error = loadFailure({ AI_DAILY_QUOTA: value });
-      expect(error).toBeInstanceOf(EnvConfigError);
-      expect((error as EnvConfigError).fields).toEqual(['AI_DAILY_QUOTA']);
-      expect((error as EnvConfigError).message).toContain('AI_DAILY_QUOTA');
-      expect((error as EnvConfigError).message).not.toContain(value);
-      expect(JSON.stringify(error)).not.toContain(value);
-    },
-  );
-
-  it.each([
-    { label: 'LF', value: '1\n', escaped: '1\\n' },
-    { label: 'CR', value: '1\r', escaped: '1\\r' },
-    { label: 'U+2028', value: '1\u2028', escaped: '1\\u2028' },
-    { label: 'U+2029', value: '1\u2029', escaped: '1\\u2029' },
-  ])('rejects daily quota ending in $label without exposing its value', ({ value, escaped }) => {
-    const error = loadFailure({ AI_DAILY_QUOTA: value });
-    expect(error).toBeInstanceOf(EnvConfigError);
-
-    const configError = error as EnvConfigError;
-    const serialized = JSON.stringify(configError);
-    expect(configError.fields).toEqual(['AI_DAILY_QUOTA']);
-    expect(configError.message).toBe(
-      'Invalid environment configuration — AI_DAILY_QUOTA: must be a positive integer',
-    );
-    expect(configError.message).not.toContain(value);
-    expect(configError.message).not.toContain(escaped);
-    expect(serialized).not.toContain(value);
-    expect(serialized).not.toContain(escaped);
-  });
 
   it('names the invalid fields in issue order, once each, with the message unchanged', () => {
     const error = loadFailure({
