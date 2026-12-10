@@ -317,11 +317,16 @@ async function* streamTurn(
 }
 
 function attemptTurns(client: Anthropic, model: string, task: AiTask, signal: AbortSignal) {
-  // Prior messages first, each a plain string, then the task's user message; tool replays follow.
-  const history: BetaMessageParam[] = [
-    ...(task.messages ?? []).map(({ role, text }) => ({ role, content: text })),
-    { role: 'user', content: task.user },
-  ];
+  // Prior messages first, then the task's user message, each a plain string except the first user
+  // message among them: one text block carrying the cache breakpoint (BetaTextBlockParam). It is
+  // built once here, so every continuation turn resends it unchanged; tool replays follow.
+  const opening = [...(task.messages ?? []), { role: 'user' as const, text: task.user }];
+  const cached = opening.findIndex(({ role }) => role === 'user');
+  const history = opening.map(({ role, text }, index): BetaMessageParam => ({
+    role,
+    content:
+      index === cached ? [{ type: 'text', text, cache_control: { type: 'ephemeral' } }] : text,
+  }));
   return async function* runTurn(): AsyncGenerator<TurnItem, TurnEnd, undefined> {
     const turn: TurnInputs = {
       json: new Map(),
