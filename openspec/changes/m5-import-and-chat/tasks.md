@@ -376,7 +376,7 @@ Minimal mergeable slice: 7.2 - the types and port are pure and merge alone. 7.1 
   - Docs: one changeset.
   - Verify (unit, jsdom): empty, valid and invalid input; the saved value shown on reload.
   - Verify (e2e): `pnpm verify-ui "settings"` with a screenshot and zero console errors.
-- [ ] 8.6 Teach the client the two new stream error codes.
+- [x] 8.6 Teach the client the two new stream error codes.
   - The map-side AI error union and the `HttpAiSource` error-frame schema accept `context-too-large` and `summary-failed`.
   - The Generate and Grow notice tables exclude both codes by type, since neither mode can receive them; their texts do not change. This task adds no notice text: Import's is 5.3's and Chat's are 10.3's.
   - Verify (unit): both frames map to their codes instead of `provider-error` on every `AiSource` method; the Generate and Grow notice tests pass unchanged; `pnpm typecheck` passes.

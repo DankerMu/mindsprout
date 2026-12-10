@@ -72,6 +72,19 @@ describe('generationNotice (spec "Failure notices use fixed texts")', () => {
   });
 });
 
+describe('generationNotice for codes Generate cannot receive (task 8.6)', () => {
+  it.each(['context-too-large', 'summary-failed'] as const)(
+    '%s falls back to the provider-error notice',
+    (code) => {
+      expect(generationNotice(code, 0)).toBe('生成失败：AI 服务出错，请稍后重试');
+      expect(generationNotice(code, 2)).toBe('生成中断：AI 服务出错，请稍后重试');
+      expect(generationNotice(code, 0, 'user')).toBe(
+        '生成失败：AI 服务出错，请稍后重试（使用的是你在设置页配置的模型，请检查设置）',
+      );
+    },
+  );
+});
+
 describe('SESSION_EXPIRED', () => {
   it('keeps its text and is the very constant the editor store re-exports', () => {
     expect(SESSION_EXPIRED).toBe('登录已过期，请在新标签页重新登录后继续编辑');

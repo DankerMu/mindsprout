@@ -29,7 +29,14 @@ const FRAME_END = '\n\n';
 const FRAME = /^event: ([^\n]*)\ndata: ([^\n]*)$/;
 // `z.object` drops every other key, so the server's diagnostic `message` is never read.
 const errorFrameSchema = z.object({
-  code: z.enum(['timeout', 'provider-error', 'invalid-output', 'refused']),
+  code: z.enum([
+    'timeout',
+    'provider-error',
+    'invalid-output',
+    'refused',
+    'context-too-large',
+    'summary-failed',
+  ]),
   // An invalid optional source must not discard an otherwise valid code.
   source: z.enum(['platform', 'user']).optional().catch(undefined),
 });

@@ -14,6 +14,8 @@ const FAILURE_TEXTS: Record<
     | 'quota-exceeded'
     | 'too-large'
     | 'unauthenticated'
+    | 'context-too-large'
+    | 'summary-failed'
   >,
   string
 > = {
@@ -41,7 +43,9 @@ export function generationNotice(
   if (code === 'unauthenticated') return SESSION_EXPIRED;
   // Grow-only: Generate never emits this code and has no too-large notice.
   if (code === 'too-large') return null;
-  return `${opsApplied === 0 ? '生成失败：' : '生成中断：'}${FAILURE_TEXTS[code]}${
+  // Context-budget codes: Generate never receives them, so they read as a provider error.
+  const key = code === 'context-too-large' || code === 'summary-failed' ? 'provider-error' : code;
+  return `${opsApplied === 0 ? '生成失败：' : '生成中断：'}${FAILURE_TEXTS[key]}${
     source === 'user' ? USER_SOURCE_SUFFIX : ''
   }`;
 }

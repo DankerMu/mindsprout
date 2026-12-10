@@ -446,6 +446,24 @@ describe('HTTP generate source frames', () => {
   });
 });
 
+describe('HTTP source context-budget error frames', () => {
+  it.each(
+    (['context-too-large', 'summary-failed'] as const).flatMap((code) => [
+      ['generate', code, run] as const,
+      ['grow', code, runGrow] as const,
+      ['importText', code, runImport] as const,
+    ]),
+  )('%s maps a %s error frame to its own code', async (_, code, method) => {
+    const body = new FakeBody([frame('error', { code, source: 'user', message: SENTINEL })]);
+    const { events, error } = await method(sourceOf(body), new AbortController().signal);
+    expect(events).toStrictEqual([]);
+    expect(error).toBeInstanceOf(GenerateError);
+    expect(codeOf(error)).toBe(code);
+    expect(error instanceof GenerateError ? error.source : undefined).toBe('user');
+    expect(String(error)).not.toContain(SENTINEL);
+  });
+});
+
 describe('HTTP generate source status', () => {
   it.each([
     [401, '{"error":"unauthenticated"}', 'unauthenticated'],
