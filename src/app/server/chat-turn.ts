@@ -2,15 +2,12 @@ import type { chatHistoryForUser } from '@/app/server/account-services';
 import type { StreamEnd } from '@/app/server/ai-route';
 import { estimateTokens, requestText } from '@/contexts/ai/application/context-budget';
 import { countChanges } from '@/contexts/ai/application/count-changes';
-import type { AiTask } from '@/contexts/ai/application/provider';
 import { logFailure } from '@/shared/failure-log';
 
 interface StoreTurnInput {
   history: Pick<ReturnType<typeof chatHistoryForUser>, 'append'>;
   mapId: string;
   message: string;
-  // The request sent to the chat provider; the stored estimate is of this request.
-  task: Pick<AiTask, 'system' | 'messages' | 'user'>;
 }
 
 type TurnStatus = 'completed' | 'stopped' | 'failed';
@@ -24,15 +21,15 @@ function statusOf({ outcome, text, ops }: StreamEnd): TurnStatus | undefined {
   return outcome === 'aborted' ? 'stopped' : 'failed';
 }
 
-// The end hook of a chat stream: appends at most one `turn` row with the request's estimate
-// (ratio 1) and the first reported input tokens (spec ai-context-budget "Each chat turn records its
-// estimate and reported usage"). It never rejects: the stream is open, so a failure is one `warn`
+// The end hook of a chat stream: appends at most one `turn` row with the estimate (ratio 1) of the
+// request the stream sent (`end.task`, the one the fit procedure chose) and the first reported
+// input tokens (spec ai-context-budget "Each chat turn records its estimate and reported usage").
+// It never rejects: the stream is open, so a failure is one `warn`
 // entry without content and the terminal frame still follows (design D7).
 export function storeTurnAtEnd({
   history,
   mapId,
   message,
-  task,
 }: StoreTurnInput): (end: StreamEnd) => Promise<void> {
   return async (end) => {
     try {
@@ -45,7 +42,7 @@ export function storeTurnAtEnd({
         changes: countChanges(end.ops),
         status,
         inputTokens: end.inputTokens,
-        estimatedTokens: estimateTokens(requestText(task)),
+        estimatedTokens: estimateTokens(requestText(end.task)),
       });
     } catch (error) {
       logFailure('ai.chat.store.failed', error, 'warn');
