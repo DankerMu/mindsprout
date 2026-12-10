@@ -227,7 +227,7 @@ Minimal mergeable slice: atomic - the route, its contract entry and its smoke en
 - [x] 5.1 Make `AiSource` yield events (design D11).
   - `AiSourceEvent` in `map/domain`; `generate` and `grow` yield `op` events; `HttpAiSource` and `createAiSession` consume them. No behaviour changes.
   - Verify (unit): the existing `HttpAiSource`, Generate and Grow store tests pass with the event shape; a frame of an unknown event type is still `provider-error`.
-- [ ] 5.2 Add `importText` to `AiSource` and to its HTTP adapter.
+- [x] 5.2 Add `importText` to `AiSource` and to its HTTP adapter.
   - `AiSource.importText(input, signal)` in `map/domain`. `HttpAiSource` posts to `/api/ai/import` with the Session binding: the pasted text as typed, the scope, the target id, the title, and every node as `{ id, text, children }` only.
   - Status mapping: 413 becomes `too-large`; every other status keeps the existing mapping.
   - Docs: CONTEXT `map` row (the `AiSource` adapter also speaks to `/api/ai/import`); `pnpm docs:check` passes.

@@ -5,13 +5,14 @@ import type {
   AiSourceEvent,
   GenerateInput,
   GrowInput,
+  ImportInput,
   AiSource,
 } from '../../domain/generate-source';
 import { parseTreeOp, type TreeOp } from '../../domain/tree-op';
 import type { MindNode } from '../../domain/types';
 
 type BodyReader = ReadableStreamDefaultReader<Uint8Array>;
-type SourceMethod = 'generate' | 'grow';
+type SourceMethod = 'generate' | 'grow' | 'import';
 
 interface GrowOutline {
   id: string;
@@ -21,6 +22,7 @@ interface GrowOutline {
 
 const GENERATE_PATH = '/api/ai/generate';
 const GROW_PATH = '/api/ai/grow';
+const IMPORT_PATH = '/api/ai/import';
 const FRAME_END = '\n\n';
 // Exactly the two lines `frame()` in the route writes. `[^\n]`, not `.`: JSON.stringify leaves
 // U+2028 and U+2029 raw, and `.` stops at them.
@@ -93,7 +95,7 @@ function outlineOf(node: MindNode): GrowOutline {
 function responseReader(response: Response, method: SourceMethod): BodyReader {
   if (response.status === 401) throw new GenerateError('unauthenticated');
   if (response.status === 429) throw new GenerateError('quota-exceeded');
-  if (response.status === 413 && method === 'grow') throw new GenerateError('too-large');
+  if (response.status === 413 && method !== 'generate') throw new GenerateError('too-large');
   if (response.status !== 200 || response.body === null) throw new GenerateError('provider-error');
   return response.body.getReader();
 }
@@ -184,6 +186,18 @@ export class HttpAiSource implements AiSource {
       roots: input.roots.map(outlineOf),
     });
     yield* this.stream(GROW_PATH, 'grow', body, signal);
+  }
+
+  // Text and title go as typed; nodes as id/text/children only (spec ai-import-api).
+  async *importText(input: ImportInput, signal: AbortSignal): AsyncGenerator<AiSourceEvent, void> {
+    const body = JSON.stringify({
+      text: input.text,
+      scope: input.scope,
+      targetId: input.targetId,
+      title: input.title,
+      roots: input.roots.map(outlineOf),
+    });
+    yield* this.stream(IMPORT_PATH, 'import', body, signal);
   }
 
   private async *stream(

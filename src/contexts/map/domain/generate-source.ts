@@ -17,7 +17,17 @@ export interface GrowInput {
   roots: readonly MindNode[];
 }
 
-// One item of an AI source stream (design D11). Generate and Grow yield only op events.
+export type ImportScope = 'map' | 'node';
+
+export interface ImportInput {
+  text: string;
+  scope: ImportScope;
+  targetId: NodeId;
+  title: string;
+  roots: readonly MindNode[];
+}
+
+// One item of an AI source stream (design D11). Generate, Grow and Import yield only op events.
 export interface AiSourceEvent {
   type: 'op';
   op: TreeOp;
@@ -33,4 +43,5 @@ export interface AiSourceEvent {
 export interface AiSource {
   generate(input: GenerateInput, signal: AbortSignal): AsyncIterable<AiSourceEvent>;
   grow(input: GrowInput, signal: AbortSignal): AsyncIterable<AiSourceEvent>;
+  importText(input: ImportInput, signal: AbortSignal): AsyncIterable<AiSourceEvent>;
 }
