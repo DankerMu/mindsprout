@@ -1,0 +1,390 @@
+import { randomUUID } from 'node:crypto';
+import postgres, { type Sql } from 'postgres';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { setupDatabase } from '../../scripts/db-setup.mjs';
+import { withScratchDatabase } from '../../scripts/test-database.mjs';
+import type { ChatEntry } from '../../src/contexts/account/acl/map';
+import { PostgresChatHistoryStore } from '../../src/contexts/account/infrastructure/chat-history-store';
+import { PostgresMapStore } from '../../src/contexts/account/infrastructure/map-store';
+import { mapOf, node } from '../support/map-domain';
+
+let app: Sql;
+let owner: Sql;
+let store: PostgresChatHistoryStore;
+let maps: PostgresMapStore;
+let lifetime: Promise<unknown>;
+let markReady!: () => void;
+let finish!: () => void;
+const ready = new Promise<void>((resolve) => {
+  markReady = resolve;
+});
+const finished = new Promise<void>((resolve) => {
+  finish = resolve;
+});
+
+// One pooled app connection, so identity leaks between calls would be visible on the same backend.
+beforeAll(async () => {
+  lifetime = withScratchDatabase(
+    async ({
+      databaseUrl,
+      migrationDatabaseUrl,
+    }: {
+      databaseUrl: string;
+      migrationDatabaseUrl: string;
+    }) => {
+      await setupDatabase({ databaseUrl: migrationDatabaseUrl });
+      app = postgres(databaseUrl, { max: 1 });
+      owner = postgres(migrationDatabaseUrl, { max: 1 });
+      store = new PostgresChatHistoryStore(app);
+      maps = new PostgresMapStore(app);
+      try {
+        expect(await app`select current_user as name`).toEqual([{ name: 'mindsprout_app' }]);
+        markReady();
+        await finished;
+      } finally {
+        await app.end();
+        await owner.end();
+      }
+    },
+  );
+  await Promise.race([ready, lifetime]);
+});
+
+afterAll(async () => {
+  finish();
+  await lifetime;
+});
+
+type History = ReturnType<PostgresChatHistoryStore['forUser']>;
+
+const ZERO = { added: 0, updated: 0, deleted: 0, moved: 0 };
+const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+async function userWithMaps(...mapIds: string[]) {
+  const id = randomUUID();
+  await owner`insert into users (id, username, password_hash) values (${id}, ${id}, 'fixture-hash')`;
+  for (const mapId of mapIds) await maps.forUser(id).put({ ...mapOf(node('root')), id: mapId });
+  return { id, history: store.forUser(id) };
+}
+
+function turn(
+  text: string,
+  fields: Partial<{
+    status: 'completed' | 'stopped' | 'failed';
+    inputTokens: number | null;
+    estimatedTokens: number | null;
+  }> = {},
+) {
+  return {
+    kind: 'turn' as const,
+    userText: `u-${text}`,
+    assistantText: `a-${text}`,
+    changes: ZERO,
+    status: 'completed' as const,
+    inputTokens: null,
+    estimatedTokens: null,
+    ...fields,
+  };
+}
+
+function summary(text: string) {
+  return { kind: 'summary' as const, text };
+}
+
+async function appendAll(
+  history: History,
+  mapId: string,
+  ...inputs: Parameters<History['append']>[1][]
+) {
+  for (const input of inputs) await history.append(mapId, input);
+}
+
+async function shapes(history: History, mapId: string) {
+  return (await history.list(mapId)).map((entry) =>
+    entry.kind === 'turn' ? `${entry.kind}:${entry.userText}:${entry.status}` : entry.kind,
+  );
+}
+
+function texts(view: Awaited<ReturnType<History['modelView']>>) {
+  return view.turns.map(({ userText }) => userText);
+}
+
+// Asserts the wire shape of the store-generated fields and returns them for a strict comparison.
+function stamped(entry: ChatEntry | undefined) {
+  expect(entry?.id).toMatch(/^\d+$/);
+  expect(entry?.createdAt).toMatch(ISO);
+  return { id: entry?.id, createdAt: entry?.createdAt };
+}
+
+async function expectNoPoolIdentity() {
+  const [row] = await app<[{ identity: string | null; pid: number }]>`
+    select current_setting('app.user_id', true) as identity, pg_backend_pid() as pid
+  `;
+  expect([null, '']).toContain(row.identity);
+  expect(await app`select id from chat_turns`).toEqual([]);
+  return row.pid;
+}
+
+describe('PostgresChatHistoryStore under real RLS', () => {
+  it('stores a turn holding what was streamed and lists it with a string id and ISO time', async () => {
+    const { history } = await userWithMaps('m1');
+    await history.append('m1', {
+      kind: 'turn',
+      userText: '列出要点',
+      assistantText: '好的，已添加。',
+      changes: { added: 2, updated: 0, deleted: 0, moved: 0 },
+      status: 'completed',
+      inputTokens: 3000,
+      estimatedTokens: 1000,
+    });
+    const [entry, ...rest] = await history.list('m1');
+    expect(rest).toEqual([]);
+    expect(entry).toStrictEqual({
+      ...stamped(entry),
+      kind: 'turn',
+      userText: '列出要点',
+      assistantText: '好的，已添加。',
+      changes: { added: 2, updated: 0, deleted: 0, moved: 0 },
+      status: 'completed',
+    });
+  });
+
+  it('keeps entries in insertion order with covered turns still listed before the summary marker', async () => {
+    const { history } = await userWithMaps('m1');
+    await appendAll(history, 'm1', turn('1'), turn('2', { status: 'stopped' }), summary('S'));
+    await history.append('m1', turn('3', { status: 'failed' }));
+    expect(await shapes(history, 'm1')).toEqual([
+      'turn:u-1:completed',
+      'turn:u-2:stopped',
+      'summary',
+      'turn:u-3:failed',
+    ]);
+    const ids = (await history.list('m1')).map(({ id }) => BigInt(id));
+    expect(ids).toEqual([...ids].sort((left, right) => (left < right ? -1 : 1)));
+    expect(new Set(ids).size).toBe(4);
+  });
+
+  it('never lists the summary text or the calibration numbers', async () => {
+    const { history } = await userWithMaps('m1');
+    await appendAll(
+      history,
+      'm1',
+      turn('1', { inputTokens: 98765, estimatedTokens: 43210 }),
+      summary('摘要正文'),
+    );
+    const entries = await history.list('m1');
+    expect(entries[1]).toStrictEqual({ ...stamped(entries[1]), kind: 'summary' });
+    const body = JSON.stringify(entries);
+    for (const hidden of ['摘要正文', '98765', '43210', 'inputTokens', 'estimatedTokens']) {
+      expect(body).not.toContain(hidden);
+    }
+  });
+
+  it('lists an empty history and an empty model view for a new map', async () => {
+    const { history } = await userWithMaps('m1');
+    expect(await history.list('m1')).toEqual([]);
+    expect(await history.modelView('m1')).toStrictEqual({
+      summary: null,
+      turns: [],
+      calibration: null,
+    });
+  });
+
+  it('builds the model view from every turn in order, whatever its status, without a summary', async () => {
+    const { history } = await userWithMaps('m1');
+    await appendAll(history, 'm1', turn('1', { status: 'stopped' }), turn('2'));
+    expect(await history.modelView('m1')).toStrictEqual({
+      summary: null,
+      turns: [
+        { userText: 'u-1', assistantText: 'a-1', changes: ZERO },
+        { userText: 'u-2', assistantText: 'a-2', changes: ZERO },
+      ],
+      calibration: null,
+    });
+  });
+
+  it('builds the model view from the latest summary and only the turns after it', async () => {
+    const { history } = await userWithMaps('m1');
+    await appendAll(history, 'm1', turn('1'), turn('2'), summary('S'), turn('3'));
+    expect(await history.modelView('m1')).toStrictEqual({
+      summary: 'S',
+      turns: [{ userText: 'u-3', assistantText: 'a-3', changes: ZERO }],
+      calibration: null,
+    });
+  });
+
+  it('gives a summary request exactly the previous summary and the turns after it', async () => {
+    const { history } = await userWithMaps('m1');
+    await appendAll(history, 'm1', turn('1'), turn('2'), turn('3'), summary('S'));
+    await appendAll(history, 'm1', turn('4'), turn('5'));
+    const view = await history.modelView('m1');
+    expect(view.summary).toBe('S');
+    expect(texts(view)).toEqual(['u-4', 'u-5']);
+  });
+
+  it('lets the latest of two summaries win, also when no turn follows it', async () => {
+    const { history } = await userWithMaps('m1');
+    await appendAll(history, 'm1', turn('1'), summary('S1'), turn('2'), summary('S2'));
+    expect(await history.modelView('m1')).toStrictEqual({
+      summary: 'S2',
+      turns: [],
+      calibration: null,
+    });
+    await history.append('m1', turn('3'));
+    const view = await history.modelView('m1');
+    expect([view.summary, texts(view)]).toEqual(['S2', ['u-3']]);
+  });
+
+  it('selects the calibration pair of the latest turn that has both numbers', async () => {
+    const { history } = await userWithMaps('m1');
+    await appendAll(
+      history,
+      'm1',
+      turn('1', { inputTokens: 500, estimatedTokens: 400 }),
+      turn('2', { inputTokens: 3000, estimatedTokens: 1000 }),
+    );
+    expect((await history.modelView('m1')).calibration).toStrictEqual({
+      inputTokens: 3000,
+      estimatedTokens: 1000,
+    });
+  });
+
+  it('skips a later turn without reported input tokens', async () => {
+    const { history } = await userWithMaps('m1');
+    await appendAll(
+      history,
+      'm1',
+      turn('1', { inputTokens: 2000, estimatedTokens: 1000 }),
+      turn('2', { inputTokens: null, estimatedTokens: 1200 }),
+    );
+    expect((await history.modelView('m1')).calibration).toStrictEqual({
+      inputTokens: 2000,
+      estimatedTokens: 1000,
+    });
+  });
+
+  it('skips a later turn without a recorded estimate', async () => {
+    const { history } = await userWithMaps('m1');
+    await appendAll(
+      history,
+      'm1',
+      turn('1', { inputTokens: 2000, estimatedTokens: 1000 }),
+      turn('2', { inputTokens: 2500, estimatedTokens: null }),
+    );
+    expect((await history.modelView('m1')).calibration).toStrictEqual({
+      inputTokens: 2000,
+      estimatedTokens: 1000,
+    });
+  });
+
+  it('has no calibration pair when no turn reported usage', async () => {
+    const { history } = await userWithMaps('m1');
+    await appendAll(history, 'm1', turn('1', { estimatedTokens: 1000 }), turn('2'));
+    expect((await history.modelView('m1')).calibration).toBeNull();
+  });
+
+  it('still selects a calibration pair stored before the latest summary', async () => {
+    const { history } = await userWithMaps('m1');
+    await appendAll(
+      history,
+      'm1',
+      turn('1', { inputTokens: 1500, estimatedTokens: 1000 }),
+      summary('S'),
+      turn('2'),
+    );
+    const view = await history.modelView('m1');
+    expect(texts(view)).toEqual(['u-2']);
+    expect(view.calibration).toStrictEqual({ inputTokens: 1500, estimatedTokens: 1000 });
+  });
+
+  it('clears every entry of one map only, leaves the map unchanged and clears empty histories', async () => {
+    const { id, history } = await userWithMaps('m1', 'm2');
+    const map = await maps.forUser(id).get('m1');
+    await appendAll(
+      history,
+      'm1',
+      turn('1', { inputTokens: 1500, estimatedTokens: 1000 }),
+      turn('2'),
+      summary('S'),
+      turn('3'),
+    );
+    await history.append('m2', turn('other'));
+    await history.clear('m1');
+    expect(await history.list('m1')).toEqual([]);
+    expect(await history.modelView('m1')).toStrictEqual({
+      summary: null,
+      turns: [],
+      calibration: null,
+    });
+    expect(await shapes(history, 'm2')).toEqual(['turn:u-other:completed']);
+    expect(await maps.forUser(id).get('m1')).toStrictEqual(map);
+    await history.clear('m1');
+    await history.clear('m1');
+    expect(await history.list('m1')).toEqual([]);
+  });
+
+  it('isolates two users who both have a map with the same id', async () => {
+    const alice = await userWithMaps('M');
+    const bob = await userWithMaps('M');
+    await appendAll(alice.history, 'M', turn('alice-1'), summary('alice-summary'));
+    await bob.history.append('M', turn('bob-1', { inputTokens: 10, estimatedTokens: 5 }));
+    expect(await shapes(bob.history, 'M')).toEqual(['turn:u-bob-1:completed']);
+    expect(await bob.history.modelView('M')).toStrictEqual({
+      summary: null,
+      turns: [{ userText: 'u-bob-1', assistantText: 'a-bob-1', changes: ZERO }],
+      calibration: { inputTokens: 10, estimatedTokens: 5 },
+    });
+    await bob.history.clear('M');
+    expect(await bob.history.list('M')).toEqual([]);
+    expect(await shapes(alice.history, 'M')).toEqual(['turn:u-alice-1:completed', 'summary']);
+    expect((await alice.history.modelView('M')).summary).toBe('alice-summary');
+    expect(
+      await owner`select count(*)::int as n from chat_turns where owner_id = ${alice.id}`,
+    ).toEqual([{ n: 2 }]);
+  });
+
+  it('rejects appends to an unknown or foreign map with the raw foreign-key error', async () => {
+    const alice = await userWithMaps('mine');
+    const bob = await userWithMaps();
+    await alice.history.append('mine', turn('1'));
+    for (const [history, mapId] of [
+      [alice.history, 'missing'],
+      [bob.history, 'mine'],
+    ] as const) {
+      for (const input of [turn('x'), summary('S')]) {
+        await expect(history.append(mapId, input)).rejects.toMatchObject({
+          code: '23503',
+          constraint_name: 'chat_turns_owner_id_map_id_fkey',
+        });
+      }
+    }
+    expect(await bob.history.list('mine')).toEqual([]);
+    expect(await bob.history.modelView('mine')).toStrictEqual({
+      summary: null,
+      turns: [],
+      calibration: null,
+    });
+    await bob.history.clear('mine');
+    expect(await shapes(alice.history, 'mine')).toEqual(['turn:u-1:completed']);
+    expect(
+      await owner`select count(*)::int as n from chat_turns where owner_id = ${bob.id}`,
+    ).toEqual([{ n: 0 }]);
+  });
+
+  it('sets the identity per transaction and leaves the pooled connection without one', async () => {
+    const { history } = await userWithMaps('m1');
+    const pid = await expectNoPoolIdentity();
+    const calls: (() => Promise<unknown>)[] = [
+      () => history.append('m1', turn('1', { inputTokens: 2, estimatedTokens: 1 })),
+      () => history.append('m1', summary('S')),
+      () => history.list('m1'),
+      () => history.modelView('m1'),
+      () => history.clear('m1'),
+      () => expect(history.append('missing', turn('x'))).rejects.toMatchObject({ code: '23503' }),
+    ];
+    for (const call of calls) {
+      await call();
+      expect(await expectNoPoolIdentity()).toBe(pid);
+    }
+  });
+});

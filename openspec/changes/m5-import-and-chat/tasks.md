@@ -327,7 +327,7 @@ Minimal mergeable slice: 6.1 - the renderer change is pure and Grow's snapshot p
   - `ChatEntry` (turn or summary marker), `ChatChanges`, the turn status union, and the port with `list(mapId)` and `clear(mapId)`.
   - Docs: glossary (**ChatTurn**); CONTEXT `map` row (the `ChatHistory` port joins what `map` owns, and **ChatTurn** joins its key terms); `pnpm docs:check` passes.
   - Verify (unit): the entry parser accepts both kinds and rejects an unknown kind or status.
-- [ ] 7.3 Add the Postgres chat history store.
+- [x] 7.3 Add the Postgres chat history store.
   - `PostgresChatHistoryStore.forUser(userId)` in `account/infrastructure`: `append` (turn or summary), `list` (panel view), `modelView` (latest summary text plus later turns, with the calibration pair of the latest turn that has one) and `clear`. Every call sets the transaction-local identity first.
   - Re-export through `account/acl/map.ts`; wire in `account-services`.
   - Docs: the CONTEXT `account` row and the AGENTS Module Boundaries `account` row gain chat history persistence.

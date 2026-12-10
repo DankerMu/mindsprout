@@ -14,6 +14,8 @@ const mocks = vi.hoisted(() => ({
   sessions: vi.fn(),
   maps: vi.fn(),
   forUser: vi.fn(),
+  chatHistory: vi.fn(),
+  chatForUser: vi.fn(),
   providerStore: vi.fn(),
   providerForUser: vi.fn(),
   secretCipher: vi.fn(),
@@ -38,6 +40,9 @@ vi.mock('@/contexts/account/infrastructure/postgres', () => ({
 }));
 vi.mock('@/contexts/account/infrastructure/map-store', () => ({
   PostgresMapStore: mocks.maps,
+}));
+vi.mock('@/contexts/account/infrastructure/chat-history-store', () => ({
+  PostgresChatHistoryStore: mocks.chatHistory,
 }));
 vi.mock('@/contexts/account/infrastructure/provider-settings-store', () => ({
   PostgresProviderSettingsStore: mocks.providerStore,
@@ -92,6 +97,9 @@ beforeEach(() => {
   });
   mocks.maps.mockImplementation(function () {
     return { forUser: mocks.forUser };
+  });
+  mocks.chatHistory.mockImplementation(function () {
+    return { forUser: mocks.chatForUser };
   });
   mocks.providerStore.mockImplementation(function () {
     return { forUser: mocks.providerForUser };
@@ -173,6 +181,20 @@ describe('request session composition', () => {
     expect(mocks.maps).toHaveBeenCalledExactlyOnceWith(mocks.sql);
     expect(mocks.users).toHaveBeenCalledExactlyOnceWith(mocks.sql);
     expect(mocks.sessions).toHaveBeenCalledExactlyOnceWith(mocks.sql);
+  });
+
+  it('shares the lazy account pool with per-user chat histories', async () => {
+    const { chatHistoryForUser, mapsForUser } = await import('./account-services');
+    expect(mocks.postgres).not.toHaveBeenCalled();
+    const [alice, bob] = [{ list: vi.fn() }, { list: vi.fn() }];
+    mocks.chatForUser.mockReturnValueOnce(alice).mockReturnValueOnce(bob);
+    expect(chatHistoryForUser('alice-id')).toBe(alice);
+    mapsForUser('alice-id');
+    expect(chatHistoryForUser('bob-id')).toBe(bob);
+    expect(mocks.chatForUser.mock.calls).toEqual([['alice-id'], ['bob-id']]);
+    expect(mocks.postgres).toHaveBeenCalledOnce();
+    expect(mocks.chatHistory).toHaveBeenCalledExactlyOnceWith(mocks.sql);
+    expect(mocks.maps).toHaveBeenCalledExactlyOnceWith(mocks.sql);
   });
 
   it('fails on first composed use without a database URL, before creating a pool', async () => {
