@@ -232,7 +232,11 @@ async function* streamTurn(
 
 // A turn yields its buffered inputs only after its verdict, so a failed turn yields no op.
 function attemptTurns(model: LanguageModel, task: AiTask, signal: AbortSignal) {
-  const history: ModelMessage[] = [{ role: 'user', content: task.user }];
+  // Prior messages first, each a plain string, then the task's user message; tool replays follow.
+  const history: ModelMessage[] = [
+    ...(task.messages ?? []).map(({ role, text }) => ({ role, content: text })),
+    { role: 'user', content: task.user },
+  ];
   const tools = toolsFor(task.tools);
   return async function* runTurn(): AsyncGenerator<TurnItem, TurnEnd, undefined> {
     const { end, calls } = yield* streamTurn(model, task.system, tools, history, signal);

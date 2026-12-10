@@ -50,12 +50,14 @@ export interface ProviderHarness {
   wire: 'script' | { protocol: 'claude' | 'openai'; model: string; sent: readonly SentRequest[] };
 }
 
-// The first request carries exactly the task's tools, in order, and no tool keys for none.
+// The first request carries exactly the task's tools, in order, and no tool keys for none; its
+// messages are the prior messages in order, each a plain string, then the task's user message.
 function expectTaskWire(wire: ProviderHarness['wire'], task: AiTask): void {
   if (wire === 'script') return;
   const { body } = sentAt(wire.sent, 1);
   const common = { model: wire.model, max_tokens: 8000, stream: true };
-  const user = { role: 'user', content: task.user };
+  const prior = (task.messages ?? []).map(({ role, text }) => ({ role, content: text }));
+  const turns = [...prior, { role: 'user', content: task.user }];
   const offered = (tools: unknown[], choice: unknown) =>
     task.tools.length === 0 ? {} : { tools, tool_choice: choice };
   if (wire.protocol === 'claude') {
@@ -72,7 +74,7 @@ function expectTaskWire(wire: ProviderHarness['wire'], task: AiTask): void {
       output_config: { effort: task.effort },
       system: [{ type: 'text', text: task.system, cache_control: { type: 'ephemeral' } }],
       ...offered(tools, { type: 'auto' }),
-      messages: [user],
+      messages: turns,
     });
   } else {
     const tools = task.tools.map(({ name, description, inputSchema }) => ({
@@ -81,7 +83,7 @@ function expectTaskWire(wire: ProviderHarness['wire'], task: AiTask): void {
     }));
     expect(body).toStrictEqual({
       ...common,
-      messages: [{ role: 'system', content: task.system }, user],
+      messages: [{ role: 'system', content: task.system }, ...turns],
       ...offered(tools, 'auto'),
       stream_options: { include_usage: true },
     });
@@ -420,6 +422,74 @@ export function describeProviderContract(
   });
 }
 
+const PRIOR_MESSAGES = [
+  { role: 'user', text: '先前提问甲' },
+  { role: 'assistant', text: '先前回答乙' },
+  { role: 'user', text: '先前提问丙' },
+  { role: 'assistant', text: '先前回答丁' },
+] as const;
+
+// ai-provider "Prior messages precede the user turn". The skeleton runs two model turns, so the
+// continuation turn proves the prior messages stay first and the tool replay follows the user
+// message exactly as it does for a task without them.
+function describePriorMessagesContract(
+  name: string,
+  protocol: 'claude' | 'openai',
+  harnessFor: (scenario: ProviderScenarioName) => ProviderHarness,
+): void {
+  // The instruction is `system` on Claude and the leading system message on OpenAI.
+  const head = protocol === 'openai' ? 1 : 0;
+  async function run(messages?: AiTask['messages']) {
+    const harness = harnessFor('skeleton');
+    const [base, signal] = request();
+    const task: AiTask = messages === undefined ? base : { ...base, messages };
+    await collect(collectOps(harness.provider, [task, signal]));
+    const sent = harness.wire === 'script' ? [] : harness.wire.sent;
+    expect(sent).toHaveLength(2);
+    return { task, wire: harness.wire, bodies: sent.map(({ body }) => body) };
+  }
+  const messagesOf = (body: Record<string, unknown>) => body.messages as unknown[];
+  const withoutMessages = (body: Record<string, unknown>) =>
+    Object.fromEntries(Object.entries(body).filter(([key]) => key !== 'messages'));
+
+  describe(`${name} satisfies the prior messages contract`, () => {
+    it('Prior messages precede the user turn on every turn; the instruction holds none', async () => {
+      const plain = await run();
+      const prior = await run(PRIOR_MESSAGES);
+
+      expectTaskWire(prior.wire, prior.task);
+      const second = messagesOf(prior.bodies[1] ?? {});
+      expect(second.slice(head, head + 5)).toStrictEqual([
+        { role: 'user', content: '先前提问甲' },
+        { role: 'assistant', content: '先前回答乙' },
+        { role: 'user', content: '先前提问丙' },
+        { role: 'assistant', content: '先前回答丁' },
+        { role: 'user', content: prior.task.user },
+      ]);
+      const plainSecond = messagesOf(plain.bodies[1] ?? {});
+      expect(second.slice(head + 5)).toStrictEqual(plainSecond.slice(head + 1));
+      expect(second.slice(head + 5).length).toBeGreaterThan(0);
+      for (const [index, body] of prior.bodies.entries()) {
+        const plainBody = plain.bodies[index] ?? {};
+        expect(withoutMessages(body)).toStrictEqual(withoutMessages(plainBody));
+        const instructionOf = (of: Record<string, unknown>) =>
+          JSON.stringify([of.system, messagesOf(of).slice(0, head)]);
+        const instruction = instructionOf(body);
+        expect(instruction).toBe(instructionOf(plainBody));
+        for (const { text } of PRIOR_MESSAGES) expect(instruction).not.toContain(text);
+      }
+    });
+
+    it('an empty prior message list sends the requests of a task without one', async () => {
+      const plain = await run();
+      const empty = await run([]);
+
+      expectTaskWire(empty.wire, empty.task);
+      expect(empty.bodies).toStrictEqual(plain.bodies);
+    });
+  });
+}
+
 interface RawCall {
   name: string;
   args: string;
@@ -600,7 +670,7 @@ export function describeRealProviderContract<Reply>({
   providerOver,
   encode,
 }: RealHarness<Reply>): void {
-  describeProviderContract(name, (scenario) => {
+  const harnessFor = (scenario: ProviderScenarioName): ProviderHarness => {
     const wire = transport((n) => {
       const turn = PROVIDER_SCENARIOS[scenario][n - 1];
       if (turn === undefined) throw new Error(`turn ${String(n)} is not in ${scenario}`);
@@ -615,7 +685,9 @@ export function describeRealProviderContract<Reply>({
       waiting: wire.waiting,
       wire: { protocol, model, sent: wire.sent },
     };
-  });
+  };
+  describeProviderContract(name, harnessFor);
+  describePriorMessagesContract(name, protocol, harnessFor);
   describeRawGrowContract(name, protocol === 'claude' ? 'streaming' : 'buffered', (turns) => {
     const replies = turns.map(({ content, end }) => encode(content, end));
     const wire = sequence(replies, respond);
