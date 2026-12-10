@@ -319,7 +319,7 @@ Minimal mergeable slice: 6.1 - the renderer change is pure and Grow's snapshot p
 
 ## 7. Chat history
 
-- [ ] 7.1 Add migration `0005_chat_turns.sql` (design D7).
+- [x] 7.1 Add migration `0005_chat_turns.sql` (design D7).
   - The table, its foreign key to `maps (owner_id, id)` with cascade, the `kind` and `status` checks, forced RLS with the owner policy, grants `select, insert, delete`, and the `(owner_id, map_id, id)` index.
   - Docs: TECH §3; `docs/engineering/database.md`.
   - Verify (integration): schema; a second user sees and can write nothing; deleting a map deletes its rows; an `update` is refused for the app role; a row with an unknown kind or status is refused; migration atomicity.
