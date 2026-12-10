@@ -1,22 +1,6 @@
-import {
-  chatHistoryForUser,
-  mapsForUser,
-  requireJson,
-  requireUser,
-} from '@/app/server/account-services';
-import { UnsupportedSchemaVersionError } from '@/contexts/account/acl/map';
+import { chatHistoryForUser, requireJson, requireUser } from '@/app/server/account-services';
+import { ownsMap } from '@/app/server/map-ownership';
 import { logFailure } from '@/shared/failure-log';
-
-// The history store never answers "no map", so ownership is checked on the map first (RLS).
-async function ownsMap(userId: string, id: string): Promise<boolean> {
-  try {
-    return (await mapsForUser(userId).get(id)) !== undefined;
-  } catch (error) {
-    // A newer-schema map is still the user's map; only its content is unreadable here.
-    if (error instanceof UnsupportedSchemaVersionError) return true;
-    throw error;
-  }
-}
 
 interface RouteContext {
   params: Promise<{ id: string }>;

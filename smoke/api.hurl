@@ -711,3 +711,71 @@ header "Content-Type" == "text/event-stream"
 header "Cache-Control" == "no-store"
 body matches /^event: op\ndata: \{"op":"update_node","id":"root","text":"导入示例"\}\n\n(event: op\ndata: \{"op":"add_children","parentId":"[^"]+","children":\[[^\n]*\]\}\n\n){6}event: done\ndata: \{\}\n\n$/
 body contains "要点 1.1.2"
+
+# Chat reuses the grow user's session; the 401 case is a binding mismatch. The 404 case names no
+# stored map. The 200 case runs on the grow user's own map: the mock's default script replies, adds
+# one child under the selected node, then sends done with the change counts.
+POST {{base_url}}/api/ai/chat
+x-mindsprout-session-binding: not-this-user
+Content-Type: application/json
+{
+  "mapId": "{{grow_username}}",
+  "message": "你好",
+  "title": "Smoke chat",
+  "roots": [{"id":"root","text":"Root","children":[]}],
+  "selectedIds": []
+}
+
+HTTP 401
+[Asserts]
+body == "{\"error\":\"unauthenticated\"}"
+
+POST {{base_url}}/api/ai/chat
+Content-Type: application/json
+{
+  "mapId": "{{grow_username}}",
+  "message": "   ",
+  "title": "Smoke chat",
+  "roots": [{"id":"root","text":"Root","children":[]}],
+  "selectedIds": []
+}
+
+HTTP 400
+[Asserts]
+body == "{\"error\":\"invalid-input\"}"
+
+POST {{base_url}}/api/ai/chat
+Content-Type: application/json
+{
+  "mapId": "absent-{{newUuid}}",
+  "message": "你好",
+  "title": "Smoke chat",
+  "roots": [{"id":"root","text":"Root","children":[]}],
+  "selectedIds": []
+}
+
+HTTP 404
+[Asserts]
+body == "{\"error\":\"not-found\"}"
+
+PUT {{base_url}}/api/maps/{{grow_username}}
+Content-Type: application/json
+{"schemaVersion":1,"map":{"id":"{{grow_username}}","title":"Smoke chat","createdAt":"2026-12-10T00:00:00.000Z","updatedAt":"2026-12-10T00:00:00.000Z","roots":[{"id":"root","text":"Root","children":[{"id":"child","text":"Child","children":[]}]}]}}
+
+HTTP 204
+
+POST {{base_url}}/api/ai/chat
+Content-Type: application/json
+{
+  "mapId": "{{grow_username}}",
+  "message": "你好",
+  "title": "Smoke chat",
+  "roots": [{"id":"root","text":"Root","children":[{"id":"child","text":"Child","children":[]}]}],
+  "selectedIds": ["child"]
+}
+
+HTTP 200
+[Asserts]
+header "Content-Type" == "text/event-stream"
+header "Cache-Control" == "no-store"
+body matches /^event: text\ndata: \{"delta":"好的，已按你的要求调整导图。"\}\n\nevent: op\ndata: \{"op":"add_children","parentId":"child","children":\[\{"id":"[^"]+","text":"新想法"\}\]\}\n\nevent: done\ndata: \{"changes":\{"added":1,"updated":0,"deleted":0,"moved":0\}\}\n\n$/

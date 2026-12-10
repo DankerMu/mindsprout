@@ -1,8 +1,11 @@
 import type { ZodType } from 'zod';
 import { requireJson, requireUser } from '@/app/server/account-services';
 import { type AiServiceForResult, aiServiceFor } from '@/app/server/ai-services';
+import { ownsMap } from '@/app/server/map-ownership';
 import { readBoundedBody } from '@/app/server/request-body';
+import type { TreeOp } from '@/contexts/ai/acl/map';
 import { fits, requestText } from '@/contexts/ai/application/context-budget';
+import { countChanges } from '@/contexts/ai/application/count-changes';
 import type { AiTask } from '@/contexts/ai/application/provider';
 import { GenerationError, generate } from '@/contexts/ai/application/generate';
 
@@ -16,11 +19,14 @@ interface AdmittedAiRequest<Body> {
 interface AdmitAiRequestOptions<Body> {
   schema: ZodType<Body>;
   maxBytes: number;
+  // The id of the stored map the request needs (Chat): a map the user does not own is 404,
+  // checked after the schema and before provider resolution.
+  mapId?: (body: Body) => string;
 }
 
 export async function admitAiRequest<Body>(
   request: Request,
-  { schema, maxBytes }: AdmitAiRequestOptions<Body>,
+  { schema, maxBytes, mapId }: AdmitAiRequestOptions<Body>,
 ): Promise<Response | AdmittedAiRequest<Body>> {
   const unsupported = requireJson(request);
   if (unsupported) return unsupported;
@@ -37,6 +43,9 @@ export async function admitAiRequest<Body>(
   }
   const body = schema.safeParse(input);
   if (!body.success) return Response.json({ error: 'invalid-input' }, { status: 400 });
+  if (mapId && !(await ownsMap(user.id, mapId(body.data)))) {
+    return Response.json({ error: 'not-found' }, { status: 404 });
+  }
   const resolved = await aiServiceFor(user.id);
   if (resolved.kind !== 'service') {
     return Response.json({ error: resolved.kind }, { status: 503 });
@@ -48,7 +57,7 @@ const STREAM_HEADERS = { 'content-type': 'text/event-stream', 'cache-control': '
 
 const encoder = new TextEncoder();
 
-function frame(event: 'op' | 'error' | 'done', data: object): Uint8Array<ArrayBuffer> {
+function frame(event: 'op' | 'text' | 'error' | 'done', data: object): Uint8Array<ArrayBuffer> {
   return encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 }
 
@@ -71,6 +80,9 @@ function eventStream(
       };
       const { service, source } = resolved;
       const { provider, providerId, model, log } = service;
+      // The ops sent so far, for Chat's change counts. Collected synchronously: an await inside
+      // the loop would pause generate() at a yield while its idle timer runs.
+      const ops: TreeOp[] = [];
       try {
         for await (const event of generate(provider, task, signal, {
           providerId,
@@ -78,10 +90,18 @@ function eventStream(
           log,
           source,
         })) {
-          // usage stays on the server; only ops are framed.
-          if (event.type === 'op') write(frame('op', event.op));
+          // usage stays on the server; ops and reply text are framed. Only tasks whose `text` is
+          // not 'none' (Chat) yield text, so Generate, Grow and Import frames are unchanged.
+          if (event.type === 'op') {
+            ops.push(event.op);
+            write(frame('op', event.op));
+          } else if (event.type === 'text') {
+            write(frame('text', { delta: event.delta }));
+          }
         }
-        if (!signal.aborted) write(frame('done', {}));
+        // Chat's done carries the change counts of the ops sent; every other mode sends {}.
+        const done = task.mode === 'chat' ? { changes: countChanges(ops) } : {};
+        if (!signal.aborted) write(frame('done', done));
       } catch (error) {
         if (!(error instanceof GenerationError)) throw error;
         write(frame('error', { code: error.code, message: error.message, source }));

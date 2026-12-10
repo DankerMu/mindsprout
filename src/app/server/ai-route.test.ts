@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type * as AccountServices from '@/app/server/account-services';
+import { UnsupportedSchemaVersionError } from '@/contexts/account/acl/map';
 
 const mocks = vi.hoisted(() => ({
   requireUser: vi.fn(),
+  mapsForUser: vi.fn(),
+  get: vi.fn(),
   aiServiceFor: vi.fn(),
   info: vi.fn(),
   warnLog: vi.fn(),
@@ -12,6 +15,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/app/server/account-services', async (importOriginal) => ({
   ...(await importOriginal<typeof AccountServices>()),
   requireUser: mocks.requireUser,
+  mapsForUser: mocks.mapsForUser,
 }));
 vi.mock('@/app/server/ai-services', () => ({ aiServiceFor: mocks.aiServiceFor }));
 vi.mock('@/shared/logger', () => ({
@@ -62,6 +66,8 @@ beforeEach(() => {
   vi.stubEnv('NODE_ENV', 'test');
   vi.stubEnv('AI_PROVIDER', 'mock');
   mocks.requireUser.mockResolvedValue({ id: 'user-id', username: 'alice', isAdmin: false });
+  mocks.mapsForUser.mockReturnValue({ get: mocks.get });
+  mocks.get.mockResolvedValue({ id: 'r1' });
   streamEvents = vi.fn();
   mocks.aiServiceFor.mockReturnValue({
     kind: 'service',
@@ -84,7 +90,7 @@ function expectNoProviderWork(): void {
   expect(mocks.info).not.toHaveBeenCalled();
 }
 
-// Admission order: 415, 401, 413, 400, then provider resolution (503).
+// Admission order: 415, 401, 413, 400, the optional map check (404), then provider resolution (503).
 describe('admitAiRequest checks', () => {
   it('Form-encoded body: 415 before session, service or provider', async () => {
     const request = post('topic=x&rootId=r1', {
@@ -211,5 +217,67 @@ describe('admitAiRequest without a quota', () => {
 
     expect(admitted.resolved).toEqual({ kind: 'service', service, source: 'user' });
     expect(mocks.warnLog).not.toHaveBeenCalled();
+  });
+});
+
+// The map check runs only for a route that names the body's map id (Chat); `rootId` stands in.
+describe('admitAiRequest map check', () => {
+  const admitOwned = (request: Request) =>
+    admitAiRequest(request, { schema, maxBytes: 16384, mapId: (body) => body.rootId });
+
+  it('Invalid body for a map not owned: 400 before the map is read', async () => {
+    mocks.get.mockResolvedValue(undefined);
+
+    const response = await admitOwned(post(JSON.stringify({ topic: '   ', rootId: 'r1' })));
+
+    expect(response).toBeInstanceOf(Response);
+    expect((response as Response).status).toBe(400);
+    expect(mocks.mapsForUser).not.toHaveBeenCalled();
+    expect(mocks.aiServiceFor).not.toHaveBeenCalled();
+  });
+
+  it('Map not owned: 404 not-found before provider resolution, even with AI disabled', async () => {
+    mocks.get.mockResolvedValue(undefined);
+    mocks.aiServiceFor.mockReturnValue({ kind: 'ai-unavailable' });
+
+    const response = await admitOwned(post(JSON.stringify(VALID)));
+
+    expect(response).toBeInstanceOf(Response);
+    expect((response as Response).status).toBe(404);
+    await expect((response as Response).json()).resolves.toEqual({ error: 'not-found' });
+    expect(mocks.mapsForUser).toHaveBeenCalledExactlyOnceWith('user-id');
+    expect(mocks.get).toHaveBeenCalledExactlyOnceWith('r1');
+    expect(mocks.aiServiceFor).not.toHaveBeenCalled();
+    expectNoProviderWork();
+  });
+
+  it.each([
+    ['an owned map', () => mocks.get.mockResolvedValue({ id: 'r1' })],
+    [
+      'a newer-schema map',
+      () => mocks.get.mockRejectedValue(new UnsupportedSchemaVersionError(2, 1)),
+    ],
+  ])('admits %s and then resolves the provider', async (_name, arrange) => {
+    arrange();
+
+    const admitted = await admitOwned(post(JSON.stringify(VALID)));
+
+    expect(admitted).not.toBeInstanceOf(Response);
+    expect(mocks.get).toHaveBeenCalledExactlyOnceWith('r1');
+    expect(mocks.aiServiceFor).toHaveBeenCalledExactlyOnceWith('user-id');
+  });
+
+  it('A failing map read propagates to the route and resolves no provider', async () => {
+    const failure = new Error('database down');
+    mocks.get.mockRejectedValue(failure);
+
+    await expect(admitOwned(post(JSON.stringify(VALID)))).rejects.toBe(failure);
+    expect(mocks.aiServiceFor).not.toHaveBeenCalled();
+  });
+
+  it('Without mapId the map is never read', async () => {
+    await admitSuccess(post(JSON.stringify(VALID)));
+
+    expect(mocks.mapsForUser).not.toHaveBeenCalled();
   });
 });

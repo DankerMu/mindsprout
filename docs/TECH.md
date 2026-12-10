@@ -259,6 +259,8 @@ SSE 事件流 → 解析 op → dispatch 到 Zustand → React Flow 重算布局
 
 每个 AI 会话作为一个 undo 组，一次撤销回到 AI 动手之前。
 
+SSE 事件只有 `op`、`text`、`done` 与 `error` 四种。`text` 仅地图对话发送，数据为 `{ delta }`，按顺序拼接即回复全文；地图对话的 `done` 携带本次已发送 op 的改动计数 `{ changes }`，主题生成、节点生长与全文导入的 `done` 仍为 `{}`。提供方的 usage 与 activity 事件只留在服务端，从不成帧。
+
 ## 6. 画布实现要点
 
 - 布局：d3-hierarchy 的 `tree()` 算坐标，根在左、子树向右展开；方向是布局参数，M1 不提供切换 UI
@@ -281,6 +283,7 @@ src/
     api/auth/                   register、login、logout、session
     api/ai/generate/            主题生成（SSE 流式 TreeOp）
     api/ai/import/              全文导入（SSE 流式 TreeOp）
+    api/ai/chat/                地图对话（SSE 流式回复文本与 TreeOp）
     api/maps/                   导图列表、读取、保存、删除与对话历史
     api/admin/users/            用户列表与密码重置
     api/healthz/                健康检查
@@ -317,8 +320,9 @@ docs/                           PRD、技术与工程文档
 - 主题生成（`POST /api/ai/generate`）要求登录会话，携带的会话绑定须与会话用户一致；请求体用 Zod 严格校验（topic ≤ 200 个 UTF-16 码元且非空白，rootId 非空）；客户端断开即中止提供方调用；SSE 帧只携带固定的错误信息，不含提供方原文、Key 或主题。提供方解析失败的 503 `ai-unavailable` / `provider-settings-unavailable` 见 §5.1 配置来源；SSE `error` 帧的 `source`（`platform` / `user`）见 [OpenAPI](../schemas/openapi.yaml)
 - 节点生长（`POST /api/ai/grow`）复用主题生成的会话绑定、提供方解析、SSE 与客户端中止边界，不读写已存导图。请求体严格限定为 `action`、`targetId`、`title`、`roots`，节点仅含 `id`、`text`、`children`；全森林节点 id 必须唯一且目标必须存在，精简目标的直接子节点至少为两个。符合规则的嵌套深度不限；未知字段（包括 `note`）与其他无效输入均返回 400。成功与失败日志不含标题、节点文本或 Key
 - 全文导入（`POST /api/ai/import`）复用主题生成的会话绑定、提供方解析、SSE 与客户端中止边界，不读写已存导图，粘贴文本不落库。请求体严格限定为 `text`、`scope`、`targetId`、`title`、`roots`：`text` 去除首尾空白后不得为空，除请求体字节上限与上下文检查外不限长度；`scope` 为 `map` 或 `node`；节点规则同节点生长，全森林节点 id 必须唯一且目标必须存在；`map` 作用域的目标必须是唯一且没有子节点的根。符合规则的嵌套深度不限；未知字段（包括 `note`）与其他无效输入均返回 400。成功与失败日志不含粘贴文本、标题或节点文本。请求放不下提供方上下文长度（比例 1，见 §5.4）时在调用提供方前以 SSE `error` `context-too-large` 结束
-- 平台 AI 请求不设应用内计数或配额：主题生成、节点生长与全文导入依次通过 415、401、413、400 与提供方解析（503）检查后即打开 SSE，同一用户的连续请求不会因次数被拒，三条路由都不返回 429。平台支出由提供方侧消费上限约束：首次部署前必须在提供方控制台为平台 Key 设置消费上限（决策 0053）
-- JSON 请求体按 Content-Length 和实际读取字节数限长：提供方设置保存与连接测试为 8 KiB，主题生成、注册和登录为 16 KiB，节点生长、全文导入与导图写入为 1 MiB；超限返回 413 `too-large`
+- 地图对话（`POST /api/ai/chat`）复用主题生成的会话绑定、提供方解析、SSE 与客户端中止边界，依次以 415、401、413、400、404 `not-found`（`mapId` 不是当前用户已存的导图）与提供方解析（503）检查。请求体严格限定为 `mapId`、`message`、`title`、`roots`、`selectedIds`：`message` 去除首尾空白后不得为空；节点仅含 `id`、`text`、`children` 与可选的 `note`、颜色令牌 `color`，不接受折叠状态或位置；全森林节点 id 必须唯一，`selectedIds` 每项须指向森林中的节点，可为空。符合规则的嵌套深度不限。路由只读取导图做归属检查，从不写入已存导图，改动只经客户端应用的 op 落到导图；当前不读写对话历史，请求不带先前消息。日志不含消息、回复、标题、节点文本或备注
+- 平台 AI 请求不设应用内计数或配额：主题生成、节点生长与全文导入依次通过 415、401、413、400 与提供方解析（503）检查后即打开 SSE，地图对话在 400 与 503 之间多一步导图归属检查（404），同一用户的连续请求不会因次数被拒，四条路由都不返回 429。平台支出由提供方侧消费上限约束：首次部署前必须在提供方控制台为平台 Key 设置消费上限（决策 0053）
+- JSON 请求体按 Content-Length 和实际读取字节数限长：提供方设置保存与连接测试为 8 KiB，主题生成、注册和登录为 16 KiB，节点生长、全文导入、地图对话与导图写入为 1 MiB；超限返回 413 `too-large`
 - 导图读写全部走 RLS，服务端也不绕过
 - 对话历史读取与清除（`GET` / `DELETE /api/maps/{id}/chat`）均要求有效登录会话并校验 Session binding；GET 依次以 401、404 拒绝，成功返回按时间从旧到新的 `{ entries }`，摘要只以 `{ id, kind: "summary", createdAt }` 标记出现，摘要原文与校准用的 token 数永不返回；DELETE 依次以 401、415、404 拒绝，不读取请求体，删除该导图的全部对话与摘要但不改动导图本身，历史已为空时仍返回无响应体的 204；导图不存在或属于其他用户时两者都返回 404 `not-found`
 - 密码只存 scrypt 哈希；会话为服务端记录，cookie 为 httpOnly；登录限流推迟到首次公网部署前（决策 0023）
