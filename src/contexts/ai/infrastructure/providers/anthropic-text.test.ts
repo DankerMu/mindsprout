@@ -7,6 +7,7 @@ import {
   request,
   sequence,
 } from '../../../../../tests/support/provider-transport';
+import type { AiTask } from '../../application/provider';
 import { ProviderTransportError } from '../../domain/errors';
 import { createAnthropicProvider } from './anthropic';
 
@@ -19,9 +20,9 @@ const FALLBACK = {
   to: { model: 'claude-fallback-fixture' },
   trigger: { type: 'refusal', category: null },
 };
-const TURN = [
+const turn = (said: string) => [
   { type: 'message_start', message: { id: 'msg_text', type: 'message', role: 'assistant' } },
-  ...textBlock(0, '先说'),
+  ...textBlock(0, said),
   { type: 'content_block_start', index: 1, content_block: FALLBACK },
   { type: 'content_block_stop', index: 1 },
   ...toolUse(2, 'toolu_after', call('root', 'a')),
@@ -29,25 +30,37 @@ const TURN = [
   { type: 'message_stop' },
 ];
 
+// One `text` attempt over a single turn that says `said`, falls back, then calls the tool.
+async function attemptOver(said: string, text: AiTask['text']) {
+  const body = turn(said).map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`);
+  const wire = sequence([body.join('')], (answer) => new Response(answer));
+  const provider = createAnthropicProvider({
+    ...{ apiKey: 'fixture-credential-538', model: 'claude-fixture' },
+    ...{ idFactory: counterIds('srv-'), fetch: wire.fetch },
+  });
+  const [task, signal] = request('回答');
+  const result = await attempt(provider.streamEvents({ ...task, text }, signal));
+  const events = result.emitted.filter((event) => event.type !== 'activity');
+  return { events, error: result.error, sent: wire.sent.length };
+}
+
 describe('Claude adapter: fallback after reply text', () => {
   it.each(['stream', 'collect'] as const)(
     'a %s task ends with a transport error at a fallback after forwarded text',
     async (text) => {
-      const body = TURN.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
-      const wire = sequence([body.join('')], (answer) => new Response(answer));
-      const provider = createAnthropicProvider({
-        ...{ apiKey: 'fixture-credential-538', model: 'claude-fixture' },
-        ...{ idFactory: counterIds('srv-'), fetch: wire.fetch },
-      });
-      const [task, signal] = request('回答');
+      const result = await attemptOver('先说', text);
 
-      const result = await attempt(provider.streamEvents({ ...task, text }, signal));
-
-      expect(result.emitted.filter((event) => event.type !== 'activity')).toStrictEqual([
-        { type: 'text', delta: '先说' },
-      ]);
+      expect(result.events).toStrictEqual([{ type: 'text', delta: '先说' }]);
       expect(result.error).toBeInstanceOf(ProviderTransportError);
-      expect(wire.sent).toHaveLength(1);
+      expect(result.sent).toBe(1);
     },
   );
+
+  it('an empty text delta is no forwarded text, so the fallback hop continues', async () => {
+    const result = await attemptOver('', 'collect');
+
+    expect(result.events.map((event) => event.type)).toStrictEqual(['op']);
+    expect(result.error).toBeUndefined();
+    expect(result.sent).toBe(1);
+  });
 });

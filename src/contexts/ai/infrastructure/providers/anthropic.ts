@@ -89,7 +89,7 @@ const UNFINISHED_INPUT = 'Claude tool input is unfinished or not valid JSON';
 // is never read: it is a partial-JSON parse that silently completes truncated input. Tools the task
 // did not offer are deferred to the stop reason and suppress every later tool input. Unfinished input still aborts
 // when another block starts; only a terminal refusal can supersede either invalidity. `replied`
-// records a text delta of a text task (`replies`), which the turn loop forwards.
+// records a non-empty text delta of a text task (`replies`), which the turn loop forwards.
 interface TurnInputs {
   json: Map<number, { name: string; json: string }>;
   inputs: Map<number, unknown>;
@@ -165,7 +165,7 @@ function acceptEvent(event: BetaRawMessageStreamEvent, turn: TurnInputs): TurnIt
   if (event.type === 'content_block_start') {
     startBlock(event, turn);
   } else if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
-    turn.replied ||= turn.replies;
+    turn.replied ||= turn.replies && event.delta.text !== '';
     return { type: 'text', delta: event.delta.text };
   } else if (event.type === 'content_block_delta' && event.delta.type === 'input_json_delta') {
     const open = turn.json.get(event.index);

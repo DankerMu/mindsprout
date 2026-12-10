@@ -133,7 +133,11 @@ async function* runAttempts(
         if (event.type === 'text' && task.text === 'collect') held.push(event);
         else yield* emit(event, tally);
       }
-      for (const event of held) yield* emit(event, tally);
+      // An abort or timeout during release routes through classify: no further text.
+      for (const event of held) {
+        link.signal.throwIfAborted();
+        yield* emit(event, tally);
+      }
       tally.outcome = 'done';
       return;
     } catch (error) {

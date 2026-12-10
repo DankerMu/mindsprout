@@ -351,6 +351,52 @@ describe('generate', () => {
     expectLogged(requests, 0, error.code);
   });
 
+  it('collect task: a live op then a transport error keeps the op, drops the text, no retry', async () => {
+    const fake = fakeProvider(
+      failsAfter(new ProviderTransportError('reset'), text('半截'), op('a')),
+      emits(text('重试')),
+    );
+    const result = await settle(generate(fake.provider, SUMMARY_TASK, callerSignal(), options()));
+    expect(result.emitted).toStrictEqual([{ type: 'op', op: op('a') }]);
+    expectGenerationError(result.error, 'provider-error');
+    expect(fake.requests).toHaveLength(1);
+    expectLogged(1, 1, 'provider-error');
+  });
+
+  it('collect task: a caller abort while text is held ends silently with no text', async () => {
+    const controller = new AbortController();
+    const fake = fakeProvider(attempt([text('半截')], untilAborted), emits(text('重试')));
+    const caller = callerSignal(controller.signal);
+    const next = generate(fake.provider, SUMMARY_TASK, caller, options()).next();
+    await vi.advanceTimersByTimeAsync(0);
+    controller.abort();
+    await expect(next).resolves.toEqual({ done: true, value: undefined });
+    expect(fake.requests).toHaveLength(1);
+    expectLogged(1, 0, 'aborted');
+  });
+
+  it('collect task: a timeout while text is held is timeout with no text and no retry', async () => {
+    const fake = fakeProvider(attempt([text('半截')], untilAborted), emits(text('重试')));
+    const settled = settle(generate(fake.provider, SUMMARY_TASK, callerSignal(), options()));
+    await vi.advanceTimersByTimeAsync(120_000);
+    const result = await settled;
+    expect(result.emitted).toStrictEqual([]);
+    expectGenerationError(result.error, 'timeout');
+    expect(fake.requests).toHaveLength(1);
+    expectLogged(1, 0, 'timeout', 120_000);
+  });
+
+  it('collect task: a caller abort while held text is released stops the text', async () => {
+    const controller = new AbortController();
+    const fake = fakeProvider(emits(text('一'), text('二')));
+    const caller = callerSignal(controller.signal);
+    const generation = generate(fake.provider, SUMMARY_TASK, caller, options());
+    await expect(generation.next()).resolves.toEqual({ done: false, value: text('一') });
+    controller.abort();
+    await expect(generation.next()).resolves.toEqual({ done: true, value: undefined });
+    expectLogged(1, 0, 'aborted');
+  });
+
   it('an unknown error is provider-error with no retry', async () => {
     const fake = fakeProvider(failsAfter(new TypeError('boom')), emits(op('a')));
     const result = await drain(generate(fake.provider, TASK, callerSignal(), options()));
