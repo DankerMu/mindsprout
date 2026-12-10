@@ -239,7 +239,7 @@ Minimal mergeable slice: atomic - the route, its contract entry and its smoke en
   - A pure function over the fixed table of `text-import` "Import failure notices use fixed texts": seven codes, the `导入失败：` and `导入中断：` prefixes, the user-source suffix, and the three answers with their own handling.
   - The table's type excludes the codes Import cannot receive that exist when this task lands (`summary-failed`, and `not-found` if 10.2 has landed).
   - Verify (unit): every code with both prefixes; the suffix for `source: "user"`; `ai-unavailable`, `provider-settings-unavailable` and `unauthenticated`.
-- [ ] 5.4 Add the import session core.
+- [x] 5.4 Add the import session core.
   - The store's `importText` action: map scope needs the single empty root; node scope needs one known node; both refuse during a session or while editing, and a second submit before the first op sends nothing.
   - One History group labelled `import`. Nothing changes before the first op. In map scope, an `update_node` on the primary root renames a map still titled 新导图. In node scope a collapsed target is expanded inside the group, and a menu import on the empty primary root changes neither the root text nor the title.
   - Stop and leaving keep applied ops as one undo step with no notice. Autosave waits for the session to end.
