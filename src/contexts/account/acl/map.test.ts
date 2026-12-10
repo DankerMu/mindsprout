@@ -1,4 +1,9 @@
 import { expect, expectTypeOf, it } from 'vitest';
+import type {
+  ChatChanges as DomainChanges,
+  ChatEntry as DomainEntry,
+  ChatTurnStatus as DomainStatus,
+} from '../../map/domain/chat-history';
 import { UnsupportedSchemaVersionError as DomainError } from '../../map/domain/errors';
 import type {
   MapRepository as DomainRepository,
@@ -8,6 +13,9 @@ import { byRecency as domainByRecency } from '../../map/domain/summary-order';
 import type { MindMap as DomainMap } from '../../map/domain/types';
 import {
   byRecency,
+  type ChatChanges,
+  type ChatEntry,
+  type ChatTurnStatus,
   type MapRepository,
   type MapSummary,
   type MindMap,
@@ -24,4 +32,10 @@ it('exposes the map port and its original unsupported-version error through the 
 
 it('exposes the original map summary comparator through the account ACL', () => {
   expect(byRecency).toBe(domainByRecency);
+});
+
+it('exposes the chat history entry types through the account ACL', () => {
+  expectTypeOf<ChatEntry>().toEqualTypeOf<DomainEntry>();
+  expectTypeOf<ChatChanges>().toEqualTypeOf<DomainChanges>();
+  expectTypeOf<ChatTurnStatus>().toEqualTypeOf<DomainStatus>();
 });

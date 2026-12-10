@@ -12,6 +12,7 @@ import {
 } from '@/contexts/account/application/provider-settings';
 import { AccountError, type User } from '@/contexts/account/domain/account';
 import type { ProviderSettingsView } from '@/contexts/account/domain/provider-settings';
+import { PostgresChatHistoryStore } from '@/contexts/account/infrastructure/chat-history-store';
 import { CryptoTokenSource, ScryptPasswordHasher } from '@/contexts/account/infrastructure/crypto';
 import { PostgresMapStore } from '@/contexts/account/infrastructure/map-store';
 import {
@@ -38,6 +39,7 @@ type AuthPorts = Parameters<typeof register>[1];
 interface AccountResources {
   ports: AuthPorts;
   maps: PostgresMapStore;
+  chatHistory: PostgresChatHistoryStore;
   providerSettings: PostgresProviderSettingsStore;
   cipher: AesGcmSecretCipher | undefined;
 }
@@ -58,6 +60,7 @@ function accountResources(): AccountResources {
       clock: { now: () => new Date() },
     },
     maps: new PostgresMapStore(sql),
+    chatHistory: new PostgresChatHistoryStore(sql),
     providerSettings: new PostgresProviderSettingsStore(sql),
     cipher: secret === undefined ? undefined : new AesGcmSecretCipher(secret),
   };
@@ -66,6 +69,10 @@ function accountResources(): AccountResources {
 
 export function mapsForUser(userId: string): MapRepository {
   return accountResources().maps.forUser(userId);
+}
+
+export function chatHistoryForUser(userId: string) {
+  return accountResources().chatHistory.forUser(userId);
 }
 
 export function providerSettingsForUser(userId: string) {
