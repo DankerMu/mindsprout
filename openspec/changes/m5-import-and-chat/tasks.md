@@ -235,7 +235,7 @@ Minimal mergeable slice: atomic - the route, its contract entry and its smoke en
     - the whole request body is strictly equal to the expected one in both scopes, for a map whose nodes carry notes, colours, collapsed flags and a floating-root position; none of those reaches the body;
     - 413 maps to `too-large`; 401, 503 and other statuses map as for Grow;
     - `op`, `done` and `error` frames are parsed, and a stream that ends without a terminal event fails.
-- [ ] 5.3 Add the import notices.
+- [x] 5.3 Add the import notices.
   - A pure function over the fixed table of `text-import` "Import failure notices use fixed texts": seven codes, the `导入失败：` and `导入中断：` prefixes, the user-source suffix, and the three answers with their own handling.
   - The table's type excludes the codes Import cannot receive that exist when this task lands (`summary-failed`, and `not-found` if 10.2 has landed).
   - Verify (unit): every code with both prefixes; the suffix for `source: "user"`; `ai-unavailable`, `provider-settings-unavailable` and `unauthenticated`.
