@@ -271,7 +271,7 @@ Minimal mergeable slice: 5.1 - the event shape is mechanical and green alone. 5.
 
 ## 6. Chat task (ai)
 
-- [ ] 6.1 Add the addressable form to `renderOutline` (design D4).
+- [x] 6.1 Add the addressable form to `renderOutline` (design D4).
   - `renderOutline(title, roots, options)`: the target form is today's output byte for byte; the addressable form gives every node `[nN]` in pre-order with `<<COLOR>>`, `<<NOTE>>`, `<<NOTE HIDDEN>>` and `<<SELECTED>>` markers and its own legend.
   - `hideNotes` keeps notes on selected nodes only and returns the set of nodes whose note was hidden.
   - Docs: TECH §5.4 (the addressable outline).

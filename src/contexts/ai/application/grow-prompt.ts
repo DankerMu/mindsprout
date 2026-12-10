@@ -95,7 +95,7 @@ export const GROW_SYSTEM_PROMPTS = {
 
 export function growTask(action: GrowAction, input: GrowRequest): AiTask {
   const targetId = input.targetId;
-  const outline = renderOutline(input.title, input.roots, targetId);
+  const outline = renderOutline(input.title, input.roots, { form: 'target', targetId });
   const target = outline.target;
   if (target === undefined) throw new Error('Grow target must exist in the outline');
 
