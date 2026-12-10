@@ -12,6 +12,7 @@ describe('Provider port', () => {
       action?: GrowAction;
       system: string;
       user: string;
+      messages?: readonly { role: 'user' | 'assistant'; text: string }[];
       tools: readonly {
         name: string;
         description: string;

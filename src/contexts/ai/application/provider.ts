@@ -14,6 +14,9 @@ export interface AiTask {
   action?: GrowAction;
   system: string;
   user: string;
+  // Prior messages (design D3), sent in order before `user`; never part of `system`. Generate and
+  // Grow carry none, and an empty list is sent as none.
+  messages?: readonly { role: 'user' | 'assistant'; text: string }[];
   tools: readonly ToolDefinition[];
   createAssembler: (idFactory: () => NodeId) => OpAssembler;
   maxTurns: number;

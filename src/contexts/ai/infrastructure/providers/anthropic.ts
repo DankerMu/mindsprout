@@ -317,7 +317,11 @@ async function* streamTurn(
 }
 
 function attemptTurns(client: Anthropic, model: string, task: AiTask, signal: AbortSignal) {
-  const history: BetaMessageParam[] = [{ role: 'user', content: task.user }];
+  // Prior messages first, each a plain string, then the task's user message; tool replays follow.
+  const history: BetaMessageParam[] = [
+    ...(task.messages ?? []).map(({ role, text }) => ({ role, content: text })),
+    { role: 'user', content: task.user },
+  ];
   return async function* runTurn(): AsyncGenerator<TurnItem, TurnEnd, undefined> {
     const turn: TurnInputs = {
       json: new Map(),

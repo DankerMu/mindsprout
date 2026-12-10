@@ -150,7 +150,7 @@ Minimal mergeable slice: 1.1 - once admission stops calling the ledger, the rout
   - Generate and each Grow action pass their one tool; their assemblers ignore the name after checking it.
   - Docs: TECH §5.1 (task fields), §5.2 and §5.3 (tools come from the task's list).
   - Verify (unit): contract tests for a two-tool task on each adapter (both definitions on the wire; calls arrive with their names in order), a zero-tool task, and an unoffered tool name rejected; Generate and Grow behaviour unchanged.
-- [ ] 2.3 Add reply text and prior messages.
+- [x] 2.3 Add reply text and prior messages.
   - `AiTask.text` is `'none'`, `'stream'` or `'collect'`, and `AiTask.messages` holds the prior messages. With `stream` or `collect`, each adapter forwards text deltas as `text` events in arrival order relative to ops; with `none` it discards them as today. Prior messages are sent before the task's user message. Generate and Grow tasks set `none`.
   - `runTurnLoop` accepts an attempt with text and no accepted call for a text task only.
   - `generate()` retries only while no `op` and no `text` event was emitted. For a `collect` task it holds the attempt's text and yields it only when the attempt has ended normally, so a failed attempt has emitted nothing and its partial text is dropped.
