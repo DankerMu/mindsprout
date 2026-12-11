@@ -1,5 +1,21 @@
 # mindsprout
 
+## 0.3.0
+
+### Minor Changes
+
+- afe0fe5: The editor header gains a 对话 button that opens a chat panel docked to the right of the canvas: send a message to discuss the map with AI and let it edit the map, press 停止 to end a reply early, and use 清空对话 to clear the map's conversation after a confirmation.
+- d877201: The node menu gains 导入文本…: paste a text into its dialog and press 导入 to have AI distil it into branches under the right-clicked node.
+- fc3f9ef: The model settings page gains an optional 上下文长度（tokens） field: enter your model's real context limit, or leave it empty to use 500000.
+- a7dac0a: The empty-canvas form gains a 粘贴文本 mode beside 主题: paste a text and press 导入 to have AI distil it into the new map.
+
+### Patch Changes
+
+- e3cfaa3: The chat panel's conversation list shows the newest turn: it scrolls to its end when the panel opens, when the stored history finishes loading and when you send a message. While a reply streams in, the list follows it only if you are at the end; if you have scrolled up to read earlier turns, the list stays where you are.
+- 40d5a20: When a chat turn ends while the chat panel is open, whether it completes, is stopped with the panel's 停止 or fails, focus returns to the message input, so keys pressed after the turn go to the input instead of editing the selected node. The header 停止生成 hands focus to the canvas.
+- c42cf17: `POST /api/ai/import` now refuses a pasted text too large for the model's context length before calling the AI provider: the stream ends with `error` `context-too-large` and no nodes are added.
+- 6128b4d: Stop counting platform AI requests: `POST /api/ai/generate` and `POST /api/ai/grow` no longer answer 429 `quota-exceeded`, so a user's repeated generations and Grow actions are never refused for their number.
+
 ## 0.2.0
 
 ### Minor Changes
