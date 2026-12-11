@@ -460,7 +460,7 @@ Minimal mergeable slice: 9.1 - the route with its contract and smoke entries str
     - Stop before and after the first event;
     - toggling the open flag during a session changes neither the session nor the pending turn, and the session flag that shows the header Stop control stays set until the session ends;
     - an add and a move under a collapsed node expand it and one undo collapses it again; a collapsed ancestor stays collapsed; `update_node` and `delete_node` under a collapsed node leave it collapsed; a text-only turn on a collapsed selection expands nothing.
-- [ ] 10.5 Add the chat failure paths.
+- [x] 10.5 Add the chat failure paths.
   - A failure shows the notice from 10.3 and unlocks editing, whether the panel is open or closed. With text or ops received, the applied ops stay as one undo step and the partial reply is listed as `已中断`; with nothing received the message returns to the input.
   - `ai-unavailable` sets the visit-wide flag. A reducer rejection rolls the turn back, including an expansion made in it, aborts the request and lists the received text as `已停止`.
   - Verify (unit, fake `AiSource`): every code; partial and empty failures; `source: "user"`; the three answers with their own handling; a failure while the open flag is off still sets the notice and lists the turn; rollback after text, an earlier op and an expansion.
