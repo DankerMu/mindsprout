@@ -333,17 +333,18 @@ export function oversizedSuccesses(prefix: string, count = 2) {
   });
 }
 
-// Successful 2xx SSE bodies of the valid frame `head`, then `frames` chunks of one invalid
-// `data:{}` frame each, then the end; each keeps its pull and cancel spies (ai-provider "A failed
-// stream is not read to its end").
-export function invalidSuccesses(head: string, count = 2, frames = 2000) {
+// Successful 2xx SSE bodies of the valid frame `head`, then `frames` chunks of one frame each: an
+// invalid `data:{}` frame, then `rest` (by default the invalid frame again), then the end; each
+// keeps its pull and cancel spies (ai-provider "A failed stream is not read to its end").
+export function invalidSuccesses(head: string, count = 2, frames = 2000, rest = 'data:{}\n\n') {
   const encoder = new TextEncoder();
   return Array.from({ length: count }, () => {
     let sent = -1;
     return spiedSse(() => {
       sent += 1;
       if (sent > frames) return undefined;
-      return encoder.encode(sent === 0 ? head : 'data:{}\n\n');
+      if (sent === 0) return encoder.encode(head);
+      return encoder.encode(sent === 1 ? 'data:{}\n\n' : rest);
     });
   });
 }

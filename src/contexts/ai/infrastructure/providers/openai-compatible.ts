@@ -164,10 +164,10 @@ function reportOf(part: Part): TurnItem | undefined {
   return inputTokens !== undefined && inputTokens > 0 ? { type: 'usage', inputTokens } : undefined;
 }
 
-// One turn's response-body chunks counted but not yet reported, the turn's one waiter, if any,
-// and the cancel of the turn's response body once it has arrived.
+// How many response-body chunks the turn has counted so far, the turn's one waiter, if any, and
+// the cancel of the turn's response body once it has arrived.
 interface ChunkCount {
-  pending: number;
+  counted: number;
   wake: (() => void) | undefined;
   cancel: (() => Promise<void>) | undefined;
 }
@@ -196,7 +196,7 @@ function countingFetch(next: Fetch, count: ChunkCount): Fetch {
             controller.close();
             return;
           }
-          count.pending += 1;
+          count.counted += 1;
           wake(count);
           controller.enqueue(value);
         },
@@ -208,7 +208,9 @@ function countingFetch(next: Fetch, count: ChunkCount): Fetch {
   };
 }
 
-type Settled = { result: IteratorResult<Part> } | { error: unknown };
+// How the SDK's next() settled, and how many chunks had been counted by then: only those can have
+// produced its part.
+type Settled = ({ result: IteratorResult<Part> } | { error: unknown }) & { counted: number };
 
 // Asks the SDK for its next part. The one reaction attached to the pending next() records how it
 // settled and wakes the turn, so a next() left pending at an early exit never rejects unobserved.
@@ -216,11 +218,11 @@ function pull(parts: AsyncIterator<Part>, count: ChunkCount): { settled?: Settle
   const slot: { settled?: Settled } = {};
   void parts.next().then(
     (result) => {
-      slot.settled = { result };
+      slot.settled = { result, counted: count.counted };
       wake(count);
     },
     (error: unknown) => {
-      slot.settled = { error };
+      slot.settled = { error, counted: count.counted };
       wake(count);
     },
   );
@@ -235,9 +237,12 @@ function nextWake(count: ChunkCount): Promise<void> {
 }
 
 // The SDK's parts with one activity per counted chunk, each yielded as soon as it is counted, also
-// while the SDK yields no part, and always before the next part, so before any part parsed from
-// its chunk. Leaving before the stream ends (a break, a stop or a thrown error) cancels the turn's
-// body, aborts its request and returns the SDK iterator; a pending next() is already handled.
+// while the SDK yields no part, and before any part parsed from its chunk. A settled part waits
+// only for the activities counted before it settled: chunks counted later, which the SDK keeps
+// reading while each activity reaches the consumer, follow the part, so a turn that stops at an
+// error part stops reading too (#599). Leaving before the stream ends (a break, a stop or a thrown
+// error) cancels the turn's body, aborts its request and returns the SDK iterator; a pending next()
+// is already handled.
 async function* withActivity(
   stream: AsyncIterable<Part>,
   count: ChunkCount,
@@ -245,13 +250,14 @@ async function* withActivity(
 ): AsyncGenerator<Part | Extract<TurnItem, { type: 'activity' }>, void, undefined> {
   const parts = stream[Symbol.asyncIterator]();
   let ended = false;
+  let reported = 0;
   try {
     for (;;) {
       const slot = pull(parts, count);
-      while (count.pending > 0 || slot.settled === undefined) {
-        if (count.pending === 0) await nextWake(count);
+      while (slot.settled === undefined || reported < slot.settled.counted) {
+        if (reported === count.counted) await nextWake(count);
         else {
-          count.pending -= 1;
+          reported += 1;
           yield { type: 'activity' };
         }
       }
@@ -373,7 +379,7 @@ function attemptTurns(
   ];
   const tools = toolsFor(task.tools);
   return async function* runTurn(): AsyncGenerator<TurnItem, TurnEnd, undefined> {
-    const count: ChunkCount = { pending: 0, wake: undefined, cancel: undefined };
+    const count: ChunkCount = { counted: 0, wake: undefined, cancel: undefined };
     const model = createChatModel({ ...options, fetch: countingFetch(fetch, count) });
     const { end, calls } = yield* streamTurn({ model, count }, task.system, tools, history, signal);
     for (const { toolName, input } of calls) yield { type: 'tool-input', name: toolName, input };

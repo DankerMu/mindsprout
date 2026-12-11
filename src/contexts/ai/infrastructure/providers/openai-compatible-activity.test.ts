@@ -56,6 +56,11 @@ function streaming(userEndpoint: boolean, signal = new AbortController().signal)
   return { body, sent: wire.sent, events: attempt[Symbol.asyncIterator]() };
 }
 
+// A few macrotasks, enough for the SDK's pipeline to read what the body already holds.
+async function macrotasks(): Promise<void> {
+  for (let tick = 0; tick < 5; tick += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
 // Whether `next` is still pending after a few macrotasks, so no event is due yet.
 async function pendingAfterMacrotasks(next: Promise<unknown>): Promise<boolean> {
   let settled = false;
@@ -63,7 +68,7 @@ async function pendingAfterMacrotasks(next: Promise<unknown>): Promise<boolean> 
     () => (settled = true),
     () => (settled = true),
   );
-  for (let tick = 0; tick < 5; tick += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+  await macrotasks();
   return !settled;
 }
 
@@ -181,6 +186,24 @@ describe.each([
     });
     expectReleased(sent);
     await expect(events.next()).resolves.toStrictEqual({ done: true, value: undefined });
+  });
+});
+
+// The user transport pipes the body with the request signal; a stop once the SDK has stopped
+// reading, its pipeline full of text it has not handed on, must still cancel the original body.
+describe('OpenAI-compatible adapter: a stop during text from a user endpoint', () => {
+  it('cancels the original body once', async () => {
+    const { body, sent, events } = streaming(true);
+
+    body.push(ROLE, ...Array.from({ length: 50 }, (_, index) => data({ content: String(index) })));
+    await expect(events.next()).resolves.toStrictEqual(ACTIVITY);
+    await macrotasks();
+    await expect(events.return?.()).resolves.toStrictEqual({ done: true, value: undefined });
+
+    await vi.waitFor(() => {
+      expect(body.cancel).toHaveBeenCalledOnce();
+    });
+    expectReleased(sent);
   });
 });
 
