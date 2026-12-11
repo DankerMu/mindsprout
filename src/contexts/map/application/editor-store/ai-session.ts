@@ -2,18 +2,22 @@ import { GenerateError, TreeOpError } from '../../domain/errors';
 import type {
   AiSource,
   AiSourceEvent,
+  ChatInput,
   GenerateInput,
   GrowInput,
   ImportInput,
 } from '../../domain/generate-source';
 import type { TreeOp } from '../../domain/tree-op';
-import type { MindMap } from '../../domain/types';
+import type { MindMap, NodeId } from '../../domain/types';
 import type { History } from '../history/history';
+import type { ChatFlags, ChatOutcome, ChatSettling } from './chat';
+import { chatNotice } from './chat-notice';
 import { generationNotice } from './generation-notice';
 import { growNotice } from './grow-notice';
 import { importNotice } from './import-notice';
+import { findNode } from './selection';
 
-export interface AiSessionFlags {
+export interface AiSessionFlags extends ChatFlags {
   readonly generating?: boolean;
   readonly aiUnavailable?: boolean;
   readonly notice?: string | null;
@@ -27,6 +31,8 @@ interface AiSessionHost {
   setFlags(flags: AiSessionFlags): void;
   rename(title: string): void;
   currentNotice(): string | null;
+  // The chat flags that settle the pending turn, read against the live entries at the end.
+  settleChat(turn: ChatSettling, outcome: ChatOutcome): ChatFlags;
 }
 
 // The title MapLibrary gives a new map; only this title is replaced (by the topic or the
@@ -44,11 +50,11 @@ interface SessionBase {
   readonly controller: AbortController;
   readonly failureNotice: typeof generationNotice;
   readonly unavailableFlags: AiSessionFlags;
-  // Source ops dispatched; Generate's root text and the Grow / Import target expansion are not
-  // counted.
+  // Source ops dispatched; Generate's root text, the Grow / Import target expansion and Chat's
+  // destination expansions are not counted.
   opsApplied: number;
   // The default-title rename this session made (Generate, map-scope Import); null while none. Grow
-  // never renames. A reducer rejection restores `from` while the title still reads `to`.
+  // and Chat never rename. A reducer rejection restores `from` while the title still reads `to`.
   renamed: { readonly from: string; readonly to: string } | null;
 }
 
@@ -69,7 +75,18 @@ interface ImportSession extends SessionBase {
   readonly expandTarget: boolean;
 }
 
-type AiSession = GenerationSession | GrowSession | ImportSession;
+interface ChatSession extends SessionBase {
+  readonly mode: 'chat';
+  readonly input: ChatInput;
+  // The reply received so far; `arrived` once any text or op was received.
+  reply: string;
+  arrived: boolean;
+}
+
+type AiSession = GenerationSession | GrowSession | ImportSession | ChatSession;
+
+const STOPPED: ChatOutcome = { status: 'stopped', changes: null };
+const FAILED: ChatOutcome = { status: 'failed', changes: null };
 
 function openStream(active: AiSession, source: AiSource): AsyncIterable<AiSourceEvent> {
   switch (active.mode) {
@@ -79,7 +96,16 @@ function openStream(active: AiSession, source: AiSource): AsyncIterable<AiSource
       return source.grow(active.input, active.controller.signal);
     case 'import':
       return source.importText(active.input, active.controller.signal);
+    case 'chat':
+      return source.chat(active.input, active.controller.signal);
   }
+}
+
+// The parent that receives an op's nodes: chat expands it first when it is collapsed (design D11).
+function destinationOf(op: TreeOp): NodeId | null {
+  if (op.op === 'add_children') return op.parentId;
+  if (op.op === 'move_node') return op.newParentId;
+  return null;
 }
 
 // A map-scope Import op that sets the primary root's text; collapse-only updates do not count.
@@ -101,13 +127,31 @@ export function createAiSession(host: AiSessionHost) {
     host.apply(host.requireMap(active.mode), (current) => host.getHistory().dispatch(current, op));
   };
 
-  // Ends the active session: closes its group and clears the lock in one publication.
-  const endSession = (active: AiSession, flags: AiSessionFlags = {}): void => {
+  // A chat session settles its pending turn in the same publication that clears the lock.
+  const settle = (active: AiSession, outcome: ChatOutcome): AiSessionFlags =>
+    active.mode === 'chat'
+      ? host.settleChat(
+          { message: active.input.message, reply: active.reply, arrived: active.arrived },
+          outcome,
+        )
+      : {};
+
+  // Ends the active session: closes its group and clears the lock in one publication. `outcome`
+  // applies to chat only; Stop and a stream that ends without the changes event both stop it.
+  const endSession = (
+    active: AiSession,
+    flags: AiSessionFlags = {},
+    outcome: ChatOutcome = STOPPED,
+  ): void => {
     if (session !== active) return;
     if (flags.notice !== undefined) aiNoticeShown = flags.notice;
     session = null;
     host.getHistory().endGroup();
-    host.commit(host.requireMap(active.mode), { generating: false, ...flags });
+    host.commit(host.requireMap(active.mode), {
+      generating: false,
+      ...settle(active, outcome),
+      ...flags,
+    });
   };
 
   // History has already reverted and closed the group, so no endGroup. Abort first: the loop
@@ -122,7 +166,7 @@ export function createAiSession(host: AiSessionHost) {
     }
     const notice = active.failureNotice('invalid-output', 0);
     aiNoticeShown = notice;
-    host.setFlags({ generating: false, notice });
+    host.setFlags({ generating: false, notice, ...settle(active, STOPPED) });
   };
 
   // Replaces the default title (metadata, not an undo step) and records it for rejectSession.
@@ -133,21 +177,33 @@ export function createAiSession(host: AiSessionHost) {
   };
 
   // Before the first source op: Generate sets the root text and title; Grow and node-scope Import
-  // expand a collapsed target. Both land inside the session's group.
+  // expand a collapsed target. Both land inside the session's group. Chat prepares nothing.
   const prepare = (active: AiSession): void => {
     if (active.mode === 'generate') {
       const { rootId, topic } = active.input;
       sessionDispatch(active, { op: 'update_node', id: rootId, text: topic });
       renameDefault(active, topic);
-    } else if (active.expandTarget) {
+    } else if (active.mode !== 'chat' && active.expandTarget) {
       sessionDispatch(active, { op: 'update_node', id: active.input.targetId, collapsed: false });
     }
+  };
+
+  // Chat, before every op: expand the op's destination parent when it is collapsed in the live
+  // map, inside the group. Never an ancestor, another op's node or a missing node (the reducer
+  // then rejects the op itself).
+  const expandDestination = (active: AiSession, op: TreeOp): void => {
+    if (active.mode !== 'chat') return;
+    const destination = destinationOf(op);
+    if (destination === null) return;
+    if (findNode(host.requireMap(active.mode), destination)?.collapsed !== true) return;
+    sessionDispatch(active, { op: 'update_node', id: destination, collapsed: false });
   };
 
   // Returns false when the reducer rejected the op and the session ended.
   const receive = (active: AiSession, op: TreeOp): boolean => {
     try {
       if (active.opsApplied === 0) prepare(active);
+      expandDestination(active, op);
       sessionDispatch(active, op);
       const rootText = importRootText(active, op);
       if (rootText !== undefined) renameDefault(active, rootText);
@@ -163,16 +219,18 @@ export function createAiSession(host: AiSessionHost) {
   // A GenerateError picks the mode's notice; anything else is a defect and is rethrown.
   const failSession = (active: AiSession, error: unknown): void => {
     if (!(error instanceof GenerateError)) {
-      endSession(active);
+      endSession(active, {}, FAILED);
       throw error;
     }
     if (error.code === 'ai-unavailable') {
-      endSession(active, { aiUnavailable: true, ...active.unavailableFlags });
+      endSession(active, { aiUnavailable: true, ...active.unavailableFlags }, FAILED);
       return;
     }
-    endSession(active, {
-      notice: active.failureNotice(error.code, active.opsApplied, error.source),
-    });
+    endSession(
+      active,
+      { notice: active.failureNotice(error.code, active.opsApplied, error.source) },
+      FAILED,
+    );
   };
 
   const completionFlags = (active: AiSession): AiSessionFlags => {
@@ -182,13 +240,32 @@ export function createAiSession(host: AiSessionHost) {
     return {};
   };
 
+  // Returns false when the session is no longer active or has just ended. Text and changes
+  // events act only in Chat; elsewhere they are ignored (the adapter rejects them outside Chat).
+  const handleEvent = (active: AiSession, event: AiSourceEvent): boolean => {
+    if (session !== active) return false;
+    if (event.type === 'op') {
+      if (active.mode === 'chat') active.arrived = true;
+      return receive(active, event.op);
+    }
+    if (active.mode !== 'chat') return true;
+    if (event.type === 'text') {
+      active.reply += event.delta;
+      active.arrived = true;
+      host.setFlags({ chatPending: { message: active.input.message, reply: active.reply } });
+      return true;
+    }
+    endSession(active, {}, { status: 'completed', changes: event.changes });
+    return false;
+  };
+
   // Every path acts only while `active` is still the session: after Stop, load or a newer
-  // session, late ops, returns and errors are ignored (leaving the loop runs the source's return()).
+  // session, late events, returns and errors are ignored (leaving the loop runs the source's
+  // return()).
   const runSession = async (active: AiSession, source: AiSource): Promise<void> => {
     try {
       for await (const event of openStream(active, source)) {
-        // Non-op events are ignored: the adapter rejects text frames outside Chat.
-        if (session !== active || (event.type === 'op' && !receive(active, event.op))) return;
+        if (!handleEvent(active, event)) return;
       }
     } catch (error) {
       if (session === active) failSession(active, error);
@@ -199,13 +276,20 @@ export function createAiSession(host: AiSessionHost) {
   };
 
   // The group opens before any state changes, so a group-open refusal leaves no lock behind.
-  const start = (map: MindMap, active: AiSession, source: AiSource): Promise<void> => {
+  // `flags` joins the lock's publication (Chat: the pending turn and the emptied input).
+  const start = (
+    map: MindMap,
+    active: AiSession,
+    source: AiSource,
+    flags: AiSessionFlags = {},
+  ): Promise<void> => {
     host.getHistory().beginGroup(active.mode);
     session = active;
     const notice = host.currentNotice();
     host.commit(map, {
       generating: true,
       notice: notice === aiNoticeShown ? null : notice,
+      ...flags,
     });
     return runSession(active, source);
   };
@@ -269,6 +353,25 @@ export function createAiSession(host: AiSessionHost) {
         },
         source,
       );
+    },
+
+    chat(map: MindMap, source: AiSource, input: ChatInput): Promise<void> {
+      const active: ChatSession = {
+        mode: 'chat',
+        controller: new AbortController(),
+        failureNotice: (code, _opsApplied, errorSource) =>
+          chatNotice(code, active.arrived, errorSource),
+        unavailableFlags: { notice: chatNotice('ai-unavailable', false) },
+        input,
+        opsApplied: 0,
+        renamed: null,
+        reply: '',
+        arrived: false,
+      };
+      return start(map, active, source, {
+        chatPending: { message: input.message, reply: '' },
+        chatDraft: '',
+      });
     },
 
     // Synchronous, so unmount and pagehide can stop and then flush the stable partial map.

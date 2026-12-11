@@ -13,6 +13,7 @@ import { GroupCancelledError, History } from '../history/history';
 import { renameMetadata } from '../rename-map';
 import { createAiSession, type AiSessionFlags } from './ai-session';
 import { createAutosave, type Autosave } from './autosave';
+import { createChat, settleChat, type ChatPanelEntry, type ChatPending } from './chat';
 import { SESSION_EXPIRED } from './generation-notice';
 import { createGrow } from './grow';
 import { createImport } from './import';
@@ -39,9 +40,10 @@ export { SESSION_EXPIRED } from './generation-notice';
 // Autosave (design D7, "Fixture — issue #13") runs only when a repository is injected: it writes
 // the stable map (state.map observed while no group is open) after a change of identity, treats
 // load as a new baseline, and reports failures through the notice until the stable map saves.
-// AI sessions (design D9, D11): Generate, Grow and Import share one token, History group and
+// AI sessions (design D9, D11): Generate, Grow, Import and Chat share one token, History group and
 // `generating` lock; every end path acts only while that session is active, so a stopped, reloaded
-// or replaced session never touches a later session's group or notice.
+// or replaced session never touches a later session's group, notice or pending chat turn.
+// The chat panel state lives here, not in the panel: closing the panel never touches the session.
 
 export type EditorStoreErrorCode =
   | 'no-map'
@@ -53,7 +55,8 @@ export type EditorStoreErrorCode =
   | 'not-empty'
   | 'invalid-topic'
   | 'not-condensable'
-  | 'no-source';
+  | 'no-source'
+  | 'blank-message';
 
 export class EditorStoreError extends Error {
   override readonly name: string = 'EditorStoreError';
@@ -74,6 +77,11 @@ export interface EditorState extends SelectionSlice {
   readonly generating: boolean;
   // Set by an ai-unavailable generation; kept for the store's lifetime (one store per editor visit).
   readonly aiUnavailable: boolean;
+  // The chat panel (design D11): open flag, listed entries, the running turn and the input text.
+  readonly chatOpen: boolean;
+  readonly chatEntries: readonly ChatPanelEntry[];
+  readonly chatPending: ChatPending | null;
+  readonly chatDraft: string;
   load(map: MindMap): void;
   dispatch(op: TreeOp): void;
   undo(): void;
@@ -104,6 +112,11 @@ export interface EditorState extends SelectionSlice {
   grow(action: GrowAction, targetId: NodeId): Promise<void>;
   // Map scope targets the primary root of an empty map; node scope needs `targetId`.
   importText(text: string, scope: ImportScope, targetId?: NodeId): Promise<void>;
+  // Sends chatDraft with the selection at this moment; refusals throw synchronously.
+  sendChat(): Promise<void>;
+  setChatOpen(open: boolean): void;
+  setChatDraft(text: string): void;
+  // The one Stop of every AI session: the header control and the chat panel's 停止.
   stopGeneration(): void;
 }
 
@@ -334,6 +347,11 @@ export function createEditorStore(
         get().rename(title);
       },
       currentNotice: () => get().notice,
+      settleChat: (turn, outcome) =>
+        settleChat(get().chatEntries, turn, outcome, () => ({
+          id: newId(),
+          createdAt: now().toISOString(),
+        })),
     });
     const refuse = (code: EditorStoreErrorCode, message: string): never => {
       throw new EditorStoreError(code, message);
@@ -356,6 +374,16 @@ export function createEditorStore(
       start: (map, source, input, expandTarget) =>
         aiSession.importText(map, source, input, expandTarget),
     });
+    const sendChat = createChat({
+      requireMap,
+      source: () => options.generateSource,
+      requireNotGenerating,
+      requireIdle,
+      refuse,
+      draft: () => get().chatDraft,
+      selection: () => get().selectedIds,
+      start: (map, source, input) => aiSession.chat(map, source, input),
+    });
 
     return {
       map: null,
@@ -365,10 +393,15 @@ export function createEditorStore(
       notice: null,
       generating: false,
       aiUnavailable: false,
+      chatOpen: false,
+      chatEntries: [],
+      chatPending: null,
+      chatDraft: '',
       ...EMPTY_SLICE,
 
       // Not an edit: a pending save of the previous map starts first, then map is the baseline.
-      // A running AI session is aborted and left inactive; aiUnavailable is kept.
+      // A running AI session is aborted and left inactive; aiUnavailable and chatOpen are kept, the
+      // chat entries, pending turn and draft belong to the previous map.
       load(map) {
         aiSession.invalidate();
         autosave?.rebase(map);
@@ -380,6 +413,9 @@ export function createEditorStore(
           groupOpen: history.groupOpen,
           notice: null,
           generating: false,
+          chatEntries: [],
+          chatPending: null,
+          chatDraft: '',
           ...EMPTY_SLICE,
         });
       },
@@ -595,6 +631,18 @@ export function createEditorStore(
 
       importText(text, scope, targetId) {
         return importText(text, scope, targetId);
+      },
+
+      sendChat() {
+        return sendChat();
+      },
+
+      setChatOpen(open) {
+        set({ chatOpen: open });
+      },
+
+      setChatDraft(text) {
+        set({ chatDraft: text });
       },
 
       stopGeneration() {

@@ -599,7 +599,7 @@ describe('粘贴文本 mode', () => {
   });
 
   it.each(['主题', '粘贴文本'] as const)(
-    'during Import, Grow and Generate the inputs are read-only, radios disabled, no action (%s mode)',
+    'during Import, Grow, Generate and Chat the inputs are read-only, radios disabled, no action (%s mode)',
     async (mode) => {
       const lock = editor();
       if (mode === '粘贴文本') choosePaste();
@@ -608,6 +608,11 @@ describe('粘贴文本 mode', () => {
         () => lock.state().importText('文本', 'map'),
         () => lock.state().grow('expand', 'r'),
         () => lock.state().generate('主题'),
+        // topic-generation "Chat on an empty map".
+        () => {
+          lock.state().setChatDraft('你好');
+          return lock.state().sendChat();
+        },
       ];
       const finishers = [
         () => {
@@ -618,6 +623,9 @@ describe('粘贴文本 mode', () => {
         },
         () => {
           lock.source.run(0).finish();
+        },
+        () => {
+          lock.source.chatRun(0).finish();
         },
       ];
       for (const [index, begin] of sessions.entries()) {

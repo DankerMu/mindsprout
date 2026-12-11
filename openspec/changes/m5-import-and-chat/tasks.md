@@ -449,7 +449,7 @@ Minimal mergeable slice: 9.1 - the route with its contract and smoke entries str
 - [x] 10.3 Add the chat notices.
   - A pure function over the fixed table of `chat-panel` "Chat notices use fixed texts": nine codes, including `context-too-large`, `summary-failed`, `too-large` and `not-found`; the `对话失败：` and `对话中断：` prefixes; the user-source suffix; and the three answers with their own handling.
   - Verify (unit): every code with both prefixes; the suffix for `source: "user"`; `ai-unavailable`, `provider-settings-unavailable` and `unauthenticated`.
-- [ ] 10.4 Add the chat session core (design D11).
+- [x] 10.4 Add the chat session core (design D11).
   - Store state for the panel: open flag, entries, pending turn. The session lives in the store and does not depend on the open flag.
   - The `sendChat` action takes the selection, opens a History group labelled `chat`, applies ops, appends text deltas and, on the changes event, turns the pending turn into an entry. It refuses during a session, while editing and on a blank message.
   - Before an `add_children` or `move_node` op whose destination parent is collapsed, the session dispatches its own expansion of that parent inside the group. Ancestors above it and every other op leave collapse state alone.
