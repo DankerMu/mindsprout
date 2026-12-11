@@ -494,7 +494,7 @@ Minimal mergeable slice: 10.1 - the adapter is green against fakes alone. 10.2 a
 
 ## 11. Live acceptance
 
-- [ ] 11.1 Extend the platform live spec `e2e/ai-live.spec.ts` (design D14).
+- [x] 11.1 Extend the platform live spec `e2e/ai-live.spec.ts` (design D14).
   - After the generation and 展开, it creates a second map, imports a short fixed text through the empty-canvas form, and sends one chat message that asks for one concrete edit.
   - It asserts at least one imported node, reply text or at least one edit for the chat turn, and no notice. It prints the import and chat timings without thresholds.
   - Implement the live-run decision in every rule source: the four AGENTS places, the CONTEXT forbidden-logic row, `constraints.yaml`, and the spec's header comment and guard message.

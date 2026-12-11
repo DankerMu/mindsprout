@@ -336,7 +336,7 @@ verification:
       required_at: "L2+"
     live_ai_acceptance:
       command: "pnpm e2e:live"
-      evidence: "one test + one generation + one 展开; first-node, completion and 展开 timings recorded in the PR or Epic; owner key; local only (decision 0039)"
+      evidence: "one test + one generation + one 展开 + one import + one chat turn; first-node, completion, 展开, import and chat timings recorded in the PR or Epic; owner key; local only (decision 0039)"
       required_at: "opt-in" # no profile level requires it: a live run bills the owner's key, so it is never routine
     user_live_ai_acceptance:
       command: "pnpm e2e:live:user"
