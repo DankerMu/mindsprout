@@ -13,7 +13,7 @@ Publish node-level Grow as one authenticated, stateless HTTP endpoint that strea
 - without a valid session it SHALL answer 401 `unauthenticated`;
 - a present Session binding header that differs from the session's exact username, including an empty one, SHALL also answer 401.
 
-No provider SHALL be called and no quota SHALL be counted in any of these cases.
+No provider SHALL be called in any of these cases.
 
 #### Scenario: Form-encoded body
 
@@ -37,7 +37,7 @@ No provider SHALL be called and no quota SHALL be counted in any of these cases.
 
 ### Requirement: Grow JSON body is byte-bounded at 1 MiB
 
-After the JSON and session checks, the route SHALL reject a body larger than 1048576 bytes with 413 `{ "error": "too-large" }`, before provider resolution, quota or provider work. The limit SHALL cover both the declared `content-length` and the bytes actually streamed. A body of exactly 1048576 bytes SHALL continue to validation.
+After the JSON and session checks, the route SHALL reject a body larger than 1048576 bytes with 413 `{ "error": "too-large" }`, before provider resolution or provider work. The limit SHALL cover both the declared `content-length` and the bytes actually streamed. A body of exactly 1048576 bytes SHALL continue to validation.
 
 #### Scenario: Declared overflow
 
@@ -65,7 +65,7 @@ The body SHALL be a JSON object with exactly `action`, `targetId`, `title` and `
 - `targetId` SHALL name a node of the forest.
 - When `action` is `condense`, the target SHALL have at least two children.
 
-There SHALL be no depth limit: a body that meets these rules SHALL be accepted at any nesting depth within the byte bound. Any other body, including malformed JSON or UTF-8, SHALL answer 400 `invalid-input` at any nesting depth, and never 500. No provider SHALL be called and no quota SHALL be counted.
+There SHALL be no depth limit: a body that meets these rules SHALL be accepted at any nesting depth within the byte bound. Any other body, including malformed JSON or UTF-8, SHALL answer 400 `invalid-input` at any nesting depth, and never 500. No provider SHALL be called.
 
 #### Scenario: Unknown target
 
@@ -115,25 +115,6 @@ After validation, the route SHALL resolve the provider exactly as Generate does 
 - **WHEN** a signed-in user whose stored key cannot be decrypted posts a valid body
 - **THEN** the response is 503 `provider-settings-unavailable` and no provider is called
 
-### Requirement: Grow answers 429 over the daily quota
-
-After the JSON, session, body-size, validation and provider-resolution checks, a platform-source Grow request over the user's daily quota (`ai-daily-quota`) SHALL answer 429 `{ "error": "quota-exceeded" }` as JSON, before any provider call. An admitted platform-source Grow request SHALL be counted under the mode `grow`. A user-source request SHALL never answer 429.
-
-#### Scenario: Grow over quota
-
-- **WHEN** a signed-in user at the daily limit posts a valid Grow body with the mock provider configured
-- **THEN** the response is 429 `quota-exceeded` JSON and no provider is called
-
-#### Scenario: Grow validation first
-
-- **WHEN** the same user posts a body whose `targetId` names no node
-- **THEN** the response is 400 `invalid-input`, not 429
-
-#### Scenario: Counted as grow
-
-- **WHEN** a signed-in user below the limit posts a valid Grow body with the mock provider configured
-- **THEN** the user's `grow` count for today increases by one and the `generate` count is unchanged
-
 ### Requirement: Grow streams op events and exactly one terminal event
 
 A valid, admitted request SHALL answer 200 with content type `text/event-stream` and `cache-control: no-store`. The event framing SHALL be identical to Generate's: zero or more `op` events, each carrying one TreeOp, then exactly one terminal event. The terminal event SHALL be either `done` with data `{}`, or `error` with data `{"code","message","source"}`, using the same codes, fixed messages and `source` values as Generate.
@@ -165,18 +146,20 @@ When the client disconnects before the terminal event, the server SHALL abort th
 `schemas/openapi.yaml` SHALL describe `/api/ai/grow` with all of the following:
 
 - its request body;
-- the JSON error responses 400, 401, 413, 415 and 429 `quota-exceeded`;
+- the JSON error responses 400, 401, 413 and 415;
 - 503 with the codes `ai-unavailable` and `provider-settings-unavailable`;
 - the event-stream response, described the same way as Generate's.
 
-`smoke/api.hurl` SHALL exercise the 401, 400 and mock-provider 200 cases. Under the shared `AI_DAILY_QUOTA=1` smoke server, the 200 case SHALL use a distinct freshly registered Grow user so a prior Generate user's exhausted budget cannot mask the success path; its earlier 401 and 400 requests SHALL remain uncounted. The key-route inventory in `constraints.yaml` SHALL list the route as covered by smoke.
+The document SHALL NOT describe a 429 response for the route.
+
+`smoke/api.hurl` SHALL exercise the 401, 400 and mock-provider 200 cases. The key-route inventory in `constraints.yaml` SHALL list the route as covered by smoke.
 
 #### Scenario: Contract snapshot
 
 - **WHEN** the contract tests run
-- **THEN** the published OpenAPI snapshot includes `/api/ai/grow` with every listed response and matches the document
+- **THEN** the published OpenAPI snapshot includes `/api/ai/grow` with every listed response, has no 429 response for the route, and matches the document
 
 #### Scenario: Smoke against the verification server
 
-- **WHEN** `pnpm smoke` runs against the server started with `AI_DAILY_QUOTA=1 pnpm dev:bg`, and a distinct fresh Grow user posts the 401, 400 and then first valid `expand` request
-- **THEN** the 401 and 400 cases remain uncounted, and the grow 200 case streams from the mock provider with no real provider call
+- **WHEN** `pnpm smoke` runs against the server started with `pnpm dev:bg`, and posts the Grow 401, 400 and then valid `expand` requests
+- **THEN** the 401 and 400 cases answer as specified, and the grow 200 case streams from the mock provider with no real provider call

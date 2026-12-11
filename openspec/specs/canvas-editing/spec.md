@@ -193,7 +193,7 @@ A group drop on empty canvas SHALL detach each top-most tree node as its own flo
 
 ### Requirement: Context menu
 
-Right-click on a node SHALL open a menu with these nine items:
+Right-click on a node SHALL open a menu with these ten items:
 
 - 添加子节点
 - 添加兄弟节点
@@ -204,6 +204,7 @@ Right-click on a node SHALL open a menu with these nine items:
 - 编辑备注
 - 脱离为浮动节点
 - AI 生长, a submenu whose items and enablement are defined by `node-grow`
+- 导入文本…, enabled under the same conditions as the `AI 生长` submenu, whose dialog and session are defined by `text-import`
 
 Some items are disabled on roots:
 
@@ -217,7 +218,7 @@ The six colour choices SHALL display 红 / 橙 / 黄 / 绿 / 蓝 / 紫 as their 
 #### Scenario: Menu on the primary root
 
 - **WHEN** the user right-clicks the primary root
-- **THEN** the menu shows all nine items, with 添加兄弟节点, 删除 and 脱离为浮动节点 disabled
+- **THEN** the menu shows all ten items, with 添加兄弟节点, 删除 and 脱离为浮动节点 disabled
 
 #### Scenario: Menu on a floating root
 
@@ -238,6 +239,11 @@ The six colour choices SHALL display 红 / 橙 / 黄 / 绿 / 蓝 / 紫 as their 
 
 - **WHEN** node N carries `blue` and the user picks 无颜色 under 设置颜色
 - **THEN** N renders without a color token, one undo step was added, and undo restores `blue`
+
+#### Scenario: Import item is last
+
+- **WHEN** the user right-clicks a node
+- **THEN** 导入文本… is the tenth and last item, after the `AI 生长` submenu
 
 ### Requirement: Context menu item scope
 

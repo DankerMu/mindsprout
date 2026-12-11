@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Allow the owner's real provider key in exactly two opt-in local Playwright modes: `pnpm e2e:live` verifies M3's latency acceptance through the platform provider, and `pnpm e2e:live:user` proves one user provider configuration end to end. Every other test, check and CI job stays on the mock provider.
+Allow the owner's real provider key in exactly two opt-in local Playwright modes: `pnpm e2e:live` runs one generation (with M3's latency acceptance), one 展开, one import and one chat turn through the platform provider, and `pnpm e2e:live:user` proves one user provider configuration end to end. Every other test, check and CI job stays on the mock provider.
 
 ## Requirements
 
@@ -158,17 +158,28 @@ After the generation completes, the spec SHALL run 展开 once on the first firs
 - that node gains at least one new child;
 - no error notice appears before the Grow session ends.
 
-A platform live run SHALL make exactly one generation and one 展开; this sets no new latency threshold. No Claude model is part of the live acceptance (owner decision, 2026-12-03).
+After the Grow session ends, the spec SHALL create a second map and import a short fixed text through the empty-canvas form's 粘贴文本 mode. After the import ends, it SHALL open the 对话 panel on that map and send one chat message that asks for one concrete edit. It SHALL assert:
+
+- the import produced at least one node below the primary root;
+- the chat turn produced reply text or at least one edit;
+- no notice appears before the import session ends or before the chat session ends.
+
+A platform live run SHALL make exactly one generation, one 展开, one import and one chat turn, and SHALL NOT reach summary compaction. This sets no new latency threshold; the import and the chat turn have none. No Claude model is part of the live acceptance (owner decision, 2026-12-03).
 
 #### Scenario: Live run with the platform default
 
 - **WHEN** the platform live spec runs with `AI_PROVIDER=anthropic`, dmxapi's Anthropic-native base URL and `deepseek-v4.1-flash-1017`
-- **THEN** it passes only if the first node appears in under 8 seconds, the three-layer generation completes in under 15 seconds, and the following 展开 adds at least one child without an error notice
+- **THEN** it passes only if the first node appears in under 8 seconds, the three-layer generation completes in under 15 seconds, the following 展开 adds at least one child without an error notice, the import on the second map produces at least one node without a notice, and the chat turn produces reply text or an edit without a notice
 
 #### Scenario: Live run over the OpenAI-compatible protocol
 
 - **WHEN** the platform live spec runs with `AI_PROVIDER=openai-compatible`, dmxapi's OpenAI-compatible base URL and `deepseek-v4.1-flash-1017`
-- **THEN** it passes only under the same thresholds and the same 展开 check
+- **THEN** it passes only under the same thresholds and the same 展开, import and chat checks
+
+#### Scenario: Keyless platform rehearsal
+
+- **WHEN** `AI_PROVIDER=mock pnpm e2e:live` runs
+- **THEN** the whole walk, generation, 展开, import and chat turn, completes against the mock provider and no request reaches a real provider
 
 ### Requirement: Dense generated targets are actionable before live Grow
 

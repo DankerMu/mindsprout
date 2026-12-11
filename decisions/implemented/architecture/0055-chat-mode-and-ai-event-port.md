@@ -2,7 +2,7 @@
 id: 0055
 title: Chat mode edits the whole map and the provider port yields events
 kind: architecture
-status: proposed
+status: implemented
 date: 2026-12-09
 ---
 
@@ -10,7 +10,7 @@ date: 2026-12-09
 
 ## Problem
 
-PRD story 4 asks for a side-panel conversation in which the AI changes the map. The chat model has to answer in words as well as edit, but [decision 0002](../../implemented/architecture/0002-multi-provider-ai-layer.md) defines the port as `streamOps → AsyncIterable<TreeOp>` and [decision 0003](../../implemented/architecture/0003-treeop-single-mutation-protocol.md) says providers emit TreeOps and nothing else. [Decision 0047](../../implemented/architecture/0047-grow-task-protocol-and-whole-map-context.md) left the chat model's map context open (TECH §10), and nothing defines where chat history lives.
+PRD story 4 asks for a side-panel conversation in which the AI changes the map. The chat model has to answer in words as well as edit, but [decision 0002](0002-multi-provider-ai-layer.md) defines the port as `streamOps → AsyncIterable<TreeOp>` and [decision 0003](0003-treeop-single-mutation-protocol.md) says providers emit TreeOps and nothing else. [Decision 0047](0047-grow-task-protocol-and-whole-map-context.md) left the chat model's map context open (TECH §10), and nothing defines where chat history lives.
 
 ## Decision
 
@@ -44,3 +44,4 @@ PRD story 4 asks for a side-panel conversation in which the AI changes the map. 
 - A turn's stored change counts are what the server sent; a client-side reducer rejection rolls the turn back and stores it as `stopped` with counts that overstate it.
 - Storing a `stopped` turn depends on the runtime finishing work after a disconnect; if it does not, one history entry is missing and the map is unaffected.
 - How well real models follow the four tools and the "never mention aliases" rule is unknown; the live run proves one chat turn on one model.
+- Implemented in [M5 Epic #530](https://github.com/DankerMu/mindsprout/issues/530): the event port and task fields in PRs [#594](https://github.com/DankerMu/mindsprout/pull/594), [#596](https://github.com/DankerMu/mindsprout/pull/596), [#600](https://github.com/DankerMu/mindsprout/pull/600), [#602](https://github.com/DankerMu/mindsprout/pull/602), [#597](https://github.com/DankerMu/mindsprout/pull/597) and [#603](https://github.com/DankerMu/mindsprout/pull/603); the outline, tools, schema, counts, history rendering and instruction in [#612](https://github.com/DankerMu/mindsprout/pull/612), [#604](https://github.com/DankerMu/mindsprout/pull/604), [#616](https://github.com/DankerMu/mindsprout/pull/616), [#613](https://github.com/DankerMu/mindsprout/pull/613), [#614](https://github.com/DankerMu/mindsprout/pull/614), [#615](https://github.com/DankerMu/mindsprout/pull/615) and [#625](https://github.com/DankerMu/mindsprout/pull/625); history storage and routes in [#627](https://github.com/DankerMu/mindsprout/pull/627), [#628](https://github.com/DankerMu/mindsprout/pull/628), [#629](https://github.com/DankerMu/mindsprout/pull/629), [#630](https://github.com/DankerMu/mindsprout/pull/630), [#638](https://github.com/DankerMu/mindsprout/pull/638), [#639](https://github.com/DankerMu/mindsprout/pull/639) and [#640](https://github.com/DankerMu/mindsprout/pull/640); the client, panel and mock e2e walk in [#642](https://github.com/DankerMu/mindsprout/pull/642)–[#650](https://github.com/DankerMu/mindsprout/pull/650); follow-ups [#654](https://github.com/DankerMu/mindsprout/pull/654), [#655](https://github.com/DankerMu/mindsprout/pull/655), [#656](https://github.com/DankerMu/mindsprout/pull/656) and [#657](https://github.com/DankerMu/mindsprout/pull/657). On 2026-12-11 one live chat turn over the Anthropic protocol passed in 3100 ms, adding one node with a reply ([live evidence](https://github.com/DankerMu/mindsprout/issues/530#issuecomment-7622579855)).

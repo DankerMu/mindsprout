@@ -2,7 +2,7 @@
 id: 0057
 title: Platform live acceptance adds one import and one chat turn
 kind: process
-status: proposed
+status: implemented
 date: 2026-12-09
 ---
 
@@ -10,7 +10,7 @@ date: 2026-12-09
 
 ## Problem
 
-[Decision 0039](../../implemented/process/0039-opt-in-local-live-ai-acceptance.md), as amended by [decision 0049](../../implemented/process/0049-platform-live-acceptance-adds-grow.md), limits `pnpm e2e:live` to one generation and one 展开. M5's acceptance is "三种模式齐全", and no mock run shows that a real provider follows the Import tools or the Chat tools and reply text.
+[Decision 0039](0039-opt-in-local-live-ai-acceptance.md), as amended by [decision 0049](0049-platform-live-acceptance-adds-grow.md), limits `pnpm e2e:live` to one generation and one 展开. M5's acceptance is "三种模式齐全", and no mock run shows that a real provider follows the Import tools or the Chat tools and reply text.
 
 ## Decision
 
@@ -28,5 +28,6 @@ date: 2026-12-09
 ## Consequences
 
 - This record partially amends decisions 0039 and 0049 on the platform run size only. The CI refusal, mock defaults, no-retry rule, evidence rules and the user-provider run are unchanged.
-- The first-node and completion targets of [decision 0043](../../implemented/process/0043-relax-m3-live-latency-targets.md) stay Generate's. The import and chat timings are functional evidence, not latency targets.
+- The first-node and completion targets of [decision 0043](0043-relax-m3-live-latency-targets.md) stay Generate's. The import and chat timings are functional evidence, not latency targets.
 - Each paid run spends more: the import has several model turns over the pasted text, and the chat turn sends the whole map.
+- Implemented by PR [#651](https://github.com/DankerMu/mindsprout/pull/651) (task 11.1, #585). On 2026-12-11 the platform live run passed once over the Anthropic protocol with no outer retry: `first-node 4560 ms`, `complete 10101 ms`, `expand 4384 ms`, `import 7324 ms`, `chat 3100 ms`. An agent ran it on the owner's instruction with the owner's key. The OpenAI-compatible run did not start: its server failed at registration because no OpenAI-compatible configuration exists locally, and it sent no AI request. The owner waived that run on 2026-12-11, so this milestone has live evidence for one protocol only ([live evidence](https://github.com/DankerMu/mindsprout/issues/530#issuecomment-7622579855), [M5 Epic #530](https://github.com/DankerMu/mindsprout/issues/530)).

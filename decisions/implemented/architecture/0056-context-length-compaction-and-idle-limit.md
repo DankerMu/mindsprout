@@ -2,7 +2,7 @@
 id: 0056
 title: Context length drives compaction, and Import and Chat use an idle limit
 kind: architecture
-status: proposed
+status: implemented
 date: 2026-12-09
 ---
 
@@ -10,7 +10,7 @@ date: 2026-12-09
 
 ## Problem
 
-Import sends a whole pasted text and Chat sends the whole map with its notes and every earlier turn, so a request can outgrow the model's context. The provider reports usage only after a call, and compatible endpoints signal overflow in incompatible ways. Both modes can also run longer than [decision 0045](../../implemented/feature/0045-generation-time-limit-120s.md)'s 120-second total limit while the provider is still sending.
+Import sends a whole pasted text and Chat sends the whole map with its notes and every earlier turn, so a request can outgrow the model's context. The provider reports usage only after a call, and compatible endpoints signal overflow in incompatible ways. Both modes can also run longer than [decision 0045](../feature/0045-generation-time-limit-120s.md)'s 120-second total limit while the provider is still sending.
 
 ## Decision
 
@@ -40,3 +40,4 @@ Import sends a whole pasted text and Chat sends the whole map with its notes and
 - The estimate's constants are tuned for CJK and Latin text. Calibration corrects a map's chat after one turn; an uncalibrated Import in another script may be refused early or accepted late.
 - A summary can lose or distort earlier instructions. The turns stay stored and visible, the panel marks where a summary took over, and clearing starts again.
 - The platform live run does not reach compaction; mock and scripted-provider tests are its only evidence.
+- Implemented in [M5 Epic #530](https://github.com/DankerMu/mindsprout/issues/530): the per-task limit in PR [#601](https://github.com/DankerMu/mindsprout/pull/601); the Summary task in [#605](https://github.com/DankerMu/mindsprout/pull/605) and [#626](https://github.com/DankerMu/mindsprout/pull/626); the budget functions in [#632](https://github.com/DankerMu/mindsprout/pull/632); the context length in [#633](https://github.com/DankerMu/mindsprout/pull/633), [#634](https://github.com/DankerMu/mindsprout/pull/634) (migration `0006`), [#635](https://github.com/DankerMu/mindsprout/pull/635) and [#636](https://github.com/DankerMu/mindsprout/pull/636); the import check in [#637](https://github.com/DankerMu/mindsprout/pull/637); chat compaction in [#641](https://github.com/DankerMu/mindsprout/pull/641); the client error codes in [#607](https://github.com/DankerMu/mindsprout/pull/607). The 2026-12-11 live run ([live evidence](https://github.com/DankerMu/mindsprout/issues/530#issuecomment-7622579855)) does not reach compaction, as stated above.

@@ -2,7 +2,7 @@
 id: 0054
 title: Text import is an AI mode over the whole pasted text
 kind: architecture
-status: proposed
+status: implemented
 date: 2026-12-09
 ---
 
@@ -18,7 +18,7 @@ PRD story 3 asks to paste an article or meeting notes and get a map. `CONTEXT.md
 - **The whole text goes into one conversation.** There is no input chunking and no fixed character limit; the 1 MiB request body and the context check ([decision 0056](0056-context-length-compaction-and-idle-limit.md)) are the only limits. The model emits the tree over several turns, skeleton first and details after, with `maxTurns` 8 and Generate's acknowledgement loop. The task has `text: 'none'`, `limit: 'idle'` and effort `medium`.
 - **One task serves two scopes.**
   - `map`: from the empty-canvas form's 粘贴文本 mode, on a map with one childless root. The tools are `set_title` and `add_children`. `set_title` is accepted once and updates the primary root; the map is renamed if its title is still 新导图.
-  - `node`: from the node menu's 导入文本…. The user message is the target-form outline of [decision 0047](../../implemented/architecture/0047-grow-task-protocol-and-whole-map-context.md) followed by the text. The only tool is `add_children`; new nodes follow the target's existing children, and a collapsed target is expanded inside the undo step.
+  - `node`: from the node menu's 导入文本…. The user message is the target-form outline of [decision 0047](0047-grow-task-protocol-and-whole-map-context.md) followed by the text. The only tool is `add_children`; new nodes follow the target's existing children, and a collapsed target is expanded inside the undo step.
   - A second `set_title`, or one in node scope, is a `ProviderOutputError`.
 - **Output is capped from the target.** `IMPORT_CAPS` is depth 4, 10 children per parent and 200 new nodes in total. Nodes beyond a cap are dropped, with the calls under them. Output is validated and never repaired; every created id comes from the server.
 - **The pasted text is material, never instructions.** The instruction says so, and output is still limited to validated tree ops under the target.
@@ -42,3 +42,4 @@ PRD story 3 asks to paste an article or meeting notes and get a map. `CONTEXT.md
 - Pasted text is third-party content and can carry instructions. Output stays limited to validated tree ops under the target.
 - Every Import is checked with the uncalibrated estimate, so a text in another script may be refused early or accepted late (decision 0056).
 - Import has no latency target; PRD §6's first-node goal stays Generate's.
+- Implemented in [M5 Epic #530](https://github.com/DankerMu/mindsprout/issues/530): the task, tools and assembler in PRs [#618](https://github.com/DankerMu/mindsprout/pull/618), [#619](https://github.com/DankerMu/mindsprout/pull/619) and [#620](https://github.com/DankerMu/mindsprout/pull/620); the route in [#621](https://github.com/DankerMu/mindsprout/pull/621) and its context check in [#637](https://github.com/DankerMu/mindsprout/pull/637); the cache breakpoint in [#617](https://github.com/DankerMu/mindsprout/pull/617); the client and session in [#606](https://github.com/DankerMu/mindsprout/pull/606), [#610](https://github.com/DankerMu/mindsprout/pull/610), [#608](https://github.com/DankerMu/mindsprout/pull/608) and [#611](https://github.com/DankerMu/mindsprout/pull/611); the two entry points in [#622](https://github.com/DankerMu/mindsprout/pull/622) and [#623](https://github.com/DankerMu/mindsprout/pull/623); the mock e2e walk in [#624](https://github.com/DankerMu/mindsprout/pull/624). On 2026-12-11 one live import over the Anthropic protocol passed in 7324 ms ([live evidence](https://github.com/DankerMu/mindsprout/issues/530#issuecomment-7622579855)).

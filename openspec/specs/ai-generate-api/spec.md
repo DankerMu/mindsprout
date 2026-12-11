@@ -72,23 +72,9 @@ When no provider is configured for the signed-in user (no platform provider and 
 - **WHEN** `AI_PROVIDER` is unset and the user has a usable provider configuration
 - **THEN** the response is 200 `text/event-stream` from the user's provider
 
-### Requirement: Generate answers 429 over the daily quota
-
-After the JSON, session, body-size, validation and provider-resolution checks, a platform-source Generate request over the user's daily quota (`ai-daily-quota`) SHALL answer 429 `{ "error": "quota-exceeded" }` as JSON, before any provider call. A user-source request SHALL never answer 429.
-
-#### Scenario: Over quota
-
-- **WHEN** a signed-in user at the daily limit posts a valid topic with the mock provider configured
-- **THEN** the response is 429 `quota-exceeded` JSON and no provider is called
-
-#### Scenario: Validation first
-
-- **WHEN** the same user posts a blank topic
-- **THEN** the response is 400 `invalid-input`, not 429
-
 ### Requirement: Success streams op events and exactly one terminal event
 
-A valid, authenticated request with a resolved provider that has passed the daily-quota check (`ai-daily-quota`) SHALL answer 200, with content type `text/event-stream` and `cache-control: no-store`. The stream SHALL carry zero or more `op` events, each of whose data is one TreeOp. It SHALL end with exactly one terminal event:
+A valid, authenticated request with a resolved provider SHALL answer 200, with content type `text/event-stream` and `cache-control: no-store`. The stream SHALL carry zero or more `op` events, each of whose data is one TreeOp. It SHALL end with exactly one terminal event:
 
 - `done` with data `{}`; or
 - `error` with data `{"code","message","source"}`, where:
@@ -100,7 +86,7 @@ The route SHALL NOT read or write any stored map.
 
 #### Scenario: Mock generation streams to done
 
-- **WHEN** a signed-in user below the daily limit posts a valid topic with the mock provider configured
+- **WHEN** a signed-in user posts a valid topic with the mock provider configured
 - **THEN** the response streams 5 `op` events followed by one `done` event
 
 #### Scenario: Error after partial output
@@ -126,31 +112,6 @@ When the client disconnects before the terminal event, the server SHALL abort th
 
 - **WHEN** the client aborts its request after the first op event
 - **THEN** the provider call observes the abort and no further provider work is done
-
-### Requirement: Published contract matches
-
-`schemas/openapi.yaml` SHALL describe `/api/ai/generate` with all of the following:
-
-- its request body;
-- its JSON error responses: 400, 401, 413, 415, 429 with code `quota-exceeded`, and 503 with codes `ai-unavailable` and `provider-settings-unavailable`;
-- its event-stream response, including the `source` field of `error` events.
-
-`smoke/api.hurl` SHALL exercise the 401, 400 and mock-provider 200 cases, followed by a second valid request from the same fresh user answering 429 when the smoke server runs with `AI_DAILY_QUOTA=1`. The documented `pnpm dev:bg` verification-server startup SHALL supply `AI_DAILY_QUOTA=1` to its child when the process-environment value is unset or empty, and SHALL preserve an explicitly supplied nonempty process-environment value. The key-route inventory SHALL mark the route as covered by smoke.
-
-#### Scenario: Contract snapshot
-
-- **WHEN** the contract tests run
-- **THEN** the published OpenAPI snapshot includes `/api/ai/generate` with the 429 `quota-exceeded` response, both 503 codes and the error event's `source`, and matches the document
-
-#### Scenario: Smoke against the verification server
-
-- **WHEN** `pnpm smoke` runs against a server started with the documented `pnpm dev:bg` command and its child receives `AI_DAILY_QUOTA=1` because the process value was unset, empty, or explicitly `1`, with any local `.env` and any stored user provider configuration, in both local verification and CI
-- **THEN** the 401 and blank-topic 400 cases run before the first valid request; that first valid request streams the existing exact mock-provider 200 SSE with no real provider call, and the same fresh user's second valid Generate answers exactly 429 `{ "error": "quota-exceeded" }`
-
-#### Scenario: Explicit smoke quota is preserved
-
-- **WHEN** a caller starts the verification server with a nonempty process-environment `AI_DAILY_QUOTA`
-- **THEN** the server child receives that exact value instead of the default quota of 1
 
 ### Requirement: Generate JSON body is byte-bounded
 
@@ -189,3 +150,25 @@ When the signed-in user's provider configuration cannot be used (`provider-setti
 
 - **WHEN** the same user posts a blank topic
 - **THEN** the response is 400 `invalid-input`
+
+### Requirement: Generate published contract matches
+
+`schemas/openapi.yaml` SHALL describe `/api/ai/generate` with all of the following:
+
+- its request body;
+- its JSON error responses: 400, 401, 413, 415, and 503 with codes `ai-unavailable` and `provider-settings-unavailable`;
+- its event-stream response, including the `source` field of `error` events.
+
+The document SHALL NOT describe a 429 response for the route.
+
+`smoke/api.hurl` SHALL exercise the 401, 400 and mock-provider 200 cases. The key-route inventory SHALL mark the route as covered by smoke.
+
+#### Scenario: Contract snapshot
+
+- **WHEN** the contract tests run
+- **THEN** the published OpenAPI snapshot includes `/api/ai/generate` with both 503 codes and the error event's `source`, has no 429 response for the route, and matches the document
+
+#### Scenario: Smoke against the verification server
+
+- **WHEN** `pnpm smoke` runs against a server started with the documented `pnpm dev:bg` command, with any local `.env` and any stored user provider configuration, in both local verification and CI
+- **THEN** the 401 and blank-topic 400 cases run before the valid request, and the valid request streams the existing exact mock-provider 200 SSE with no real provider call
