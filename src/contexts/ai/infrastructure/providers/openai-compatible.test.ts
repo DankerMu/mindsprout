@@ -9,6 +9,7 @@ import {
   chatRequest,
   collectOps,
   counterIds,
+  framedSse,
   importRequest,
   opsOf,
   oversizedSuccesses,
@@ -110,7 +111,7 @@ function turnSse(
   ].join('');
 }
 
-// A string is a whole SSE body; `stall` holds its body open, sending nothing, and errors it when
+// A string is a whole SSE body, served one frame per body chunk; `stall` holds its body open, sending nothing, and errors it when
 // the request's init.signal aborts; `broken` sends its prefix and then fails the body read.
 type Reply = string | Response | { stall: true } | { broken: string };
 
@@ -145,7 +146,7 @@ function brokenBody(prefix: string) {
 // abort.
 function respond(answer: Reply, signal: AbortSignal | undefined, started: () => void): Response {
   if (answer instanceof Response) return answer;
-  if (typeof answer === 'string') return new Response(answer, SSE_INIT);
+  if (typeof answer === 'string') return framedSse(answer);
   if ('broken' in answer) return new Response(brokenBody(answer.broken), SSE_INIT);
   return new Response(heldBody(signal, started), SSE_INIT);
 }
@@ -685,11 +686,11 @@ const ACTIVITY = { type: 'activity' };
 const activities = (count: number) => Array<object>(count).fill(ACTIVITY);
 
 describe('OpenAI-compatible adapter: usage and activity', () => {
-  it('reports one activity per data chunk, all before the buffered op', async () => {
-    // Five data chunks: the role delta, three tool-call fragments and the finish chunk.
+  it('reports one activity per body chunk, all before the buffered op', async () => {
+    // Six chunks of one frame each: the role delta, three tool-call fragments, the finish and [DONE].
     const events = await eventsOf(turnSse([ROOT_WIRE], 'stop'));
 
-    expect(events).toStrictEqual([...activities(5), 'op']);
+    expect(events).toStrictEqual([...activities(6), 'op']);
   });
 
   it('reports prompt_tokens, cached input included, once after the chunks and before the op', async () => {
@@ -698,53 +699,46 @@ describe('OpenAI-compatible adapter: usage and activity', () => {
 
     const events = await eventsOf(reply);
 
-    expect(events).toStrictEqual([...activities(6), { type: 'usage', inputTokens: 1000 }, 'op']);
+    expect(events).toStrictEqual([...activities(7), { type: 'usage', inputTokens: 1000 }, 'op']);
   });
 
   it('emits no usage for a usage trailer without prompt_tokens', async () => {
     const reply = turnSse([ROOT_WIRE], 'stop', { done: false }) + usageSse({}) + DONE;
 
-    expect(await eventsOf(reply)).toStrictEqual([...activities(6), 'op']);
+    expect(await eventsOf(reply)).toStrictEqual([...activities(7), 'op']);
   });
 
-  // The SDK replays a turn's parts to every reader until the turn ends; a raw part's rawValue is
-  // the parsed chunk (model text), so it must be gone before that buffer.
-  it('leaves no rawValue in the parts the SDK buffers for the turn', async () => {
-    await eventsOf(turnSse([ROOT_WIRE], 'stop'));
-    const [result] = sdk.results;
-    const raws: object[] = [];
-    for await (const part of result?.stream ?? []) if (part.type === 'raw') raws.push(part);
-
-    expect(sdk.results).toHaveLength(1);
-    expect(raws).toStrictEqual(Array<object>(5).fill({ type: 'raw', rawValue: undefined }));
-  });
-
-  // generate() aborts the attempt's signal whenever its consumer stops, as the controller does here.
-  it('reports activity while the turn is still buffering; a stop then leaves nothing pending', async () => {
-    const cancel = vi.fn();
-    const prefix = new TextEncoder().encode(turnSse([ROOT_WIRE], 'tool_calls', { done: false }));
-    const body = new ReadableStream<Uint8Array>({
-      start: (stream) => {
-        stream.enqueue(prefix);
-      },
-      cancel,
-    });
-    const { fetch, sent } = sequence([new Response(body, SSE_INIT)], respond);
-    const controller = new AbortController();
-    const attempt = providerOver(fetch).streamEvents(...request(TOPIC, controller.signal));
-    const events = attempt[Symbol.asyncIterator]();
-
-    for (let chunk = 0; chunk < 5; chunk += 1) {
-      await expect(events.next()).resolves.toStrictEqual({ done: false, value: ACTIVITY });
+  // ai-provider "A streaming turn keeps no part per chunk": the SDK replays a turn's parts to every
+  // reader until the turn ends, so a part per received chunk would grow with the chunk count.
+  it('replays the same parts for a turn with 0 and with 2,000 part-less chunks', async () => {
+    async function turnWith(empty: number) {
+      sdk.results.length = 0;
+      const sse = [
+        data({ role: 'assistant', content: '' }),
+        `data: ${JSON.stringify({ choices: [] })}\n\n`.repeat(empty),
+        data({ content: '同样的回答' }),
+        data({}, 'stop'),
+        DONE,
+      ].join('');
+      const [task, signal] = request(TOPIC);
+      const provider = providerOver(sequence([sse], respond).fetch);
+      const result = await attempt(provider.streamEvents({ ...task, text: 'stream' }, signal));
+      const replayed: string[] = [];
+      for await (const part of sdk.results[0]?.stream ?? []) replayed.push(part.type);
+      const texts = result.emitted.filter((event) => event.type === 'text');
+      const activity = result.emitted.filter((event) => event.type === 'activity').length;
+      return { error: result.error, texts, activity, replayed, results: sdk.results.length };
     }
-    await events.return?.();
-    controller.abort();
 
-    await expect(events.next()).resolves.toStrictEqual({ done: true, value: undefined });
-    expect(sentAt(sent, 1).signal?.aborted).toBe(true);
-    await vi.waitFor(() => {
-      expect(cancel).toHaveBeenCalledOnce();
-    });
+    const none = await turnWith(0);
+    const many = await turnWith(2000);
+
+    // One activity per chunk (the role, text, finish and [DONE] chunks plus the part-less ones).
+    expect(many.replayed).toStrictEqual(none.replayed);
+    expect(none).toMatchObject({ error: undefined, results: 1, activity: 4 });
+    expect(none.texts).toStrictEqual([{ type: 'text', delta: '同样的回答' }]);
+    expect(many).toStrictEqual({ ...none, activity: 2004 });
+    expect(none.replayed).toContain('text-delta');
   });
 });
 

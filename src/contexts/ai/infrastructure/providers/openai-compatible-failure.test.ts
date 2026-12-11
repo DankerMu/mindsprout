@@ -5,6 +5,7 @@ import {
   call,
   collectOps,
   counterIds,
+  framedSse,
   invalidSuccesses,
   opsOf,
   request,
@@ -23,9 +24,10 @@ import { createOpenAICompatibleProvider } from './openai-compatible';
 const MODEL = 'fixture-model-599';
 const TOPIC = '失败的流';
 const FAILED = 'OpenAI-compatible request failed';
-// The most body pulls a failed turn may take: over 5x the 8 (user endpoint) and 9 (platform)
-// measured with ai 7.0.181 on Node 24.13.1, far below the 2,002 a body read to its end takes.
-// The count follows the SDK's pipeline depth, so an `ai` upgrade may need it measured again.
+// The most body pulls a failed turn may take: over 2x the 22 (user endpoint) and 21 (platform)
+// measured with ai 7.0.181 on Node 24.13.1 and 22.23.2 once activity is counted at the transport
+// (#598; 8 and 9 before), far below the 2,002 a body read to its end takes. The count follows the
+// SDK's pipeline depth, so an `ai` upgrade may need it measured again.
 const MAX_PULLS = 50;
 
 function data(delta: object, finishReason: string | null = null): string {
@@ -156,7 +158,7 @@ describe.each([
       `data: ${JSON.stringify({ ...usage, usage: { prompt_tokens: 1000 } })}\n\n`,
       'data: [DONE]\n\n',
     ].join('');
-    const wire = sequence([new Response(late, SSE_INIT)], respond);
+    const wire = sequence([framedSse(late)], respond);
     const [task, signal] = request(TOPIC);
     const provider = providerOver(wire.fetch, userEndpoint);
 
@@ -164,8 +166,11 @@ describe.each([
       provider.streamEvents({ ...task, text: 'stream' }, signal),
     );
 
-    // One activity per raw chunk read: the head frame and the invalid frame before its error.
-    expect(result.emitted.map((event) => event.type)).toStrictEqual(['activity', 'activity']);
+    // One activity per body chunk read: at least the head frame and the invalid frame before its
+    // error; the SDK's pipeline may have read a few chunks ahead, but nothing they carry is yielded.
+    const kinds = result.emitted.map((event) => event.type);
+    expect(kinds.length).toBeGreaterThanOrEqual(2);
+    expect(kinds).toStrictEqual(Array<string>(kinds.length).fill('activity'));
     expect(result.error).toBeInstanceOf(ProviderTransportError);
     expect(result.error).toMatchObject({ message: FAILED });
     expectReleased(wire.sent, 1);

@@ -10,7 +10,6 @@ import {
   type FinishReason,
   type LanguageModel,
   type ModelMessage,
-  type StreamTextTransform,
   type TextStreamPart,
   type ToolModelMessage,
   type ToolSet,
@@ -34,8 +33,11 @@ import { createUserFetch } from './user-transport';
 // The OpenAI-compatible adapter (design D3, D4): one single-step AI SDK `streamText` call per turn,
 // driven by the shared turn loop. The turn's tool calls are buffered and judged once at the stream
 // end (proposal "Issue #301 Fixture Triage"); the first error or abort part aborts the turn's
-// request and ends it there (#599). Every failure becomes a provider error with a fixed message
-// and no cause.
+// request and ends it there (#599). Activity is counted per response-body chunk at the turn's own
+// transport, not from SDK raw parts (#598). Every failure becomes a provider error with a fixed
+// message and no cause.
+
+type Fetch = typeof globalThis.fetch;
 
 interface OpenAICompatibleOptions {
   apiKey?: string;
@@ -153,24 +155,135 @@ function acknowledged(calls: readonly ToolCall[]): ToolModelMessage {
   };
 }
 
-// Drops each raw part's rawValue (the parsed chunk, so model text) before the SDK buffers the part
-// for replay until the turn ends (decision 0046: the byte cap must bound memory); the payload-free
-// part still marks one received chunk.
-const dropRawValue: StreamTextTransform<ToolSet> = () =>
-  new TransformStream<Part, Part>({
-    transform(part, controller) {
-      controller.enqueue(part.type === 'raw' ? { type: 'raw', rawValue: undefined } : part);
-    },
-  });
-
-// One activity per raw chunk (its rawValue is already dropped), each reply text delta as it
-// arrives (never reasoning; the SDK also streams a refusal as text), and the finish-step
-// prompt_tokens, which already count cached input (design D3); no usage event without a count.
+// Each reply text delta as it arrives (never reasoning; the SDK also streams a refusal as text),
+// and the finish-step prompt_tokens, which already count cached input (design D3); no usage event
+// without a count. Activity comes from the transport, not from parts.
 function reportOf(part: Part): TurnItem | undefined {
-  if (part.type === 'raw') return { type: 'activity' };
   if (part.type === 'text-delta') return { type: 'text', delta: part.text };
   const inputTokens = part.type === 'finish-step' ? part.usage.inputTokens : undefined;
   return inputTokens !== undefined && inputTokens > 0 ? { type: 'usage', inputTokens } : undefined;
+}
+
+// One turn's response-body chunks counted but not yet reported, the turn's one waiter, if any,
+// and the cancel of the turn's response body once it has arrived.
+interface ChunkCount {
+  pending: number;
+  wake: (() => void) | undefined;
+  cancel: (() => Promise<void>) | undefined;
+}
+
+function wake(count: ChunkCount): void {
+  const resume = count.wake;
+  count.wake = undefined;
+  resume?.();
+}
+
+// The turn's transport: hands each response-body chunk on unchanged, one per SDK read with no
+// read-ahead, after counting it and waking the turn, so before the SDK parses it. The SDK's cancel
+// (it cancels its reader on abort) cancels the body; so does `count.cancel`, which a turn leaving
+// early calls before it aborts the request (see `leave`).
+function countingFetch(next: Fetch, count: ChunkCount): Fetch {
+  return async (input, init) => {
+    const response = await next(input, init);
+    if (response.body === null) return response;
+    const reader = response.body.getReader();
+    count.cancel = () => reader.cancel();
+    const counted = new ReadableStream<Uint8Array>(
+      {
+        async pull(controller) {
+          const { done, value } = await reader.read();
+          if (done) {
+            controller.close();
+            return;
+          }
+          count.pending += 1;
+          wake(count);
+          controller.enqueue(value);
+        },
+        cancel: (reason) => reader.cancel(reason),
+      },
+      { highWaterMark: 0 },
+    );
+    return new Response(counted, response);
+  };
+}
+
+type Settled = { result: IteratorResult<Part> } | { error: unknown };
+
+// Asks the SDK for its next part. The one reaction attached to the pending next() records how it
+// settled and wakes the turn, so a next() left pending at an early exit never rejects unobserved.
+function pull(parts: AsyncIterator<Part>, count: ChunkCount): { settled?: Settled } {
+  const slot: { settled?: Settled } = {};
+  void parts.next().then(
+    (result) => {
+      slot.settled = { result };
+      wake(count);
+    },
+    (error: unknown) => {
+      slot.settled = { error };
+      wake(count);
+    },
+  );
+  return slot;
+}
+
+// Waits for whichever comes first, the pending part or the next counted chunk.
+function nextWake(count: ChunkCount): Promise<void> {
+  return new Promise((resolve) => {
+    count.wake = resolve;
+  });
+}
+
+// The SDK's parts with one activity per counted chunk, each yielded as soon as it is counted, also
+// while the SDK yields no part, and always before the next part, so before any part parsed from
+// its chunk. Leaving before the stream ends (a break, a stop or a thrown error) cancels the turn's
+// body, aborts its request and returns the SDK iterator; a pending next() is already handled.
+async function* withActivity(
+  stream: AsyncIterable<Part>,
+  count: ChunkCount,
+  turnAbort: AbortController,
+): AsyncGenerator<Part | Extract<TurnItem, { type: 'activity' }>, void, undefined> {
+  const parts = stream[Symbol.asyncIterator]();
+  let ended = false;
+  try {
+    for (;;) {
+      const slot = pull(parts, count);
+      while (count.pending > 0 || slot.settled === undefined) {
+        if (count.pending === 0) await nextWake(count);
+        else {
+          count.pending -= 1;
+          yield { type: 'activity' };
+        }
+      }
+      if ('error' in slot.settled) throw slot.settled.error;
+      if (slot.settled.result.done === true) {
+        ended = true;
+        return;
+      }
+      yield slot.settled.result.value;
+    }
+  } finally {
+    if (!ended) await leave(parts, count, turnAbort);
+  }
+}
+
+// Cancels the body first, then aborts the request: the user transport pipes the body with the
+// request signal, and Node's pipeTo, aborted while a write waits on backpressure (the SDK has
+// stopped reading), finishes without cancelling its source. Once its destination is cancelled, the
+// abort finds it no longer writable and cancels the original body.
+async function leave(
+  parts: AsyncIterator<Part>,
+  count: ChunkCount,
+  turnAbort: AbortController,
+): Promise<void> {
+  // Its rejection (a body that has already failed) changes nothing here.
+  await count.cancel?.().catch(() => undefined);
+  turnAbort.abort();
+  try {
+    await parts.return?.();
+  } catch {
+    // Swallows the SDK's cleanup rejection after the abort; the turn's verdict is already decided.
+  }
 }
 
 function ignoreError(): void {
@@ -183,15 +296,22 @@ interface TurnOutcome {
   calls: ToolCall[];
 }
 
+// One turn's chat model over its counting transport and that transport's chunk count.
+interface TurnTransport {
+  model: LanguageModel;
+  count: ChunkCount;
+}
+
 // Runs one turn to its verdict, yielding its activity, text and usage while it buffers the tool calls,
 // then extends the history after a tool-use end with the SDK's assistant message (it keeps
 // reasoning parts) and one `ok` result per call. The first error or abort part aborts the turn's
 // own request and stops reading: the SDK would otherwise keep one error part per invalid frame of
 // an untrusted body until the turn ends (#599), and no later part can change a failed verdict.
+// No raw chunks are requested, so the SDK's replay buffer keeps no part per received chunk (#598).
 // The final step is read only after a tool-use verdict, so a failed or stopped turn never leaves a
 // result promise unobserved.
 async function* streamTurn(
-  model: LanguageModel,
+  { model, count }: TurnTransport,
   instructions: string,
   tools: ToolSet,
   history: ModelMessage[],
@@ -213,17 +333,16 @@ async function* streamTurn(
       onError: ignoreError,
       // The SDK's spans and integrations can carry the topic and model output; D5 defers spans.
       telemetry: { isEnabled: false },
-      include: { rawChunks: true },
-      experimental_transform: dropRawValue,
     });
-    for await (const part of result.stream) {
+    for await (const part of withActivity(result.stream, count, turnAbort)) {
+      if (part.type === 'activity') {
+        yield part;
+        continue;
+      }
       const report = reportOf(part);
       if (report !== undefined) yield report;
       collect(part, turn);
-      if (turn.failed) {
-        turnAbort.abort();
-        break;
-      }
+      if (turn.failed) break;
     }
     end = verdict(turn);
     if (end === 'tool-use') {
@@ -239,8 +358,14 @@ async function* streamTurn(
   return { end, calls: turn.calls };
 }
 
-// A turn yields its buffered inputs only after its verdict, so a failed turn yields no op.
-function attemptTurns(model: LanguageModel, task: AiTask, signal: AbortSignal) {
+// A turn yields its buffered inputs only after its verdict, so a failed turn yields no op. Each turn
+// counts its own chunks: the provider, and so `fetch`, is shared across concurrent requests.
+function attemptTurns(
+  options: OpenAICompatibleOptions,
+  fetch: Fetch,
+  task: AiTask,
+  signal: AbortSignal,
+) {
   // Prior messages first, each a plain string, then the task's user message; tool replays follow.
   const history: ModelMessage[] = [
     ...(task.messages ?? []).map(({ role, text }) => ({ role, content: text })),
@@ -248,13 +373,20 @@ function attemptTurns(model: LanguageModel, task: AiTask, signal: AbortSignal) {
   ];
   const tools = toolsFor(task.tools);
   return async function* runTurn(): AsyncGenerator<TurnItem, TurnEnd, undefined> {
-    const { end, calls } = yield* streamTurn(model, task.system, tools, history, signal);
+    const count: ChunkCount = { pending: 0, wake: undefined, cancel: undefined };
+    const model = createChatModel({ ...options, fetch: countingFetch(fetch, count) });
+    const { end, calls } = yield* streamTurn({ model, count }, task.system, tools, history, signal);
     for (const { toolName, input } of calls) yield { type: 'tool-input', name: toolName, input };
     return end;
   };
 }
 
-function createChatModel({ model, apiKey, baseURL, fetch }: OpenAICompatibleOptions) {
+function createChatModel({
+  model,
+  apiKey,
+  baseURL,
+  fetch,
+}: OpenAICompatibleOptions & { fetch: Fetch }) {
   // `userEndpoint` selects transport above this SDK settings boundary and is never forwarded.
   // A model object, never a string id: the SDK resolves a string through the AI gateway.
   return createOpenAICompatible({
@@ -262,7 +394,7 @@ function createChatModel({ model, apiKey, baseURL, fetch }: OpenAICompatibleOpti
     baseURL,
     // Sends stream_options.include_usage, so the endpoint reports the turn's prompt tokens.
     includeUsage: true,
-    ...(fetch === undefined ? {} : { fetch }),
+    fetch,
     ...(apiKey === undefined ? {} : { apiKey }),
   }).chatModel(model);
 }
@@ -329,17 +461,15 @@ export function createOpenAICompatibleProvider({
   idFactory,
   ...options
 }: OpenAICompatibleProviderOptions): Provider {
-  const chatModel = createChatModel({
-    ...options,
-    ...(options.userEndpoint === true
-      ? {
-          fetch: createUserFetch(options.fetch ?? globalThis.fetch, {
-            mode: 'errors',
-            onOverflow: () => new Error('Generation response exceeds the size limit'),
-          }),
-        }
-      : {}),
-  });
+  // Resolved per request, as the SDK does with no fetch set; the user transport wraps it once.
+  const base: Fetch = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
+  const fetch =
+    options.userEndpoint === true
+      ? createUserFetch(base, {
+          mode: 'errors',
+          onOverflow: () => new Error('Generation response exceeds the size limit'),
+        })
+      : base;
   return {
     async *streamEvents(task, signal) {
       yield* runTurnLoop({
@@ -349,7 +479,7 @@ export function createOpenAICompatibleProvider({
         maxTurns: task.maxTurns,
         tools: task.tools,
         text: task.text,
-        runTurn: attemptTurns(chatModel, task, signal),
+        runTurn: attemptTurns(options, fetch, task, signal),
       });
     },
   };

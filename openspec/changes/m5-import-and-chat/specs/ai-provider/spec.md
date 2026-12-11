@@ -723,6 +723,8 @@ Platform-provider responses are unchanged.
 
 Every OpenAI-compatible turn, platform or user endpoint, SHALL stop reading at its first stream `error` or `abort` part and abort its request, so the original body is cancelled. The byte bound limits wire bytes, not the error parts the SDK derives from each invalid frame.
 
+An OpenAI-compatible turn, platform or user endpoint, SHALL emit one `activity` for each response-body chunk it receives, as the chunk arrives and before any part parsed from it, whether or not the chunk yields a part. It SHALL NOT have the SDK keep a part per received chunk until the turn ends, so the memory a turn holds while it streams follows what the SDK parses, not the number of chunks the endpoint sends.
+
 #### Scenario: Normal successful stream remains incremental
 
 - **WHEN** a user endpoint streams a successful generation body larger than 64 KiB but within 8 MiB
@@ -752,3 +754,18 @@ Every OpenAI-compatible turn, platform or user endpoint, SHALL stop reading at i
 
 - **WHEN** an OpenAI-compatible user endpoint returns a 2xx stream within 8 MiB whose frames after the first are all invalid
 - **THEN** the adapter stops reading at the first stream error after a small fixed number of body chunks, the original body is cancelled, the attempt sends one request and yields no op or text, and the request ends with the fixed `provider-error`
+
+#### Scenario: Activity arrives for chunks that carry no part
+
+- **WHEN** an OpenAI-compatible endpoint sends a role frame, then five chunks that each hold one `{"choices":[]}` frame, and then holds the body open
+- **THEN** the adapter emits six `activity` events and no other event before the body continues
+
+#### Scenario: Activity counts body chunks, not frames
+
+- **WHEN** one body chunk holds two text-delta frames, the next chunk holds the first half of a third text-delta frame, and the chunk after that holds its second half
+- **THEN** the adapter emits one `activity` for the first chunk before its two `text` events, then one `activity` for each of the other two chunks, the second of them before the third `text` event
+
+#### Scenario: A streaming turn keeps no part per chunk
+
+- **WHEN** an OpenAI-compatible endpoint sends a role frame, then N chunks that each hold one `{"choices":[]}` frame, then one text-delta frame, a `stop` finish frame and `[DONE]`, once with N = 0 and once with N = 2,000
+- **THEN** both turns end normally with the same text, and the number of parts the SDK replays for the turn is the same for both
