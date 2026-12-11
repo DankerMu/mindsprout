@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Let a signed-in user save, test and clear one provider configuration of their own (protocol, base URL, optional API key and model). The key is kept only as owner-bound ciphertext under row-level security, is never returned, and is sent only to the endpoint it was saved with, through the settings API, the connection test and the `/settings` page.
+Let a signed-in user save, test and clear one provider configuration of their own (protocol, base URL, optional API key, model and optional context length). The key is kept only as owner-bound ciphertext under row-level security, is never returned, and is sent only to the endpoint it was saved with, through the settings API, the connection test and the `/settings` page.
 
 ## Requirements
 
@@ -13,9 +13,12 @@ Each user SHALL have zero or one provider configuration. It consists of:
 - a protocol, either `anthropic` or `openai-compatible`;
 - an `http` or `https` base URL of at most 2048 UTF-16 code units, with no leading/trailing whitespace, no control characters, and no `?` query or `#` fragment;
 - a non-blank model of 1–200 code units;
-- an optional API key of at most 1024 code units.
+- an optional API key of at most 1024 code units;
+- an optional context length `contextTokens`: a JSON integer from 1 000 to 10 000 000 tokens inclusive.
 
 An `anthropic` configuration SHALL have a key. No value SHALL be trimmed or normalised. A request with an unknown field, a missing field or an out-of-bounds value SHALL be rejected with `invalid-input` and SHALL change nothing.
+
+A `contextTokens` that is absent or `null` SHALL mean that no context length is set. A context length given as a string or as a non-integer number SHALL be rejected with `invalid-input`. Each save SHALL replace the stored context length with the one supplied, so a save without one leaves none stored. A configuration without a stored context length SHALL use 500 000 tokens as its context length (`ai-context-budget`).
 
 #### Scenario: Ollama-style configuration without a key
 
@@ -61,6 +64,26 @@ An `anthropic` configuration SHALL have a key. No value SHALL be trimmed or norm
 
 - **WHEN** a user with no stored configuration saves an `openai-compatible` configuration once without the `apiKey` field and once with `apiKey: ""`
 - **THEN** both are saved with `hasKey: false`
+
+#### Scenario: Context length bounds
+
+- **WHEN** a user saves `contextTokens` of 1000 and then of 10000000
+- **THEN** both are saved and read back unchanged; and with 999 or 10000001, the response is 400 `invalid-input` and nothing changes
+
+#### Scenario: Context length must be an integer
+
+- **WHEN** a user saves `contextTokens` of `128000.5` or `"128000"`
+- **THEN** the response is 400 `invalid-input` and nothing changes
+
+#### Scenario: Context length defaults to 500 000
+
+- **WHEN** a user saves a configuration once without `contextTokens` and once with `contextTokens: null`
+- **THEN** both read back with `contextTokens: null`, and AI requests served by that configuration use a context length of 500 000 tokens
+
+#### Scenario: Save without a context length clears it
+
+- **WHEN** a user with a stored context length of 128000 saves the same configuration without `contextTokens`
+- **THEN** reading it back shows `contextTokens: null`
 
 ### Requirement: A stored key is kept only for the same endpoint
 
@@ -130,7 +153,7 @@ The routes `GET /api/settings/provider`, `PUT /api/settings/provider`, `DELETE /
 
 Then:
 
-- `GET` SHALL answer 200 `{ available, settings }`, where `settings` is `null` or `{ protocol, baseUrl, model, hasKey }`.
+- `GET` SHALL answer 200 `{ available, settings }`, where `settings` is `null` or `{ protocol, baseUrl, model, hasKey, contextTokens }`, and `contextTokens` is the stored context length or `null` when none is stored.
 - `PUT` SHALL save and answer 200 with the GET shape.
 - `DELETE` SHALL remove the configuration and answer 204, also when none exists.
 - `available` SHALL be `true` only when the server's encryption secret is configured. Without it, `PUT` SHALL answer 503 `settings-unavailable`, while `GET` and `DELETE` SHALL keep working.
@@ -139,7 +162,7 @@ Then:
 #### Scenario: Save and read back
 
 - **WHEN** a signed-in user saves a valid configuration and then reads it
-- **THEN** both responses carry `available: true` and the saved protocol, base URL and model, with `hasKey` matching whether a key is stored
+- **THEN** both responses carry `available: true` and the saved protocol, base URL, model and context length, with `hasKey` matching whether a key is stored
 
 #### Scenario: Secret not configured
 
@@ -165,6 +188,11 @@ Then:
 
 - **WHEN** a user clears the configuration twice
 - **THEN** both responses are 204, and `GET` answers `settings: null`
+
+#### Scenario: Context length in the published contract
+
+- **WHEN** the contract tests run
+- **THEN** the published OpenAPI document describes `contextTokens` in the `PUT` and `POST /test` request bodies as an optional nullable integer from 1000 to 10000000, and in the settings view as an integer or `null`
 
 ### Requirement: Test connection sends one minimal request
 
@@ -230,12 +258,13 @@ The response and logs SHALL NOT contain the endpoint's response body, error mess
 `/settings` SHALL require a signed-in session and SHALL show:
 
 - which source generation currently uses: `当前使用：平台默认模型` or `当前使用：自定义模型`;
-- a form with protocol choices `OpenAI 兼容` and `Anthropic 原生`, `Base URL`, `API Key`, `模型`, and the actions `测试连接`, `保存` and `清除配置`;
+- a form with protocol choices `OpenAI 兼容` and `Anthropic 原生`, `Base URL`, `API Key`, `模型`, `上下文长度（tokens）`, and the actions `测试连接`, `保存` and `清除配置`;
 - the hint `本地 Ollama：http://localhost:11434/v1，Key 可留空；需要支持工具调用的模型`.
 
 Further rules:
 
 - The key input SHALL never be filled with a stored key. While the protocol and base URL equal the stored ones and a key is stored, its placeholder SHALL be `已设置，留空保持不变`.
+- The `上下文长度（tokens）` input SHALL be optional. Its help text SHALL tell the user to enter the model's real context limit and SHALL state that an empty field means 500 000. The input SHALL show the stored context length, and SHALL be empty when none is stored. An empty input SHALL send no context length; any other value that reads as a finite number SHALL be sent as that JSON number, and the server checks its range. A value that does not read as a finite number SHALL NOT be sent: Test and Save show `填写的内容不符合要求，请检查后重试` and keep the form values.
 - Test results SHALL read `连接成功`, `认证失败，请检查 API Key`, `无法连接，请检查 Base URL`, `连接超时（15 秒）` or `请求失败（HTTP <status>）`.
 - Save SHALL confirm with `已保存`, and Clear with `已清除，将使用平台默认模型`.
 - Failed settings requests SHALL show:
@@ -258,6 +287,21 @@ Further rules:
 
 - **WHEN** a user saves a configuration with a key and reloads the page
 - **THEN** the key input is empty with the placeholder `已设置，留空保持不变`
+
+#### Scenario: Context length round trip
+
+- **WHEN** a user enters `128000` in `上下文长度（tokens）`, saves and reloads the page
+- **THEN** the input shows `128000`
+
+#### Scenario: Empty context length
+
+- **WHEN** a user leaves `上下文长度（tokens）` empty and saves
+- **THEN** the saved configuration reads back with `contextTokens: null`, and after a reload the input is empty
+
+#### Scenario: Out-of-range context length
+
+- **WHEN** a user enters `999` in `上下文长度（tokens）` and presses Save
+- **THEN** the server answers 400, the page shows `填写的内容不符合要求，请检查后重试`, and the form keeps its values
 
 #### Scenario: Unavailable
 

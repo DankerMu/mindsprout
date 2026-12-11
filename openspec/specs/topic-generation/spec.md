@@ -8,23 +8,23 @@ Let a user turn an empty map into a streamed skeleton from one topic, applied th
 
 ### Requirement: Topic input appears only on an empty map
 
-The editor SHALL show a topic input with a Generate action while the map is empty, meaning the primary root has no children and the map has no floating roots.
+The editor SHALL show a form with two modes, 主题 and 粘贴文本, while the map is empty, meaning the primary root has no children and the map has no floating roots. The form SHALL open in the 主题 mode, which shows a topic input with a Generate action. The 粘贴文本 mode's input, action and session are defined by `text-import`.
 
-- **Enablement.** Generate SHALL be enabled only when the trimmed topic is 1–200 UTF-16 code units long and no generation or Grow session is running.
-- **While a session runs.** The input SHALL be read-only and Generate SHALL NOT be offered.
-- **Leaving the empty state.** The form SHALL disappear as soon as the map is no longer empty.
+- **Enablement.** Generate SHALL be enabled only when the trimmed topic is 1–200 UTF-16 code units long and no AI session (Generate, Grow, Import or Chat) is running.
+- **While a session runs.** The inputs SHALL be read-only, and neither Generate nor 导入 SHALL be offered.
+- **Leaving the empty state.** The form, in either mode, SHALL disappear as soon as the map is no longer empty.
 - **Stop.** A Stop control, separate from the form, SHALL be visible for the whole generation, including after the first op.
 - **Manual editing.** Manual editing of an empty map SHALL remain available while no session runs.
 
 #### Scenario: New map
 
 - **WHEN** a user opens a newly created map
-- **THEN** the topic input and Generate action are visible
+- **THEN** the form is shown in the 主题 mode with the topic input and Generate action visible, and the 粘贴文本 mode can be chosen
 
 #### Scenario: Non-empty map
 
 - **WHEN** the primary root has a child or a floating root exists
-- **THEN** no topic input is shown
+- **THEN** the form is not shown in either mode
 
 #### Scenario: Invalid topic cannot be submitted
 
@@ -40,6 +40,16 @@ The editor SHALL show a topic input with a Generate action while the map is empt
 
 - **WHEN** the user runs 展开 on the primary root of an empty map
 - **THEN** Generate is not offered while that session runs, and the form disappears once the first children appear
+
+#### Scenario: Import from the empty-canvas form
+
+- **WHEN** the user starts an import from the 粘贴文本 mode
+- **THEN** Generate is not offered while that session runs, and the form disappears once the first children appear
+
+#### Scenario: Chat on an empty map
+
+- **WHEN** a Chat session runs on an empty map
+- **THEN** neither Generate nor 导入 is offered until the session ends
 
 ### Requirement: Nothing changes before the first op
 
@@ -93,59 +103,6 @@ While a generation runs, the editor SHALL refuse every tree change other than th
 - **WHEN** the user pans the canvas while a generation runs
 - **THEN** the viewport moves and the generation continues
 
-### Requirement: Failure notices use fixed texts
-
-Generation failures SHALL show a notice built from this table:
-
-| code             | text                              |
-| ---------------- | --------------------------------- |
-| `timeout`        | `生成超时，请重试`                |
-| `provider-error` | `AI 服务出错，请稍后重试`         |
-| `invalid-output` | `AI 返回的内容无法使用，请重试`   |
-| `refused`        | `AI 拒绝了这个主题，请换一个主题` |
-| `network`        | `网络连接失败，请检查网络后重试`  |
-
-The prefix SHALL be `生成失败：` when no op was applied, and `生成中断：` when ops were applied.
-
-When the failing provider is the user's own configuration (stream error `source: "user"`), the notice SHALL end with the suffix `（使用的是你在设置页配置的模型，请检查设置）`.
-
-The following server answers have their own handling, and in each of them the map SHALL be unchanged:
-
-- `ai-unavailable`: the form SHALL show `AI 未配置` for the rest of the editor visit (until the user leaves the editor).
-- `provider-settings-unavailable`: the editor SHALL show the notice `生成失败：自定义模型配置无法使用，请到设置页重新填写 Key 或清除配置`. The topic form SHALL stay available.
-- `quota-exceeded`: the editor SHALL show the notice `今日平台 AI 次数已用完，请明天再试，或到设置页配置自己的模型`. The topic form SHALL stay available.
-- `unauthenticated`: the editor SHALL show the session-expiry notice `登录已过期，请在新标签页重新登录后继续编辑` without navigating.
-
-#### Scenario: AI unavailable
-
-- **WHEN** the user submits a topic and the server answers 503 `ai-unavailable`
-- **THEN** the editor shows `AI 未配置`, the map is unchanged, and no undo entry exists
-
-#### Scenario: User configuration unavailable
-
-- **WHEN** the user submits a topic and the server answers 503 `provider-settings-unavailable`
-- **THEN** the notice reads `生成失败：自定义模型配置无法使用，请到设置页重新填写 Key 或清除配置`, the map is unchanged, and the topic form can be submitted again
-
-#### Scenario: Quota exceeded
-
-- **WHEN** the user submits a topic and the server answers 429 `quota-exceeded`
-- **THEN** the notice reads `今日平台 AI 次数已用完，请明天再试，或到设置页配置自己的模型`, the map, title and undo history are unchanged, and the topic form can be submitted again
-
-#### Scenario: User provider error
-
-- **WHEN** the stream ends with an `error` event `provider-error` and `source: "user"` before any op
-- **THEN** the notice reads `生成失败：AI 服务出错，请稍后重试（使用的是你在设置页配置的模型，请检查设置）`
-
-#### Scenario: Session expired at submit
-
-- **WHEN** the user submits a topic and the server answers 401
-- **THEN** the session-expiry notice appears, the page does not navigate, and the map is unchanged
-
-#### Scenario: Network failure
-
-- **WHEN** the request fails before any response
-- **THEN** the notice reads `生成失败：网络连接失败，请检查网络后重试`
-
 ### Requirement: Stop, interruption and leaving keep partial results
 
 Stop SHALL abort the request and keep every op already applied, closing the generation as one undo step without a notice. A stream error or a stream ending without a terminal event, after ops were applied, SHALL keep them and show `生成中断：` with the code's text. Leaving the editor while generating, by unmount or pagehide, SHALL abort the request, close the generation like Stop, and save through the normal save path. After any of these, editing SHALL be unlocked.
@@ -187,3 +144,50 @@ Autosave SHALL NOT save the map while a generation is running. When the generati
 
 - **WHEN** a generation completes and the user reloads after the save settles
 - **THEN** the reloaded map contains the generated nodes
+
+### Requirement: Generation failure notices use fixed texts
+
+Generation failures SHALL show a notice built from this table:
+
+| code             | text                              |
+| ---------------- | --------------------------------- |
+| `timeout`        | `生成超时，请重试`                |
+| `provider-error` | `AI 服务出错，请稍后重试`         |
+| `invalid-output` | `AI 返回的内容无法使用，请重试`   |
+| `refused`        | `AI 拒绝了这个主题，请换一个主题` |
+| `network`        | `网络连接失败，请检查网络后重试`  |
+
+The prefix SHALL be `生成失败：` when no op was applied, and `生成中断：` when ops were applied.
+
+When the failing provider is the user's own configuration (stream error `source: "user"`), the notice SHALL end with the suffix `（使用的是你在设置页配置的模型，请检查设置）`.
+
+The following server answers have their own handling, and in each of them the map SHALL be unchanged:
+
+- `ai-unavailable`: the form SHALL show `AI 未配置` for the rest of the editor visit (until the user leaves the editor).
+- `provider-settings-unavailable`: the editor SHALL show the notice `生成失败：自定义模型配置无法使用，请到设置页重新填写 Key 或清除配置`. The topic form SHALL stay available.
+- `unauthenticated`: the editor SHALL show the session-expiry notice `登录已过期，请在新标签页重新登录后继续编辑` without navigating.
+
+#### Scenario: AI unavailable
+
+- **WHEN** the user submits a topic and the server answers 503 `ai-unavailable`
+- **THEN** the editor shows `AI 未配置`, the map is unchanged, and no undo entry exists
+
+#### Scenario: User configuration unavailable
+
+- **WHEN** the user submits a topic and the server answers 503 `provider-settings-unavailable`
+- **THEN** the notice reads `生成失败：自定义模型配置无法使用，请到设置页重新填写 Key 或清除配置`, the map is unchanged, and the topic form can be submitted again
+
+#### Scenario: User provider error
+
+- **WHEN** the stream ends with an `error` event `provider-error` and `source: "user"` before any op
+- **THEN** the notice reads `生成失败：AI 服务出错，请稍后重试（使用的是你在设置页配置的模型，请检查设置）`
+
+#### Scenario: Session expired at submit
+
+- **WHEN** the user submits a topic and the server answers 401
+- **THEN** the session-expiry notice appears, the page does not navigate, and the map is unchanged
+
+#### Scenario: Network failure
+
+- **WHEN** the request fails before any response
+- **THEN** the notice reads `生成失败：网络连接失败，请检查网络后重试`

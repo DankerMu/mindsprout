@@ -556,8 +556,9 @@ Minimal mergeable slice: 10.1 - the adapter is green against fakes alone. 10.2 a
     - The default `pnpm e2e` collects no live spec and reports no skipped test.
     - A grep over `AGENTS.md`, `CONTEXT.md`, `constraints.yaml` and `e2e/` finds no platform run size without "one import + one chat turn", outside the decisions' own history.
     - `pnpm test:guardrails`, `pnpm docs:check` and `pnpm decisions:check` pass.
-- [ ] 11.2 Owner acceptance gate, not an agent issue. The owner runs `pnpm e2e:live` once per protocol against the platform provider. Each run is one generation, one 展开, one import and one chat turn.
+- [x] 11.2 Owner acceptance gate, not an agent issue. The owner runs `pnpm e2e:live` once per protocol against the platform provider. Each run is one generation, one 展开, one import and one chat turn.
   - Verify: both runs pass; the first-node, completion, 展开, import and chat timings are recorded in the Epic.
+  - Done 2026-12-11 (Epic #530 comment): the anthropic run passed, run by an agent on the owner's instruction with the owner's key; the owner waived the openai-compatible run, which had no local configuration and sent no AI request.
 
 Suggested fixture level: expanded - gate integrity (`AGENTS.md`, `constraints.yaml`, the e2e live configuration) and the only path that spends a real key.
 Minimal mergeable slice: 11.1 - the spec and rule-source change is proven by the keyless rehearsal. 11.2 is evidence only.
@@ -570,7 +571,7 @@ Minimal mergeable slice: 11.1 - the spec and rule-source change is proven by the
   - PRD 0.7: §4, §5 (the 用量 line goes) and §9 (the 每日配额 entry goes).
   - TECH: §5.4, where the sentence that says the chat mode keeps 最近 10 轮 and that its map context awaits an M5 decision points to the Chat decision instead; §9, the M5 row (分块提炼 goes); §10 (resolved).
   - Verify: `pnpm decisions:check` and `pnpm docs:check` pass; `grep -n "分块提炼\|最近 10 轮" docs/TECH.md` finds nothing; `grep -n "额度" openspec/glossary.md` finds nothing; content evidence names the supersession-search result and the reciprocal links.
-- [ ] 12.2 Move the records to `decisions/implemented/` together with the live evidence; move 0048 to its superseded zone.
+- [x] 12.2 Move the records to `decisions/implemented/` together with the live evidence; move 0048 to its superseded zone.
   - Edit the Purpose lines of the main specs `ai-provider`, `ai-live-acceptance` and `provider-settings`, which a delta cannot change.
   - Before archiving, delete one sentence from the main spec `openspec/specs/ai-daily-quota/spec.md` (line 52 at write time): "Under `AI_PROVIDER=mock`, every request resolves to the platform mock, so it SHALL be counted even when the user has a stored configuration."
     - It sits between two scenarios, outside any requirement. With it in place `openspec archive` aborts in the spec rebuild and changes no file, because `retire_capabilities` does not delete a spec that holds text the deltas do not account for.

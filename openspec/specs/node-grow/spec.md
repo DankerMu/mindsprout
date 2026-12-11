@@ -15,7 +15,7 @@ On a collapsed target, the top-level collapse toggle SHALL use the accessible na
 The submenu SHALL be disabled in any of these cases:
 
 - more than one node is selected;
-- a generation or Grow session is running;
+- an AI session (Generate, Grow, Import or Chat) is running;
 - an earlier AI request in this editor visit answered `ai-unavailable`.
 
 精简 SHALL also be disabled when the target has fewer than two children. 换个角度, 展开 and 举例 SHALL be enabled on leaves.
@@ -146,7 +146,7 @@ When a 精简 session completes without any op, the map SHALL be unchanged and n
 
 ### Requirement: Generation and Grow share one session lock
 
-At most one AI session, Generate or Grow, SHALL run at a time. While a Grow session runs, the editor SHALL refuse every tree change other than the session's own ops, as it does during Generate: creating, deleting, moving, recolouring, editing text or notes, undo and redo. Shortcuts, menus, drag and toolbar controls SHALL do nothing and raise no error. Panning, zooming and selection SHALL remain available. The Stop control SHALL be visible for the whole session.
+At most one AI session, Generate, Grow, Import or Chat, SHALL run at a time. While a Grow session runs, the editor SHALL refuse every tree change other than the session's own ops, as it does during Generate: creating, deleting, moving, recolouring, editing text or notes, undo and redo. Shortcuts, menus, drag and toolbar controls SHALL do nothing and raise no error. Panning, zooming and selection SHALL remain available. The Stop control SHALL be visible for the whole session.
 
 #### Scenario: Edit refused during Grow
 
@@ -167,6 +167,16 @@ At most one AI session, Generate or Grow, SHALL run at a time. While a Grow sess
 
 - **WHEN** a Generate session runs and the user attempts Grow on any node
 - **THEN** no Grow request is sent and the map, title, history and session state are unchanged except for the active Generate stream
+
+#### Scenario: Grow refused during import
+
+- **WHEN** an Import session runs and the user attempts Grow on any node, by the `AI 生长` submenu or by Ctrl/Cmd+Enter
+- **THEN** no Grow request is sent and the map, title, history and session state are unchanged except for the active Import stream
+
+#### Scenario: Grow refused during chat
+
+- **WHEN** a Chat session runs and the user attempts Grow on any node, by the `AI 生长` submenu or by Ctrl/Cmd+Enter
+- **THEN** no Grow request is sent and the map, title, history and session state are unchanged except for the active Chat stream
 
 ### Requirement: Stop, interruption and leaving keep partial Grow results
 
@@ -200,7 +210,16 @@ If the map reducer rejects a streamed Grow op, the editor SHALL do all of the fo
 - **WHEN** a streamed Grow op targets a node that does not exist in the map
 - **THEN** the map returns to its pre-session state, undo has nothing new to undo, and the failure notice is shown
 
-### Requirement: Grow notices use fixed texts
+### Requirement: Grown content is saved by autosave
+
+Autosave SHALL NOT save the map while a Grow session runs. When the session ends, the map SHALL be saved through the existing autosave path.
+
+#### Scenario: Saved after completion
+
+- **WHEN** a 展开 session completes and the user reloads after the save settles
+- **THEN** the reloaded map contains the new children
+
+### Requirement: Grow failure notices use fixed texts
 
 Grow failures SHALL show a notice built from this table:
 
@@ -219,7 +238,6 @@ The following server answers have their own handling. In each of them the map SH
 
 - `ai-unavailable`: the notice SHALL read `生长失败：AI 未配置`. For the rest of the editor visit, the Grow submenu SHALL be disabled, the shortcut SHALL do nothing, and the topic form SHALL show `AI 未配置`.
 - `provider-settings-unavailable`: the notice SHALL read `生长失败：自定义模型配置无法使用，请到设置页重新填写 Key 或清除配置`.
-- `quota-exceeded`: the notice SHALL read `今日平台 AI 次数已用完，请明天再试，或到设置页配置自己的模型`.
 - `unauthenticated`: the editor SHALL show the session-expiry notice `登录已过期，请在新标签页重新登录后继续编辑` without navigating.
 
 #### Scenario: AI unavailable on a populated map
@@ -237,11 +255,6 @@ The following server answers have their own handling. In each of them the map SH
 - **WHEN** the user runs 展开 on a node whose text is `mock:refused`
 - **THEN** the notice reads `生长失败：AI 拒绝了这个请求，请换一个节点` and the map is unchanged
 
-#### Scenario: Quota exceeded
-
-- **WHEN** the user runs 举例 and the server answers 429 `quota-exceeded`
-- **THEN** the notice reads `今日平台 AI 次数已用完，请明天再试，或到设置页配置自己的模型` and the map is unchanged
-
 #### Scenario: Map too large
 
 - **WHEN** the user runs 展开 and the server answers 413 `too-large`
@@ -251,12 +264,3 @@ The following server answers have their own handling. In each of them the map SH
 
 - **WHEN** a Grow stream ends with an `error` event `provider-error` and `source: "user"` before any op
 - **THEN** the notice reads `生长失败：AI 服务出错，请稍后重试（使用的是你在设置页配置的模型，请检查设置）`
-
-### Requirement: Grown content is saved by autosave
-
-Autosave SHALL NOT save the map while a Grow session runs. When the session ends, the map SHALL be saved through the existing autosave path.
-
-#### Scenario: Saved after completion
-
-- **WHEN** a 展开 session completes and the user reloads after the save settles
-- **THEN** the reloaded map contains the new children

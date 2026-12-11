@@ -42,4 +42,4 @@ The platform environment selects one provider, but an individual user cannot sup
 - Routine tests, CI, smoke and default E2E remain mock-only. The two live commands are local owner-opted exceptions and provide evidence only for their respective paths.
 - Decision 0039 is amended by the second live exception. Decision 0002 remains active except for the deferred JSON channel and capability router; both records cross-link this decision.
 - Implemented on 2026-12-06: the user-provider live acceptance passed once against dmxapi's OpenAI-compatible endpoint with `deepseek-v4.1-flash-1017` (#400, evidence on #375), and the milestone documentation closed out in #401.
-- [Decision 0053](../../proposed/feature/0053-remove-platform-ai-daily-quota.md), proposed, removes the daily quota. Once it is implemented, the provider-side spending cap replaces the quota as the deployment prerequisite named here; SSRF protection is unchanged.
+- [Decision 0053](../feature/0053-remove-platform-ai-daily-quota.md) removes the daily quota. The provider-side spending cap replaces the quota as the deployment prerequisite named here; SSRF protection is unchanged.
