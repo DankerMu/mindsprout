@@ -201,6 +201,45 @@ Reopening the panel during the session SHALL show the pending turn with the mess
 - **WHEN** the user sends `mock:error-after-1`, closes the panel at once, and the stream ends with `provider-error` after one op
 - **THEN** the notice `对话中断：AI 服务出错，请稍后重试` is shown while the panel is closed, and reopening the panel lists the turn with `已中断`
 
+### Requirement: A turn that ends in the open panel hands focus to the message input
+
+When a chat session ends by any path, `done`, 停止, a failure, a rejected op's rollback or a stream that ends without `changes`, while the panel is open and keyboard focus is inside the panel or on no element, focus SHALL move to the message input. The header Stop control SHALL hand focus to the canvas when pressed, whether the panel is open or closed. Any other AI session end, and a chat session that ends while the panel is closed, SHALL keep the Generate rule (`topic-generation`): focus on no element moves to the canvas. Focus the user placed on another element SHALL NOT be moved.
+
+#### Scenario: Turn completes with the panel open
+
+- **WHEN** one node is selected, the user presses 发送, and the turn adds one child and ends with `done`
+- **THEN** the message input has focus; pressing Backspace, Enter and Cmd/Ctrl+Enter there, then Tab, changes no node and sends no request; and afterwards one undo restores the map from before the turn and leaves nothing to undo
+
+#### Scenario: Panel 停止 returns focus to the input
+
+- **WHEN** the user presses the panel's 停止 after the first op
+- **THEN** the message input has focus
+
+#### Scenario: Failure returns focus to the input
+
+- **WHEN** a `mock:error-after-1` turn ends with `provider-error` while the panel is open
+- **THEN** the notice is shown and the message input has focus
+
+#### Scenario: Header Stop hands focus to the canvas
+
+- **WHEN** the panel is open, a chat session has applied one op, and the user presses the header Stop control
+- **THEN** the canvas has focus, and one Cmd/Ctrl+Z reverts the turn
+
+#### Scenario: Turn ends while the panel is closed
+
+- **WHEN** the user closes the panel during a chat session, focus is on no element, and the turn ends with `done`
+- **THEN** the canvas has focus
+
+#### Scenario: Grow with the panel open keeps the canvas rule
+
+- **WHEN** the panel is open, focus is on no element, and a Grow session ends
+- **THEN** the canvas has focus, not the message input
+
+#### Scenario: Focus placed elsewhere stays
+
+- **WHEN** the user moves focus to the note card's input during a chat session and the turn ends with `done`
+- **THEN** focus stays on the note card's input
+
 ### Requirement: Chat edits under a collapsed node expand it
 
 When an `add_children` op arrives whose parent is collapsed, or a `move_node` op whose destination parent is collapsed, the chat session SHALL first expand that parent, inside the turn's undo step, as Import and Grow do for their target (`text-import`, `node-grow`). One undo SHALL restore the collapsed state together with the rest of the turn, and a rolled-back turn ("A rejected chat op rolls the turn back") SHALL restore it too.

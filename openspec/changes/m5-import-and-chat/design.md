@@ -302,6 +302,7 @@ Both end with the existing `timeout` error. The timer must restart on provider b
   - Each assistant entry shows the reply. A turn that ended with `done`, and every stored turn read from the history, shows one line of change counts. A turn with status `stopped` or `failed` says so. A summary divider appears from the next history read.
   - User messages are shown as plain text.
   - With `ai-unavailable`, sending is disabled and the panel says AI 未配置.
+  - A turn that ends in the open panel hands focus back to the message input, so typing on does not reach the canvas shortcuts; the header Stop control and a turn ending with the panel closed hand it to the canvas, as after Generate (#652).
 - **Markdown.** Replies render through one `Markdown` component backed by a renderer that does not interpret raw HTML. Images render as their alt text and links as their text followed by the URL in plain text; no element in a reply can load a remote resource or navigate. The dependency is added in its own task with the justification line and a passing `pnpm licenses:check`.
 
 ### D13. Mock scripts

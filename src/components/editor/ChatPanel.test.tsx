@@ -553,6 +553,153 @@ describe('a chat session with the panel closed', () => {
   });
 });
 
+// chat-panel "A turn that ends in the open panel hands focus to the message input". jsdom's click
+// moves no focus, so a test focuses the clicked control first where the browser would.
+describe('focus when a session ends', () => {
+  const region = () => screen.getByRole('region', { name: '思维导图画布' });
+  const MISSING: TreeOp = { op: 'delete_node', id: 'missing' };
+  type Run = ReturnType<FakeAiSource['chatRun']>;
+  const ends: [string, (run: Run) => Promise<void>][] = [
+    [
+      'done, with focus on the disabled 发送',
+      async (run) => {
+        await during(() => run.push(ADD_N));
+        await during(() => {
+          void run.pushEvent({ type: 'changes', changes: { ...ZERO, added: 1 } });
+          run.finish();
+        });
+      },
+    ],
+    [
+      'the panel 停止, which unmounts under focus',
+      async (run) => {
+        await during(() => run.push(ADD_N));
+        const stop = inPanel().getByRole('button', { name: '停止' });
+        stop.focus();
+        fireEvent.click(stop);
+        await during(() => {
+          run.finish();
+        });
+      },
+    ],
+    [
+      'a failure after one op',
+      async (run) => {
+        await during(() => run.push(ADD_N));
+        await during(() => {
+          run.fail(new GenerateError('provider-error'));
+        });
+        expect(screen.getByRole('alert').textContent).toContain('对话中断');
+      },
+    ],
+    [
+      'the rollback of a rejected op, with focus on no element',
+      async (run) => {
+        await during(() => run.push(ADD_N));
+        expect(document.activeElement).toBe(sendButton());
+        sendButton().blur();
+        await during(() => run.push(MISSING));
+        expect(screen.queryByText('新节点')).toBeNull();
+      },
+    ],
+    [
+      'a stream without changes',
+      async (run) => {
+        await during(() => run.pushEvent({ type: 'text', delta: '答' }));
+        await during(() => {
+          run.finish();
+        });
+      },
+    ],
+    [
+      'done in a panel reopened during the session',
+      async (run) => {
+        fireEvent.click(toggle());
+        fireEvent.click(toggle());
+        await during(() => {
+          void run.pushEvent({ type: 'changes', changes: ZERO });
+          run.finish();
+        });
+      },
+    ],
+  ];
+
+  it.each(ends)('focuses the message input after %s', async (_, end) => {
+    const { history, source } = setup();
+    await openWith(history, []);
+    type('问');
+    sendButton().focus();
+    fireEvent.click(sendButton());
+    await flush();
+    await end(source.chatRun(0));
+    expect(document.activeElement).toBe(message());
+  });
+
+  it.each([true, false])('header Stop focuses the canvas, panel open: %s', async (open) => {
+    const { history, source, state } = setup();
+    await openWith(history, []);
+    await send('加一个');
+    await during(() => source.chatRun(0).push(ADD_N));
+    if (!open) fireEvent.click(toggle());
+    const stop = screen.getByRole('button', { name: '停止生成' });
+    stop.focus();
+    fireEvent.click(stop);
+    await during(() => {
+      source.chatRun(0).finish();
+    });
+    expect(document.activeElement).toBe(region());
+    act(() => {
+      fireEvent.keyDown(region(), { key: 'z', ctrlKey: true });
+    });
+    expect(state().map?.roots).toStrictEqual(MAP.roots);
+  });
+
+  it('focuses the canvas after a turn ends with the panel closed and focus on no element', async () => {
+    const { history, source } = setup();
+    await openWith(history, []);
+    await send('问');
+    fireEvent.click(toggle());
+    await during(() => {
+      void source.chatRun(0).pushEvent({ type: 'changes', changes: ZERO });
+      source.chatRun(0).finish();
+    });
+    expect(document.activeElement).toBe(region());
+  });
+
+  it('focuses the canvas, not the input, after a Grow that follows a chat turn', async () => {
+    const { history, source, state } = setup();
+    await openWith(history, []);
+    await send('问');
+    await during(() => {
+      source.chatRun(0).finish();
+    });
+    act(() => {
+      (document.activeElement as HTMLElement).blur();
+    });
+    await during(() => {
+      void state().grow('expand', 'a');
+    });
+    await during(() => {
+      source.growRun(0).finish();
+    });
+    expect(document.activeElement).toBe(region());
+  });
+
+  it('leaves focus on the note input when the turn ends', async () => {
+    const { history, source } = setup();
+    fireEvent.click(nodeWrapper('a'));
+    await openWith(history, []);
+    await send('问');
+    const note = screen.getByRole('textbox', { name: '节点备注' });
+    note.focus();
+    await during(() => {
+      void source.chatRun(0).pushEvent({ type: 'changes', changes: ZERO });
+      source.chatRun(0).finish();
+    });
+    expect(document.activeElement).toBe(note);
+  });
+});
+
 describe('re-rendering', () => {
   it('re-renders no stored reply on a keystroke or a streamed delta, only the pending one', async () => {
     const { history, source } = setup();

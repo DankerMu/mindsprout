@@ -334,6 +334,33 @@ test.describe('chat-panel', () => {
     await expect(turns(page)).toHaveCount(1);
   });
 
+  // A completed turn leaves focus in the input, so the canvas keys there edit no node.
+  test('chat-panel focuses the message input after a turn', async ({ page }) => {
+    const map = mapOf('chat-focus', [ROOT]);
+    const aiRequests: string[] = [];
+    page.on('request', (request) => {
+      const path = new URL(request.url()).pathname;
+      if (path.startsWith('/api/ai/')) aiRequests.push(path);
+    });
+    await openEditor(page, map);
+    await nodeAt(page, 'b').click();
+    await openPanel(page, map.id);
+    await send(page, '你好');
+    await expectTurn(turns(page).first(), '你好', REPLY, countLine({ ...NONE, added: 1 }));
+    await expect(messageInput(page)).toBeFocused();
+    const nodes = page.locator('.react-flow__node');
+    const count = await nodes.count();
+    for (const key of ['Backspace', 'Enter', 'ControlOrMeta+Enter', 'Tab'])
+      await page.keyboard.press(key);
+    await expect(messageInput(page)).not.toBeFocused();
+    await capture(page, 'focus-keys');
+    await expect(nodes).toHaveCount(count);
+    expect(aiRequests).toEqual(['/api/ai/chat']);
+
+    await undoTurn(page, map);
+    expect(aiRequests).toEqual(['/api/ai/chat']);
+  });
+
   test('chat-panel adds under a collapsed node and one undo collapses it again', async ({
     page,
   }) => {

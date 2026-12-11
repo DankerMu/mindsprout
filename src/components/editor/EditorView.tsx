@@ -81,11 +81,15 @@ export function EditorView({ header }: { header?: ReactNode }) {
       current.commitTitle(text);
     } else current.cancelEdit();
   }
-  // Every close of the import dialog, submitted or not, hands focus back to the canvas.
+  // Every close of the import dialog, submitted or not, and the header Stop hand focus to the
+  // canvas, so the session's end leaves it there and Cmd/Ctrl+Z reaches the history keys.
+  function focusCanvas(): void {
+    canvasArea.current?.querySelector<HTMLElement>('[role="region"]')?.focus();
+  }
   function closeImport(text?: string): void {
     const current = store.getState();
     setImportRequest(null);
-    canvasArea.current?.querySelector<HTMLElement>('[role="region"]')?.focus();
+    focusCanvas();
     if (text !== undefined && importRequest !== null && canImport(current, importRequest))
       void current.importText(text, 'node', importRequest.target);
   }
@@ -124,6 +128,7 @@ export function EditorView({ header }: { header?: ReactNode }) {
           <button
             type="button"
             onClick={() => {
+              focusCanvas();
               store.getState().stopGeneration();
             }}
           >
