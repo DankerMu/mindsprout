@@ -120,6 +120,17 @@ it.each([
   ['[路径](/a/javascript:alert(1))', '路径 /a/javascript:alert(1)'],
   ['[查询](./a?t=1:2)', '查询 ./a?t=1:2'],
   ['[维基](https://zh.wikipedia.org/wiki/思维导图)', '维基 https://zh.wikipedia.org/wiki/思维导图'],
+  [
+    '[维基](https://zh.wikipedia.org/wiki/思维导图?q=a%20b)',
+    '维基 https://zh.wikipedia.org/wiki/思维导图?q=a%20b',
+  ],
+  // ASCII escapes are the reply's own encoding and stay encoded.
+  ['[x](https://e.test/100%25)', 'x https://e.test/100%25'],
+  ['[x](https://e.test/a%2520b%20c)', 'x https://e.test/a%2520b%20c'],
+  ['[x](https://e.test/a%0Ab)', 'x https://e.test/a%0Ab'],
+  // A run that decodes to a control or format character (bidi override, C1) stays encoded.
+  ['[x](https://e.test/a%E2%80%AEb)', 'x https://e.test/a%E2%80%AEb'],
+  ['[x](https://e.test/a%C2%85b)', 'x https://e.test/a%C2%85b'],
   // The parser percent-encodes the stray `%` first, so the undecodable URL arrives as `%25A`.
   ['[坏](https://e.test/%E0%A4%A)', '坏 https://e.test/%E0%A4%25A'],
 ])('keeps a non-script link URL human-readable: %s', (input, expected) => {
@@ -134,6 +145,9 @@ it.each([
   '[x](java&#9;script:alert(1))',
   '[x](<\tjavascript:alert(1)>)',
   '[x](&#x20;javascript:alert(1))',
+  // C0 and DEL controls that `\s` does not match reach the transform as %01 and %7F.
+  '[x](<\u0001javascript:alert(1)>)',
+  '[x](<java\u007fscript:alert(1)>)',
   '[x](vbscript:msgbox(1))',
   '[x](data:text/html,<script>alert(1)</script>)',
 ])('drops a script-capable link URL and keeps only the link text: %s', (input) => {
