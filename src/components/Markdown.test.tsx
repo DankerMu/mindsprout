@@ -110,6 +110,38 @@ it('drops an unsafe link URL and keeps only the link text', () => {
   expect(root.querySelector('a')).toBeNull();
 });
 
+it.each([
+  ['[电话](tel:4001234567)', '电话 tel:4001234567'],
+  ['[库](obsidian://open?vault=a)', '库 obsidian://open?vault=a'],
+  ['[本地](localhost:3000/api)', '本地 localhost:3000/api'],
+  ['[x](ftp://x.test/f)', 'x ftp://x.test/f'],
+  ['[相对](/docs/a)', '相对 /docs/a'],
+  ['[文件](javascript)', '文件 javascript'],
+  ['[路径](/a/javascript:alert(1))', '路径 /a/javascript:alert(1)'],
+  ['[查询](./a?t=1:2)', '查询 ./a?t=1:2'],
+  ['[维基](https://zh.wikipedia.org/wiki/思维导图)', '维基 https://zh.wikipedia.org/wiki/思维导图'],
+  // The parser percent-encodes the stray `%` first, so the undecodable URL arrives as `%25A`.
+  ['[坏](https://e.test/%E0%A4%A)', '坏 https://e.test/%E0%A4%25A'],
+])('keeps a non-script link URL human-readable: %s', (input, expected) => {
+  const root = renderReply(input);
+  expect(root.textContent).toBe(expected);
+  expect(root.querySelector('a')).toBeNull();
+});
+
+it.each([
+  '[x](JAVASCRIPT:alert(1))',
+  '[x](<java\tscript:alert(1)>)',
+  '[x](java&#9;script:alert(1))',
+  '[x](<\tjavascript:alert(1)>)',
+  '[x](&#x20;javascript:alert(1))',
+  '[x](vbscript:msgbox(1))',
+  '[x](data:text/html,<script>alert(1)</script>)',
+])('drops a script-capable link URL and keeps only the link text: %s', (input) => {
+  const root = renderReply(input);
+  expect(root.textContent).toBe('x');
+  expect(root.querySelector('a')).toBeNull();
+});
+
 it('renders an image inside a link as alt text followed by the link URL', () => {
   const root = renderReply('[![图](https://example.test/a.png)](https://example.test/doc)');
   expect(root.textContent).toBe('图 https://example.test/doc');
@@ -132,6 +164,12 @@ it('emits no element that can load a resource or navigate for any hostile input'
       '<https://example.test/x> [点我](javascript:alert(1))',
       '',
       '[![图](https://example.test/a.png)](https://example.test/doc) [r][d] ![ri][d]',
+      '',
+      '[x](JAVASCRIPT:alert(1)) [x](vbscript:msgbox(1)) [x](<java\tscript:alert(1)>)',
+      '',
+      '[x](data:text/html,<script>alert(1)</script>) [电话](tel:4001234567)',
+      '',
+      '[库](obsidian://open?vault=a) [本地](localhost:3000/api) [坏](https://e.test/%E0%A4%A)',
       '',
       '[d]: https://example.test/doc',
     ].join('\n'),
