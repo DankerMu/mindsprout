@@ -13,6 +13,7 @@ type GenericGrowErrorCode = Exclude<
   | 'unauthenticated'
   | 'context-too-large'
   | 'summary-failed'
+  | 'not-found'
 >;
 
 const FAILURE_TEXTS: Record<GenericGrowErrorCode, string> = {
@@ -34,8 +35,11 @@ export function growNotice(
     return '生长失败：自定义模型配置无法使用，请到设置页重新填写 Key 或清除配置';
   }
   if (code === 'unauthenticated') return SESSION_EXPIRED;
-  // Context-budget codes: Grow never receives them, so they read as a provider error.
-  const key = code === 'context-too-large' || code === 'summary-failed' ? 'provider-error' : code;
+  // Context-budget and chat codes: Grow never receives them, so they read as a provider error.
+  const key =
+    code === 'context-too-large' || code === 'summary-failed' || code === 'not-found'
+      ? 'provider-error'
+      : code;
   return `${opsApplied === 0 ? '生长失败：' : '生长中断：'}${FAILURE_TEXTS[key]}${
     source === 'user' ? USER_SOURCE_SUFFIX : ''
   }`;

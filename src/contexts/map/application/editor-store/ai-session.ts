@@ -187,7 +187,8 @@ export function createAiSession(host: AiSessionHost) {
   const runSession = async (active: AiSession, source: AiSource): Promise<void> => {
     try {
       for await (const event of openStream(active, source)) {
-        if (session !== active || !receive(active, event.op)) return;
+        // Non-op events are ignored: the adapter rejects text frames outside Chat.
+        if (session !== active || (event.type === 'op' && !receive(active, event.op))) return;
       }
     } catch (error) {
       if (session === active) failSession(active, error);

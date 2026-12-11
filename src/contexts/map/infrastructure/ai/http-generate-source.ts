@@ -3,16 +3,25 @@ import { SESSION_BINDING_HEADER } from '@/shared/session-binding';
 import { GenerateError } from '../../domain/errors';
 import type {
   AiSourceEvent,
+  ChatInput,
   GenerateInput,
   GrowInput,
   ImportInput,
   AiSource,
 } from '../../domain/generate-source';
+import { chatChangesSchema } from '../../domain/parse-chat-entry';
 import { parseTreeOp, type TreeOp } from '../../domain/tree-op';
 import type { MindNode } from '../../domain/types';
 
 type BodyReader = ReadableStreamDefaultReader<Uint8Array>;
-type SourceMethod = 'generate' | 'grow' | 'import';
+type SourceMethod = 'generate' | 'grow' | 'import' | 'chat';
+// One parsed frame: the event to yield, if any, and whether it ends the stream.
+interface FrameResult {
+  event?: AiSourceEvent;
+  end: boolean;
+}
+// Reads a frame that is neither `op` nor `error`, by the request's mode.
+type ModeFrame = (event: string | undefined, data: string) => FrameResult;
 
 interface GrowOutline {
   id: string;
@@ -20,9 +29,14 @@ interface GrowOutline {
   children: GrowOutline[];
 }
 
+interface ChatOutline extends Pick<MindNode, 'id' | 'text' | 'note' | 'color'> {
+  children: ChatOutline[];
+}
+
 const GENERATE_PATH = '/api/ai/generate';
 const GROW_PATH = '/api/ai/grow';
 const IMPORT_PATH = '/api/ai/import';
+const CHAT_PATH = '/api/ai/chat';
 const FRAME_END = '\n\n';
 // Exactly the two lines `frame()` in the route writes. `[^\n]`, not `.`: JSON.stringify leaves
 // U+2028 and U+2029 raw, and `.` stops at them.
@@ -40,6 +54,8 @@ const errorFrameSchema = z.object({
   // An invalid optional source must not discard an otherwise valid code.
   source: z.enum(['platform', 'user']).optional().catch(undefined),
 });
+const textFrameSchema = z.strictObject({ delta: z.string() });
+const chatDoneSchema = z.strictObject({ changes: chatChangesSchema });
 const providerSettingsUnavailableSchema = z.object({
   error: z.literal('provider-settings-unavailable'),
 });
@@ -99,8 +115,20 @@ function outlineOf(node: MindNode): GrowOutline {
   };
 }
 
+// Notes and colours as stored, an empty note included; never collapse state or a position.
+function chatOutlineOf(node: MindNode): ChatOutline {
+  return {
+    id: node.id,
+    text: node.text,
+    ...(node.note === undefined ? {} : { note: node.note }),
+    ...(node.color === undefined ? {} : { color: node.color }),
+    children: node.children.map(chatOutlineOf),
+  };
+}
+
 function responseReader(response: Response, method: SourceMethod): BodyReader {
   if (response.status === 401) throw new GenerateError('unauthenticated');
+  if (response.status === 404 && method === 'chat') throw new GenerateError('not-found');
   if (response.status === 413 && method !== 'generate') throw new GenerateError('too-large');
   if (response.status !== 200 || response.body === null) throw new GenerateError('provider-error');
   return response.body.getReader();
@@ -141,19 +169,52 @@ function errorFrame(data: string): GenerateError {
     : new GenerateError('provider-error');
 }
 
-// Returns the frame's op, or undefined for `done`; throws for `error` and any malformed frame.
-function frameOp(frame: string): TreeOp | undefined {
-  const [, event, data = ''] = FRAME.exec(frame) ?? [];
-  if (event === 'op') return opOf(data);
-  if (event === 'error') throw errorFrame(data);
-  if (event === 'done' && data === '{}') return undefined;
+// The server builds every frame, so a malformed one is a provider error, not invalid output.
+function payloadOf<T>(schema: z.ZodType<T>, data: string): T {
+  let payload: unknown;
+  try {
+    payload = JSON.parse(data);
+  } catch {
+    throw new GenerateError('provider-error');
+  }
+  const result = schema.safeParse(payload);
+  if (result.success) return result.data;
   throw new GenerateError('provider-error');
 }
 
-// Each op frame becomes exactly one op event.
+// Generate, Grow and Import: only `done` with data exactly `{}`.
+function plainFrame(event: string | undefined, data: string): FrameResult {
+  if (event === 'done' && data === '{}') return { end: true };
+  throw new GenerateError('provider-error');
+}
+
+// Chat: `text` carries a reply delta; `done` carries the changes and ends the stream.
+function chatFrame(event: string | undefined, data: string): FrameResult {
+  if (event === 'text') {
+    return { event: { type: 'text', delta: payloadOf(textFrameSchema, data).delta }, end: false };
+  }
+  if (event === 'done') {
+    return {
+      event: { type: 'changes', changes: payloadOf(chatDoneSchema, data).changes },
+      end: true,
+    };
+  }
+  throw new GenerateError('provider-error');
+}
+
+// Throws for `error` and any malformed frame.
+function frameOf(frame: string, modeFrame: ModeFrame): FrameResult {
+  const [, event, data = ''] = FRAME.exec(frame) ?? [];
+  if (event === 'op') return { event: { type: 'op', op: opOf(data) }, end: false };
+  if (event === 'error') throw errorFrame(data);
+  return modeFrame(event, data);
+}
+
+// Each op or text frame becomes exactly one event; Chat's `done` becomes the changes event.
 async function* readEvents(
   reader: BodyReader,
   signal: AbortSignal,
+  modeFrame: ModeFrame,
 ): AsyncGenerator<AiSourceEvent, void> {
   const decoder = new TextDecoder('utf-8');
   let buffer = '';
@@ -165,10 +226,10 @@ async function* readEvents(
       // Checked before every frame, including on resuming from `yield`: a Stop drops the
       // frames already buffered.
       if (signal.aborted) return;
-      const op = frameOp(buffer.slice(0, end));
-      if (op === undefined) return;
+      const next = frameOf(buffer.slice(0, end), modeFrame);
       buffer = buffer.slice(end + FRAME_END.length);
-      yield { type: 'op', op };
+      if (next.event !== undefined) yield next.event;
+      if (next.end) return;
     }
   }
 }
@@ -206,6 +267,18 @@ export class HttpAiSource implements AiSource {
     yield* this.stream(IMPORT_PATH, 'import', body, signal);
   }
 
+  // Message and title go as typed, with the selection taken at send time (spec ai-chat-api).
+  async *chat(input: ChatInput, signal: AbortSignal): AsyncGenerator<AiSourceEvent, void> {
+    const body = JSON.stringify({
+      mapId: input.mapId,
+      message: input.message,
+      title: input.title,
+      roots: input.roots.map(chatOutlineOf),
+      selectedIds: input.selectedIds,
+    });
+    yield* this.stream(CHAT_PATH, 'chat', body, signal);
+  }
+
   private async *stream(
     path: string,
     method: SourceMethod,
@@ -230,7 +303,7 @@ export class HttpAiSource implements AiSource {
     };
     signal.addEventListener('abort', cancel);
     try {
-      yield* readEvents(reader, signal);
+      yield* readEvents(reader, signal, method === 'chat' ? chatFrame : plainFrame);
     } finally {
       signal.removeEventListener('abort', cancel);
       // Swallows the stored error `cancel()` rejects with on an errored stream (after a read

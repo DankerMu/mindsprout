@@ -50,7 +50,8 @@ export type GenerateErrorCode =
   | 'unauthenticated'
   | 'network'
   | 'context-too-large'
-  | 'summary-failed';
+  | 'summary-failed'
+  | 'not-found';
 
 export type GenerateErrorSource = 'platform' | 'user';
 

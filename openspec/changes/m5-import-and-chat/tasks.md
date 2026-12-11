@@ -438,7 +438,7 @@ Minimal mergeable slice: 9.1 - the route with its contract and smoke entries str
   - `list` and `clear` over the two routes, with the Session binding header and the existing status mapping for 401 and 404. `clear` sends `DELETE` with `Content-Type: application/json`, as the map delete request does; without it the route answers 415.
   - Docs: CONTEXT `map` row (the `ChatHistory` browser adapter over `/api/maps/{id}/chat`); `pnpm docs:check` passes.
   - Verify (unit, fetch faked): request shapes, including the content type and binding header of `clear`; parsing of both entry kinds; each status.
-- [ ] 10.2 Add `chat` to `AiSource` and to its HTTP adapter.
+- [x] 10.2 Add `chat` to `AiSource` and to its HTTP adapter.
   - `AiSource.chat(input, signal)` in `map/domain`. `HttpAiSource` posts to `/api/ai/chat` with the Session binding: the map id, the message, the title, every node as `{ id, text, note?, color?, children }`, and the selected ids. It parses `text` frames into `text` events and the `done` payload into a `changes` event.
   - Status mapping for the chat request: 404 becomes `not-found` and 413 becomes `too-large`; every other status keeps the existing mapping. The map-side AI error union gains `not-found`, excluded by type from every notice table that exists when this task lands and whose mode cannot receive it (Generate, Grow, and Import if 5.3 has landed).
   - Docs: CONTEXT `map` row (the `AiSource` adapter also speaks to `/api/ai/chat` and consumes reply text besides TreeOps); `pnpm docs:check` passes.

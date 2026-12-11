@@ -67,7 +67,7 @@ describe('generationNotice (spec "Generation failure notices use fixed texts")',
 });
 
 describe('generationNotice for codes Generate cannot receive (task 8.6)', () => {
-  it.each(['context-too-large', 'summary-failed'] as const)(
+  it.each(['context-too-large', 'summary-failed', 'not-found'] as const)(
     '%s falls back to the provider-error notice',
     (code) => {
       expect(generationNotice(code, 0)).toBe('生成失败：AI 服务出错，请稍后重试');

@@ -3,7 +3,7 @@ import type { ChatChanges, ChatEntry } from './chat-history';
 
 const countSchema = z.number().int().nonnegative();
 
-const changesSchema = z.strictObject({
+export const chatChangesSchema = z.strictObject({
   added: countSchema,
   updated: countSchema,
   deleted: countSchema,
@@ -16,7 +16,7 @@ const chatEntrySchema = z.discriminatedUnion('kind', [
     kind: z.literal('turn'),
     userText: z.string(),
     assistantText: z.string(),
-    changes: changesSchema,
+    changes: chatChangesSchema,
     status: z.enum(['completed', 'stopped', 'failed']),
     createdAt: z.string(),
   }),

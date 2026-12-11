@@ -1,5 +1,6 @@
 import type {
   AiSourceEvent,
+  ChatInput,
   GenerateInput,
   GrowInput,
   ImportInput,
@@ -8,17 +9,17 @@ import type {
 import type { TreeOp } from '../../src/contexts/map/domain/tree-op';
 
 // Test-driven AiSource for the editor store generate tests ("Issue #308 Fixture Triage").
-// Each generate(), grow() or importText() call starts one FakeRun whose async generator yields queued items,
-// with an explicit handshake and no reliance on a count of microtask flushes:
-// - push(op) queues one op event and settles on the consumer's next pull (the op was dispatched)
-//   or when the generator's finally runs because the consumer called return() (the op was
-//   rejected or dropped);
+// Each generate(), grow(), importText() or chat() call starts one FakeRun whose async generator yields
+// queued items, with an explicit handshake and no reliance on a count of microtask flushes:
+// - pushEvent(event) queues one event and settles on the consumer's next pull (the event was
+//   received) or when the generator's finally runs because the consumer called return() (the
+//   event was rejected or dropped); push(op) queues an op event;
 // - finish() and fail(error) end the generator; the test then awaits the promise generate() returned.
 // The fake ignores its signal: a real source returns normally once the signal aborts (port
 // contract), and a test models that return with finish() after Stop or load.
 
 type Item =
-  | { kind: 'op'; op: TreeOp; settle: () => void }
+  | { kind: 'event'; event: AiSourceEvent; settle: () => void }
   | { kind: 'finish' }
   | { kind: 'fail'; error: unknown };
 
@@ -36,8 +37,12 @@ export class FakeRun<Input = GenerateInput> {
   }
 
   push(op: TreeOp): Promise<void> {
+    return this.pushEvent({ type: 'op', op });
+  }
+
+  pushEvent(event: AiSourceEvent): Promise<void> {
     return new Promise((settle) => {
-      this.#enqueue({ kind: 'op', op, settle });
+      this.#enqueue({ kind: 'event', event, settle });
     });
   }
 
@@ -57,7 +62,7 @@ export class FakeRun<Input = GenerateInput> {
         if (item.kind === 'finish') return;
         if (item.kind === 'fail') throw item.error;
         suspended = item.settle;
-        yield { type: 'op', op: item.op };
+        yield item.event;
         suspended = undefined;
         item.settle();
       }
@@ -91,6 +96,7 @@ export class FakeAiSource implements AiSource {
   readonly runs: FakeRun[] = [];
   readonly growRuns: FakeRun<GrowInput>[] = [];
   readonly importRuns: FakeRun<ImportInput>[] = [];
+  readonly chatRuns: FakeRun<ChatInput>[] = [];
 
   generate(input: GenerateInput, signal: AbortSignal): AsyncIterable<AiSourceEvent> {
     const run = new FakeRun(input, signal);
@@ -110,6 +116,12 @@ export class FakeAiSource implements AiSource {
     return run.ops();
   }
 
+  chat(input: ChatInput, signal: AbortSignal): AsyncIterable<AiSourceEvent> {
+    const run = new FakeRun(input, signal);
+    this.chatRuns.push(run);
+    return run.ops();
+  }
+
   run(index: number): FakeRun {
     const run = this.runs[index];
     if (run === undefined) throw new Error(`expected generate call #${String(index)}`);
@@ -125,6 +137,12 @@ export class FakeAiSource implements AiSource {
   importRun(index: number): FakeRun<ImportInput> {
     const run = this.importRuns[index];
     if (run === undefined) throw new Error(`expected import call #${String(index)}`);
+    return run;
+  }
+
+  chatRun(index: number): FakeRun<ChatInput> {
+    const run = this.chatRuns[index];
+    if (run === undefined) throw new Error(`expected chat call #${String(index)}`);
     return run;
   }
 }

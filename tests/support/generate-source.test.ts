@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { GrowInput, ImportInput } from '../../src/contexts/map/domain/generate-source';
+import type {
+  AiSourceEvent,
+  ChatInput,
+  GrowInput,
+  ImportInput,
+} from '../../src/contexts/map/domain/generate-source';
 import type { TreeOp } from '../../src/contexts/map/domain/tree-op';
 import { FakeAiSource } from './generate-source';
 
@@ -61,5 +66,40 @@ describe('FakeAiSource Import runs', () => {
       runs: [],
       growRuns: [],
     });
+  });
+});
+
+describe('FakeAiSource Chat runs', () => {
+  it('scripts Chat events of every type independently of the other run lists', async () => {
+    const source = new FakeAiSource();
+    const controller = new AbortController();
+    const input: ChatInput = {
+      mapId: 'm',
+      message: '你好',
+      title: 'Map',
+      roots: INPUT.roots,
+      selectedIds: ['r'],
+    };
+    const iterator = source.chat(input, controller.signal)[Symbol.asyncIterator]();
+    const run = source.chatRun(0);
+
+    expect(source.chatRuns).toStrictEqual([run]);
+    expect(run.input).toBe(input);
+    expect(run.signal).toBe(controller.signal);
+    expect(() => source.chatRun(1)).toThrow('expected chat call #1');
+
+    const events: AiSourceEvent[] = [
+      { type: 'text', delta: '好的' },
+      { type: 'op', op: OP },
+      { type: 'changes', changes: { added: 1, updated: 0, deleted: 0, moved: 0 } },
+    ];
+    const pushed = events.map((event) => run.pushEvent(event));
+    for (const event of events) {
+      expect(await iterator.next()).toStrictEqual({ done: false, value: event });
+    }
+    run.finish();
+    expect(await iterator.next()).toStrictEqual({ done: true, value: undefined });
+    await Promise.all(pushed);
+    expect([source.runs, source.growRuns, source.importRuns]).toStrictEqual([[], [], []]);
   });
 });

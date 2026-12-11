@@ -430,6 +430,7 @@ describe('HTTP generate source frames', () => {
     ['an unknown event', [frame('ping', {})], 'provider-error'],
     ['a three-line frame', ['event: done\ndata: {}\nretry: 1\n\n'], 'provider-error'],
     ['done with other data', [frame('done', { x: 1 })], 'provider-error'],
+    ['a text frame', [frame('text', { delta: 'x' })], 'provider-error'],
     ['op data that is not JSON', ['event: op\ndata: {nope\n\n'], 'invalid-output'],
     ['an op failing parseTreeOp', [frame('op', { ...op1, children: [] })], 'invalid-output'],
   ])('ends %s with %s', async (_case, steps, code) => {
@@ -543,6 +544,7 @@ describe('HTTP source status matrix', () => {
     ['import', 413, 'too-large'],
     ['import', 401, 'unauthenticated'],
     ['import', 500, 'provider-error'],
+    ['grow', 404, 'provider-error'],
   ] as const)('maps %s HTTP %i to %s', async (method, status, code) => {
     const fetchSource = vi.fn<typeof fetch>(() => Promise.resolve(new Response(null, { status })));
     const source = new HttpAiSource(fetchSource);
