@@ -173,6 +173,79 @@ async function undoTurn(page: Page, map: MindMap) {
   await expect.poll(() => readRoots(page, map.id)).toEqual(map.roots);
 }
 
+// Browser init script for the leaving test: wraps fetch so a chat stream passes through every
+// SSE frame up to and including the first `op`, then holds the rest. It records 'done' when
+// the server's `done` reaches the relay, 'abort' when the chat request aborts and 'put' for each
+// map write, so leaving can neither race the turn's end nor save edits after the first.
+function relayChat() {
+  const nativeFetch = window.fetch.bind(window);
+  const events: string[] = [];
+  Object.assign(window, { chatRelay: events });
+  const relay = async (input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> => {
+    let output: ReadableStreamDefaultController<Uint8Array> | undefined;
+    let open = true;
+    init.signal?.addEventListener(
+      'abort',
+      () => {
+        events.push('abort');
+        if (open) output?.error(new DOMException('relayed chat aborted', 'AbortError'));
+        open = false;
+      },
+      { once: true },
+    );
+    const response = await nativeFetch(input, init);
+    if (response.body === null) return response;
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    const encoder = new TextEncoder();
+    let text = '';
+    let holding = false;
+    const pump = async (controller: ReadableStreamDefaultController<Uint8Array>) => {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        text += decoder.decode(value, { stream: true });
+        for (let end = text.indexOf('\n\n'); end >= 0; end = text.indexOf('\n\n')) {
+          const frame = text.slice(0, end + 2);
+          text = text.slice(end + 2);
+          if (frame.startsWith('event: done\n')) events.push('done');
+          if (holding) continue;
+          if (open) controller.enqueue(encoder.encode(frame));
+          holding = frame.startsWith('event: op\n');
+        }
+      }
+      // A held stream stays open, so leaving still has a running request to abort.
+      if (!holding && open) controller.close();
+      if (!holding) open = false;
+    };
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        output = controller;
+        // The native read rejects once the request aborts; the relayed stream is already errored.
+        pump(controller).catch(() => undefined);
+      },
+    });
+    return new Response(body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: response.headers,
+    });
+  };
+  window.fetch = (input, init) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const path = new URL(url, window.location.href).pathname;
+    const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
+    if (/^\/api\/maps\/[^/]+$/.test(path) && method === 'PUT') events.push('put');
+    return path === '/api/ai/chat' && method === 'POST'
+      ? relay(input, init)
+      : nativeFetch(input, init);
+  };
+}
+
+async function readRelay(page: Page): Promise<string[]> {
+  return page.evaluate(() => (window as unknown as { chatRelay: string[] }).chatRelay);
+}
+
 test.describe('chat-panel', () => {
   let noise: () => Promise<string[]>;
   test.beforeEach(({ page }) => {
@@ -422,6 +495,7 @@ test.describe('chat-panel', () => {
 
   test('chat-panel leaving during chat keeps the applied edit', async ({ page }) => {
     const map = mapOf('chat-leave', [ROOT]);
+    await page.addInitScript(relayChat);
     await seedRecords(page, [envelopeOf(map)]);
     // Enter through the library, so going back to it needs no first compile of the route.
     await page.goto('/');
@@ -432,19 +506,23 @@ test.describe('chat-panel', () => {
     const applied = firstOp(page);
     await send(page, 'mock:edit-all');
     await applied;
+    // The server has sent the whole turn; the relay holds everything after the first op.
+    await expect.poll(() => readRelay(page)).toEqual(['done']);
     await page.getByRole('link', { name: '返回导图列表', exact: true }).click();
 
     await expect(page).toHaveURL('/');
     await expect(page.getByTestId('app-ready')).toBeVisible();
-    await expect.poll(() => savedChildTexts(page, map.id, 'a')).toEqual(['叶一', NEW_IDEA]);
     await expect
-      .poll(async () =>
-        (await storedEntries(page, map.id)).map((entry) => entry.kind === 'turn' && entry.status),
-      )
-      .toEqual(['stopped']);
+      .poll(() => readRoots(page, map.id))
+      .toEqual([
+        { ...ROOT, children: [{ ...FIRST, children: [...FIRST.children, ADDED] }, SECOND, THIRD] },
+      ]);
+    // Unmount stops the turn before it flushes the map.
+    expect(await readRelay(page)).toEqual(['done', 'abort', 'put']);
 
     await page.getByRole('link', { name: map.title, exact: true }).click();
     await expect(page.getByTestId('map-editor-ready')).toBeVisible();
     await expect(nodeNamed(page, NEW_IDEA)).toBeVisible();
+    await expect(nodeNamed(page, '分支三')).toBeVisible();
   });
 });
