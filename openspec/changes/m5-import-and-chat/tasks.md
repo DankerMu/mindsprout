@@ -464,7 +464,7 @@ Minimal mergeable slice: 9.1 - the route with its contract and smoke entries str
   - A failure shows the notice from 10.3 and unlocks editing, whether the panel is open or closed. With text or ops received, the applied ops stay as one undo step and the partial reply is listed as `已中断`; with nothing received the message returns to the input.
   - `ai-unavailable` sets the visit-wide flag. A reducer rejection rolls the turn back, including an expansion made in it, aborts the request and lists the received text as `已停止`.
   - Verify (unit, fake `AiSource`): every code; partial and empty failures; `source: "user"`; the three answers with their own handling; a failure while the open flag is off still sets the notice and lists the turn; rollback after text, an earlier op and an expansion.
-- [ ] 10.6 Add history loading and clearing.
+- [x] 10.6 Add history loading and clearing.
   - The store loads the history through `ChatHistory` when the panel first opens for a map, keeps it across closing and reopening, forgets it when another map loads, and clears it through the port. Reopening during a session does not read again.
   - Wire the HTTP adapter from 10.1 into the editor store's dependencies.
   - Verify (unit, fake `ChatHistory`): load once per map; load failure and the retry on the next opening; a 401 on load and on clear; clear; a failed clear keeps the list; clear refused during a session.

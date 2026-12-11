@@ -15,6 +15,7 @@ import { MapLibraryClient } from '../MapLibraryClient';
 import { StorageUnauthorizedError } from '../../contexts/map/domain/errors';
 import type { AiSource } from '../../contexts/map/domain/generate-source';
 import { HttpAiSource } from '../../contexts/map/infrastructure/ai/http-generate-source';
+import { HttpChatHistory } from '../../contexts/map/infrastructure/persistence/http-chat-history';
 import { HttpMapRepository } from '../../contexts/map/infrastructure/persistence/http-map-repository';
 import {
   MapRepositoryProvider,
@@ -85,11 +86,17 @@ async function drainGenerate(source: AiSource | undefined): Promise<void> {
 
 it('rebinds the document repository only when the account binding changes', async () => {
   const server = new MapFetch();
-  // MapFetch serves only map routes; the generate source's requests are recorded here.
+  // MapFetch serves only map routes; the generate and chat history requests are recorded here.
   const generateHeaders: (string | null)[] = [];
+  const chatReads: { input: unknown; binding: string | null }[] = [];
   vi.stubGlobal('fetch', async (...[input, init]: Parameters<typeof fetch>) => {
+    const binding = new Headers(init?.headers).get('x-mindsprout-session-binding');
+    if (input === '/api/maps/bob-map/chat') {
+      chatReads.push({ input, binding });
+      return Response.json({ entries: [] });
+    }
     if (input !== '/api/ai/generate') return server.fetch(input, init);
-    generateHeaders.push(new Headers(init?.headers).get('x-mindsprout-session-binding'));
+    generateHeaders.push(binding);
     return new Response('event: done\ndata: {}\n\n', { status: 200 });
   });
   document.cookie = 'mindsprout_session_binding=QWxpY2U; Path=/';
@@ -112,6 +119,10 @@ it('rebinds the document repository only when the account binding changes', asyn
   expect(bob.generateSource).not.toBe(alice.generateSource);
   await drainGenerate(bob.generateSource);
   expect(generateHeaders).toStrictEqual(['Qm9i']);
+  expect(bob.chatHistory).toBeInstanceOf(HttpChatHistory);
+  expect(bob.chatHistory).not.toBe(alice.chatHistory);
+  await expect(bob.chatHistory?.list('bob-map')).resolves.toStrictEqual([]);
+  expect(chatReads).toStrictEqual([{ input: '/api/maps/bob-map/chat', binding: 'Qm9i' }]);
   document.cookie = 'mindsprout_session_binding=; Path=/; Max-Age=0';
   const unbound = await openSessionRepository();
   expect(unbound.generateSource).not.toBe(bob.generateSource);

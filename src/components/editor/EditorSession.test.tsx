@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 import { failOnConsoleNoise } from '../../../tests/support/canvas';
+import { FakeChatHistory } from '../../../tests/support/chat-history';
 import { FakeAiSource } from '../../../tests/support/generate-source';
 import { mapOf, node, sampleMap } from '../../../tests/support/map-domain';
 import { RecordingRepository } from '../../../tests/support/map-repository-stub';
@@ -159,6 +160,29 @@ describe('EditorSession', () => {
     source.run(0).finish();
     await act(() => done);
     expect(latest(probe).generating).toBe(false);
+  });
+
+  it('gives the store the chat history it is handed', () => {
+    const history = new FakeChatHistory();
+    let store!: StoreApi<EditorState>;
+    function Probe() {
+      store = useEditorStoreApi();
+      return null;
+    }
+    render(
+      <EditorSession
+        map={{ ...mapOf(node('r')), id: 'held' }}
+        repository={new RecordingRepository()}
+        chatHistory={history}
+      >
+        <Probe />
+      </EditorSession>,
+    );
+    act(() => {
+      store.getState().setChatOpen(true);
+    });
+
+    expect(history.lists.map(({ mapId }) => mapId)).toStrictEqual(['held']);
   });
 
   it('throws when useEditorStore is used outside the session', () => {

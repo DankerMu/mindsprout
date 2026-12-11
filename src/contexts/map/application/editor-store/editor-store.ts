@@ -6,6 +6,7 @@ import type {
   GrowAction,
   ImportScope,
 } from '../../domain/generate-source';
+import type { ChatHistory } from '../../domain/chat-history';
 import type { MapRepository } from '../../domain/map-repository';
 import type { TreeOp } from '../../domain/tree-op';
 import type { MindMap, MindNode, NodeId } from '../../domain/types';
@@ -17,6 +18,7 @@ import { createChat, settleChat, type ChatPanelEntry, type ChatPending } from '.
 import { SESSION_EXPIRED } from './generation-notice';
 import { createGrow } from './grow';
 import { createImport } from './import';
+import { createStoredChat, STORED_CHAT_RESET, type StoredChatSlice } from './stored-chat';
 import {
   findNode,
   prune,
@@ -44,6 +46,8 @@ export { SESSION_EXPIRED } from './generation-notice';
 // `generating` lock; every end path acts only while that session is active, so a stopped, reloaded
 // or replaced session never touches a later session's group, notice or pending chat turn.
 // The chat panel state lives here, not in the panel: closing the panel never touches the session.
+// The stored chat history (#581) is read through the injected ChatHistory on an opening of the
+// panel, and belongs to the loaded map like the rest of the panel state.
 
 export type EditorStoreErrorCode =
   | 'no-map'
@@ -56,7 +60,8 @@ export type EditorStoreErrorCode =
   | 'invalid-topic'
   | 'not-condensable'
   | 'no-source'
-  | 'blank-message';
+  | 'blank-message'
+  | 'history-busy';
 
 export class EditorStoreError extends Error {
   override readonly name: string = 'EditorStoreError';
@@ -68,7 +73,7 @@ export class EditorStoreError extends Error {
   }
 }
 
-export interface EditorState extends SelectionSlice {
+export interface EditorState extends SelectionSlice, StoredChatSlice {
   readonly map: MindMap | null;
   readonly canUndo: boolean;
   readonly canRedo: boolean;
@@ -114,8 +119,11 @@ export interface EditorState extends SelectionSlice {
   importText(text: string, scope: ImportScope, targetId?: NodeId): Promise<void>;
   // Sends chatDraft with the selection at this moment; refusals throw synchronously.
   sendChat(): Promise<void>;
+  // Opening reads the stored history when it is unread or failed (stored-chat.ts).
   setChatOpen(open: boolean): void;
   setChatDraft(text: string): void;
+  // Refusals throw synchronously; the returned promise never rejects.
+  clearChat(): Promise<void>;
   // The one Stop of every AI session: the header control and the chat panel's 停止.
   stopGeneration(): void;
 }
@@ -168,6 +176,7 @@ export function createEditorStore(
     newId?: () => NodeId;
     repository?: MapRepository;
     generateSource?: AiSource;
+    chatHistory?: ChatHistory;
   } = {},
 ): StoreApi<EditorState> {
   const now = options.now ?? (() => new Date());
@@ -384,6 +393,14 @@ export function createEditorStore(
       selection: () => get().selectedIds,
       start: (map, source, input) => aiSession.chat(map, source, input),
     });
+    const storedChat = createStoredChat({
+      port: options.chatHistory,
+      state: get,
+      set,
+      requireMap,
+      requireNotGenerating,
+      refuse,
+    });
 
     return {
       map: null,
@@ -397,13 +414,17 @@ export function createEditorStore(
       chatEntries: [],
       chatPending: null,
       chatDraft: '',
+      ...STORED_CHAT_RESET,
       ...EMPTY_SLICE,
 
       // Not an edit: a pending save of the previous map starts first, then map is the baseline.
       // A running AI session is aborted and left inactive; aiUnavailable and chatOpen are kept, the
-      // chat entries, pending turn and draft belong to the previous map.
+      // chat entries, pending turn, draft and stored history belong to the previous map. An open
+      // panel reads the new map's history on its next opening, not here: the app makes one store
+      // per map (EditorSession), so only tests load a second map.
       load(map) {
         aiSession.invalidate();
+        storedChat.forget();
         autosave?.rebase(map);
         history = new History();
         set({
@@ -416,6 +437,7 @@ export function createEditorStore(
           chatEntries: [],
           chatPending: null,
           chatDraft: '',
+          ...STORED_CHAT_RESET,
           ...EMPTY_SLICE,
         });
       },
@@ -639,10 +661,15 @@ export function createEditorStore(
 
       setChatOpen(open) {
         set({ chatOpen: open });
+        if (open) storedChat.read();
       },
 
       setChatDraft(text) {
         set({ chatDraft: text });
+      },
+
+      clearChat() {
+        return storedChat.clear();
       },
 
       stopGeneration() {

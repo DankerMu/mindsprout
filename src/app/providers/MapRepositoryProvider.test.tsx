@@ -6,6 +6,7 @@ import { mapOf, node } from '../../../tests/support/map-domain';
 import { MapFetch } from '../../../tests/support/map-fetch';
 import type { MapRepository } from '../../contexts/map/domain/map-repository';
 import { HttpAiSource } from '../../contexts/map/infrastructure/ai/http-generate-source';
+import { HttpChatHistory } from '../../contexts/map/infrastructure/persistence/http-chat-history';
 import { HttpMapRepository } from '../../contexts/map/infrastructure/persistence/http-map-repository';
 import { InMemoryMapRepository } from '../../../tests/support/in-memory-map-repository';
 import {
@@ -171,6 +172,7 @@ describe('MapRepositoryProvider', () => {
     expect(session.repository).toBeInstanceOf(HttpMapRepository);
     expect(seen.at(-1)).toStrictEqual({ status: 'ready', ...session });
     expect(session.generateSource).toBeInstanceOf(HttpAiSource);
+    expect(session.chatHistory).toBeInstanceOf(HttpChatHistory);
   });
 
   it('throws when useMapRepository is used outside the provider', () => {
