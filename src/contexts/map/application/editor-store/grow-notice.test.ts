@@ -97,7 +97,7 @@ describe('growNotice (spec "Grow failure notices use fixed texts")', () => {
 });
 
 describe('growNotice for codes Grow cannot receive (task 8.6)', () => {
-  it.each(['context-too-large', 'summary-failed'] as const)(
+  it.each(['context-too-large', 'summary-failed', 'not-found'] as const)(
     '%s falls back to the provider-error notice',
     (code) => {
       expect(growNotice(code, 0)).toBe('生长失败：AI 服务出错，请稍后重试');

@@ -6,7 +6,11 @@ import { SESSION_EXPIRED, USER_SOURCE_SUFFIX } from './generation-notice';
 
 type GenericImportErrorCode = Exclude<
   GenerateErrorCode,
-  'ai-unavailable' | 'provider-settings-unavailable' | 'unauthenticated' | 'summary-failed'
+  | 'ai-unavailable'
+  | 'provider-settings-unavailable'
+  | 'unauthenticated'
+  | 'summary-failed'
+  | 'not-found'
 >;
 
 const FAILURE_TEXTS: Record<GenericImportErrorCode, string> = {
@@ -29,8 +33,8 @@ export function importNotice(
     return '导入失败：自定义模型配置无法使用，请到设置页重新填写 Key 或清除配置';
   }
   if (code === 'unauthenticated') return SESSION_EXPIRED;
-  // Import never receives the summary code, so it reads as a provider error.
-  const key = code === 'summary-failed' ? 'provider-error' : code;
+  // Import never receives the summary or chat code, so they read as a provider error.
+  const key = code === 'summary-failed' || code === 'not-found' ? 'provider-error' : code;
   return `${opsApplied === 0 ? '导入失败：' : '导入中断：'}${FAILURE_TEXTS[key]}${
     source === 'user' ? USER_SOURCE_SUFFIX : ''
   }`;

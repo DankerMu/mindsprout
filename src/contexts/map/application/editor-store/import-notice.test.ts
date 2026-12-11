@@ -106,15 +106,18 @@ describe('importNotice (spec "Import failure notices use fixed texts")', () => {
   });
 });
 
-describe('importNotice for a code Import cannot receive', () => {
-  it('summary-failed falls back to the provider-error notice', () => {
-    expect(importNotice('summary-failed', 0)).toBe('导入失败：AI 服务出错，请稍后重试');
-    expect(importNotice('summary-failed', 2)).toBe('导入中断：AI 服务出错，请稍后重试');
-    expect(importNotice('summary-failed', 0, 'user')).toBe(
-      '导入失败：AI 服务出错，请稍后重试（使用的是你在设置页配置的模型，请检查设置）',
-    );
-    expect(importNotice('summary-failed', 2, 'user')).toBe(
-      '导入中断：AI 服务出错，请稍后重试（使用的是你在设置页配置的模型，请检查设置）',
-    );
-  });
+describe('importNotice for codes Import cannot receive', () => {
+  it.each(['summary-failed', 'not-found'] as const)(
+    '%s falls back to the provider-error notice',
+    (code) => {
+      expect(importNotice(code, 0)).toBe('导入失败：AI 服务出错，请稍后重试');
+      expect(importNotice(code, 2)).toBe('导入中断：AI 服务出错，请稍后重试');
+      expect(importNotice(code, 0, 'user')).toBe(
+        '导入失败：AI 服务出错，请稍后重试（使用的是你在设置页配置的模型，请检查设置）',
+      );
+      expect(importNotice(code, 2, 'user')).toBe(
+        '导入中断：AI 服务出错，请稍后重试（使用的是你在设置页配置的模型，请检查设置）',
+      );
+    },
+  );
 });

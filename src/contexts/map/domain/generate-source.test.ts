@@ -1,6 +1,8 @@
 import { describe, expectTypeOf, it } from 'vitest';
+import type { ChatChanges } from './chat-history';
 import type {
   AiSourceEvent,
+  ChatInput,
   GenerateInput,
   GrowAction,
   GrowInput,
@@ -9,7 +11,7 @@ import type {
   AiSource,
 } from './generate-source';
 import type { TreeOp } from './tree-op';
-import type { MindNode, NodeId } from './types';
+import type { MindMap, MindNode, NodeId } from './types';
 
 // generate-source.ts is type-only; these assertions are checked by `pnpm typecheck` (tsc), not at runtime.
 describe('generate source port', () => {
@@ -41,12 +43,26 @@ describe('generate source port', () => {
     }>();
   });
 
-  it('AiSourceEvent is only the op event while Generate, Grow and Import are the only methods', () => {
-    expectTypeOf<AiSourceEvent>().toEqualTypeOf<{ type: 'op'; op: TreeOp }>();
+  it('ChatInput carries the map id, message, title, complete forest and selected ids', () => {
+    expectTypeOf<ChatInput>().toEqualTypeOf<{
+      mapId: MindMap['id'];
+      message: string;
+      title: string;
+      roots: readonly MindNode[];
+      selectedIds: readonly NodeId[];
+    }>();
   });
 
-  it('AiSource streams events for Generate, Grow and Import under the caller signal', () => {
-    expectTypeOf<keyof AiSource>().toEqualTypeOf<'generate' | 'grow' | 'importText'>();
+  it('AiSourceEvent is an op, a reply text delta or the chat changes', () => {
+    expectTypeOf<AiSourceEvent>().toEqualTypeOf<
+      | { type: 'op'; op: TreeOp }
+      | { type: 'text'; delta: string }
+      | { type: 'changes'; changes: ChatChanges }
+    >();
+  });
+
+  it('AiSource streams events for Generate, Grow, Import and Chat under the caller signal', () => {
+    expectTypeOf<keyof AiSource>().toEqualTypeOf<'generate' | 'grow' | 'importText' | 'chat'>();
     expectTypeOf<AiSource['generate']>().toEqualTypeOf<
       (input: GenerateInput, signal: AbortSignal) => AsyncIterable<AiSourceEvent>
     >();
@@ -55,6 +71,9 @@ describe('generate source port', () => {
     >();
     expectTypeOf<AiSource['importText']>().toEqualTypeOf<
       (input: ImportInput, signal: AbortSignal) => AsyncIterable<AiSourceEvent>
+    >();
+    expectTypeOf<AiSource['chat']>().toEqualTypeOf<
+      (input: ChatInput, signal: AbortSignal) => AsyncIterable<AiSourceEvent>
     >();
   });
 });

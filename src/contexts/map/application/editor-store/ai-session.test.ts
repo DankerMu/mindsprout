@@ -143,3 +143,32 @@ describe('reducer rejection with pending iterator cleanup', () => {
     },
   );
 });
+
+describe('non-op events in a Generate session', () => {
+  it('applies only the ops around a text event and ends normally', async () => {
+    const source = new FakeAiSource();
+    const store = createEditorStore({ generateSource: source });
+    store.getState().load({ ...mapOf(node('r')), title: DEFAULT_TITLE });
+    const done = store.getState().generate('主题');
+    const run = source.run(0);
+    const pushed = [
+      run.push(ROOT_OP),
+      run.pushEvent({ type: 'text', delta: '回复' }),
+      run.push({ op: 'add_children', parentId: 'p', children: [{ id: 'q', text: 'Q' }] }),
+    ];
+    run.finish();
+    await done;
+
+    expect(currentMap(store).roots).toStrictEqual([
+      node('r', [node('p', [node('q')])], { text: '主题' }),
+    ]);
+    expect(run.abortedAtReturn).toBeNull();
+    expect(store.getState()).toMatchObject({
+      canUndo: true,
+      generating: false,
+      groupOpen: false,
+      notice: null,
+    });
+    await Promise.all(pushed);
+  });
+});
