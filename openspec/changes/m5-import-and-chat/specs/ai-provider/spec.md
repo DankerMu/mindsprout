@@ -721,6 +721,8 @@ The bound SHALL work as follows:
 
 Platform-provider responses are unchanged.
 
+Every OpenAI-compatible turn, platform or user endpoint, SHALL stop reading at its first stream `error` or `abort` part and abort its request, so the original body is cancelled. The byte bound limits wire bytes, not the error parts the SDK derives from each invalid frame.
+
 #### Scenario: Normal successful stream remains incremental
 
 - **WHEN** a user endpoint streams a successful generation body larger than 64 KiB but within 8 MiB
@@ -745,3 +747,8 @@ Platform-provider responses are unchanged.
 
 - **WHEN** a user endpoint streams more than 8 MiB in a successful Chat response
 - **THEN** the request ends with the fixed `provider-error` and the original body is cancelled
+
+#### Scenario: A failed stream is not read to its end
+
+- **WHEN** an OpenAI-compatible user endpoint returns a 2xx stream within 8 MiB whose frames after the first are all invalid
+- **THEN** the adapter stops reading at the first stream error after a small fixed number of body chunks, the original body is cancelled, the attempt sends one request and yields no op or text, and the request ends with the fixed `provider-error`

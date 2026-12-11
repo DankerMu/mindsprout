@@ -54,6 +54,7 @@
    - 2.4 needs 2.1.
    - 2.5 needs 2.4.
    - 2.6 needs 2.1.
+   - 2.7 needs 2.4.
 4. Import task:
    - 3.1 needs 2.2.
    - 3.2 needs 2.3 (`AiTask.text`), 2.5 (`AiTask.limit`) and 3.1.
@@ -176,6 +177,19 @@ Minimal mergeable slice: 1.1 - once admission stops calling the ledger, the rout
   - Read the SDK's prompt-caching reference before writing the request shape.
   - Docs: TECH §5.2.
   - Verify (unit): the request fixture for a two-turn task carries the breakpoint on the first user message in both turns and keeps the system breakpoint.
+
+- [x] 2.7 Stop reading a failed OpenAI-compatible turn (#599, a follow-up found in the 2.4 review).
+  - `streamTurn` aborts its request and leaves the stream loop at the first `error` or `abort` part. It does this with its own turn `AbortController`, combined with the caller's signal through `AbortSignal.any`. Platform and user endpoints both take this path.
+  - The verdict is unchanged: the fixed `ProviderTransportError` (`OpenAI-compatible request failed`), with no op and no cause. The final step is still read only after a tool-use verdict.
+  - No part after the first `error` or `abort` part is yielded. So a turn that fails before any text is now retried under the existing pre-first-op rule, and a failed Chat turn whose usage trailer followed the error stores no input tokens. The 120 s limits are unchanged.
+  - Docs: TECH §5.3 — the request signal, whole-turn buffering and judging at the end change to "the first `error` or `abort` part aborts the turn's request and stops reading"; source comments to match.
+  - Verify (unit, red first; new sibling `openai-compatible-failure.test.ts`, reusing the pull and cancel spies of `tests/support/provider-transport.ts`):
+    - for both a user endpoint and the platform path: a 2xx body of one valid head frame plus about 2,000 one-frame `data:{}` chunks is pulled at most a small constant number of times (measured, with at least 5× headroom). The request signal is aborted, the body is cancelled, one request is sent, the turn fails with the fixed error, and no `unhandledRejection` follows;
+    - an invalid frame followed by a text delta and a usage trailer yields neither;
+    - through `generate()`, an all-invalid response is requested twice and ends with `provider-error`, and both bodies are cancelled;
+    - the request signal has no `abort` listeners after the turn;
+    - a caller abort still stops the turn as today, and the adapter file stays at ≥90% coverage.
+  - Evidence (PR): the retained heap of an 8 MiB all-invalid response through the adapter (`userEndpoint: true`), before and after, measured with a scratch script outside the repo.
 
 Suggested fixture level: expanded - every task edits `src/contexts/ai/infrastructure/providers/` (Critical Path) and the shared loop that carries Generate and Grow; 2.1 and 2.3 also edit `AGENTS.md`.
 Minimal mergeable slice: 2.1 - the rename and wrapping are mechanical and the unchanged contract tests prove it alone. 2.2 to 2.6 each add one port fact on top.
@@ -578,7 +592,7 @@ Each requirement of this change, with the tasks that prove its scenarios. Remove
 | `ai-provider`        | Mock Import, Chat and Summary scripts are deterministic                     | 2.4, 3.3, 6.8           |
 | `ai-provider`        | Errors never leak provider detail or user input                             | 3.3, 6.8                |
 | `ai-provider`        | Every adapter honours the same provider contract                            | 3.3, 6.8                |
-| `ai-provider`        | User endpoint responses are byte-bounded                                    | 3.3, 6.8                |
+| `ai-provider`        | User endpoint responses are byte-bounded                                    | 2.7, 3.3, 6.8           |
 | `ai-import-api`      | Import accepts only JSON from a signed-in session                           | 4.1                     |
 | `ai-import-api`      | Import JSON body is byte-bounded at 1 MiB                                   | 4.1                     |
 | `ai-import-api`      | Import request body is validated before streaming                           | 3.2, 4.1                |

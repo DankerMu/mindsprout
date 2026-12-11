@@ -265,6 +265,20 @@ export function sentAt(sent: readonly SentRequest[], turn: number): SentRequest 
   return found;
 }
 
+// One 2xx SSE response over `next`, one chunk per pull until it returns undefined, with its pull
+// and cancel spies.
+function spiedSse(next: () => Uint8Array | undefined) {
+  const pull = vi.fn((controller: ReadableStreamDefaultController<Uint8Array>) => {
+    const chunk = next();
+    if (chunk === undefined) controller.close();
+    else controller.enqueue(chunk);
+  });
+  const cancel = vi.fn();
+  const body = new ReadableStream<Uint8Array>({ pull, cancel }, { highWaterMark: 0 });
+  const response = new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+  return { response, body, pull, cancel };
+}
+
 // Successful 2xx SSE bodies that each write 8 MiB + 1 byte with no newline in 64 KiB pulls,
 // opening with `prefix`; each keeps its pull and cancel spies (ai-provider "User endpoint
 // responses are byte-bounded").
@@ -272,21 +286,29 @@ export function oversizedSuccesses(prefix: string, count = 2) {
   const head = new TextEncoder().encode(prefix);
   return Array.from({ length: count }, () => {
     let supplied = 0;
-    const pull = vi.fn((controller: ReadableStreamDefaultController<Uint8Array>) => {
+    return spiedSse(() => {
       const remaining = 8_388_609 - supplied;
-      if (remaining === 0) {
-        controller.close();
-        return;
-      }
+      if (remaining === 0) return undefined;
       const chunk = new Uint8Array(Math.min(65_536, remaining));
       chunk.fill(120);
       if (supplied === 0) chunk.set(head);
       supplied += chunk.byteLength;
-      controller.enqueue(chunk);
+      return chunk;
     });
-    const cancel = vi.fn();
-    const body = new ReadableStream<Uint8Array>({ pull, cancel }, { highWaterMark: 0 });
-    const response = new Response(body, { headers: { 'content-type': 'text/event-stream' } });
-    return { response, body, pull, cancel };
+  });
+}
+
+// Successful 2xx SSE bodies of the valid frame `head`, then `frames` chunks of one invalid
+// `data:{}` frame each, then the end; each keeps its pull and cancel spies (ai-provider "A failed
+// stream is not read to its end").
+export function invalidSuccesses(head: string, count = 2, frames = 2000) {
+  const encoder = new TextEncoder();
+  return Array.from({ length: count }, () => {
+    let sent = -1;
+    return spiedSse(() => {
+      sent += 1;
+      if (sent > frames) return undefined;
+      return encoder.encode(sent === 0 ? head : 'data:{}\n\n');
+    });
   });
 }
