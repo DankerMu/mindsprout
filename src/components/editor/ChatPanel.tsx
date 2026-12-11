@@ -1,4 +1,12 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import {
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+  type UIEvent,
+} from 'react';
 import type { ChatPanelEntry, ChatPending } from '../../contexts/map/application/editor-store/chat';
 import type { EditorState } from '../../contexts/map/application/editor-store/editor-store';
 import type { ChatChanges, ChatTurnStatus } from '../../contexts/map/domain/chat-history';
@@ -65,16 +73,56 @@ const Entry = memo(function Entry({ entry }: { entry: ChatPanelEntry }) {
   );
 });
 
+// Within this many pixels of its end the list counts as at its end: a zoomed page scrolls by
+// fractions of a pixel, so a list scrolled to its end can stop short of scrollHeight.
+const END_SLACK_PX = 4;
+
+type HistoryStatus = EditorState['chatHistoryStatus'];
+
+// The list follows the newest turn (chat-panel spec). A commit that mounts the list, completes a
+// history read or starts a turn scrolls it to its end; any other commit that changes the entries
+// or the pending turn scrolls it there only if the list was at its end before. A scroll this hook
+// makes marks the list at its end itself, without waiting for its scroll event. Focus never moves.
+function useFollowNewest(
+  status: HistoryStatus,
+  entries: readonly ChatPanelEntry[],
+  pending: ChatPending | null,
+) {
+  const list = useRef<HTMLOListElement>(null);
+  const atEnd = useRef(true);
+  const before = useRef<{ status: HistoryStatus; pending: ChatPending | null } | null>(null);
+  useLayoutEffect(() => {
+    const previous = before.current;
+    before.current = { status, pending };
+    const jump =
+      previous === null ||
+      (status === 'loaded' && previous.status !== 'loaded') ||
+      (pending !== null && previous.pending === null);
+    const element = list.current;
+    if (element === null || !(jump || atEnd.current)) return;
+    element.scrollTop = element.scrollHeight;
+    atEnd.current = true;
+  }, [status, entries, pending]);
+  const onScroll = ({ currentTarget }: UIEvent<HTMLOListElement>) => {
+    const { scrollHeight, scrollTop, clientHeight } = currentTarget;
+    atEnd.current = scrollHeight - scrollTop - clientHeight <= END_SLACK_PX;
+  };
+  return { list, onScroll };
+}
+
 // The running turn is the list's last item, so a long reply scrolls with the list.
 function EntryList({
+  status,
   entries,
   pending,
 }: {
+  status: HistoryStatus;
   entries: readonly ChatPanelEntry[];
   pending: ChatPending | null;
 }) {
+  const { list, onScroll } = useFollowNewest(status, entries, pending);
   return (
-    <ol className={styles.list} aria-label="对话记录">
+    <ol ref={list} className={styles.list} aria-label="对话记录" onScroll={onScroll}>
       {entries.map((entry) => (
         <Entry key={entry.id} entry={entry} />
       ))}
@@ -236,9 +284,10 @@ export function ChatPanel() {
   const entries = useEditorStore((state) => state.chatEntries);
   const pending = useEditorStore((state) => state.chatPending);
   const notice = useEditorStore((state) => state.chatHistoryNotice);
+  const status = useEditorStore((state) => state.chatHistoryStatus);
   return (
     <aside className={styles.panel} aria-label="对话">
-      <EntryList entries={entries} pending={pending} />
+      <EntryList status={status} entries={entries} pending={pending} />
       {notice !== null && (
         <p role="alert" className={styles.notice}>
           {notice}

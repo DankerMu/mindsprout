@@ -87,6 +87,40 @@ A turn that ended with `done`, and every turn read from the history, SHALL show 
 - **WHEN** the user's message is `**粗体**`
 - **THEN** the entry shows the literal text `**粗体**`
 
+### Requirement: The list follows the newest turn
+
+The `对话记录` list SHALL scroll on its own, independently of the page. The list is at its end when its unscrolled remainder below the visible part is at most 4 px.
+
+- The list SHALL scroll to its end, wherever the user had scrolled, when the panel opens, when a history read completes, and when the user sends a message.
+- Every other change to the list SHALL keep the list at its end if it was at its end before the change, and SHALL NOT move it otherwise. These changes are a growing pending reply and a turn listed when its session ends.
+
+Streaming updates SHALL still re-render only the pending turn.
+
+#### Scenario: Opening shows the newest turn
+
+- **WHEN** the stored history is taller than the list and the user opens the panel
+- **THEN** after the history read the list is at its end
+
+#### Scenario: Sending shows the pending turn
+
+- **WHEN** the user has scrolled the list to its first turn and sends a message
+- **THEN** the list is at its end and the pending turn with the message is in view
+
+#### Scenario: A growing reply stays in view
+
+- **WHEN** the list is at its end and the pending reply grows taller than the list
+- **THEN** the list stays at its end, also after `done` lists the turn with its change-count line
+
+#### Scenario: Reading earlier turns is not interrupted
+
+- **WHEN** the user scrolls the list more than 4 px away from its end while the reply streams, and the turn then ends with `done`
+- **THEN** the list keeps the user's scroll position, also after the turn is listed
+
+#### Scenario: Reopening during the session shows the pending turn
+
+- **WHEN** the user closes the panel during a session with a history taller than the list and opens it again
+- **THEN** the list is at its end with the pending turn and the reply received so far in view
+
 ### Requirement: Sending a message starts a chat session
 
 The panel SHALL have a multi-line message input and a 发送 button, disabled while the message is blank after trimming. Pressing 发送 SHALL send one chat request (`ai-chat-api`) carrying the map id, the message, the map title, every node of the forest with its id, text, note and colour, and the ids of the nodes selected at that moment. It SHALL never send collapsed flags or positions. Selection changes during the session SHALL NOT change the request.
@@ -203,7 +237,7 @@ Reopening the panel during the session SHALL show the pending turn with the mess
 
 ### Requirement: A turn that ends in the open panel hands focus to the message input
 
-When a chat session ends by any path, `done`, 停止, a failure, a rejected op's rollback or a stream that ends without `changes`, while the panel is open and keyboard focus is inside the panel or on no element, focus SHALL move to the message input. The header Stop control SHALL hand focus to the canvas when pressed, whether the panel is open or closed. Any other AI session end, and a chat session that ends while the panel is closed, SHALL keep the Generate rule (`topic-generation`): focus on no element moves to the canvas. Focus the user placed on another element SHALL NOT be moved.
+When a chat session ends by any path, `done`, 停止, a failure, a rejected op's rollback or a stream that ends without `changes`, while the panel is open and keyboard focus is inside the panel or on no element, focus SHALL move to the message input. The header Stop control SHALL hand focus to the canvas when pressed, whether the panel is open or closed. Any other AI session end, and a chat session that ends while the panel is closed, SHALL keep the rule that Generate has followed since #343: focus on no element moves to the canvas. Focus the user placed on another element SHALL NOT be moved.
 
 #### Scenario: Turn completes with the panel open
 

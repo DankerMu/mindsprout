@@ -100,6 +100,7 @@
     - 10.8 needs 7.4, 10.5, 10.6 and 10.7.
     - 10.9 needs 7.4, 9.2 and 10.8.
     - 10.10 needs 10.8.
+    - 10.11 needs 10.8.
 12. Live:
     - 11.1 needs 5.8, 10.9 and 12.1.
     - 11.2 needs every task except 12.2.
@@ -507,6 +508,22 @@ Minimal mergeable slice: 9.1 - the route with its contract and smoke entries str
   - A chat session that ends by any path (`done`, 停止, a failure, a rollback, a stream without `changes`) while the panel is open, with focus inside the panel or on no element, focuses the message input; the header Stop control focuses the canvas; every other session end keeps the Generate rule (#343).
   - Verify (unit, jsdom): each end path with the panel open, the rollback included; the header Stop with the panel open and closed; the panel closed with focus on no element; a Grow ending with the panel open focuses the canvas; focus placed elsewhere stays; `TopicForm.test.tsx` and `ImportDialog.test.tsx` focus tests pass unchanged.
   - Verify (e2e): first on `main`, a completed turn with the panel open leaves `对话消息` unfocused (the red run); then with one node selected, after a completed turn the input has focus, Backspace, Enter and Cmd/Ctrl+Enter, then Tab, leave the node count and the AI request log unchanged, and one undo restores the pre-turn roots with Undo then disabled.
+- [x] 10.11 Make the chat list follow the newest turn (#653, a follow-up found in the 10.8 review).
+  - `EntryList` scrolls to its end on mount, on the `chatHistoryStatus` transition to `loaded` (never on an entry count) and when `chatPending` goes from null to a turn; any other change to the list keeps it at its end only if it was within 4 px of the end before the change. A programmatic scroll marks the list at its end itself, without waiting for a scroll event. The `memo` on `Entry` keeps streaming re-renders to the pending turn.
+  - Verify (unit, jsdom): install the `scrollHeight` and `clientHeight` stubs on `HTMLOListElement.prototype` (or through a ref callback) before the panel opens, so the mount-time effect reads them. Cases:
+    - mount with history scrolls to the end, and so does a read completing;
+    - a send after a scroll up scrolls to the end;
+    - growth at the end follows;
+    - growth after a scroll up leaves `scrollTop` unchanged, and so does the following `done`;
+    - with an empty history, a scroll up during the first turn followed by `done` leaves `scrollTop` unchanged;
+    - the threshold: 4 px from the end follows, 5 px does not;
+    - the existing render-count test still passes.
+  - Verify (e2e), with a history taller than the list made by several mock sends of multi-line messages:
+    - At its end means `scrollTop + clientHeight >= scrollHeight - 1`.
+    - First on `main`, opening the panel leaves the list away from its end (the red run).
+    - Then the list is at its end on opening and after a send.
+    - Hold the stream with `relayChat`, then close and reopen the panel during the session; the list is at its end and the pending turn is in view.
+    - Screenshots in `.run/ui-evidence/`; zero console errors.
 
 Suggested fixture level: expanded - a session that applies destructive ops from a model under the shared lock, plus rendering of untrusted model text.
 Minimal mergeable slice: 10.1 - the adapter is green against fakes alone. 10.2 and 10.3 are a second client adapter and a pure function; 10.7 is independent; 10.4, 10.5 and 10.6 build the session and its history; 10.8 joins them; 10.9 needs the routes.
@@ -671,4 +688,5 @@ Each requirement of this change, with the tasks that prove its scenarios. Remove
 | `chat-panel`         | Replies render as Markdown that cannot load or navigate                     | 10.7                    |
 | `chat-panel`         | Chat edits are saved by autosave                                            | 10.4, 10.9              |
 | `chat-panel`         | A turn that ends in the open panel hands focus to the message input         | 10.10                   |
+| `chat-panel`         | The list follows the newest turn                                            | 10.11                   |
 | `ai-live-acceptance` | Platform live spec checks the latency acceptance                            | 11.1, 11.2              |

@@ -246,6 +246,16 @@ async function readRelay(page: Page): Promise<string[]> {
   return page.evaluate(() => (window as unknown as { chatRelay: string[] }).chatRelay);
 }
 
+const entryList = (page: Page) => panel(page).getByRole('list', { name: '对话记录', exact: true });
+
+// At its end within the sub-pixel rounding of a layout box.
+function atEnd(list: Locator): Promise<boolean> {
+  return list.evaluate(
+    (element, slack) => element.scrollTop + element.clientHeight >= element.scrollHeight - slack,
+    TOLERANCE,
+  );
+}
+
 test.describe('chat-panel', () => {
   let noise: () => Promise<string[]>;
   test.beforeEach(({ page }) => {
@@ -551,5 +561,51 @@ test.describe('chat-panel', () => {
     await expect(page.getByTestId('map-editor-ready')).toBeVisible();
     await expect(nodeNamed(page, NEW_IDEA)).toBeVisible();
     await expect(nodeNamed(page, '分支三')).toBeVisible();
+  });
+
+  test('chat-panel list follows the newest turn', async ({ page }) => {
+    const map = mapOf('chat-scroll', [ROOT]);
+    await openEditor(page, map);
+    await openPanel(page, map.id);
+    const lines = Array.from({ length: 10 }, (_, line) => `第 ${String(line + 1)} 行`);
+    for (const turn of [0, 1, 2]) {
+      await send(page, [`第 ${String(turn + 1)} 轮`, ...lines].join('\n'));
+      await expect(
+        exactText(turns(page).nth(turn), countLine({ ...NONE, added: 1 })),
+      ).toBeVisible();
+    }
+
+    // The relay holds the next turn after its first op, so the session stays open.
+    await page.addInitScript(relayChat);
+    await page.reload();
+    await expect(page.getByTestId('map-editor-ready')).toBeVisible();
+    await openPanel(page, map.id);
+    await expect(turns(page)).toHaveCount(3);
+    const list = entryList(page);
+    expect(
+      await list.evaluate((element) => element.scrollHeight > element.clientHeight * 1.5),
+    ).toBe(true);
+    await expect.poll(() => atEnd(list)).toBe(true);
+    await capture(page, 'scroll-opened');
+
+    await list.evaluate((element) => {
+      element.scrollTop = 0;
+    });
+    expect(await atEnd(list)).toBe(false);
+    const applied = firstOp(page);
+    await send(page, ['第 4 轮', ...lines].join('\n'));
+    await applied;
+    await expect.poll(() => readRelay(page)).toEqual(['done']);
+    await expect(exactText(turns(page).last(), REPLY)).toBeInViewport();
+    expect(await atEnd(list)).toBe(true);
+
+    await toggle(page).click();
+    await expect(panel(page)).toHaveCount(0);
+    await toggle(page).click();
+    const pending = turns(page).last();
+    await expect(exactText(pending, REPLY)).toBeInViewport();
+    await expect(pending.getByText('第 4 轮', { exact: false })).toBeInViewport();
+    await expect.poll(() => atEnd(entryList(page))).toBe(true);
+    await capture(page, 'scroll-reopened');
   });
 });
