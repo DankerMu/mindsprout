@@ -155,7 +155,8 @@ export function createAiSession(host: AiSessionHost) {
   };
 
   // History has already reverted and closed the group, so no endGroup. Abort first: the loop
-  // leaves (and the source's return() runs) only after this returns.
+  // leaves (and the source's return() runs) only after this returns. A rolled-back chat turn reads
+  // the fixed 对话失败 text even though text or ops arrived, and its reply is listed as stopped.
   const rejectSession = (active: AiSession): void => {
     if (session !== active) return;
     active.controller.abort();
@@ -164,7 +165,10 @@ export function createAiSession(host: AiSessionHost) {
     if (renamed !== null && host.requireMap(active.mode).title === renamed.to) {
       host.rename(renamed.from);
     }
-    const notice = active.failureNotice('invalid-output', 0);
+    const notice =
+      active.mode === 'chat'
+        ? chatNotice('invalid-output', false)
+        : active.failureNotice('invalid-output', 0);
     aiNoticeShown = notice;
     host.setFlags({ generating: false, notice, ...settle(active, STOPPED) });
   };

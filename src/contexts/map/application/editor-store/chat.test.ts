@@ -27,7 +27,7 @@ import {
 // chat-panel 10.4 (design D11, "#579 triage" Revision 1) through the public editor store over the
 // real History and reducer and the scripted AiSource. Expected maps and entries are independent
 // literals from the spec, never derived by running the streamed ops. Failure statuses and notices
-// belong to 10.5: only the invariants every end path shares are asserted here.
+// belong to 10.5 (chat-failure.test.ts): only the invariants every end path shares are here.
 
 // Sent as typed: the store trims only to decide blankness.
 const MESSAGE = '  把 A 标红\n';
