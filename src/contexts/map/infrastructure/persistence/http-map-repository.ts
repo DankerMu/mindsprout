@@ -1,9 +1,9 @@
 import { z } from 'zod';
-import { SESSION_BINDING_HEADER } from '@/shared/session-binding';
-import { StorageUnauthorizedError, UnsupportedSchemaVersionError } from '../../domain/errors';
+import { UnsupportedSchemaVersionError } from '../../domain/errors';
 import { parseMindMap } from '../../domain/parse-mind-map';
 import type { MapRepository, MapSummary } from '../../domain/map-repository';
 import type { MindMap } from '../../domain/types';
+import { mapPath, readJson, requireSuccess, sendBound } from './http-request';
 
 const summariesSchema = z.array(
   z.object({
@@ -17,27 +17,6 @@ const unsupportedSchema = z.object({
   error: z.literal('unsupported-schema-version'),
   found: z.number(),
 });
-
-function mapPath(id: MindMap['id'], method: string): string {
-  if (id === '' || id === '.' || id === '..') {
-    throw new Error(`${method} /api/maps cannot address map id ${JSON.stringify(id)}`);
-  }
-  return `/api/maps/${encodeURIComponent(id)}`;
-}
-
-function requireSuccess(response: Response, operation: string): void {
-  if (!response.ok) throw new Error(`${operation} returned HTTP ${String(response.status)}`);
-}
-
-async function readJson(response: Response, operation: string): Promise<unknown> {
-  try {
-    return await response.json();
-  } catch (cause) {
-    throw new Error(`${operation} returned invalid JSON (HTTP ${String(response.status)})`, {
-      cause,
-    });
-  }
-}
 
 export class HttpMapRepository implements MapRepository {
   #tail: Promise<void> | undefined;
@@ -101,34 +80,13 @@ export class HttpMapRepository implements MapRepository {
   }
 
   private request(path: string, init: RequestInit): Promise<Response> {
-    if (this.binding !== undefined) {
-      const headers = new Headers(init.headers);
-      headers.set(SESSION_BINDING_HEADER, this.binding);
-      init.headers = headers;
-    }
-    const response =
-      this.#tail === undefined
-        ? this.fetchResponse(path, init)
-        : this.#tail.then(() => this.fetchResponse(path, init));
+    const send = (): Promise<Response> => sendBound(this.fetchMap, this.binding, path, init);
+    const response = this.#tail === undefined ? send() : this.#tail.then(send);
     const release = (): void => {
       if (this.#tail === tail) this.#tail = undefined;
     };
     const tail = response.then(release, release);
     this.#tail = tail;
-    return response;
-  }
-
-  private async fetchResponse(path: string, init: RequestInit): Promise<Response> {
-    const operation = `${String(init.method)} ${path}`;
-    let response: Response;
-    try {
-      response = await this.fetchMap(path, init);
-    } catch (cause) {
-      throw new Error(`${operation} request failed`, { cause });
-    }
-    if (response.status === 401) {
-      throw new StorageUnauthorizedError(`${operation} returned HTTP 401`);
-    }
     return response;
   }
 }
