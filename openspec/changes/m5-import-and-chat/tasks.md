@@ -480,7 +480,7 @@ Minimal mergeable slice: 9.1 - the route with its contract and smoke entries str
   - Docs: README Known Limitations; one changeset.
   - Verify (unit, jsdom): toggle; each entry kind; disabled states during any AI session; confirm and cancel of clearing; with the panel closed during a chat session the header Stop control is shown and stops the session; reopening shows the pending turn with its text so far; a turn that completed or failed while the panel was closed is listed on reopening.
   - Verify (e2e): `pnpm verify-ui "chat-panel"` with a screenshot of the open panel beside a note card and zero console errors.
-- [ ] 10.9 Add the mock e2e chat walk.
+- [x] 10.9 Add the mock e2e chat walk.
   - Send a message with a node selected: the reply streams, a child appears, one undo removes it.
   - Send a message with a collapsed node selected: the node expands with its new child, and one undo collapses it again.
   - `mock:text-only` leaves the map and the undo stack unchanged.

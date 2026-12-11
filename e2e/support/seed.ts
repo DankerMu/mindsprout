@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import type { MindMap, MindNode } from '../../src/contexts/map/domain/types';
 
 // Requests share the signed-in page's cookies without navigating or emitting page console noise.
 export interface RawRecord {
@@ -28,4 +29,10 @@ export async function readRecord(page: Page, key: string): Promise<unknown> {
     throw new Error(`read: status ${String(response.status())} for key ${key}`);
   }
   return response.json();
+}
+
+export async function readRoots(page: Page, mapId: string): Promise<MindNode[]> {
+  const record = (await readRecord(page, mapId)) as { map: MindMap } | undefined;
+  if (record === undefined) throw new Error(`Missing map ${mapId}`);
+  return record.map.roots;
 }

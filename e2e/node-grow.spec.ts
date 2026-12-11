@@ -3,7 +3,7 @@ import { expect, type Page, type Request } from '@playwright/test';
 import type { MindMap, MindNode } from '../src/contexts/map/domain/types';
 import { item, nodeAt, open, openFitted, redo, undo } from './support/context-menu';
 import { collectExpectedResponses } from './support/expected-responses';
-import { envelopeOf, readRecord, seedRecords } from './support/seed';
+import { envelopeOf, readRecord, readRoots, seedRecords } from './support/seed';
 import { test } from './support/session';
 
 const EVIDENCE = '.run/ui-evidence';
@@ -174,12 +174,6 @@ function expectGrownForest(
   const expected = replacingChildren(before, targetId, [...retained, ...freshChildren]);
   expect(actual).toEqual(expected);
   return expected;
-}
-
-async function readRoots(page: Page, mapId: string): Promise<MindNode[]> {
-  const record = (await readRecord(page, mapId)) as { map: MindMap } | undefined;
-  if (record === undefined) throw new Error(`Missing map ${mapId}`);
-  return record.map.roots;
 }
 
 async function loadMap(page: Page, map: MindMap): Promise<void> {
