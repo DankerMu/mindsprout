@@ -303,6 +303,7 @@ Both end with the existing `timeout` error. The timer must restart on provider b
   - User messages are shown as plain text.
   - With `ai-unavailable`, sending is disabled and the panel says AI 未配置.
   - A turn that ends in the open panel hands focus back to the message input, so typing on does not reach the canvas shortcuts; the header Stop control and a turn ending with the panel closed hand it to the canvas, as after Generate (#652).
+  - The entry list follows the newest turn: it scrolls to its end on opening, after the history read and when a turn is sent, and follows a growing reply or a listed turn only while it is at its end, so a user reading earlier turns is not pulled down (#653). A resize of the panel or the list does not re-evaluate the position; the next change or send does.
 - **Markdown.** Replies render through one `Markdown` component backed by a renderer that does not interpret raw HTML. Images render as their alt text and links as their text followed by the URL in plain text; no element in a reply can load a remote resource or navigate. The dependency is added in its own task with the justification line and a passing `pnpm licenses:check`.
 
 ### D13. Mock scripts
