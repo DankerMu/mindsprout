@@ -473,7 +473,7 @@ Minimal mergeable slice: 9.1 - the route with its contract and smoke entries str
   - The PR carries the dependency justification line.
   - Verify (unit, jsdom): headings, lists, emphasis and code; a `<script>` and an inline event handler rendered as text; an image and a link produce no `img` or `a` element.
   - Verify: `pnpm licenses:check` and `pnpm exec knip` pass.
-- [ ] 10.8 Add the chat panel and the docked layout.
+- [x] 10.8 Add the chat panel and the docked layout.
   - The header 对话 toggle; `ChatPanel` as a docked aside; the canvas container as a row; `NotePanel` unchanged inside the canvas. Closed by default, not persisted.
   - The entry list with the summary divider, the pending turn, the change-count line, `stopped` and `failed` labels, the textarea with 发送, 停止 during a session, 清空对话 with a confirmation, and the `ai-unavailable` state.
   - The header Stop control shows for a chat session as for every AI session, also while the panel is closed.

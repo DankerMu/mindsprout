@@ -1,5 +1,5 @@
-/* The editor fills the viewport: a header, then the canvas area taking the rest. Fixed at inset 0
- * so the body's default margin cannot push the 100dvh column past the window. The canvas area's
+/* The editor fills the viewport: a header, then the body row taking the rest. Fixed at inset 0
+ * so the body's default margin cannot push the 100dvh column past the window. The body row's
  * height comes from flex: 1 (min-height: 0 lets it shrink); React Flow's container is 100% of it
  * and warns (error004) when that is 0. */
 .editor {
@@ -26,8 +26,17 @@
   line-height: 28px;
 }
 
+/* The row under the header: the canvas area, then the chat panel while it is open. The canvas
+ * area takes the remaining width; min-width: 0 lets it narrow for the panel. */
+.body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
 .canvas {
   position: relative;
   flex: 1;
+  min-width: 0;
   min-height: 0;
 }

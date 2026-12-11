@@ -18,7 +18,6 @@ import type { MapRepository } from '../../../contexts/map/domain/map-repository'
 import type { MindMap } from '../../../contexts/map/domain/types';
 import { HttpMapRepository } from '../../../contexts/map/infrastructure/persistence/http-map-repository';
 import { InMemoryMapRepository } from '../../../../tests/support/in-memory-map-repository';
-import { useEditorStoreApi } from '../../../components/editor/EditorSession';
 import { MapRepositoryProvider } from '../../providers/MapRepositoryProvider';
 import { MapEditor } from './MapEditor';
 import MapEditorError from './error';
@@ -540,27 +539,13 @@ describe('editor composition', () => {
     });
     await new HttpMapRepository(server.fetch, binding).put({ ...mapOf(node('r')), id: 'fresh' });
     document.cookie = `mindsprout_session_binding=${binding}; Path=/`;
-    // No panel yet (10.8): a header probe opens it through the editor store.
-    function OpenChat() {
-      const store = useEditorStoreApi();
-      return (
-        <button
-          type="button"
-          onClick={() => {
-            store.getState().setChatOpen(true);
-          }}
-        >
-          打开对话
-        </button>
-      );
-    }
     render(
       <MapRepositoryProvider>
-        <MapEditor id="fresh" header={<OpenChat />} />
+        <MapEditor id="fresh" />
       </MapRepositoryProvider>,
     );
 
-    fireEvent.click(await screen.findByRole('button', { name: '打开对话' }));
+    fireEvent.click(await screen.findByRole('button', { name: '对话' }));
     await settled();
     expect(reads).toStrictEqual([{ input: '/api/maps/fresh/chat', method: 'GET', binding }]);
   });
