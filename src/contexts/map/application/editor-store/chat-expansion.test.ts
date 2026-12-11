@@ -83,6 +83,29 @@ describe('chat edits under a collapsed node', () => {
     expectOneStep(chatting.store, before, after);
   });
 
+  it('an add under a collapsed node after another op expands it within the same undo step', async () => {
+    const chatting = setup(collapsedMap());
+    const before = await turn(chatting, [
+      { op: 'update_node', id: 'q', text: '先改' },
+      { op: 'add_children', parentId: 'p', children: [{ id: 'n', text: 'N' }] },
+    ]);
+    const after = mapOf(
+      node('r', [node('p', [node('a'), node('b'), node('n')]), node('q', [], { text: '先改' })]),
+      ...FLOATING,
+    );
+    expectOneStep(chatting.store, before, after);
+  });
+
+  it("update_node of a collapsed node's own text leaves it collapsed", async () => {
+    const chatting = setup(collapsedMap());
+    const before = await turn(chatting, [{ op: 'update_node', id: 'p', text: '改名' }]);
+    const after = mapOf(
+      node('r', [node('p', [node('a'), node('b')], { collapsed: true, text: '改名' }), node('q')]),
+      ...FLOATING,
+    );
+    expectOneStep(chatting.store, before, after);
+  });
+
   it('a collapsed ancestor above the destination stays collapsed', async () => {
     // r ─ pp [collapsed] ─ nn
     const chatting = setup(mapOf(node('r', [node('pp', [node('nn')], { collapsed: true })])));

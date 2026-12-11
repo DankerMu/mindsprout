@@ -15,6 +15,7 @@ import { GenerateError } from '../../domain/errors';
 import type { ChatInput } from '../../domain/generate-source';
 import type { TreeOp } from '../../domain/tree-op';
 import type { MindMap } from '../../domain/types';
+import { History } from '../history/history';
 import {
   AUTOSAVE_DELAY_MS,
   createEditorStore,
@@ -39,8 +40,27 @@ const AFTER_ADD = mapOf(
 );
 
 // Revision 1 item 5, on every publication of every store setup() makes: the pending turn settles
-// in the same set() that releases the lock, never before it and never after it.
+// in the same set() that releases the lock, never before it and never after it. So does the end
+// of the turn: an entry is listed only by the set() that releases the lock, and the draft changes
+// only when the lock flips (emptied on send, returned on a dropped turn) or through type().
 const lockstepBreaks: string[] = [];
+let typing = false;
+
+function type(store: Store, draft: string): void {
+  typing = true;
+  store.getState().setChatDraft(draft);
+  typing = false;
+}
+
+// The end of the turn: the listed entry and a changed draft travel with a lock flip.
+function endBreaks(state: EditorState, previous: EditorState): string[] {
+  const breaks: string[] = [];
+  const released = previous.generating && !state.generating;
+  if (state.chatEntries !== previous.chatEntries && !released) breaks.push('listed apart');
+  const flipped = state.generating !== previous.generating;
+  if (state.chatDraft !== previous.chatDraft && !flipped && !typing) breaks.push('draft apart');
+  return breaks;
+}
 
 function watchLockstep(store: Store): void {
   store.subscribe((state, previous) => {
@@ -48,6 +68,7 @@ function watchLockstep(store: Store): void {
     if (previous.chatPending !== null && state.chatPending === null && state.generating) {
       lockstepBreaks.push('settled first');
     }
+    lockstepBreaks.push(...endBreaks(state, previous));
   });
 }
 
@@ -74,7 +95,7 @@ function send(
   chatting: Chatting,
   message = MESSAGE,
 ): { done: Promise<void>; run: FakeRun<ChatInput> } {
-  chatting.store.getState().setChatDraft(message);
+  type(chatting.store, message);
   const done = chatting.store.getState().sendChat();
   return { done, run: chatting.source.chatRun(chatting.source.chatRuns.length - 1) };
 }
@@ -128,6 +149,7 @@ function expectMessageReturned({ store, before }: Chatting): void {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
   expect(lockstepBreaks.splice(0)).toStrictEqual([]);
 });
 
@@ -143,9 +165,12 @@ describe('a chat turn', () => {
   });
 
   it('applies add, update, delete and move as one undo step and lists the turn on changes', async () => {
+    const beginGroup = vi.spyOn(History.prototype, 'beginGroup');
     const chatting = setup();
     const { store } = chatting;
     const { done, run } = send(chatting);
+    expect(beginGroup).toHaveBeenCalledTimes(1);
+    expect(beginGroup).toHaveBeenCalledWith('chat');
     await text(run, '好的');
     await run.push(ADD_N);
     await run.push({ op: 'update_node', id: 'a', note: '注', color: 'red' });
@@ -317,7 +342,7 @@ describe('ordered chat refusals', () => {
 
   it.each(['', ' \n\t '])('refuses the blank message %j with no request', (blank) => {
     const { store, source } = setup();
-    store.getState().setChatDraft(blank);
+    type(store, blank);
     expectStoreError(
       expectUnchanged(store, (state) => {
         void state.sendChat();
@@ -361,7 +386,7 @@ describe('the shared AI session lock', () => {
   ])('sendChat is refused during %s with no chat request', async (_label, begin) => {
     const chatting = setup({ ...mapOf(node('r')), title: '新导图' });
     const { store, source } = chatting;
-    store.getState().setChatDraft('你好');
+    type(store, '你好');
     const done = begin(store.getState());
     expectStoreError(
       expectUnchanged(store, (state) => {
@@ -575,7 +600,7 @@ describe('autosave and other endings', () => {
     expect(store.getState().chatEntries).toMatchObject([{ assistantText: '加一个' }]);
   });
 
-  it('a reducer rejection restores the map with no entry, aborts and unlocks', async () => {
+  it('a reducer rejection restores the map with no History entry, aborts and unlocks', async () => {
     const chatting = setup();
     const { store } = chatting;
     const { done, run } = send(chatting);
