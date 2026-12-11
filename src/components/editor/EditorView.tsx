@@ -8,6 +8,7 @@ import { findNode, visibleIds } from '../../contexts/map/application/editor-stor
 import { MindMapCanvas } from '../canvas/MindMapCanvas';
 import { NotePanel } from '../canvas/NotePanel';
 import { NoticeToast } from '../NoticeToast';
+import { ChatPanel } from './ChatPanel';
 import { selectMap, useEditorStore, useEditorStoreApi } from './EditorSession';
 import styles from './EditorView.module.css';
 import { ImportDialog } from './ImportDialog';
@@ -36,7 +37,8 @@ function canImport(state: EditorState, request: ImportRequest): boolean {
 // primary root text, and the canvas over the store's map. data-testid="map-editor-ready" and
 // data-testid="editor-title" are read by the e2e walks and later tasks. The topic form sits in
 // flow between the header and the canvas; Stop shows for the whole generation, including after
-// the form is gone ("Issue #310 Fixture Triage").
+// the form is gone ("Issue #310 Fixture Triage"). The body is a row: the canvas area, which keeps
+// the note card, then the chat panel while it is open (design D12).
 export function EditorView({ header }: { header?: ReactNode }) {
   const selection = useEditorStore((state) => state);
   const map = selectMap(selection);
@@ -108,6 +110,16 @@ export function EditorView({ header }: { header?: ReactNode }) {
           {map.title}
         </h1>
         {header}
+        <button
+          type="button"
+          aria-pressed={selection.chatOpen}
+          onClick={() => {
+            const current = store.getState();
+            current.setChatOpen(!current.chatOpen);
+          }}
+        >
+          对话
+        </button>
         {selection.generating && (
           <button
             type="button"
@@ -140,63 +152,66 @@ export function EditorView({ header }: { header?: ReactNode }) {
           重新登录
         </a>
       )}
-      <div ref={canvasArea} className={styles.canvas}>
-        <MindMapCanvas
-          map={map}
-          selection={selection}
-          titleEditing={titleEditing}
-          history={selection}
-          deletion={selection}
-          menu={{
-            getState: store.getState,
-            requestNoteFocus: (target) => {
-              setNoteFocusRequest({ mapId: map.id, target });
-            },
-            requestImport: (target) => {
-              setImportRequest((previous) => ({
-                mapId: map.id,
-                target,
-                key: (previous?.key ?? 0) + 1,
-              }));
-            },
-          }}
-          drag={{
-            commitDrop: (expectedMap, expectedSelection, ops) => {
-              const current = store.getState();
-              if (
-                current.map !== expectedMap ||
-                current.editing !== null ||
-                current.selectedIds.length !== expectedSelection.length ||
-                !expectedSelection.every((id) => current.selectedIds.includes(id))
-              )
-                return;
-              current.runGrouped('move', () => {
-                for (const op of ops) current.dispatch(op);
-              });
-            },
-          }}
-        />
-        {noteNode !== undefined && (
-          <NotePanel
-            key={JSON.stringify([map.id, noteNode.id])}
-            node={noteNode}
-            inputRef={noteInput}
-            readOnly={selection.generating}
-            onCommit={(note) => {
-              const current = store.getState();
-              if (
-                current.generating ||
-                current.map?.id !== map.id ||
-                current.selectedIds.length !== 1 ||
-                current.selectedIds[0] !== noteNode.id
-              )
-                return;
-              const target = findNode(selectMap(current), noteNode.id);
-              if (target !== noteNode || (target.note ?? '') === (note ?? '')) return;
-              current.dispatch({ op: 'update_node', id: noteNode.id, note });
+      <div className={styles.body}>
+        <div ref={canvasArea} className={styles.canvas}>
+          <MindMapCanvas
+            map={map}
+            selection={selection}
+            titleEditing={titleEditing}
+            history={selection}
+            deletion={selection}
+            menu={{
+              getState: store.getState,
+              requestNoteFocus: (target) => {
+                setNoteFocusRequest({ mapId: map.id, target });
+              },
+              requestImport: (target) => {
+                setImportRequest((previous) => ({
+                  mapId: map.id,
+                  target,
+                  key: (previous?.key ?? 0) + 1,
+                }));
+              },
+            }}
+            drag={{
+              commitDrop: (expectedMap, expectedSelection, ops) => {
+                const current = store.getState();
+                if (
+                  current.map !== expectedMap ||
+                  current.editing !== null ||
+                  current.selectedIds.length !== expectedSelection.length ||
+                  !expectedSelection.every((id) => current.selectedIds.includes(id))
+                )
+                  return;
+                current.runGrouped('move', () => {
+                  for (const op of ops) current.dispatch(op);
+                });
+              },
             }}
           />
-        )}
+          {noteNode !== undefined && (
+            <NotePanel
+              key={JSON.stringify([map.id, noteNode.id])}
+              node={noteNode}
+              inputRef={noteInput}
+              readOnly={selection.generating}
+              onCommit={(note) => {
+                const current = store.getState();
+                if (
+                  current.generating ||
+                  current.map?.id !== map.id ||
+                  current.selectedIds.length !== 1 ||
+                  current.selectedIds[0] !== noteNode.id
+                )
+                  return;
+                const target = findNode(selectMap(current), noteNode.id);
+                if (target !== noteNode || (target.note ?? '') === (note ?? '')) return;
+                current.dispatch({ op: 'update_node', id: noteNode.id, note });
+              }}
+            />
+          )}
+        </div>
+        {selection.chatOpen && <ChatPanel />}
       </div>
     </div>
   );
