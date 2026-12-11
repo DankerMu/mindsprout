@@ -31,7 +31,7 @@ const MAP = {
 };
 
 const toggle = (page: Page) => page.getByRole('button', { name: '对话', exact: true });
-const canvas = (page: Page) => page.getByRole('region', { name: '思维导图画布' });
+const canvas = (page: Page) => page.getByRole('region', { name: '思维导图画布', exact: true });
 const panel = (page: Page) => page.getByRole('complementary', { name: '对话', exact: true });
 const noteCard = (page: Page) => page.getByRole('complementary', { name: '备注', exact: true });
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import type { ChatPanelEntry, ChatPending } from '../../contexts/map/application/editor-store/chat';
 import type { EditorState } from '../../contexts/map/application/editor-store/editor-store';
 import type { ChatChanges, ChatTurnStatus } from '../../contexts/map/domain/chat-history';
@@ -51,7 +51,9 @@ function Exchange({ message, reply }: { message: string; reply: string }) {
 }
 
 // A turn settled in this visit without the changes event carries no counts and shows no line.
-function Entry({ entry }: { entry: ChatPanelEntry }) {
+// Memoised: a stored entry keeps its identity across draft and pending updates, so a keystroke or a
+// streamed delta re-parses only the pending reply, not every stored one.
+const Entry = memo(function Entry({ entry }: { entry: ChatPanelEntry }) {
   if (entry.kind === 'summary') return <li className={styles.divider}>以上对话已总结</li>;
   const label = STATUS_LABELS[entry.status];
   return (
@@ -61,7 +63,7 @@ function Entry({ entry }: { entry: ChatPanelEntry }) {
       {entry.changes !== null && <p className={styles.changes}>{countLine(entry.changes)}</p>}
     </li>
   );
-}
+});
 
 // The running turn is the list's last item, so a long reply scrolls with the list.
 function EntryList({

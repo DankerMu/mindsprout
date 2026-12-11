@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 import { failOnConsoleNoise, nodeWrapper } from '../../../tests/support/canvas';
 import { FakeChatHistory } from '../../../tests/support/chat-history';
@@ -14,6 +14,7 @@ import type {
 } from '../../contexts/map/domain/chat-history';
 import { GenerateError } from '../../contexts/map/domain/errors';
 import type { TreeOp } from '../../contexts/map/domain/tree-op';
+import type { Markdown as RealMarkdown } from '../Markdown';
 import { EditorSession, useEditorStoreApi } from './EditorSession';
 import { EditorView } from './EditorView';
 
@@ -23,6 +24,18 @@ import { EditorView } from './EditorView';
 // synchronously, so a missing guard shows as a window error. Expected texts are spec literals.
 
 failOnConsoleNoise();
+
+// Records the text of every Markdown render, then renders the real component.
+const markdownRenders = vi.hoisted((): string[] => []);
+vi.mock('../Markdown', async (importOriginal) => {
+  const actual = await importOriginal<{ Markdown: typeof RealMarkdown }>();
+  return {
+    Markdown: ({ text }: { text: string }) => {
+      markdownRenders.push(text);
+      return <actual.Markdown text={text} />;
+    },
+  };
+});
 
 const errors: unknown[] = [];
 function recordError(event: ErrorEvent): void {
@@ -537,5 +550,21 @@ describe('a chat session with the panel closed', () => {
     fireEvent.click(toggle());
     expect(items()).toHaveLength(0);
     expect(message().value).toBe('加一个');
+  });
+});
+
+describe('re-rendering', () => {
+  it('re-renders no stored reply on a keystroke or a streamed delta, only the pending one', async () => {
+    const { history, source } = setup();
+    await openWith(history, [stored('t1', '问一', '答一'), stored('t2', '问二', '答二')]);
+    markdownRenders.length = 0;
+    type('你');
+    type('你好');
+    expect(markdownRenders).toStrictEqual([]);
+    await send('你好');
+    markdownRenders.length = 0;
+    await during(() => source.chatRun(0).pushEvent({ type: 'text', delta: '正在' }));
+    await during(() => source.chatRun(0).pushEvent({ type: 'text', delta: '添加' }));
+    expect(markdownRenders).toStrictEqual(['正在', '正在添加']);
   });
 });
