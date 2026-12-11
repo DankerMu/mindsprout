@@ -145,7 +145,7 @@ describe('reducer rejection with pending iterator cleanup', () => {
 });
 
 describe('non-op events in a Generate session', () => {
-  it('applies only the ops around a text event and ends normally', async () => {
+  it('applies only the ops around text and changes events and ends normally', async () => {
     const source = new FakeAiSource();
     const store = createEditorStore({ generateSource: source });
     store.getState().load({ ...mapOf(node('r')), title: DEFAULT_TITLE });
@@ -154,6 +154,7 @@ describe('non-op events in a Generate session', () => {
     const pushed = [
       run.push(ROOT_OP),
       run.pushEvent({ type: 'text', delta: '回复' }),
+      run.pushEvent({ type: 'changes', changes: { added: 1, updated: 0, deleted: 0, moved: 0 } }),
       run.push({ op: 'add_children', parentId: 'p', children: [{ id: 'q', text: 'Q' }] }),
     ];
     run.finish();
