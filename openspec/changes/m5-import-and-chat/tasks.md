@@ -55,6 +55,7 @@
    - 2.5 needs 2.4.
    - 2.6 needs 2.1.
    - 2.7 needs 2.4.
+   - 2.8 needs 2.4 and 2.7.
 4. Import task:
    - 3.1 needs 2.2.
    - 3.2 needs 2.3 (`AiTask.text`), 2.5 (`AiTask.limit`) and 3.1.
@@ -192,6 +193,22 @@ Minimal mergeable slice: 1.1 - once admission stops calling the ledger, the rout
     - the request signal has no `abort` listeners after the turn;
     - a caller abort still stops the turn as today, and the adapter file stays at ≥90% coverage.
   - Evidence (PR): the retained heap of an 8 MiB all-invalid response through the adapter (`userEndpoint: true`), before and after, measured with a scratch script outside the repo.
+- [x] 2.8 Count OpenAI-compatible activity at the transport (#598, a follow-up found in the 2.4 review).
+  - Each turn builds its chat model with a counting fetch, wrapped outside the user transport, that sees every response-body chunk before the SDK parses it. The provider instance is shared across requests, so the count is per turn. `streamTurn` yields one `activity` per counted chunk as it arrives, also while the SDK yields no part, and no longer asks the SDK for raw chunks, so the SDK's replay buffer holds no part per chunk. Platform and user endpoints both count; the connection probe is unchanged.
+  - The loop waits on the SDK's next part and on the next counted chunk together, with at most one reaction attached to each pending `next()`, never one per chunk. Leaving the turn early (the #599 break, a stop through the turn loop's `return()`, a caller abort) returns the SDK iterator, handles any pending `next()` and aborts the turn's request.
+  - The granularity of `activity` becomes the network chunk instead of the SSE frame (owner decision on #598, 2026-12-11). It is still emitted before any buffering, and the 120 s idle limit is unchanged.
+  - Docs: TECH §5.3 (the buffering bullet's `rawChunks` sentence) and source comments.
+  - Verify (unit, red first):
+    - A shared fixture helper serves one frame per body chunk. The activity counts in `openai-compatible.test.ts` ("one activity per data chunk", the two usage tests, the buffering test) and `openai-compatible-failure.test.ts` use it, so "Activity precedes buffered ops" still runs against five real chunks.
+    - The three byte-bounded scenarios on this task: chunks with no part, with the body held open; two frames in one chunk and one frame split across two chunks; replayed part counts equal for N = 0 and N = 2,000.
+    - An idle case: chunks with no part 30 s apart over 200 s under the `idle` limit end normally, without `timeout`.
+    - A stop through the turn loop and, separately, a caller abort during a stretch of chunks with no part: no `unhandledRejection` after a macrotask, the body is cancelled, and the request signal has no `abort` listener.
+    - Both the user-endpoint and platform paths count. The #599 failure tests, the idle tests and the tool-use continuation tests pass. The adapter file stays at ≥90% coverage.
+  - Evidence (PR): retained heap through the adapter (`userEndpoint: true`) with a scratch script outside the repo.
+    - Input: an 8 MiB 2xx body served one frame per chunk, once of `{"choices":[]}` frames and once of text-delta frames.
+    - Sampling: the consumer drains the turn; the body is fully delivered and held open before the finish frame; then `gc()` and `heapUsed`.
+    - Runs: on `main` and on the branch, plus the "without raw chunks" baseline built with the same script driving `streamText` directly without `include`.
+    - Recorded: the Node version. Target: the branch is at most about 1.5× the baseline for both shapes.
 
 Suggested fixture level: expanded - every task edits `src/contexts/ai/infrastructure/providers/` (Critical Path) and the shared loop that carries Generate and Grow; 2.1 and 2.3 also edit `AGENTS.md`.
 Minimal mergeable slice: 2.1 - the rename and wrapping are mechanical and the unchanged contract tests prove it alone. 2.2 to 2.6 each add one port fact on top.
@@ -614,7 +631,7 @@ Each requirement of this change, with the tasks that prove its scenarios. Remove
 | `ai-provider`        | Mock Import, Chat and Summary scripts are deterministic                     | 2.4, 3.3, 6.8           |
 | `ai-provider`        | Errors never leak provider detail or user input                             | 3.3, 6.8                |
 | `ai-provider`        | Every adapter honours the same provider contract                            | 3.3, 6.8                |
-| `ai-provider`        | User endpoint responses are byte-bounded                                    | 2.7, 3.3, 6.8           |
+| `ai-provider`        | User endpoint responses are byte-bounded                                    | 2.7, 2.8, 3.3, 6.8      |
 | `ai-import-api`      | Import accepts only JSON from a signed-in session                           | 4.1                     |
 | `ai-import-api`      | Import JSON body is byte-bounded at 1 MiB                                   | 4.1                     |
 | `ai-import-api`      | Import request body is validated before streaming                           | 3.2, 4.1                |

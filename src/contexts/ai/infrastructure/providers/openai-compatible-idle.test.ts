@@ -10,7 +10,7 @@ import type { AiEvent } from '../../application/provider';
 import { createOpenAICompatibleProvider } from './openai-compatible';
 
 // ai-provider "Buffered turn restarts the idle limit": the OpenAI-compatible adapter buffers a
-// turn's tool calls until the turn completes, so on a slow turn only each raw chunk's `activity`
+// turn's tool calls until the turn completes, so on a slow turn only each body chunk's `activity`
 // keeps the Chat idle limit from firing. The turn carries no text, which would restart it too.
 const MODEL = 'fixture-model';
 const ARGS = JSON.stringify({ parent: 'n1', children: [{ text: '慢慢来' }] });
@@ -29,7 +29,8 @@ const callDelta = (fn: object, head = {}) => ({
 // fragments, then the natural finish. The op is yielded only after the last chunk.
 const STEP = Math.ceil(ARGS.length / 5);
 const fragments = Array.from({ length: 5 }, (_, i) => ARGS.slice(i * STEP, (i + 1) * STEP));
-const PACED: readonly (readonly [atMs: number, sse: string])[] = [
+type Paced = readonly (readonly [atMs: number, sse: string])[];
+const PACED: Paced = [
   [0, data({ role: 'assistant' })],
   [
     30_000,
@@ -41,12 +42,31 @@ const PACED: readonly (readonly [atMs: number, sse: string])[] = [
   [200_000, `${data({}, 'stop')}data: [DONE]\n\n`],
 ];
 
-function pacedResponse(): Response {
+// The same 200 s turn whose chunks between the role and the end carry no part (ai-provider "Activity
+// arrives for chunks that carry no part"); the whole call and the finish arrive in the last chunk.
+const PARTLESS: Paced = [
+  [0, data({ role: 'assistant' })],
+  ...[1, 2, 3, 4, 5, 6].map(
+    (step) => [step * 30_000, `data: ${JSON.stringify({ choices: [] })}\n\n`] as const,
+  ),
+  [
+    200_000,
+    [
+      data(
+        callDelta({ name: 'add_children', arguments: ARGS }, { id: 'call_1', type: 'function' }),
+      ),
+      data({}, 'stop'),
+      'data: [DONE]\n\n',
+    ].join(''),
+  ],
+];
+
+function pacedResponse(paced: Paced): Response {
   let index = 0;
   let now = 0;
   const body = new ReadableStream<Uint8Array>({
     async pull(controller) {
-      const next = PACED[index];
+      const next = paced[index];
       if (next === undefined) {
         controller.close();
         return;
@@ -66,9 +86,9 @@ describe('OpenAI-compatible adapter: Chat idle limit', () => {
   });
 
   // `total` overrides the real Chat task's limit for the negative control.
-  async function timed(settleAt: number, limit?: 'total') {
+  async function timed(settleAt: number, limit?: 'total', paced = PACED) {
     vi.useFakeTimers();
-    const wire = sequence([pacedResponse()], (answer) => answer);
+    const wire = sequence([pacedResponse(paced)], (answer) => answer);
     const provider = createOpenAICompatibleProvider({
       ...{
         apiKey: 'fixture-credential-562',
@@ -97,16 +117,23 @@ describe('OpenAI-compatible adapter: Chat idle limit', () => {
     return { outcome, said };
   }
 
-  it('Buffered turn restarts the idle limit: chunks 30 s apart over 200 s end normally', async () => {
-    const result = await timed(200_000);
+  const op = {
+    op: 'add_children',
+    parentId: ROOT_ID,
+    children: [{ id: 'srv-1', text: '慢慢来' }],
+  };
 
-    const op = {
-      op: 'add_children',
-      parentId: ROOT_ID,
-      children: [{ id: 'srv-1', text: '慢慢来' }],
-    };
-    expect(result).toStrictEqual({ outcome: 'done', said: [{ type: 'op', op }] });
-  });
+  it.each([
+    ['', PACED],
+    [' with no part', PARTLESS],
+  ])(
+    'Buffered turn restarts the idle limit: chunks%s 30 s apart over 200 s end normally',
+    async (_, paced) => {
+      const result = await timed(200_000, undefined, paced);
+
+      expect(result).toStrictEqual({ outcome: 'done', said: [{ type: 'op', op }] });
+    },
+  );
 
   it('the same turn under a total limit times out at 120 s with no op', async () => {
     const result = await timed(120_000, 'total');

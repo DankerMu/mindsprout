@@ -279,6 +279,41 @@ function spiedSse(next: () => Uint8Array | undefined) {
   return { response, body, pull, cancel };
 }
 
+// A 2xx SSE response serving `sse` one frame per body chunk (each `\n\n`-terminated frame is its
+// own chunk), pulled on demand, so an adapter that counts body chunks sees one per frame.
+export function framedSse(sse: string): Response {
+  const encoder = new TextEncoder();
+  const frames = sse.split(/(?<=\n\n)/).filter((frame) => frame !== '');
+  return spiedSse(() => {
+    const frame = frames.shift();
+    return frame === undefined ? undefined : encoder.encode(frame);
+  }).response;
+}
+
+// A 2xx SSE response whose body the test drives: each `push` enqueues one body chunk per string and
+// `end` closes it; until then the body stays open. `cancel` spies on the body's cancellation.
+export function liveSse() {
+  const encoder = new TextEncoder();
+  const box: { body?: ReadableStreamDefaultController<Uint8Array> } = {};
+  const cancel = vi.fn();
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      box.body = controller;
+    },
+    cancel,
+  });
+  return {
+    response: new Response(body, { headers: { 'content-type': 'text/event-stream' } }),
+    push(...chunks: string[]) {
+      for (const chunk of chunks) box.body?.enqueue(encoder.encode(chunk));
+    },
+    end() {
+      box.body?.close();
+    },
+    cancel,
+  };
+}
+
 // Successful 2xx SSE bodies that each write 8 MiB + 1 byte with no newline in 64 KiB pulls,
 // opening with `prefix`; each keeps its pull and cancel spies (ai-provider "User endpoint
 // responses are byte-bounded").
@@ -298,17 +333,18 @@ export function oversizedSuccesses(prefix: string, count = 2) {
   });
 }
 
-// Successful 2xx SSE bodies of the valid frame `head`, then `frames` chunks of one invalid
-// `data:{}` frame each, then the end; each keeps its pull and cancel spies (ai-provider "A failed
-// stream is not read to its end").
-export function invalidSuccesses(head: string, count = 2, frames = 2000) {
+// Successful 2xx SSE bodies of the valid frame `head`, then `frames` chunks of one frame each: an
+// invalid `data:{}` frame, then `rest` (by default the invalid frame again), then the end; each
+// keeps its pull and cancel spies (ai-provider "A failed stream is not read to its end").
+export function invalidSuccesses(head: string, count = 2, frames = 2000, rest = 'data:{}\n\n') {
   const encoder = new TextEncoder();
   return Array.from({ length: count }, () => {
     let sent = -1;
     return spiedSse(() => {
       sent += 1;
       if (sent > frames) return undefined;
-      return encoder.encode(sent === 0 ? head : 'data:{}\n\n');
+      if (sent === 0) return encoder.encode(head);
+      return encoder.encode(sent === 1 ? 'data:{}\n\n' : rest);
     });
   });
 }

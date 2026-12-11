@@ -98,7 +98,7 @@ Shared pieces:
   - That reason does not hold for a `collect` task, whose caller keeps the text on the server. `generate()` holds a `collect` attempt's text and yields it only when the attempt has ended normally. A failed attempt has then emitted nothing: its partial text is dropped and the one retry applies, however much text had arrived.
   - A refusal and a timeout are never retried, in any mode.
 - **The log event stays `ai.generate`** with the wider `mode`. It never contains map text, pasted text, messages or replies.
-- **Adapters report usage and activity.** Usage is the input token count of a model turn, including cached input. An adapter whose provider sends no usage emits no `usage` event. `activity` is emitted for every chunk received, before any buffering.
+- **Adapters report usage and activity.** Usage is the input token count of a model turn, including cached input. An adapter whose provider sends no usage emits no `usage` event. `activity` is emitted for every chunk received, before any buffering. For the OpenAI-compatible adapter a chunk is a response-body chunk counted at its transport, not an SDK raw part, so the SDK keeps no per-chunk record for the turn (#598).
 
 The Anthropic adapter also places a cache breakpoint on the first user message. Without it, a multi-turn Import bills the whole pasted text on every turn.
 

@@ -5,6 +5,7 @@ import {
   call,
   collectOps,
   counterIds,
+  framedSse,
   invalidSuccesses,
   opsOf,
   request,
@@ -23,9 +24,10 @@ import { createOpenAICompatibleProvider } from './openai-compatible';
 const MODEL = 'fixture-model-599';
 const TOPIC = '失败的流';
 const FAILED = 'OpenAI-compatible request failed';
-// The most body pulls a failed turn may take: over 5x the 8 (user endpoint) and 9 (platform)
-// measured with ai 7.0.181 on Node 24.13.1, far below the 2,002 a body read to its end takes.
-// The count follows the SDK's pipeline depth, so an `ai` upgrade may need it measured again.
+// The most body pulls a failed turn may take: 5x the 10 (user endpoint) and 9 (platform) measured
+// with ai 7.0.181 on Node 24.13.1 and 22.23.2, after invalid frames and after part-less chunks
+// alike, far below the over 2,000 pulls a body read to its end takes. The count follows the SDK's
+// pipeline depth, so an `ai` upgrade may need it measured again.
 const MAX_PULLS = 50;
 
 function data(delta: object, finishReason: string | null = null): string {
@@ -120,26 +122,34 @@ describe.each([
   ['a user endpoint', true],
   ['the platform', false],
 ])('OpenAI-compatible adapter: a failed stream from %s', (_, userEndpoint) => {
-  it('stops reading at the first invalid frame, cancels the body and sends one request', async () => {
-    const [reply] = invalidSuccesses(HEAD, 1);
-    if (reply === undefined) throw new Error('no reply');
-    const wire = sequence([reply.response, new Response(SENTINEL, SSE_INIT)], respond);
+  // After the invalid frame: more invalid frames, or chunks the SDK parses into no part, which keep
+  // counting activity after the error part has settled.
+  it.each([
+    ['invalid frames', 'data:{}\n\n'],
+    ['part-less chunks', 'data: {"choices":[]}\n\n'],
+  ])(
+    'stops reading at the first invalid frame before %s, cancels the body and sends one request',
+    async (_tail, rest) => {
+      const [reply] = invalidSuccesses(HEAD, 1, 2001, rest);
+      if (reply === undefined) throw new Error('no reply');
+      const wire = sequence([reply.response, new Response(SENTINEL, SSE_INIT)], respond);
 
-    const result = await attempt(
-      collectOps(providerOver(wire.fetch, userEndpoint), request(TOPIC)),
-    );
+      const result = await attempt(
+        collectOps(providerOver(wire.fetch, userEndpoint), request(TOPIC)),
+      );
 
-    expect(result.emitted).toStrictEqual([]);
-    expect(result.error).toBeInstanceOf(ProviderTransportError);
-    expect(result.error).toMatchObject({ message: FAILED });
-    expect((result.error as Error).cause).toBeUndefined();
-    expect(wire.sent).toHaveLength(1);
-    await vi.waitFor(() => {
-      expect(reply.cancel).toHaveBeenCalledOnce();
-    });
-    expect(reply.pull.mock.calls.length).toBeLessThanOrEqual(MAX_PULLS);
-    expectReleased(wire.sent, 1);
-  });
+      expect(result.emitted).toStrictEqual([]);
+      expect(result.error).toBeInstanceOf(ProviderTransportError);
+      expect(result.error).toMatchObject({ message: FAILED });
+      expect((result.error as Error).cause).toBeUndefined();
+      expect(wire.sent).toHaveLength(1);
+      await vi.waitFor(() => {
+        expect(reply.cancel).toHaveBeenCalledOnce();
+      });
+      expect(reply.pull.mock.calls.length).toBeLessThanOrEqual(MAX_PULLS);
+      expectReleased(wire.sent, 1);
+    },
+  );
 
   it('yields no text and no usage that arrive after the invalid frame', async () => {
     const usage = {
@@ -156,7 +166,7 @@ describe.each([
       `data: ${JSON.stringify({ ...usage, usage: { prompt_tokens: 1000 } })}\n\n`,
       'data: [DONE]\n\n',
     ].join('');
-    const wire = sequence([new Response(late, SSE_INIT)], respond);
+    const wire = sequence([framedSse(late)], respond);
     const [task, signal] = request(TOPIC);
     const provider = providerOver(wire.fetch, userEndpoint);
 
@@ -164,8 +174,11 @@ describe.each([
       provider.streamEvents({ ...task, text: 'stream' }, signal),
     );
 
-    // One activity per raw chunk read: the head frame and the invalid frame before its error.
-    expect(result.emitted.map((event) => event.type)).toStrictEqual(['activity', 'activity']);
+    // One activity per body chunk read: at least the head frame and the invalid frame before its
+    // error; the SDK's pipeline may have read a few chunks ahead, but nothing they carry is yielded.
+    const kinds = result.emitted.map((event) => event.type);
+    expect(kinds.length).toBeGreaterThanOrEqual(2);
+    expect(kinds).toStrictEqual(Array<string>(kinds.length).fill('activity'));
     expect(result.error).toBeInstanceOf(ProviderTransportError);
     expect(result.error).toMatchObject({ message: FAILED });
     expectReleased(wire.sent, 1);
