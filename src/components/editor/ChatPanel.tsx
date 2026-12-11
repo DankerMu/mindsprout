@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { ChatPanelEntry, ChatPending } from '../../contexts/map/application/editor-store/chat';
 import type { EditorState } from '../../contexts/map/application/editor-store/editor-store';
 import type { ChatChanges, ChatTurnStatus } from '../../contexts/map/domain/chat-history';
@@ -126,12 +126,40 @@ function ClearConfirmation({ onCancel, onClose }: { onCancel: () => void; onClos
   );
 }
 
+// When a chat session this open panel saw ends, by any path, focus on no element or inside the
+// panel moves to the input; other sessions and focus placed elsewhere are left alone. A layout
+// effect runs before the canvas's passive focus effect, which then finds focus off body and
+// yields; the input's `disabled` is already gone in the same commit.
+function useFocusAfterChat(
+  generating: boolean,
+  pending: boolean,
+): RefObject<HTMLTextAreaElement | null> {
+  const input = useRef<HTMLTextAreaElement>(null);
+  const sawChat = useRef(false);
+  useLayoutEffect(() => {
+    if (generating) {
+      sawChat.current ||= pending;
+      return;
+    }
+    const ended = sawChat.current;
+    sawChat.current = false;
+    const active = document.activeElement;
+    const inside =
+      active === null ||
+      active === document.body ||
+      input.current?.closest('aside')?.contains(active);
+    if (ended && inside === true) input.current?.focus();
+  }, [generating, pending]);
+  return input;
+}
+
 function Composer() {
   const store = useEditorStoreApi();
   const draft = useEditorStore((state) => state.chatDraft);
   const generating = useEditorStore((state) => state.generating);
   const aiUnavailable = useEditorStore((state) => state.aiUnavailable);
   const pending = useEditorStore((state) => state.chatPending !== null);
+  const input = useFocusAfterChat(generating, pending);
   return (
     <form
       className={styles.composer}
@@ -143,6 +171,7 @@ function Composer() {
     >
       {aiUnavailable && <p className={styles.unavailable}>AI 未配置</p>}
       <textarea
+        ref={input}
         className={styles.input}
         aria-label="对话消息"
         placeholder="和 AI 讨论这张导图，或让它修改选中的节点"

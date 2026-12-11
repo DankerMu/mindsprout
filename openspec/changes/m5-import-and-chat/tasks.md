@@ -99,6 +99,7 @@
     - 10.6 needs 10.1 and 10.4.
     - 10.8 needs 7.4, 10.5, 10.6 and 10.7.
     - 10.9 needs 7.4, 9.2 and 10.8.
+    - 10.10 needs 10.8.
 12. Live:
     - 11.1 needs 5.8, 10.9 and 12.1.
     - 11.2 needs every task except 12.2.
@@ -502,6 +503,10 @@ Minimal mergeable slice: 9.1 - the route with its contract and smoke entries str
   - Reload shows the stored turns; 清空对话 empties the panel and the reloaded history.
   - Stop mid-turn shows the turn as stopped after reload.
   - Verify (e2e): `pnpm verify-ui "chat-panel"` while iterating, then the complete `pnpm e2e` once; screenshots in `.run/ui-evidence/`; zero console errors.
+- [x] 10.10 Hand focus to the message input when a turn ends in the open panel (#652, a follow-up found in the 10.8 review).
+  - A chat session that ends by any path (`done`, 停止, a failure, a rollback, a stream without `changes`) while the panel is open, with focus inside the panel or on no element, focuses the message input; the header Stop control focuses the canvas; every other session end keeps the Generate rule (#343).
+  - Verify (unit, jsdom): each end path with the panel open, the rollback included; the header Stop with the panel open and closed; the panel closed with focus on no element; a Grow ending with the panel open focuses the canvas; focus placed elsewhere stays; `TopicForm.test.tsx` and `ImportDialog.test.tsx` focus tests pass unchanged.
+  - Verify (e2e): first on `main`, a completed turn with the panel open leaves `对话消息` unfocused (the red run); then with one node selected, after a completed turn the input has focus, Backspace, Enter and Cmd/Ctrl+Enter, then Tab, leave the node count and the AI request log unchanged, and one undo restores the pre-turn roots with Undo then disabled.
 
 Suggested fixture level: expanded - a session that applies destructive ops from a model under the shared lock, plus rendering of untrusted model text.
 Minimal mergeable slice: 10.1 - the adapter is green against fakes alone. 10.2 and 10.3 are a second client adapter and a pure function; 10.7 is independent; 10.4, 10.5 and 10.6 build the session and its history; 10.8 joins them; 10.9 needs the routes.
@@ -665,4 +670,5 @@ Each requirement of this change, with the tasks that prove its scenarios. Remove
 | `chat-panel`         | 清空对话 clears the map's history after confirmation                        | 10.1, 10.6, 10.8        |
 | `chat-panel`         | Replies render as Markdown that cannot load or navigate                     | 10.7                    |
 | `chat-panel`         | Chat edits are saved by autosave                                            | 10.4, 10.9              |
+| `chat-panel`         | A turn that ends in the open panel hands focus to the message input         | 10.10                   |
 | `ai-live-acceptance` | Platform live spec checks the latency acceptance                            | 11.1, 11.2              |
