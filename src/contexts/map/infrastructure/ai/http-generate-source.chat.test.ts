@@ -59,7 +59,7 @@ async function runChat(source: HttpAiSource) {
 const codeOf = (error: unknown): unknown => (error instanceof GenerateError ? error.code : error);
 
 describe('HTTP chat source request', () => {
-  it('POSTs the Session binding with notes, colours and selection but no collapse or position', async () => {
+  it('POSTs the whole body with notes, colours and selection but no collapse or position, under the Session binding', async () => {
     const fetchChat = vi.fn<typeof fetch>(() =>
       Promise.resolve(new Response(frame('done', { changes: CHANGES }))),
     );

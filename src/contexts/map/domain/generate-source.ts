@@ -28,7 +28,7 @@ export interface ImportInput {
   roots: readonly MindNode[];
 }
 
-// The Session binding of one chat message: the selection is taken at send time.
+// One chat message's request input: the selection is taken at send time.
 export interface ChatInput {
   mapId: MindMap['id'];
   message: string;
