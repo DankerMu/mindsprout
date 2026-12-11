@@ -41,8 +41,9 @@ const AFTER_ADD = mapOf(
 
 // Revision 1 item 5, on every publication of every store setup() makes: the pending turn settles
 // in the same set() that releases the lock, never before it and never after it. So does the end
-// of the turn: an entry is listed only by the set() that releases the lock, and the draft changes
-// only when the lock flips (emptied on send, returned on a dropped turn) or through type().
+// of the turn: the session lists its entry only by the set() that releases the lock, and the draft
+// changes only when the lock flips (emptied on send, returned on a dropped turn) or through type().
+// These stores have no ChatHistory: a stored-history read lists entries apart from any lock flip.
 const lockstepBreaks: string[] = [];
 let typing = false;
 

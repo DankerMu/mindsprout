@@ -38,7 +38,8 @@ export type ChatEntry = ChatTurn | ChatSummaryMarker;
  * entry of the map and leaves the map itself unchanged; clearing an empty history succeeds.
  *
  * Error contract:
- * - `StorageUnauthorizedError` identifies an ended session; readers redirect to sign-in.
+ * - `StorageUnauthorizedError` identifies an ended session; the editor shows the session-expiry
+ *   notice without navigating.
  * - Any other failure, including a map the user does not own or that does not exist, rejects
  *   with the underlying error. `list` never resolves `[]` for a missing map.
  */

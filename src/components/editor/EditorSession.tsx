@@ -7,6 +7,7 @@ import {
   createEditorStore,
   type EditorState,
 } from '../../contexts/map/application/editor-store/editor-store';
+import type { ChatHistory } from '../../contexts/map/domain/chat-history';
 import type { AiSource } from '../../contexts/map/domain/generate-source';
 import type { MapRepository } from '../../contexts/map/domain/map-repository';
 import type { MindMap } from '../../contexts/map/domain/types';
@@ -25,17 +26,20 @@ export function EditorSession({
   map,
   repository,
   generateSource,
+  chatHistory,
   children,
 }: {
   map: MindMap;
   repository: MapRepository;
   generateSource?: AiSource;
+  chatHistory?: ChatHistory;
   children: ReactNode;
 }) {
   const [store] = useState(() => {
     const created = createEditorStore({
       repository,
       ...(generateSource === undefined ? {} : { generateSource }),
+      ...(chatHistory === undefined ? {} : { chatHistory }),
     });
     created.getState().load(map);
     return created;

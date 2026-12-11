@@ -5,6 +5,12 @@ import { SESSION_EXPIRED, USER_SOURCE_SUFFIX } from './generation-notice';
 // generic codes, so the table is total and has no fallback. `arrived` is true once any text or op
 // arrived: a text-only reply applies no op yet still reads as interrupted.
 
+// The panel's own texts for the stored history (chat-panel "The stored history loads when the panel
+// first opens for a map", "清空对话 clears the map's history after confirmation"); a 401 shows the
+// session-expiry notice instead.
+export const CHAT_LOAD_FAILED = '对话记录加载失败，请关闭面板后重新打开';
+export const CHAT_CLEAR_FAILED = '清空失败，请稍后重试';
+
 type GenericChatErrorCode = Exclude<
   GenerateErrorCode,
   'ai-unavailable' | 'provider-settings-unavailable' | 'unauthenticated'

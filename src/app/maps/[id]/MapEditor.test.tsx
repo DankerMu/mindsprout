@@ -18,6 +18,7 @@ import type { MapRepository } from '../../../contexts/map/domain/map-repository'
 import type { MindMap } from '../../../contexts/map/domain/types';
 import { HttpMapRepository } from '../../../contexts/map/infrastructure/persistence/http-map-repository';
 import { InMemoryMapRepository } from '../../../../tests/support/in-memory-map-repository';
+import { useEditorStoreApi } from '../../../components/editor/EditorSession';
 import { MapRepositoryProvider } from '../../providers/MapRepositoryProvider';
 import { MapEditor } from './MapEditor';
 import MapEditorError from './error';
@@ -518,5 +519,49 @@ describe('editor composition', () => {
       expect(screen.queryByRole('button', { name: '停止生成' })).toBeNull();
     });
     expect(generate).toStrictEqual([{ body: '{"topic":"组合","rootId":"fresh-root"}', binding }]);
+  });
+
+  it('hands the session chat history to the editor, so opening the panel reads it with the session binding', async () => {
+    const server = new MapFetch();
+    // Another account than the test above: the session adapters are cached per binding.
+    server.authenticateAs('Chatter');
+    const binding = Buffer.from('Chatter', 'utf8').toString('base64url');
+    // MapFetch serves only map routes; the chat history requests are recorded here.
+    const reads: { input: unknown; method: string | undefined; binding: string | null }[] = [];
+    vi.stubGlobal('fetch', async (...[input, init]: Parameters<typeof fetch>) => {
+      if (input !== '/api/maps/fresh/chat') return server.fetch(input, init);
+      const headers = new Headers(init?.headers);
+      reads.push({
+        input,
+        method: init?.method,
+        binding: headers.get('x-mindsprout-session-binding'),
+      });
+      return Response.json({ entries: [] });
+    });
+    await new HttpMapRepository(server.fetch, binding).put({ ...mapOf(node('r')), id: 'fresh' });
+    document.cookie = `mindsprout_session_binding=${binding}; Path=/`;
+    // No panel yet (10.8): a header probe opens it through the editor store.
+    function OpenChat() {
+      const store = useEditorStoreApi();
+      return (
+        <button
+          type="button"
+          onClick={() => {
+            store.getState().setChatOpen(true);
+          }}
+        >
+          打开对话
+        </button>
+      );
+    }
+    render(
+      <MapRepositoryProvider>
+        <MapEditor id="fresh" header={<OpenChat />} />
+      </MapRepositoryProvider>,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: '打开对话' }));
+    await settled();
+    expect(reads).toStrictEqual([{ input: '/api/maps/fresh/chat', method: 'GET', binding }]);
   });
 });

@@ -7,6 +7,7 @@ import {
   StorageUnauthorizedError,
   UnsupportedSchemaVersionError,
 } from '../../../contexts/map/domain/errors';
+import type { ChatHistory } from '../../../contexts/map/domain/chat-history';
 import type { AiSource } from '../../../contexts/map/domain/generate-source';
 import type { MapRepository } from '../../../contexts/map/domain/map-repository';
 import type { MindMap } from '../../../contexts/map/domain/types';
@@ -30,6 +31,7 @@ function StoredMap({
   repository: MapRepository;
   header?: ReactNode;
   generateSource?: AiSource;
+  chatHistory?: ChatHistory;
 }) {
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' });
   useEffect(() => {
@@ -74,8 +76,8 @@ export function MapEditor({ id, header }: { id: string; header?: ReactNode }) {
   const repository = useMapRepository();
   if (repository.status === 'opening') return <MapStatus kind="loading" />;
   if (repository.status === 'failed') return <MapStatus kind="error" />;
-  // The session's generate source, read once when the editor store is created.
-  const { generateSource } = repository;
+  // The session's generate source and chat history, read once when the editor store is created.
+  const { generateSource, chatHistory } = repository;
   return (
     <StoredMap
       key={id}
@@ -83,6 +85,7 @@ export function MapEditor({ id, header }: { id: string; header?: ReactNode }) {
       repository={repository.repository}
       header={header}
       {...(generateSource === undefined ? {} : { generateSource })}
+      {...(chatHistory === undefined ? {} : { chatHistory })}
     />
   );
 }
