@@ -468,7 +468,7 @@ Minimal mergeable slice: 9.1 - the route with its contract and smoke entries str
   - The store loads the history through `ChatHistory` when the panel first opens for a map, keeps it across closing and reopening, forgets it when another map loads, and clears it through the port. Reopening during a session does not read again.
   - Wire the HTTP adapter from 10.1 into the editor store's dependencies.
   - Verify (unit, fake `ChatHistory`): load once per map; load failure and the retry on the next opening; a 401 on load and on clear; clear; a failed clear keeps the list; clear refused during a session.
-- [ ] 10.7 Add the `Markdown` component and its renderer dependency (design D12).
+- [x] 10.7 Add the `Markdown` component and its renderer dependency (design D12).
   - One component for reply text. It interprets no raw HTML, renders images as their alt text and links as their text followed by the URL, and emits no element that loads a remote resource or navigates.
   - The PR carries the dependency justification line.
   - Verify (unit, jsdom): headings, lists, emphasis and code; a `<script>` and an inline event handler rendered as text; an image and a link produce no `img` or `a` element.
