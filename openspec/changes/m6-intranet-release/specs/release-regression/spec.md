@@ -1,8 +1,10 @@
 ## Purpose
 
-Check the whole product before and after the first deployment: a checklist of every user-visible behaviour of M1–M6, walked once locally and once, as a no-AI subset, on the intranet, and the gate, the evidence and the owner's acceptance of the first deployment.
+Check the whole product before and after the acceptance deployment: a checklist of every user-visible behaviour of M1–M6, walked once locally and once, as a no-AI subset, on the acceptance server through an SSH tunnel; the gate, the evidence and the owner's acceptance of that deployment; and the hand-over of its bundle for production.
 
-"The Epic" is the Epic of this change. The task numbers are those of this change's `tasks.md`. A section of `AGENTS.md` named here means that section where task 1.2 left it: in `AGENTS.md`, or in a document it links. A step of the first deployment is one of the commands of "The first deployment is the runbook's steps in one session"; a read-only `deploy:*` command that the owner orders alone (`deployment-authorisation` "An agent deploys to production only on the owner's order and only by the runbook and the scripts") is not one.
+"The Epic" is the Epic of this change. The task numbers are those of this change's `tasks.md`; the closing task is its last task, which design D9a calls 5.4. A section of `AGENTS.md` named here means that section where task 1.2 left it: in `AGENTS.md`, or in a document it links.
+
+The acceptance server, production, the bundle, a bundle command, a wrapper, the operator's document and the runbook are those of `production-deployment`. The standing authorisation is that of `deployment-authorisation`. A step of the acceptance deployment is one of the commands of "The acceptance deployment is the agent's steps in one session". `pnpm deploy:build`, `pnpm deploy:bundle` and a command on the `local` transport reach no server; every other step reaches the acceptance server.
 
 ## ADDED Requirements
 
@@ -59,7 +61,7 @@ The smoke subset SHALL be exactly the items that are marked no-AI and need no se
 - **WHEN** an item is marked no-AI and a freshly registered account can carry out its steps through the user interface alone
 - **THEN** it is marked as part of the smoke subset
 
-### Requirement: The whole checklist is walked locally before the first deployment
+### Requirement: The whole checklist is walked locally before the acceptance deployment
 
 After `m6-ui-foundation` and `m6-export-and-history` have archived, an agent SHALL walk every item of the checklist with `agent-browser` against the local verification server (`pnpm dev:bg`, `verification-server`), which runs the mock provider.
 
@@ -107,9 +109,9 @@ The local walk SHALL NOT use a paid AI key.
 - **WHEN** an item failed, its fix has merged and the item is walked again
 - **THEN** its row in the result table carries the result of the second walk, with evidence of it in `.run/ui-evidence/regression/`
 
-### Requirement: A failed item of the local walk becomes an issue and holds the first deployment
+### Requirement: A failed item of the local walk becomes an issue and holds the acceptance deployment
 
-Every item that fails in the local walk SHALL become one GitHub issue, named in the item's row of the result table. The first deployment SHALL wait until each failed item is fixed, and passes when walked again, or the owner has waived it in the Epic. An agent SHALL NOT waive an item.
+Every item that fails in the local walk SHALL become one GitHub issue, named in the item's row of the result table. The acceptance deployment SHALL wait until each failed item is fixed, and passes when walked again, or the owner has waived it in the Epic. An agent SHALL NOT waive an item.
 
 #### Scenario: One issue per failure
 
@@ -119,22 +121,23 @@ Every item that fails in the local walk SHALL become one GitHub issue, named in 
 #### Scenario: An open failure holds the deployment
 
 - **WHEN** a failed item's issue is open and the Epic holds no waiver by the owner for it
-- **THEN** no step of the first deployment has reached the server, and the Epic records no deployed commit
+- **THEN** the Epic holds no result of the acceptance walk and no tick of the owner's acceptance
+- **AND** a deployment an agent made to the acceptance server meanwhile ended at `pnpm deploy:status` and is not the acceptance deployment ("The acceptance deployment waits for the owner's preconditions")
 
 #### Scenario: A fixed failure releases the deployment
 
 - **WHEN** every failed item's issue is closed by a merged fix, and the item passes when walked again
-- **THEN** the local walk no longer holds the first deployment
+- **THEN** the local walk no longer holds the acceptance deployment
 
 #### Scenario: A waiver is the owner's
 
 - **WHEN** a failed item is not fixed and the owner writes in the Epic that it is waived
-- **THEN** that item no longer holds the first deployment
+- **THEN** that item no longer holds the acceptance deployment
 - **AND** a waiver written by an agent does not count
 
 ### Requirement: The walks do not replace the Playwright suite
 
-The two walks SHALL be the acceptance evidence of the first deployment and nothing more. They SHALL NOT replace the Playwright suite: this change SHALL remove, skip or weaken no test under `e2e/`, and `pnpm e2e` SHALL stay the verification of a UI change.
+The two walks SHALL be the acceptance evidence of the acceptance deployment and nothing more. They SHALL NOT replace the Playwright suite: this change SHALL remove, skip or weaken no test under `e2e/`, and `pnpm e2e` SHALL stay the verification of a UI change.
 
 #### Scenario: The suite is untouched
 
@@ -151,201 +154,251 @@ The two walks SHALL be the acceptance evidence of the first deployment and nothi
 - **WHEN** the `Web page / UI` row of the Verification Matrix in `AGENTS.md` is read after this change
 - **THEN** its command is `pnpm e2e`, as before
 
-### Requirement: The first deployment waits for the owner's preconditions and order
+### Requirement: The acceptance deployment waits for the owner's preconditions
 
-The Epic SHALL hold the owner's preconditions as a checklist, and the first deployment SHALL NOT start while one of them is unticked:
+The Epic SHALL hold the owner's preconditions as a checklist. No deployment to the acceptance server, the acceptance deployment included, SHALL start while one of them is unticked:
 
-- the SSH destination and the site address, in `deploy/target.conf`;
-- Docker Engine with the compose plugin on the server, usable by the SSH user without `sudo`, and a deployment directory that this user can create or write (`production-deployment` "deploy:preflight checks the target before a deployment");
-- the intranet model's protocol, base URL, model name and key;
-- that those values and the administrator's username are ready for `pnpm deploy:secrets set` in one of its two ways (`production-deployment` "deploy:secrets set sends one value on standard input"): exported as `DEPLOY_SECRET_<KEY>` in the shell that will start the agent's session, or at hand for the owner to type in a terminal of their own during the session, after the agent's `pnpm deploy:secrets init` ("The first deployment is the runbook's steps in one session"). The item says that the values are ready, not that a key is set: no key can be set before `init`;
-- whether the platform key is metered and, if so, that its spending cap is set (`deployment-authorisation` "The spending cap stays a precondition for a metered platform key"): one item, which the owner ticks when the key is not metered, or when it is metered and its cap is set;
-- the chosen `ADMIN_USERNAME`;
-- the order to deploy.
+- the SSH destination of the acceptance server is in `deploy/target.conf`;
+- the acceptance server is amd64 and has Docker Engine with the compose plugin, usable by the SSH user without `sudo`, and that user can create or write the deployment directory (`production-deployment` "preflight runs seven checks and changes nothing");
+- `DMXAPI_KEY` is exported in the shell that starts the agent's session, the key is metered and its spending cap is set (`deployment-authorisation` "The spending cap stays a precondition for a metered platform key"): one item;
+- the owner has told the agent the DMXAPI protocol, base URL and model name, and the administrator's username.
 
-The checklist SHALL hold ticks only: the Epic SHALL hold none of the values the owner supplies for it, that is no SSH destination, no site address, no model protocol, base URL, name or key, and no admin username. The owner ticks each item. The model's key SHALL reach the server only through `pnpm deploy:secrets set` (`production-deployment` "deploy:secrets set sends one value on standard input"). It SHALL pass through neither the Epic nor the conversation of the session.
+The checklist SHALL hold ticks only. The owner ticks each item; an agent SHALL NOT tick one. The Epic SHALL hold none of the values behind the items: no SSH destination and no address of the acceptance server, no key, and no protocol, base URL, model name or administrator's username. The last four are plain settings (`production-deployment` "Seven keys are secret keys and nine are plain settings"): the owner tells them to the agent in the session, and the agent writes them in a command, but the Epic still holds none of them.
 
-The order SHALL be both the ticked item and the owner's instruction in the session that deploys (`deployment-authorisation` "An agent deploys to production only on the owner's order and only by the runbook and the scripts"). Neither alone is an order.
+The checklist SHALL hold no item for an order to deploy. The standing authorisation covers a deployment to the acceptance server (`deployment-authorisation` "Agents deploy to the acceptance server under the owner's standing authorisation until this change is archived"), and the agent waits for no order beyond it.
 
-The first deployment SHALL also wait for:
+The DMXAPI key SHALL reach the acceptance server only through `pnpm deploy:secrets set` with `--from-env DMXAPI_KEY` ("The acceptance deployment is the agent's steps in one session"). It SHALL pass through neither the Epic nor the conversation of the session.
 
-- the merge of tasks 1.3, 1.4a and 1.4b, the rewritten production rules and the removed preconditions;
-- the local walk and its failed items ("A failed item of the local walk becomes an issue and holds the first deployment").
+A deployment to the acceptance server SHALL also wait for:
+
+- the merge of tasks 1.1 and 1.3, the proposed records and the rewritten rules;
+- the merge of tasks 1.4a and 1.4b, the removed preconditions.
+
+No `pnpm deploy:*` command SHALL reach the acceptance server before those four tasks have merged and every precondition is ticked. As soon as they have and it is, the standing authorisation takes effect and allows a deployment there.
+
+The acceptance deployment, the one the owner accepts, SHALL wait for one thing more: the local walk and its failed items ("A failed item of the local walk becomes an issue and holds the acceptance deployment"). A deployment an agent makes to the acceptance server before that is not the acceptance deployment:
+
+- it SHALL be accepted by `pnpm deploy:status`: the running tag is the one deployed and the health answer is `ok`;
+- it SHALL have no walk: the agent registers no account and walks no item of the checklist;
+- the owner is not asked to accept it, and the Epic holds no result of an acceptance walk for it.
 
 Supplying the preconditions is the owner's: it is a checklist item of the Epic, not an implementation issue.
 
 #### Scenario: An unticked precondition holds the deployment
 
-- **WHEN** the Epic's checklist has every item ticked except `ADMIN_USERNAME`
-- **THEN** no step of the first deployment has reached the server, and the Epic records no deployed commit
+- **WHEN** the Epic's checklist has every item ticked except the one on the plain settings and the administrator's username
+- **THEN** no `pnpm deploy:*` command has reached the acceptance server, and the Epic holds no result of the acceptance walk
 
-#### Scenario: A metered key without a cap holds the deployment
+#### Scenario: A key without its cap holds the deployment
 
-- **WHEN** the item on the metered key and its spending cap is unticked
-- **THEN** no step of the first deployment has reached the server, and the Epic records no deployed commit
+- **WHEN** the item on `DMXAPI_KEY`, its metering and its spending cap is unticked
+- **THEN** no `pnpm deploy:*` command has reached the acceptance server, and the Epic holds no result of the acceptance walk
 
-#### Scenario: A tick without the instruction is no order
+#### Scenario: The checklist holds no order
 
-- **WHEN** every item of the checklist is ticked, the order among them, and the owner has not instructed the agent to deploy in the session
-- **THEN** the agent runs no step of the first deployment
+- **WHEN** the Epic's checklist of preconditions is read
+- **THEN** it holds the four items above and no item for an order to deploy
 
-#### Scenario: An instruction without the tick is no order
+#### Scenario: The agent deploys without an order
 
-- **WHEN** the owner instructs the agent to deploy in the session and the order item of the checklist is unticked
-- **THEN** the agent runs no step of the first deployment
+- **WHEN** every item of the checklist is ticked, tasks 1.1, 1.3, 1.4a and 1.4b have merged, the local walk holds nothing, and the owner has given no order to deploy in the session
+- **THEN** the agent carries out the acceptance deployment under the standing authorisation
+
+#### Scenario: A deployment before the local walk is accepted by status
+
+- **WHEN** every item of the checklist is ticked, tasks 1.1, 1.3, 1.4a and 1.4b have merged, the local walk has not ended, and an agent deploys to the acceptance server by the runbook
+- **THEN** the deployment is allowed, and its last command is `pnpm deploy:status`, which prints the deployed tag and the health answer `ok`
+- **AND** the agent registers no account and walks no item of the checklist, and the Epic holds no result of an acceptance walk
+
+#### Scenario: The acceptance deployment waits for the local walk
+
+- **WHEN** every item of the checklist is ticked, the four tasks have merged and a failed item of the local walk is neither fixed nor waived
+- **THEN** no acceptance walk has run, and the Epic holds no tick of the owner's acceptance
 
 #### Scenario: The checklist holds ticks only
 
 - **WHEN** the Epic's checklist of preconditions is read
 - **THEN** each precondition is an item the owner ticks
-- **AND** the Epic holds none of the values behind them: no SSH destination, no site address, no model protocol, base URL, name or key, and no admin username
-- **AND** the Epic holds no password and no other secret value
+- **AND** the Epic holds none of the values behind them: no SSH destination, no address of the acceptance server, no protocol, base URL or model name, and no administrator's username
+- **AND** the Epic holds no key, no password and no other secret value
 
-#### Scenario: The rules merge first
+#### Scenario: The authorisation is not in effect before its tasks merge
 
-- **WHEN** the pull request of task 1.3, of task 1.4a or of task 1.4b is not merged
-- **THEN** no step of the first deployment has reached the server, and the Epic records no deployed commit
+- **WHEN** the pull request of task 1.1 or of task 1.3 is not merged
+- **THEN** no `pnpm deploy:*` command has reached the acceptance server
+- **AND** neither the Epic nor a pull request of this change holds the output of a command that an agent ran against the acceptance server before both had merged
 
-### Requirement: The first deployment is the runbook's steps in one session
+#### Scenario: The removed preconditions merge first
 
-On the owner's order an agent SHALL carry out the first deployment in one session, in this order:
+- **WHEN** the pull request of task 1.4a or of task 1.4b is not merged
+- **THEN** no `pnpm deploy:*` command has reached the acceptance server, and the Epic holds no result of the acceptance walk
 
-1. `pnpm deploy:preflight`;
-2. `pnpm deploy:secrets init`;
-3. `pnpm deploy:secrets set <KEY>` for each key whose value the owner exported as `DEPLOY_SECRET_<KEY>` (`production-deployment` "deploy:secrets set sends one value on standard input");
-4. the wait for the owner's tick on their own `set` calls, defined below;
-5. `pnpm deploy:secrets list`, which confirms by name the keys the owner set in a terminal of their own;
-6. `pnpm deploy:build`;
-7. `pnpm deploy:ship`;
-8. `pnpm deploy:up`;
-9. `pnpm deploy:status`;
-10. `pnpm deploy:ca <file>`;
-11. the wait for the owner's registration of the administrator ("The owner registers the administrator before the address is shared");
-12. the intranet walk ("The smoke subset is walked on the intranet after the first deployment").
+### Requirement: The acceptance deployment is the agent's steps in one session
 
-The owner's own terminal comes after `init`. `pnpm deploy:secrets set` refuses while no secrets file exists (`production-deployment` "deploy:secrets set sends one value on standard input"), and `init` creates the file in this session. So step 4 is:
+An agent SHALL carry out the acceptance deployment in one session, with the commands of the development machine, in this order:
 
-- after `init` and its own `set` commands, the agent SHALL add one item for the owner to the Epic, SHALL tell the owner in the session that `init` has run, and SHALL wait;
-- the owner then runs `pnpm deploy:secrets set <KEY>` in a terminal of their own for each key they did not export, and ticks the item. An owner who exported every value ticks it without running anything;
-- before that tick the agent SHALL NOT run step 5 or any later step;
-- after it the agent SHALL run `pnpm deploy:secrets list`, SHALL report the key names it prints to the owner in the session, and SHALL NOT run `set` for a key the owner set.
+1. `pnpm deploy:build`;
+2. `pnpm deploy:bundle`;
+3. `pnpm deploy:ship`;
+4. `pnpm deploy:secrets init`;
+5. `pnpm deploy:secrets set`, once for each of:
+   - `SITE_ADDRESS`, with the value `localhost`;
+   - `LISTEN`, with the value `loopback:<port>`, where `<port>` is the `DEPLOY_TUNNEL_PORT` of the target file, the port that `pnpm deploy:tunnel` forwards;
+   - the plain settings the owner told the agent, that is the protocol, the base URL, the model name and `ADMIN_USERNAME`, each with a value argument;
+   - the API key of that protocol, `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`, with `--from-env DMXAPI_KEY` and no value;
+6. `pnpm deploy:secrets list`;
+7. `pnpm deploy:preflight`, which runs after the settings are written so that its port check reads `LISTEN`;
+8. `pnpm deploy:load`;
+9. `pnpm deploy:up`;
+10. `pnpm deploy:status`;
+11. `pnpm deploy:ca <file>`;
+12. the acceptance walk through `pnpm deploy:tunnel` ("The smoke subset is walked on the acceptance server through the tunnel").
 
-The item names no key and holds no value. It is not one of the preconditions of "The first deployment waits for the owner's preconditions and order": it cannot be ticked before `init`, and the agent adds it to the Epic only then. An agent SHALL NOT tick it. That the keys in the file make a valid environment is proven by the environment check of `pnpm deploy:up` (`production-deployment` "deploy:up refuses an invalid environment before it changes anything").
+What each command does is defined in `production-deployment`. Each command from step 3 to step 11 runs over the `ssh` transport against the acceptance server.
 
-What each script does is defined in `production-deployment`. Every step runs in that one session and under that one order, `pnpm deploy:ca` and the intranet walk included.
+A session that ends with no failed step SHALL be continued by a later one, under the same authorisation and without an order of the owner, with the remaining steps in the order above.
 
-The agent SHALL run nothing against the server that the runbook `docs/engineering/deployment.md` does not name. When a step fails, the agent SHALL do only what the runbook says for that failure: it stops, runs `pnpm deploy:status`, reports to the owner and goes on only as the owner says (`deployment-authorisation` "An agent opens no shell on the server beyond the scripts and changes nothing outside the deployment directory").
+The session SHALL hold no wait for the owner between `pnpm deploy:secrets init` and `pnpm deploy:secrets list`: the owner runs no `set` of their own, and the Epic holds no item for one.
 
-The session's log SHALL hold no secret value: every `pnpm deploy:secrets set` in it SHALL name its key and hold no value, and the conversation SHALL hold no request for one. The Epic SHALL record the commit that was deployed.
+The agent SHALL write a plain setting with the value the owner told it and SHALL NOT invent one. The agent SHALL NOT print or expand `DMXAPI_KEY`: the command for the API key names two variables and no value.
 
-#### Scenario: The deployment ends healthy
+The agent SHALL run nothing against the acceptance server that the runbook `docs/engineering/deployment.md` does not name. When a step fails, the agent SHALL do only what the rule for a failed command says (`deployment-authorisation` "An agent opens no shell on a server beyond the commands and changes nothing outside the deployment directory"): it stops, runs `pnpm deploy:status`, reports to the owner and goes on only as the owner says.
 
-- **WHEN** the steps have run and `pnpm deploy:status` runs
-- **THEN** it prints the running tag, which is the first 12 characters of the commit deployed, and a healthy stack (`production-deployment` "deploy:status reports the running deployment")
-- **AND** the Epic records that commit
+When the variable that `--from-env` names is unset or empty, `set` refuses, takes the value from no other source and changes nothing (`production-deployment` "The deploy:secrets set wrapper sends the value on standard input"). That is a failed step. The agent SHALL NOT ask for the secret value in the conversation.
+
+The session's log SHALL hold no secret value: no command line in it SHALL hold a value for a secret key, and the conversation SHALL hold no request for one.
+
+The acceptance deployment is the evidence of three things that neither `pnpm test:deploy` nor the rehearsal proves (`production-deployment` "The rehearsal proves the whole deployment locally"): the `ssh` transport against a real server; loading the images into a daemon that never pulled them; and, by the owner's generation ("The owner accepts the acceptance deployment through a tunnel"), an event stream through Caddy with a real model. None SHALL be reported as proven before it.
+
+The Epic SHALL record the running tag and the health answer that `pnpm deploy:status` printed. Nothing the agent posts in the Epic, in an issue or in a pull request SHALL hold the SSH destination or the address of the acceptance server. Nothing it posts in the Epic SHALL hold one of the plain settings the owner told it.
+
+#### Scenario: The steps run in order
+
+- **WHEN** the log of the session is read
+- **THEN** it holds the twelve steps in the order above: `pnpm deploy:build`, `pnpm deploy:bundle` and `pnpm deploy:ship` before `pnpm deploy:secrets init`, `pnpm deploy:preflight` after `pnpm deploy:secrets list`, and `pnpm deploy:load` between `pnpm deploy:preflight` and `pnpm deploy:up`
+
+#### Scenario: The deployment ends healthy on the loopback address
+
+- **WHEN** the steps have run with `DEPLOY_TUNNEL_PORT=8443` and `pnpm deploy:status` runs
+- **THEN** it prints the running tag, which is the tag of the shipped bundle's `MANIFEST` and the first 12 characters of the commit that `pnpm deploy:build` built from, and the health answer `ok`
+- **AND** the one published address it prints is `127.0.0.1:8443`
+- **AND** the Epic records that tag and that health answer
+
+#### Scenario: The SSH transport carries every step on the server
+
+- **WHEN** the log of the session is read
+- **THEN** every command from `pnpm deploy:ship` to `pnpm deploy:ca` ran over the `ssh` transport against the acceptance server and exited 0
+
+#### Scenario: The images are loaded into a daemon that never pulled them
+
+- **WHEN** `pnpm deploy:load` and `pnpm deploy:up` have run against the acceptance server
+- **THEN** the stack runs from the three tags that `load` restored from `images.tar`, and no command of the session pulled an image on the acceptance server
+
+#### Scenario: Nothing is reported as proven before the deployment
+
+- **WHEN** the Epic and the pull requests of this change are read before the acceptance deployment
+- **THEN** none reports the `ssh` transport against a real server, the load into a daemon that never pulled the images, or an event stream through Caddy with a real model as proven
 
 #### Scenario: Nothing outside the runbook
 
 - **WHEN** the log of the session is read
-- **THEN** every command that reached the server is a `pnpm deploy:*` script named in the runbook's first-deployment section or a step of the intranet walk
+- **THEN** every command that reached the acceptance server is a `pnpm deploy:*` command that the runbook's section on the acceptance server names, or a request of the acceptance walk through the tunnel
 
 #### Scenario: deploy:ca is a step of the deployment
 
 - **WHEN** the log of the session is read
-- **THEN** `pnpm deploy:ca <file>` ran after `pnpm deploy:status` showed a healthy stack and before the intranet walk began
+- **THEN** `pnpm deploy:ca <file>` ran after `pnpm deploy:status` showed a healthy stack and before the acceptance walk began
 - **AND** the file it wrote is the one the walk's chain check uses
+
+#### Scenario: No wait after init
+
+- **WHEN** the Epic and the log of the session are read
+- **THEN** the Epic holds no item for `set` calls of the owner's own, and the agent ran `pnpm deploy:secrets list` after its own `set` commands without waiting for a tick
+
+#### Scenario: The API key is named and never shown
+
+- **WHEN** the owner named the OpenAI protocol and the log of the session is read
+- **THEN** the API key was written by `pnpm deploy:secrets set OPENAI_API_KEY --from-env DMXAPI_KEY`
+- **AND** no line of the log prints or expands `DMXAPI_KEY`
+
+#### Scenario: A plain setting is written with a value argument
+
+- **WHEN** the log of the session is read
+- **THEN** `SITE_ADDRESS`, `LISTEN`, `ADMIN_USERNAME` and the other plain settings were each written by `pnpm deploy:secrets set <KEY> <value>`
+- **AND** no value of them is in the Epic
+
+#### Scenario: A missing variable stops the deployment
+
+- **WHEN** `DMXAPI_KEY` is unset or empty in the shell of the session and the agent runs `pnpm deploy:secrets set OPENAI_API_KEY --from-env DMXAPI_KEY`
+- **THEN** the command exits non-zero with one line and the secrets file is unchanged
+- **AND** the agent handles it as a failed step: it reports that line to the owner and goes on only as the owner says
+- **AND** the agent asks for no value in the conversation
 
 #### Scenario: A failed step is not improvised around
 
-- **WHEN** `pnpm deploy:up` exits non-zero during the first deployment
-- **THEN** the agent runs `pnpm deploy:status`, reports its output and the failed command's line to the owner, and runs no other command against the server until the owner says how to go on
-- **AND** the agent reads no log on the server and opens no shell there
-- **AND** the Epic lists no result of the intranet walk
+- **WHEN** `pnpm deploy:up` exits non-zero during the acceptance deployment
+- **THEN** the agent runs `pnpm deploy:status`, reports its output and the failed command's line to the owner, and runs no other command against the acceptance server until the owner says how to go on
+- **AND** the agent reads no log on the acceptance server and opens no shell there
+- **AND** the Epic lists no result of the acceptance walk
 
 #### Scenario: The log holds no secret value
 
 - **WHEN** the log of the session is read
-- **THEN** each `pnpm deploy:secrets set` appears with its key name only: no command line holds a value for a key of the secrets file
+- **THEN** no command line holds a value for a secret key of the secrets file
 - **AND** no line holds a secret value: a password, a database URL that carries one, the value of `PROVIDER_KEY_ENCRYPTION_SECRET` or an API key
-- **AND** the agent asked the owner for no value in the conversation, and printed or expanded no variable that holds one
+- **AND** the agent asked the owner for no secret value in the conversation, and printed or expanded no variable that holds one
 
-#### Scenario: The agent waits for the owner's own set calls
+#### Scenario: The Epic names no server and no setting
 
-- **WHEN** `pnpm deploy:secrets init` has run in the session and the Epic's item for the owner's own `set` calls is unticked
-- **THEN** the agent has run no `pnpm deploy:secrets list` that confirms a key, no `pnpm deploy:build` and no later step
-- **AND** the Epic holds that item, added after `init`, and the agent has told the owner in the session that `init` has run
+- **WHEN** the Epic, the issues and the pull requests of this change are read after the acceptance deployment
+- **THEN** none holds the SSH destination or the address of the acceptance server
+- **AND** the Epic holds none of the protocol, base URL, model name and administrator's username that the owner told the agent
 
-#### Scenario: A key the owner set is confirmed by name
+#### Scenario: A later session needs no order
 
-- **WHEN** the owner ran `pnpm deploy:secrets set OPENAI_API_KEY` in a terminal of their own after the agent's `init`, and ticked the item
-- **THEN** the agent runs `pnpm deploy:secrets list` after the tick, finds `OPENAI_API_KEY` among the names, and does not run `set` for that key
+- **WHEN** the session ends, with no step failed, before `pnpm deploy:status` has shown a healthy stack
+- **THEN** a later session goes on by the runbook under the standing authorisation, without an order of the owner, and runs the remaining steps in the order above
 
-#### Scenario: An owner who exported every value ticks without a set call
+### Requirement: The smoke subset is walked on the acceptance server through the tunnel
 
-- **WHEN** the owner exported every value as `DEPLOY_SECRET_<KEY>` before the session, the agent has run `set` for each of those keys, and the owner ticks the item without running `set`
-- **THEN** the agent runs `pnpm deploy:secrets list` and goes on to `pnpm deploy:build`
+After `pnpm deploy:status` has shown a healthy stack and `pnpm deploy:ca` has written the root certificate, the agent SHALL open the tunnel with `pnpm deploy:tunnel` and SHALL walk the smoke subset, and no other item, with `agent-browser` against `https://localhost:<port>`, where `<port>` is the tunnel's port. The walk runs in the session of the deployment, under the standing authorisation.
 
-#### Scenario: The item is not a precondition
-
-- **WHEN** the Epic is read before `pnpm deploy:secrets init` has run
-- **THEN** its checklist of preconditions holds no item for the owner's own `set` calls, and the first deployment does not wait for one before its first step
-
-#### Scenario: One session
-
-- **WHEN** the session ends before `pnpm deploy:status` has shown a healthy stack
-- **THEN** a later session continues only on a new order of the owner (`deployment-authorisation`)
-
-### Requirement: The owner registers the administrator before the address is shared
-
-An account becomes the administrator when it registers under `ADMIN_USERNAME` while no administrator exists (`account-auth` "The administrator is the account named by ADMIN_USERNAME", from `m6-export-and-history`). From `pnpm deploy:up` on, anyone who reaches the site address can register. So the administrator SHALL be registered before anyone else learns the address:
-
-- after `pnpm deploy:ca`, the agent SHALL post the owner's checklist in the Epic ("The owner accepts the first deployment") and SHALL wait;
-- the owner SHALL then register the account named by `ADMIN_USERNAME`, before the site address is given to anyone else, and SHALL tick that item in the Epic;
-- before that tick the agent SHALL NOT start the intranet walk and SHALL NOT give the site address to anyone.
-
-When the registration is refused because the name is already taken, the deployment SHALL NOT be accepted. What follows is the owner's decision; no agent step repairs it.
-
-#### Scenario: The administrator is registered before the walk
-
-- **WHEN** the Epic is read after the intranet walk
-- **THEN** the item for the administrator's registration was ticked by the owner before the first result of the intranet walk was recorded
-
-#### Scenario: No walk without the registration
-
-- **WHEN** `pnpm deploy:status` has shown a healthy stack and the item for the administrator's registration is unticked
-- **THEN** the agent has not started the intranet walk, and no `smoke-` account exists on the server
-
-#### Scenario: The name was already taken
-
-- **WHEN** the owner's registration under `ADMIN_USERNAME` is refused because the name is taken
-- **THEN** the owner does not tick the item, the agent starts no walk, and the Epic records that the deployment is not accepted
-
-### Requirement: The smoke subset is walked on the intranet after the first deployment
-
-After the first deployment, and after the owner has registered the administrator ("The owner registers the administrator before the address is shared"), an agent SHALL walk the smoke subset, and no other item, with `agent-browser` against the site address. The walk runs in the session of the deployment and under its order.
-
-- The walk SHALL register a fresh account named `smoke-<UTC time as yyyymmddThhmmssZ>`, with a random password that the agent does not store.
+- The walk SHALL reach the app through the tunnel only. It SHALL send no request to another address of the acceptance server.
+- The walk SHALL register a fresh account named `smoke-<UTC time as yyyymmddThhmmssZ>`, with a random password that the agent does not store. The agent SHALL register no other account.
 - The walk SHALL delete every map it created.
-- The account SHALL stay: MindSprout has no account deletion. The runbook lists the accounts left behind as a known limitation (`production-deployment` "The runbook is the one home for how to deploy").
-- The agent SHALL check that the certificate served at the site address chains to the root certificate in the file that `pnpm deploy:ca` fetched (`production-deployment` "Caddy serves HTTPS with its internal CA").
+- The account SHALL stay: MindSprout has no account deletion. The runbook lists the smoke accounts on the acceptance server under its Known Limitations (`production-deployment` "The runbook covers the development machine and links to the operator's document").
+- The agent SHALL check that the certificate served at `https://localhost:<port>` chains to the root certificate in the file that `pnpm deploy:ca` wrote (`production-deployment` "ca prints Caddy's root certificate").
 - A console error SHALL fail the item it occurs in.
-- Evidence of every smoke item SHALL be written to `.run/ui-evidence/regression-intranet/`.
-- The agent SHALL send no request to an AI model on the intranet; AI there is the owner's check ("The owner accepts the first deployment").
+- Evidence of every smoke item SHALL be written to `.run/ui-evidence/regression-acceptance/`.
+- The agent SHALL send no request to an AI model: the platform key is a paid one, and the standing authorisation does not cover spending it (`deployment-authorisation` "Agents deploy to the acceptance server under the owner's standing authorisation until this change is archived"). AI on the acceptance server is the owner's check ("The owner accepts the acceptance deployment through a tunnel").
 
-The Epic SHALL list the result of every smoke item and the output of the chain check.
+The Epic SHALL hold the result table of the walk, one row per smoke item, and the output of the chain check.
 
-A failed item SHALL become one GitHub issue and SHALL be reported to the owner. The deployment SHALL stay up: the agent stops nothing. Stopping it is the owner's decision and the owner's own action from the runbook.
+A failed item SHALL become one GitHub issue and SHALL be reported to the owner. The deployment SHALL stay up: the agent stops nothing. Stopping the stack is the owner's decision and the owner's own action, with `docker compose down` as the operator's document describes; the data volume stays.
+
+After the fix of a failed item is deployed to the acceptance server, the agent SHALL walk that item again there, through the tunnel. It SHALL use a new smoke account, named and kept as the first, because the first one's password was not stored; a smoke account for such a walk is the only other account the agent may register. The agent SHALL NOT walk the rest of the smoke subset again.
 
 #### Scenario: Only the smoke subset is walked
 
-- **WHEN** the intranet walk has ended and the Epic is read
+- **WHEN** the acceptance walk has ended and the Epic is read
 - **THEN** it lists a result for every item of the smoke subset and for no other item
+
+#### Scenario: The walk goes through the tunnel
+
+- **WHEN** the acceptance walk runs with `DEPLOY_TUNNEL_PORT=8443`
+- **THEN** `pnpm deploy:tunnel` is open, and every page the browser loads is under `https://localhost:8443`
+- **AND** the log of the session holds no request of the walk to another address
 
 #### Scenario: The account is fresh and its password is not kept
 
-- **WHEN** the intranet walk starts at 09:30:00 UTC on 2026-12-12
-- **THEN** the account `smoke-20261212T093000Z` exists on the server after it
+- **WHEN** the acceptance walk starts at 09:30:00 UTC on 2026-12-12
+- **THEN** the account `smoke-20261212T093000Z` exists on the acceptance server after it
 - **AND** the Epic, the evidence and the session's log name that username and hold no password
+
+#### Scenario: The agent registers the smoke account only
+
+- **WHEN** the log of the session is read after the acceptance walk
+- **THEN** the agent registered one account, the smoke account, and none under `ADMIN_USERNAME`
 
 #### Scenario: The maps are deleted
 
@@ -354,22 +407,22 @@ A failed item SHALL become one GitHub issue and SHALL be reported to the owner. 
 
 #### Scenario: The account stays
 
-- **WHEN** the intranet walk has ended
-- **THEN** the smoke account still exists on the server and no step of the walk tried to delete it
+- **WHEN** the acceptance walk has ended
+- **THEN** the smoke account still exists on the acceptance server and no step of the walk tried to delete it
 
 #### Scenario: The evidence is in its own directory
 
-- **WHEN** the intranet walk has ended and `.run/ui-evidence/regression-intranet/` is listed
+- **WHEN** the acceptance walk has ended and `.run/ui-evidence/regression-acceptance/` is listed
 - **THEN** it holds evidence of every item of the smoke subset
 
 #### Scenario: The certificate chains to the fetched root
 
-- **WHEN** `pnpm deploy:ca /tmp/ms-root.crt` has run and the certificate served at the site address is verified with `/tmp/ms-root.crt` as the only trusted root
+- **WHEN** `pnpm deploy:ca /tmp/ms-root.crt` has run and the certificate served at `https://localhost:8443` through the tunnel is verified with `/tmp/ms-root.crt` as the only trusted root
 - **THEN** the verification succeeds, and its output is in the Epic
 
 #### Scenario: A certificate that does not chain fails the walk
 
-- **WHEN** the certificate served at the site address does not chain to the root certificate in the fetched file
+- **WHEN** the certificate served through the tunnel does not chain to the root certificate in the fetched file
 - **THEN** the Epic records the chain check as failed, with its output
 
 #### Scenario: A console error fails the smoke item
@@ -383,57 +436,158 @@ A failed item SHALL become one GitHub issue and SHALL be reported to the owner. 
 - **THEN** one issue exists for it, its result in the Epic links the issue, and the agent's report to the owner in the session names it
 - **AND** the agent ran no command that stops the stack or starts another tag, and `pnpm deploy:status` still prints the deployed tag
 
+#### Scenario: A failed item is walked again after its fix is deployed
+
+- **WHEN** one smoke item failed in the acceptance walk of tag `A`, its fix has merged and tag `B`, which holds the fix, is deployed to the acceptance server
+- **THEN** the agent walks that item again through the tunnel, with a new account named `smoke-<UTC time as yyyymmddThhmmssZ>`, and the item's result in the Epic carries the result of the second walk
+- **AND** no other item of the smoke subset is walked again
+
 #### Scenario: No AI request by the agent
 
 - **WHEN** the log of the session is read
-- **THEN** the agent sent no generation, Grow, Import or Chat request to the site address
+- **THEN** the agent sent no generation, Grow, Import or Chat request through the tunnel
 
-### Requirement: The owner accepts the first deployment
+### Requirement: The owner accepts the acceptance deployment through a tunnel
 
-The first deployment SHALL be accepted by the owner, and only by the owner, with these steps recorded as a checklist in the Epic:
+The acceptance deployment SHALL be accepted by the owner, and only by the owner, through an SSH tunnel of their own, with these steps recorded as a checklist in the Epic:
 
-1. the owner registers the account named by `ADMIN_USERNAME`, which makes it the administrator (`account-auth` "The administrator is the account named by ADMIN_USERNAME", from `m6-export-and-history`). This step comes before the intranet walk ("The owner registers the administrator before the address is shared");
-2. the owner trusts Caddy's root certificate on a client, as the runbook describes;
-3. the owner runs one generation with the intranet model. This one generation is also the proof that an event stream passes through Caddy;
-4. the owner ticks the Epic.
+1. the owner registers the account named by `ADMIN_USERNAME`, which makes it the administrator (`account-auth` "The administrator is the account named by ADMIN_USERNAME", from `m6-export-and-history`);
+2. the owner runs one generation with DMXAPI. This one generation is also the proof that an event stream passes through Caddy with a real model;
+3. the owner ticks the Epic.
 
-An agent SHALL NOT tick any of them.
+An agent SHALL NOT tick any of them, SHALL NOT register that account and SHALL NOT run that generation.
+
+The administrator's registration is part of this acceptance and no gate before the acceptance walk. Nobody else can take the administrator's name first: the stack listens on the loopback address only and is reached through an SSH tunnel (`production-deployment` "Caddy listens on every interface or on loopback only, as LISTEN says"), so only the owner and agents reach the address, and an agent registers its smoke account only.
 
 #### Scenario: The acceptance checklist is in the Epic
 
-- **WHEN** the Epic is read after `pnpm deploy:ca` has run
-- **THEN** it holds the four steps as a checklist for the owner, the administrator's registration first
+- **WHEN** the Epic is read after the acceptance walk has ended
+- **THEN** it holds the three steps as a checklist for the owner
+- **AND** the checklist names the variable `ADMIN_USERNAME` and not its value
+
+#### Scenario: The walk does not wait for the administrator
+
+- **WHEN** `pnpm deploy:ca` has run and no account is registered under `ADMIN_USERNAME`
+- **THEN** the agent starts the acceptance walk, and the Epic holds no item for the administrator's registration that the walk waits for
+
+#### Scenario: The owner's registration makes the administrator
+
+- **WHEN** the owner opens the app through a tunnel of their own after the acceptance walk and registers under `ADMIN_USERNAME`
+- **THEN** the registration succeeds and that account is the administrator
+- **AND** the owner ticks the registration item
 
 #### Scenario: A generation that streams is the proof
 
-- **WHEN** the owner generates a map from one topic on the site address with the intranet model and the generation completes
+- **WHEN** the owner generates a map from one topic through the tunnel with DMXAPI and the generation completes
 - **THEN** the owner ticks the generation item, and the agent runs no other check of an event stream through Caddy
 
 #### Scenario: Without the tick nothing closes
 
 - **WHEN** the owner has not ticked the acceptance in the Epic
-- **THEN** task 5.4 is not started: the decision records stay proposed, the 验收 cell of the M6 row of PRD §8 and README's M6 line are unchanged, and the change is not archived
+- **THEN** the Epic holds no record of a hand-over ("The accepted bundle is handed over for production")
+- **AND** the closing task is not started: the decision records stay proposed, the 验收 cell of the M6 row of PRD §8 and README's M6 line are unchanged, and the change is not archived
+
+### Requirement: The accepted bundle is handed over for production
+
+After the owner's acceptance the agent SHALL record in the Epic the tag and the SHA-256 of the bundle that was deployed, and SHALL tell the owner where the two files are: `deploy/out/mindsprout-<tag>.tar` and `deploy/out/mindsprout-<tag>.tar.sha256` (`production-deployment` "deploy:bundle writes the bundle and its checksum file").
+
+- The bundle handed over SHALL be the bundle that was deployed and accepted: the file that `pnpm deploy:ship` copied to the acceptance server, of the tag that was running when the owner ticked the acceptance. A walk that failed, a fix and a later deployment move it to the later tag: the bundle of an earlier tag SHALL NOT be handed over.
+- That bundle, and no rebuilt one, goes to production. From its `pnpm deploy:ship` until the owner's tick on the hand-over, no `pnpm deploy:bundle` SHALL write that tag's two files again.
+- The SHA-256 in the Epic SHALL be the SHA-256 of the file in `deploy/out/` and the value its checksum file holds.
+- The owner SHALL tick the hand-over in the Epic. An agent SHALL NOT tick it. Carrying the two files to production is the owner's.
+- That neither file is committed is `production-deployment` "deploy:bundle writes the bundle and its checksum file".
+
+#### Scenario: The hand-over follows the acceptance
+
+- **WHEN** the owner has not ticked the acceptance in the Epic
+- **THEN** the Epic holds no tag and no SHA-256 of a bundle handed over, and no tick on the hand-over
+
+#### Scenario: The Epic records the tag and the checksum
+
+- **WHEN** the owner has accepted the deployment of tag `0123456789ab` and the Epic is read after the hand-over
+- **THEN** it holds the tag `0123456789ab` and the 64 hexadecimal characters of the bundle's SHA-256
+- **AND** the agent's report to the owner in the session names `deploy/out/mindsprout-0123456789ab.tar` and `deploy/out/mindsprout-0123456789ab.tar.sha256`
+
+#### Scenario: The recorded tag is the accepted one
+
+- **WHEN** the tag in the Epic's hand-over record is compared with the tag that `pnpm deploy:status` printed for the deployment the owner accepted
+- **THEN** the two are the same
+
+#### Scenario: A fix moves the hand-over to the later tag
+
+- **WHEN** the acceptance walk of tag `A` failed an item, its fix merged, tag `B` was deployed, and the owner ticked the acceptance while tag `B` was running
+- **THEN** the tag and the SHA-256 in the Epic's hand-over record are those of the bundle of tag `B`
+- **AND** the bundle of tag `A` is not the one handed over
+
+#### Scenario: The recorded checksum is the file's
+
+- **WHEN** the SHA-256 of `deploy/out/mindsprout-0123456789ab.tar` is computed at the hand-over
+- **THEN** it is the value in the Epic and the value in `deploy/out/mindsprout-0123456789ab.tar.sha256`
+
+#### Scenario: No rebuilt bundle is handed over
+
+- **WHEN** the log of the sessions between the `pnpm deploy:ship` of the accepted bundle and the owner's tick on the hand-over is read
+- **THEN** no `pnpm deploy:bundle` wrote the files of that tag again
+
+#### Scenario: The hand-over tick is the owner's
+
+- **WHEN** the agent has recorded the tag and the SHA-256 in the Epic
+- **THEN** the hand-over item is unticked until the owner ticks it, and a tick by an agent does not count
+
+### Requirement: This change holds no production deployment and no walk in production
+
+Production SHALL be deployed on site after M6, from the handed-over bundle, by the operator's document, on the owner's order there (`deployment-authorisation` "An agent deploys to production only on the owner's order and only by the operator's document and the bundle's commands"). This change SHALL hold:
+
+- no task for the production deployment;
+- no walk in production. The person on site has an acceptance of their own, which differs from the owner's on the acceptance server. The operator's document gives it, and what it holds is `production-deployment` "The operator's document is the one home for every step on a server";
+- no evidence of the production deployment: neither the Epic nor `.run/ui-evidence/` holds an output or a result from production.
+
+The closing task and the archive SHALL NOT wait for the production deployment.
+
+The acceptance deployment proves the path production takes: the same bundle and the same bundle commands. It SHALL NOT be reported as proof of production itself. What this change does not prove for production, and where that is listed, is `production-deployment` "The rehearsal proves the whole deployment locally".
+
+#### Scenario: No task deploys to production
+
+- **WHEN** `tasks.md` of this change is read
+- **THEN** no task runs a command on the production server and no task walks the checklist there
+
+#### Scenario: No evidence from production
+
+- **WHEN** the Epic and `.run/ui-evidence/` are read when the change archives
+- **THEN** the Epic holds no output of a bundle command run in production and no walk result from production
+- **AND** the walks' evidence is in `.run/ui-evidence/regression/` and `.run/ui-evidence/regression-acceptance/` and in no directory for production
+
+#### Scenario: The change closes without production
+
+- **WHEN** the owner has ticked the hand-over and production is not deployed
+- **THEN** the closing task may run and the change may archive
+
+#### Scenario: The acceptance server's evidence is not production's
+
+- **WHEN** the Epic and the pull request of the closing task are read
+- **THEN** neither states that production is deployed or verified
+- **AND** neither reports the listen mode without `LISTEN`, the HTTP redirect, a site address other than `localhost` or the intranet model endpoint as proven by a deployment
 
 ### Requirement: A later deployment is accepted by deploy:status
 
-A deployment after the first, that is an upgrade, a key update or going back, SHALL be accepted by `pnpm deploy:status`: the running tag is the one deployed and the health answer is `ok`. This change specifies no smoke walk for a later deployment; the intranet walk belongs to the first deployment. So a smoke account is left once per smoke walk, not once per deployment.
+A deployment to the acceptance server after the acceptance deployment, that is an upgrade, a key update or going back, SHALL be accepted by `pnpm deploy:status`: the running tag is the one deployed and the health answer is `ok`. This change specifies no walk for a later deployment, except that an item that failed in the acceptance walk is walked again after the deployment of its fix ("The smoke subset is walked on the acceptance server through the tunnel"); the acceptance walk belongs to the acceptance deployment. So a smoke account is left once per acceptance walk and once per walk of fixed items, not once per deployment. A deployment made before the acceptance deployment is accepted the same way ("The acceptance deployment waits for the owner's preconditions").
 
-The runbook's upgrade section SHALL end at `pnpm deploy:status` (`production-deployment` "The runbook is the one home for how to deploy"). A failed step of a later deployment is handled as the runbook's section on a failed step says.
+A later deployment follows the commands in the order the runbook gives and ends at `pnpm deploy:status`. A failed step of it is handled as "The acceptance deployment is the agent's steps in one session" says for a failed step. In production the operator's document gives a later deployment the same acceptance: its upgrade section ends at `status` (`production-deployment` "The operator's document is the one home for every step on a server").
 
 #### Scenario: An upgrade ends at deploy:status
 
-- **WHEN** tag `B` is deployed over tag `A` by the runbook's upgrade section
+- **WHEN** tag `B` is deployed over tag `A` on the acceptance server by the runbook's commands
 - **THEN** the last command is `pnpm deploy:status`, which prints the tag `B` and the health answer `ok`
-- **AND** no account is registered and no item of the checklist is walked
+- **AND** no account is registered and no item of the checklist is walked, when the upgrade does not deploy the fix of a failed item
 
 #### Scenario: Smoke accounts number one per walk
 
-- **WHEN** the first deployment and two upgrades have been made
-- **THEN** the server holds one account whose name begins `smoke-`
+- **WHEN** the acceptance deployment and two upgrades have been made, and no item failed in the acceptance walk
+- **THEN** the acceptance server holds one account whose name begins `smoke-`
 
 ### Requirement: The change archives last
 
-`openspec archive m6-intranet-release --yes` SHALL run only after the owner's acceptance and after `m6-ui-foundation` and `m6-export-and-history` have archived. It is part of task 5.4, the closing task, with the edits of `deployment-authorisation` "The records are proposed first and implemented by the closing task" and "PRD and README state the intranet release as M6 only after the owner's acceptance".
+`openspec archive m6-intranet-release --yes` SHALL run only after the hand-over, which follows the owner's acceptance, and after `m6-ui-foundation` and `m6-export-and-history` have archived. It is part of the closing task, with that task's edits to the decision records, PRD and README (`deployment-authorisation` "The records are proposed first and implemented by the closing task" and "PRD and README state the accepted deployment and the hand-over as M6 only after the hand-over").
 
 #### Scenario: An earlier change is still open
 
@@ -445,7 +599,12 @@ The runbook's upgrade section SHALL end at `pnpm deploy:status` (`production-dep
 - **WHEN** both earlier M6 changes have archived and the owner has not ticked the acceptance in the Epic
 - **THEN** `m6-intranet-release` is not archived
 
+#### Scenario: The hand-over is missing
+
+- **WHEN** both earlier M6 changes have archived, the owner has ticked the acceptance and has not ticked the hand-over
+- **THEN** the closing task is not started and `m6-intranet-release` is not archived
+
 #### Scenario: The specs are valid after the archive
 
-- **WHEN** `openspec archive m6-intranet-release --yes` has run after both conditions hold
+- **WHEN** `openspec archive m6-intranet-release --yes` has run after the conditions hold
 - **THEN** `openspec validate --specs --strict` exits 0, and `openspec/specs/` holds `deployment-authorisation`, `production-deployment` and `release-regression`

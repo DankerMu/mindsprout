@@ -16,30 +16,43 @@ MindSprout has never been deployed. Everything that names a deployment says "bef
 
 The owner's Stage 1 grill (2026-12-11) fixed the target: one amd64 server on the company intranet with no internet access; images are built on the development machine; agents deploy, but only on the owner's order and only by the runbook; SSRF protection and login throttling are not built.
 
+**The owner's decisions of 2026-12-12, after this change's first review.** They replace part of the above:
+
+- **Two environments.** No agent that works from the development machine can reach production, the intranet server. The server such an agent deploys to is the owner's VPS, here called the acceptance server. Its SSH alias and its address appear in no committed file, issue or pull request; they live in the ignored target file.
+- **Production is deployed from an offline bundle.** The owner's words: "交付给agent使用的离线部署镜像和文档". M6 delivers a bundle of images, stack files and scripts, and a document written for the agent that deploys with it on site.
+- **The acceptance server is reached through an SSH tunnel only.** The host has a public address. Caddy there listens on the loopback address, and the owner and agents open the app through a tunnel.
+- **The acceptance server's platform AI is DMXAPI**, whose key is in the variable `DMXAPI_KEY` of the development machine. Production's is the intranet model, supplied on site. DMXAPI is not used in production.
+- **A standing authorisation.** For the duration of M6 agents may deploy to the acceptance server by the runbook and the scripts without an order for each deployment.
+
+Not verified: that the acceptance server is amd64 and has Docker Engine with the compose plugin. The owner's "amd64" of 2026-12-11 was about the intranet server. The preflight checks both, and the owner ticks them (D12).
+
 ## Goals / Non-Goals
 
 **Goals:**
 
-- A production stack of three containers (app, Postgres, Caddy) that runs on a server without internet access, served over HTTPS with Caddy's internal CA.
-- Deploy scripts that build on the development machine, carry the images over SSH, back up before migrating, migrate, start and check health.
-- A production secrets file on the server that scripts write and nobody prints.
-- Rules that say what an agent may do in production, replacing "nothing".
+- A stack of three containers (app, Postgres, Caddy) that runs on a server without internet access, served over HTTPS with Caddy's internal CA.
+- An offline deployment bundle: the three images, the stack files, the commands that deploy them and a document for the operator. It needs Docker, a shell and `curl` on the server and nothing else.
+- One way to deploy. The acceptance server is deployed with the same bundle and the same commands as production will be, so what M6 proves there is the path production takes.
+- A secrets file on the server that the commands write and nobody prints.
+- Rules that say what an agent may do in production and on the acceptance server, replacing "nothing".
 - The SSRF precondition, login throttling, CI deployment and scheduled backups recorded as not built.
-- A regression checklist of every M1–M6 feature, walked once locally and once, as a no-AI subset, on the intranet.
-- A first deployment, gated on the owner.
+- A regression checklist of every M1–M6 feature, walked once locally and once, as a no-AI subset, on the acceptance server.
+- A deployment to the acceptance server that the owner accepts, and the bundle of that version handed over for production.
 
 **Non-Goals:**
 
+- The production deployment itself. It happens on site, from the bundle, after M6; no agent of the development machine can observe it.
 - SSRF protection for user base URLs. The owner decided on 2026-12-11 that it is not built, now or later.
 - Login throttling. Revive when the app is reachable from the internet.
+- Publishing the acceptance server's stack on a non-loopback address. The two items above rest on it (D9).
 - A deploy-on-merge pipeline, or an image build in CI. Revive when manual deployments become a burden or a deployment is blocked by a build that rotted unnoticed.
 - Scheduled or off-site backups. Revive after a data incident or when the data is worth it.
-- A staging environment, more than one server, zero-downtime restarts or log shipping.
-- A script that reads the production logs. Revive when a failed deployment could not be diagnosed from the scripts' output and the owner's own look at the logs (D7).
-- Rotating a generated secret, or removing a key from the secrets file, by script.
-- A smoke walk after every later deployment. A later deployment is accepted by `pnpm deploy:status` (D11).
+- More than one server per environment, zero-downtime restarts or log shipping.
+- A command that reads the server's logs. Revive when a failed deployment could not be diagnosed from the commands' output and the owner's own look at the logs (D7).
+- Rotating a generated secret, or removing a key from the secrets file, by command.
+- A walk of the whole smoke subset after every later deployment. A later deployment is accepted by the `status` command (D11).
 - Public certificates. Revive when the app gets a public name.
-- Deleting accounts, including the smoke account a smoke walk leaves behind.
+- Deleting accounts, including the smoke account an acceptance walk leaves behind.
 - Any change to application behaviour under `src/`. A comment there that states a precondition this change makes false is edited by its D9a task, and no code line changes with it.
 
 Whether metrics stay not built is not settled here: see Open Questions.
@@ -48,22 +61,27 @@ Whether metrics stay not built is not settled here: see Open Questions.
 
 ### D1. Topology
 
-- One Docker Compose project on the server, in `/opt/mindsprout` unless the target configuration says otherwise, with three services:
+- One Docker Compose project on the server, in the deployment directory, with three services:
   - `app`: the MindSprout image, `next start` on port 3000, not published;
   - `db`: Postgres 16, not published, data in a named volume;
-  - `proxy`: Caddy, the only service that publishes ports (80 and 443), its data in a named volume.
-- The compose file and the Caddyfile live in `deploy/` in the repository and are copied to the server by the deploy scripts. The local `docker-compose.yml` is unchanged.
+  - `proxy`: Caddy, the only service that publishes ports, its data in a named volume.
+- **The deployment directory** is `/opt/mindsprout` unless the variable `DEPLOY_DIR` names another when a bundle command runs (D7).
+- **Where Caddy listens** is the setting `LISTEN` of the secrets file (D6):
+  - absent: ports 80 and 443 on every interface. This is production;
+  - `loopback:<port>`: HTTPS on `127.0.0.1:<port>`, and nothing on any other address or port; HTTP is not published, because a redirect from another port would point at 443. This is the acceptance server and the rehearsal.
+  - `deploy/compose.yaml` publishes HTTPS at an address it takes from a Compose variable, which the commands set from `LISTEN`. `deploy/compose.http.yaml` adds the publication of port 80, and the commands add that file only when `LISTEN` is absent.
+- The two compose files and the Caddyfile live in `deploy/` in the repository and travel in the bundle (D3). The local `docker-compose.yml` is unchanged.
 - `app` waits for `db` to be healthy; `proxy` waits for `app` to be healthy. Every service restarts unless stopped.
-- The one-off containers `deploy:up` runs (the environment check and the migration, D5 and D7) are not services of the compose file.
-- Alternative rejected: Vercel with a hosted database (TECH §2). The server has no internet access and the data stays on the intranet.
+- The one-off containers `up` runs (the environment check and the migration, D5 and D7) are not services of the compose file.
+- Alternative rejected: Vercel with a hosted database (TECH §2). Production has no internet access and its data stays on the intranet.
 
 ### D2. The image
 
 - One `Dockerfile` at the repository root, for `linux/amd64` only, on Ubuntu 24.04, the one Linux base the native package is qualified on. Node and pnpm are the versions `.tool-versions` pins.
 - The build stage installs with the frozen lockfile and runs `pnpm build`. The runtime stage holds the build output, the production dependencies, `db/migrations`, `scripts/db-migrate.mjs`, the environment check (below) and what `next start` needs; it runs as a non-root user and declares a health check on `/api/healthz`.
 - A production install with lifecycle scripts disabled is followed by `pnpm native:installed`, as `native-hmr.md` requires.
-- **Environment check.** The image holds one command that runs `loadEnv` of `src/shared/env.ts` on the container's environment, prints the names of the invalid fields and no value, and exits non-zero when a field is invalid. The build stage compiles `src/shared/env.ts` to plain JavaScript with the repository's TypeScript compiler; the check edits no file under `src/` and the schema is not copied. `deploy:up` runs it before it replaces a container (D7), because health does not see an invalid environment (Context).
-- `.dockerignore` keeps `.env*`, `.git`, `node_modules`, `.next`, test output and `deploy/target.conf` out of the build context. It is the same file on both build paths.
+- **Environment check.** The image holds one command that runs `loadEnv` of `src/shared/env.ts` on the container's environment, prints the names of the invalid fields and no value, and exits non-zero when a field is invalid. The build stage compiles `src/shared/env.ts` to plain JavaScript with the repository's TypeScript compiler; the check edits no file under `src/` and the schema is not copied. `up` runs it before it replaces a container (D7), because health does not see an invalid environment (Context).
+- `.dockerignore` keeps `.env*`, `.git`, `node_modules`, `.next`, test output, `deploy/target.conf` and `deploy/out/` out of the build context. It is the same file on both build paths.
 - **Build path.** The development machine is arm64 and the image is amd64, so `pnpm build` in the build stage runs under emulation.
   - The image task builds that way first and measures it. That is the emulated path.
   - If the emulated build fails or takes more than 30 minutes, the host-built path replaces it: `pnpm deploy:build` deletes `.next`, runs `pnpm build` on the host from the clean tree it has just checked, and hands that `.next` to the image build as a second, named build context, which copies it into an amd64 runtime stage. A `.next` left by another commit or by the development server therefore never reaches the image.
@@ -73,108 +91,146 @@ Whether metrics stay not built is not settled here: see Open Questions.
 - `next.config.ts` is unchanged; no standalone output.
 - Postgres and Caddy are the official images, pinned by digest in `deploy/compose.yaml` (D3).
 
-### D3. Build on the development machine, load on the server
+### D3. The offline bundle
 
-- The server has no internet access. Every image is built or pulled on the development machine for `linux/amd64`, written with `docker save`, sent over SSH and loaded with `docker load`.
+- Production has no internet access, and no machine with the repository reaches it. So everything a deployment needs travels in one file, and the commands that deploy it run on the server itself.
+- **The bundle** is `mindsprout-<tag>.tar`, written by `pnpm deploy:bundle` on the development machine from the images `pnpm deploy:build` built. It holds:
+
+  | Entry                                            | What                                                                 |
+  | ------------------------------------------------ | -------------------------------------------------------------------- |
+  | `deploy`, `lib/`                                 | the command, with its subcommands (D7), and the shell files it reads |
+  | `images.tar`                                     | the three images, written by `docker save`                           |
+  | `compose.yaml`, `compose.http.yaml`, `Caddyfile` | the stack files, as committed                                        |
+  | `MANIFEST`                                       | the tag, the three image references and the SHA-256 of `images.tar`  |
+  | `DEPLOY.md`                                      | the operator's document (D10)                                        |
+
+  and nothing else: no secrets file, no target file, no key, no `.git`, no source.
+
+- **What a bundle command needs on the server:** amd64 Linux, a POSIX shell with the usual core utilities, `curl`, and Docker Engine with the compose plugin, usable by the user without `sudo`. It needs no Node, no pnpm, no git, no repository and no network.
 - **The server never resolves a registry reference.** `docker load` restores a tag in every image store, but a digest reference only in some, and the server's store is not known. So the stack names all three images by a local tag:
   - `mindsprout-app:<tag>` (D2);
   - `mindsprout-postgres:sha256-<digest>` and `mindsprout-caddy:sha256-<digest>`, where `<digest>` is the 64 hexadecimal characters of the official image's digest. These two references in `deploy/compose.yaml` are the one home of the pins.
   - `pnpm deploy:build` reads the two references, pulls `postgres@sha256:<digest>` and `caddy@sha256:<digest>` from the official repositories for `linux/amd64`, which is what verifies the digest, and gives each image its local tag.
   - Every service has `pull_policy: never`: Compose starts a loaded image or fails, and never contacts a registry.
-  - After loading, `deploy:ship` checks that the target's daemon lists the three tags. `deploy:up` checks them again before any other step.
-- The server needs Docker Engine with the compose plugin before the first deployment, usable by the SSH user without `sudo`. That is a precondition the preflight checks, not something a script installs.
+  - `load` checks the SHA-256 of `images.tar` against `MANIFEST` before it loads, and afterwards that the daemon lists the three tags. `up` checks the tags again in its image check (D7).
+- **One way to deploy.** The acceptance server gets the same bundle: `pnpm deploy:ship` copies it there over SSH and unpacks it, and each further `pnpm deploy:*` command runs the bundle command of the same name there (D7). Nothing deploys by another path, so a bundle that deployed the acceptance server is known to work.
+- Docker on the server is a precondition the preflight checks, not something a command installs.
 - A deployment keeps the previous app image on the server, so the previous tag can be started again.
+- **`pnpm deploy:bundle`** refuses a working tree that `pnpm deploy:build` would refuse (D2): the stack files and the command come from the tree, and the tag names its commit. It refuses, naming `pnpm deploy:build`, when an image of the tag is not in the local daemon; it builds and pulls nothing.
+- **Handing over.** `pnpm deploy:bundle` also writes `mindsprout-<tag>.tar.sha256` beside the bundle, in `deploy/out/`, which `.gitignore` ignores. The owner carries the two files to production. The Epic records the tag and the checksum of the bundle that was accepted, and neither file is committed.
 
 ### D4. HTTPS
 
-- Caddy serves the site address from the target configuration with `tls internal`: its own local CA signs the certificate. Port 80 redirects to 443. No HSTS header, so a browser that does not yet trust the CA can still proceed.
-- **How the address reaches Caddy.** `deploy/Caddyfile` is one committed file and is never rendered. Its site address is the placeholder `{$SITE_ADDRESS}`. `deploy/compose.yaml` gives `proxy` the variable `SITE_ADDRESS` from a Compose variable of the same name, and every script step that runs `docker compose` on the target sets that variable from `DEPLOY_SITE_ADDRESS` of the target file, after clearing the environment (D6), so a `SITE_ADDRESS` of the calling shell is never used. The address is not a secret and is not a key of the secrets file. `deploy:up`, `deploy:status` and `deploy:ca` read the same key, so they request the address Caddy serves.
+- Caddy serves the site address with `tls internal`: its own local CA signs the certificate. Where HTTP is published, which is when `LISTEN` is absent (D1), it redirects to HTTPS. No HSTS header, so a browser that does not yet trust the CA can still proceed.
+- **How the address reaches Caddy.** `deploy/Caddyfile` is one committed file and is never rendered. Its site address is the placeholder `{$SITE_ADDRESS}`. `deploy/compose.yaml` gives `proxy` the variable `SITE_ADDRESS`, and Compose fills it from the setting `SITE_ADDRESS` of the secrets file like every other key (D6), so a `SITE_ADDRESS` of the calling shell is never used. `up`, `status` and `ca` read the same setting.
+- The site address is a host name or an IP address, without scheme and without port. With `LISTEN=loopback:<port>` it is `localhost`: the tunnel's user opens `https://localhost:<port>`, and Caddy matches the host name whatever the port.
 - The Caddyfile always sets the site address as the default SNI. A client that connects by IP address sends no server name, and for a name the setting changes nothing, so one file serves both cases.
 - Caddy proxies to `app:3000` and adds nothing the app reads. Event streams pass through unbuffered, which is Caddy's behaviour for `text/event-stream`.
-- Users trust the CA once: `pnpm deploy:ca <file>` copies Caddy's root certificate, which is public, to the development machine, and the runbook says how to install it on a client. Until then the browser warns.
+- Users trust the CA once. `ca` prints Caddy's root certificate, which is public, and the operator's document says how to install it on a client. Until then the browser warns.
 
 ### D5. Database, migration and backup
 
-- Two roles, as `docs/engineering/database.md` already requires: the owner role runs migrations (`MIGRATION_DATABASE_URL`); the app connects as `mindsprout_app` (`DATABASE_URL`), which migration `0001` creates without login. After the migrations of every deployment, `deploy:up` sets that role's login and password from the secrets file, which is idempotent; the password never appears in a command line or a log.
+- Two roles, as `docs/engineering/database.md` already requires: the owner role runs migrations (`MIGRATION_DATABASE_URL`); the app connects as `mindsprout_app` (`DATABASE_URL`), which migration `0001` creates without login. After the migrations of every deployment, `up` sets that role's login and password from the secrets file, which is idempotent; the password never appears in a command line or a log.
 - **Every deployment that migrates is preceded by a dump.** Before running migrations, the deployment writes a `pg_dump` in custom format to `backups/` under the deployment directory, named `<UTC time as yyyymmddThhmmssZ>-<tag being deployed>.dump`. The dump is skipped only when the database holds no `schema_migrations` table, which is the first deployment: that database is empty. The newest 5 dumps are kept.
 - Migrations run in a one-off container of the new image before the new `app` starts. That container is started on the stack's network, not as a service, and its environment holds `MIGRATION_DATABASE_URL` and no other key of the secrets file (D6). If the dump or a migration fails, the deployment stops and the running version keeps running.
-- **A committed migration is a forward migration, whatever it holds.** A statement in a file under `db/migrations`, applied by the migration step of `deploy:up` after the dump, is not a destructive operation in the sense of D8, even when it drops or truncates (`0004` drops a table). Such a file reaches `db/migrations` only through a reviewed pull request on a Critical Path, and the dump precedes it; on the first deployment there is no dump because there is no data.
-- **An image is never started against a schema newer than its own.** Before the dump, `deploy:up` compares `schema_migrations` with the image's `db/migrations` and refuses when the table holds a name the image lacks (D7 "Going back").
+- **A committed migration is a forward migration, whatever it holds.** A statement in a file under `db/migrations`, applied by the migration step of `up` after the dump, is not a destructive operation in the sense of D8, even when it drops or truncates (`0004` drops a table). Such a file reaches `db/migrations` only through a reviewed pull request on a Critical Path, and the dump precedes it; on the first deployment there is no dump because there is no data.
+- **An image is never started against a schema newer than its own.** Before the dump, `up` compares `schema_migrations` with the image's `db/migrations` and refuses when the table holds a name the image lacks (D7 "Going back").
 - No scheduled backup, no off-site copy.
-- Restoring a dump, dropping, truncating and rolling a migration back are not deployment steps. The runbook describes the restore as a procedure the owner carries out by hand; no agent runs it.
+- Restoring a dump, dropping, truncating and rolling a migration back are not deployment steps. The operator's document describes the restore as a procedure the owner carries out by hand, with native commands; no agent runs it.
 
-### D6. The production secrets file
+### D6. The secrets file
 
-- One file on the server, `<deployment directory>/secrets.env`, mode 600. It holds these keys and no other; a command that names another key is refused:
+- One file on the server, `<deployment directory>/secrets.env`, mode 600. It is the deployment's whole configuration there: the secrets and the two site settings. It holds these keys and no other; a command that names another key is refused:
   - written by `init`: `POSTGRES_PASSWORD` (the owner role), `APP_DB_PASSWORD` (`mindsprout_app`), `DATABASE_URL`, `MIGRATION_DATABASE_URL`, `PROVIDER_KEY_ENCRYPTION_SECRET`, `NODE_ENV=production`, `LOG_LEVEL=info`;
-  - written by `set`: `ADMIN_USERNAME`, `AI_PROVIDER`, `AI_MODEL`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_API_KEY`, `AI_CONTEXT_TOKENS`, `LOG_LEVEL`.
-- **Each container gets only its own keys.** No service reads the file whole. `deploy/compose.yaml` lists each service's variables under `environment:`, and Compose fills them from the file, which the scripts name with `--env-file`:
+  - written by `set`: the site settings `SITE_ADDRESS` and `LISTEN` (D1, D4), and the app's nine: `ADMIN_USERNAME`, `AI_PROVIDER`, `AI_MODEL`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_API_KEY`, `AI_CONTEXT_TOKENS`, `LOG_LEVEL`.
+- **Secret keys and plain settings.** The secret keys are the five generated values and the two keys that end in `_API_KEY`. Every other key `set` writes is a plain setting: an address, a name, a number. A plain setting may be said in the conversation and written in a command; a secret key never is.
+- **Each container gets only its own keys.** No service reads the file whole. `deploy/compose.yaml` lists each service's variables under `environment:`, and Compose fills them from the file, which the commands name with `--env-file`:
 
-  | Container                       | Keys of the file in its environment                                                                |
-  | ------------------------------- | -------------------------------------------------------------------------------------------------- |
-  | `db`                            | `POSTGRES_PASSWORD`                                                                                |
-  | `app`                           | `DATABASE_URL`, `PROVIDER_KEY_ENCRYPTION_SECRET`, `NODE_ENV` and the nine keys `set` writes        |
-  | the one-off migration container | `MIGRATION_DATABASE_URL`                                                                           |
-  | `proxy`                         | none; it holds only `SITE_ADDRESS` (D4)                                                            |
-  | no container                    | `APP_DB_PASSWORD`: the role-login step reads it on the server and passes it on standard input (D5) |
+  | Container                       | Keys of the file in its environment                                                                                                                                                                |
+  | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `db`                            | `POSTGRES_PASSWORD`                                                                                                                                                                                |
+  | `app`                           | `DATABASE_URL`, `PROVIDER_KEY_ENCRYPTION_SECRET`, `NODE_ENV` and the app's nine keys                                                                                                               |
+  | the one-off migration container | `MIGRATION_DATABASE_URL`                                                                                                                                                                           |
+  | `proxy`                         | `SITE_ADDRESS`                                                                                                                                                                                     |
+  | no container                    | `APP_DB_PASSWORD`: the role-login step reads it on the server and passes it on standard input (D5). `LISTEN`: the commands turn it into the published address and the choice of compose files (D1) |
 
   So `app` never holds the owner role's credentials, and `proxy` never holds a model key or the encryption secret. `init` always writes four of the keys of `app`, `LOG_LEVEL` among them; the other eight are optional, and one that the file lacks reaches `app` empty, which `env.ts` reads as unset for an optional key.
 
-- **The file is the only source of a key.** Compose fills a variable from the environment of the process that runs it before it looks in the `--env-file`. Left alone, an `OPENAI_API_KEY` or a `DATABASE_URL` of the calling shell would replace the file's value in `app`, and `AI_PROVIDER` would fill a key the file lacks. With the `local` transport that shell is the agent's, which holds such names for its own tools; over `ssh` a login profile on the server can export them. So:
-  - the transport function (D7) starts every `docker` command of a server-side step with a cleared environment (`env -i`), `docker compose` and the commands that start the two one-off containers included;
-  - that environment holds `PATH`, `HOME` and the `DOCKER_*` variables of the place where the command runs, and what the step sets itself: `SITE_ADDRESS` from the target file (D4), the tag being deployed, and, for a one-off container, that container's keys of the table above, read from the secrets file on the target. The step assigns such a key inside the cleared shell there; its value is never an argument of `env`, of `ssh` or of another process (D5);
-  - the clearing happens where the command runs: on the server for `ssh`, in the step for `local`;
-  - `deploy:build` is not covered: it builds and pulls on the development machine and starts no container of the stack.
-- **Generated formats.** `pnpm deploy:secrets init` creates the file and generates on the server, from the server's random source:
+- **The file is the only source of a key.** Compose fills a variable from the environment of the process that runs it before it looks in the `--env-file`. Left alone, an `OPENAI_API_KEY` or a `DATABASE_URL` of the calling shell would replace the file's value in `app`, and `AI_PROVIDER` would fill a key the file lacks. An agent's shell holds such names for its own tools, and a login profile on a server can export them. So:
+  - a bundle command starts every `docker` command with a cleared environment (`env -i`), `docker compose` and the commands that start the two one-off containers included;
+  - that environment holds `PATH`, `HOME` and the `DOCKER_*` variables, and what the step sets itself: the published address (D1), the tag being deployed, and, for a one-off container, that container's keys of the table above, read from the secrets file. The step assigns such a key inside the cleared shell; its value is never an argument of `env` or of another process (D5);
+  - `pnpm deploy:build` and `pnpm deploy:bundle` are not covered: they build, pull and save on the development machine and start no container of the stack.
+- **Generated formats.** `secrets init` creates the file and generates on the server, from the server's random source:
   - `PROVIDER_KEY_ENCRYPTION_SECRET`: 32 random bytes as padded standard base64, 44 characters, the form `env.ts` requires;
   - `POSTGRES_PASSWORD` and `APP_DB_PASSWORD`: 32 random bytes each as 64 lowercase hexadecimal characters, which need no escaping in a URL or in the file;
   - `DATABASE_URL` = `postgres://mindsprout_app:<APP_DB_PASSWORD>@db:5432/mindsprout` and `MIGRATION_DATABASE_URL` = `postgres://mindsprout:<POSTGRES_PASSWORD>@db:5432/mindsprout`. The owner role and the database are both named `mindsprout`; `deploy/compose.yaml` gives `db` those two names, which are not secrets.
-- `init` never replaces a value that exists: replacing `PROVIDER_KEY_ENCRYPTION_SECRET` would make every stored user key unreadable. `set` refuses every key `init` writes except `LOG_LEVEL`: the five that hold a generated value and `NODE_ENV`. Rotating a generated value is not a script's job in v1, so the formats above are proven by a test, not repaired afterwards (D14).
-- **Values are written literally.** Every value in the file is single-quoted, so neither Compose nor a shell expands a `$` or cuts the value at a `#`. `set` refuses an empty value and a value that holds a single quote or a line break.
-- `pnpm deploy:secrets set <KEY>` takes the value from the local environment variable `DEPLOY_SECRET_<KEY>` when it is set and not empty, otherwise from a prompt without echo, and sends it over SSH on standard input. It does not read a variable under the key's bare name: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `AI_PROVIDER` and the like are read by the agent's own tools and by the repository's local commands, and exporting them for a deployment would repoint those. With no such variable and no terminal to prompt on, it refuses with one line and changes nothing. A value is never an argument, never logged and never echoed.
-- **`set` needs the file.** With no secrets file, or no deployment directory, `set` refuses with one line that names `pnpm deploy:secrets init`, before it reads or asks for a value, and creates neither: only `init` and `deploy:ship` create the directory (D7), and only `init` creates the file. Alternative rejected: `set` creating the file for `init` to complete, which gives a second command that creates the directory and a file that exists without its generated keys.
-- **How the owner's values reach `set` in a deployment.** An agent's shell has no terminal, and a value typed into the conversation or into a command is in the session's log. So:
-  - the owner exports each value as `DEPLOY_SECRET_<KEY>` in the shell that starts the agent's session, before starting it; the agent then runs `pnpm deploy:secrets set <KEY>`, a command that names the key only; or
-  - the owner runs `pnpm deploy:secrets set <KEY>` in a terminal of their own and types the value at the prompt; the agent confirms the key with `pnpm deploy:secrets list`.
-  - The second way comes after `init`, which the agent runs in the deployment's session: the agent adds an item to the Epic after `init`, the owner makes their `set` calls and ticks it, and only then does the agent run `list` (D12). The owner's precondition says that the values are at hand, not that a key is set.
-  - The agent never writes a value into a command, never asks for one in the conversation and never prints or expands such a variable.
-- **A changed key takes effect at the next `deploy:up`.** `set` changes the file only; a running container keeps the environment it was created with. `pnpm deploy:up --tag <running tag>` applies the change: it runs the same steps and recreates the containers whose environment changed. The runbook has a section for it. A key update is ordered like a deployment (D8).
-- `pnpm deploy:secrets list` prints key names only. No script prints a value or copies the file off the server.
-- The platform AI in production is an intranet model endpoint the owner supplies. DMXAPI, the owner's test provider, is not used in production; the runbook says so, and no script enforces it.
-- The owner keeps a copy of `PROVIDER_KEY_ENCRYPTION_SECRET` outside the server by reading the file there by hand; the runbook says how. No script and no agent does it.
-- Agents are authorised to write this file through these scripts, and to update a key when needed, under the same rule. An agent never reads the file's values.
+- `init` never replaces a value that exists: replacing `PROVIDER_KEY_ENCRYPTION_SECRET` would make every stored user key unreadable. `set` refuses every key `init` writes except `LOG_LEVEL`: the five that hold a generated value and `NODE_ENV`. Rotating a generated value is not a command's job in v1, so the formats above are proven by a test, not repaired afterwards (D14).
+- **Values are written literally.** Every value in the file is single-quoted, so neither Compose nor a shell expands a `$` or cuts the value at a `#`. `set` refuses an empty value and a value that holds a single quote or a line break. It refuses a `SITE_ADDRESS` that is not a host name or an IP address, and a `LISTEN` that is not `loopback:<port>` with a port from 1024 to 65535.
+- **Where `set` takes a value from**, the first that applies:
+  1. the command's second argument, `secrets set <KEY> <value>`, for a plain setting only. A secret key with a value argument is refused before anything is read;
+  2. the variable `DEPLOY_SECRET_<KEY>` of the command's environment, when it is set and not empty;
+  3. standard input: a prompt without echo when it is a terminal, otherwise its first line.
 
-### D7. Deploy scripts
+  It does not read a variable under the key's bare name: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `AI_PROVIDER` and the like are read by an agent's own tools and by the repository's local commands, and exporting them for a deployment would repoint those. A secret value is never an argument, never logged and never echoed.
 
-All are `package.json` scripts and rows of the daily commands table:
+- **`set` needs the file.** With no secrets file, or no deployment directory, `set` refuses with one line that names `secrets init`, before it reads or asks for a value, and creates neither: only `init` creates the file, and only `init` and `pnpm deploy:ship` create the directory (D7). Alternative rejected: `set` creating the file for `init` to complete, which gives a file that exists without its generated keys.
+- **From the development machine.** `pnpm deploy:secrets set <KEY>` finds the value on the development machine and sends it to the bundle command on standard input, never as an argument of `ssh`. Its sources, the first that applies: a value argument (plain settings only); `--from-env <NAME>`, which reads the local variable of that name; `DEPLOY_SECRET_<KEY>`; a prompt without echo on a terminal. With none of them it refuses with one line and changes nothing. `--from-env` with a variable that is unset or empty refuses and does not go on to the next source.
+  - The transport gives the bundle command no `DEPLOY_SECRET_` variable, so the value the wrapper chose is the one standard input carries, with `local` as with `ssh`.
+  - `--from-env` is how the DMXAPI key reaches the acceptance server: `pnpm deploy:secrets set OPENAI_API_KEY --from-env DMXAPI_KEY`, or the Anthropic key when the owner names that protocol. The command names two variables and no value. The agent never prints or expands the variable.
+  - The owner tells the agent the plain settings of the acceptance server (protocol, base URL, model, administrator's username); the agent writes them with a value argument.
+- **On site**, the operator runs `./deploy secrets set <KEY>` on the server: with a value argument for a plain setting, and at the prompt or through `DEPLOY_SECRET_<KEY>` for an API key. An agent on site never asks for a secret value in its conversation; the person it works for types it at the prompt or exports it before the session.
+- **A changed key takes effect at the next `up`.** `set` changes the file only; a running container keeps the environment it was created with. `up` applies the change: it runs the same steps and recreates the containers whose environment changed; when the running tag is not the tag of `MANIFEST`, that is `up --tag <running tag>`. Both documents have a section for it.
+- `secrets list` prints key names only. No command prints a secret value or copies the file off the server.
+- The platform AI in production is the intranet model endpoint; on the acceptance server it is DMXAPI, which is not used in production. Both documents say so, and no command enforces it.
+- The owner keeps a copy of production's `PROVIDER_KEY_ENCRYPTION_SECRET` outside the server by reading the file there by hand; the operator's document says how. No command and no agent does it.
+- Agents are authorised to write this file through these commands, and to update a key when needed, under the rule of D8. An agent never reads the file's secret values.
 
-| Command                 | Does                                                                                                                                                          |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm deploy:preflight` | Reads the target, then runs its named checks (below). Changes nothing.                                                                                        |
-| `pnpm deploy:secrets`   | `init`, `set <KEY>`, `list` (D6).                                                                                                                             |
-| `pnpm deploy:build`     | Builds the app image for `linux/amd64` from a clean working tree by the build path in use (D2), and pulls and tags the pinned Postgres and Caddy images (D3). |
-| `pnpm deploy:ship`      | Sends the images, `deploy/compose.yaml` and `deploy/Caddyfile` to the server, loads the images and checks that the three tags are there.                      |
-| `pnpm deploy:up`        | Deploys the tag of the development machine's current commit, or `--tag <tag>`, by the steps below.                                                            |
-| `pnpm deploy:ca <file>` | Copies Caddy's root certificate to a file on the development machine.                                                                                         |
-| `pnpm deploy:status`    | Prints the running tag, the services' state and the health answer.                                                                                            |
-| `pnpm test:deploy`      | Tests the scripts against a local directory in place of the server.                                                                                           |
+### D7. Commands
 
-- **Target.** `deploy/target.conf`, ignored by `.gitignore`, holds `KEY=value` lines: `DEPLOY_SSH` (the SSH destination), `DEPLOY_SITE_ADDRESS`, `DEPLOY_DIR` (default `/opt/mindsprout`) and `DEPLOY_TRANSPORT` (`ssh` by default, or `local`). `DEPLOY_SSH` and `DEPLOY_SITE_ADDRESS` are required whatever the transport. A missing file, a missing required key, an unknown key, a `DEPLOY_TRANSPORT` other than `ssh` or `local`, or a line of another shape is refused with one line. `deploy/target.conf.example` is committed. The file holds no secret.
-- **Preflight.** Eight named checks; it changes nothing on the server:
-  1. SSH: the destination accepts a connection;
-  2. architecture: the server is amd64;
-  3. Docker: the daemon answers the SSH user without `sudo`;
-  4. Compose: the plugin is installed;
-  5. directory: the deployment directory exists and the SSH user can write to it, or it does not exist and that user can create it under its nearest existing ancestor;
-  6. disk: at least 10 GB free on the file system of the deployment directory, or of its nearest existing ancestor while it does not exist;
-  7. ports: 80 and 443 are free or held by this stack;
-  8. site address: it is an IP address, or a name the development machine resolves.
+**Bundle commands.** They run on the server, from the directory the bundle was unpacked into, and are the only implementation of every step:
 
-  The SSH and architecture checks apply to the `ssh` transport; with `local` the stack runs under emulation where the host is not amd64.
+| Command                                | Does                                                                                            |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `./deploy preflight`                   | Runs its named checks (below). Changes nothing.                                                 |
+| `./deploy secrets init`                | Creates the secrets file and its generated values (D6).                                         |
+| `./deploy secrets set <KEY> [<value>]` | Writes one key (D6).                                                                            |
+| `./deploy secrets list`                | Prints the key names.                                                                           |
+| `./deploy load`                        | Checks and loads `images.tar`, copies the three stack files into the deployment directory (D3). |
+| `./deploy up [--tag <tag>]`            | Deploys the tag of `MANIFEST`, or an earlier tag, by the steps below.                           |
+| `./deploy status`                      | Prints the running tag, the services' state, the published addresses and the health answer.     |
+| `./deploy ca`                          | Prints Caddy's root certificate.                                                                |
 
-- **The deployment directory.** `deploy:secrets init` and `deploy:ship` create it when it is absent. Nothing else on the server is created outside it, except what Docker keeps for this Compose project: its images, containers, volumes and network.
-- **Steps of `deploy:up`**, in order. Steps 1–3 run before anything on the server changes:
-  1. key check: the seven keys `init` writes are in the secrets file, by name. Without `ADMIN_USERNAME` or without `AI_PROVIDER` it prints one line saying so and goes on: the app runs with no admin designation or with `AI 未配置`;
+**Commands of the development machine.** All are `package.json` scripts and rows of the daily commands table:
+
+| Command                                                              | Does                                                                                                                                                          |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm deploy:build`                                                  | Builds the app image for `linux/amd64` from a clean working tree by the build path in use (D2), and pulls and tags the pinned Postgres and Caddy images (D3). |
+| `pnpm deploy:bundle`                                                 | Writes the bundle of the current commit's tag and its checksum file into `deploy/out/` (D3).                                                                  |
+| `pnpm deploy:ship`                                                   | Copies that bundle to the target and unpacks it into `<deployment directory>/bundle/`, replacing the bundle that was there.                                   |
+| `pnpm deploy:preflight`, `deploy:load`, `deploy:up`, `deploy:status` | Run the bundle command of the same name on the target.                                                                                                        |
+| `pnpm deploy:secrets`                                                | `init`, `set <KEY>`, `list`: runs the bundle command on the target; `set` sends the value on standard input (D6).                                             |
+| `pnpm deploy:ca <file>`                                              | Runs `ca` on the target and writes the certificate to a file on the development machine.                                                                      |
+| `pnpm deploy:tunnel`                                                 | Opens an SSH tunnel from `127.0.0.1:<port>` of the development machine to the same port of the target's loopback address, until it is interrupted.            |
+| `pnpm test:deploy`                                                   | Tests the bundle commands and these wrappers against a local directory.                                                                                       |
+
+- **The bundle commands are not commands of the repository's workflow.** An agent of the development machine runs them only through the wrappers, which are `package.json` scripts, so the rules file's "All commands route through `package.json` scripts" stays true. On site there is no repository.
+- **The wrappers add nothing.** A `pnpm deploy:*` command other than `build`, `bundle`, `ship` and `tunnel` reads the target file, runs one bundle command through the transport, and passes its output and exit status on. No step of a deployment is implemented on the development machine.
+- **Target.** `deploy/target.conf`, ignored by `.gitignore`, holds `KEY=value` lines: `DEPLOY_SSH` (the SSH destination of the acceptance server), `DEPLOY_DIR` (the deployment directory there, default `/opt/mindsprout`), `DEPLOY_TRANSPORT` (`ssh` by default, or `local`) and `DEPLOY_TUNNEL_PORT` (default 8443). `DEPLOY_SSH` is required for the `ssh` transport. A missing file, a missing required key, an unknown key, a `DEPLOY_TRANSPORT` other than `ssh` or `local`, a port that is not a number, or a line of another shape is refused with one line. `deploy/target.conf.example` is committed and holds example values only. The file holds no secret. Production has no target file: the operator works on the server.
+- **Transport.** One function runs a bundle command on the target: over `ssh`, in `<DEPLOY_DIR>/bundle/` on the server; with `local`, in `<DEPLOY_DIR>/bundle/` on the development machine, which is what the tests and the rehearsal use. It passes `DEPLOY_DIR` to the command and no `DEPLOY_SECRET_` variable (D6), and with `local` also `DEPLOY_EMULATED=1` (below). Over `ssh` it passes `DEPLOY_REQUIRE_LOOPBACK=1`: the `ssh` transport only ever reaches the acceptance server.
+- **`pnpm deploy:ship`** refuses when `deploy/out/` holds no bundle for the current commit's tag, and names `pnpm deploy:bundle`. It creates the deployment directory, with mode 700, when it is absent; copies the bundle; checks its SHA-256 against the checksum file; unpacks it. A failed copy or a checksum that differs stops with one line and leaves the previous bundle in place.
+- **`pnpm deploy:tunnel`** forwards the port `DEPLOY_TUNNEL_PORT`; the acceptance server's `LISTEN` is set to the same port (D12). With the `local` transport it refuses with one line and starts no `ssh`.
+- **The deployment directory.** `secrets init` creates it, with mode 700, when it is absent; so does `pnpm deploy:ship`. Nothing else on a server is created outside it, except what Docker keeps for this Compose project: its images, containers, volumes and network.
+- **`load`**, in order: checks `images.tar` against `MANIFEST`, loads it, checks the three tags, copies the stack files into the deployment directory. A failure leaves the stack files that were there.
+- **Preflight.** Seven named checks; it changes nothing on the server. It runs after the settings are written (D12), so that its port check reads `LISTEN`:
+  1. architecture: the host is amd64. With `DEPLOY_EMULATED=1` a host of another architecture is a note, not a failure: the rehearsal runs the stack under emulation;
+  2. Docker: the daemon answers the user without `sudo`;
+  3. Compose: the plugin is installed;
+  4. directory: the deployment directory exists and the user can write to it, or it does not exist and the user can create it under its nearest existing ancestor;
+  5. disk: at least 10 GB free on the file system of the deployment directory, or of its nearest existing ancestor while it does not exist;
+  6. ports: the ports `LISTEN` names are free or held by this stack: 80 and 443, or the one loopback port. Without a secrets file the check is for 80 and 443 and says so;
+  7. `curl` is installed.
+- **Steps of `up`**, in order. Steps 1–3 run before anything on the server changes:
+  1. key check: the seven keys `init` writes and `SITE_ADDRESS` are in the secrets file, by name. With `DEPLOY_REQUIRE_LOOPBACK=1` it also refuses a file whose `LISTEN` is absent. Without `ADMIN_USERNAME` or without `AI_PROVIDER` it prints one line saying so and goes on: the app runs with no admin designation or with `AI 未配置`;
   2. image check: the app image of the tag and the two pinned images are on the server (D3); nothing is pulled;
   3. environment check: a one-off container of the image being deployed, given the `app` service's environment, runs the environment check of D2. An invalid field stops the deployment with one line that names the field and no value: a malformed generated value, a base URL that is not a URL, a provider without the keys it needs;
   4. start `db` and wait for it;
@@ -183,49 +239,68 @@ All are `package.json` scripts and rows of the daily commands table:
   7. migrate (D5);
   8. set the app role's login (D5);
   9. start `app` and `proxy`;
-  10. wait up to 120 s for `/api/healthz` to answer `ok` through Caddy.
-- **The health request.** `deploy:up` and `deploy:status` send it from the development machine to `https://<site address>/api/healthz`; the development machine resolves the address, which the preflight checked. The request verifies the served certificate against Caddy's root certificate, which the command reads from the target over the transport for that request, the same read `deploy:ca` performs. So it needs no earlier `deploy:ca`, no trust store change and no tool on the server, and it never skips verification. The development machine needs `curl`.
-- **Transport.** Every server-side step runs through one function with two transports: `ssh`, and `local`, which runs the same step in a local directory. `local` is what the tests and the rehearsal use. The function starts a step's `docker` commands with a cleared environment, on the side where they run (D6).
-- **Failure.** Each script stops at the first failed step with a one-line reason and a non-zero exit, and prints no secret. `deploy:up` leaves the running version running when a step before step 9 fails. When the health wait runs out it exits non-zero and leaves the stack as it is; it rolls nothing back.
-- **After a failure in production the agent stops and reports.** No script reads the server's logs. The agent runs `pnpm deploy:status`, reports its output and the failed command's line to the owner, and runs nothing else against the server until the owner says how to go on: run the failed command again once the cause is removed, or go back. Reading container logs, or anything else on the server, is the owner's, by hand, with the native commands of the runbook's failure section. That section says for each script and for each step of `deploy:up` what the failure leaves behind and whether running the command again is safe.
-- **Going back.** `deploy:up --tag <previous>` runs the same steps with the previous image; a tag whose image is not on the server is refused, and nothing is pulled. Step 5 refuses, before the dump and with the running version left running, when `schema_migrations` holds a name that the image's `db/migrations` lacks: a migration ran since that image, and going back is then a restore, which the owner carries out (D5). The script would otherwise start the old image against the newer schema, because the migration step skips what is applied.
-- Scripts are shell, like the repository's other operational scripts. They do nothing on a host other than the configured target; the site address is the target's.
+  10. listen check: with a loopback `LISTEN`, every port a container of this project publishes is bound to `127.0.0.1`. Anything else stops the command with one line, and the command stops `proxy`: a stack that listens off loopback on the acceptance server is not left running;
+  11. wait up to 120 s for `/api/healthz` to answer `ok` through Caddy.
+- **The health request.** `up` and `status` send it on the server, with `curl`, to the published HTTPS port on the loopback address, with the site address as the server name. The request verifies the served certificate against Caddy's root certificate, which the command reads from the `proxy` container for that request, the same read `ca` performs. So it needs no earlier `ca`, no trust store change and no name resolution, and it never skips verification. It is the same request in both `LISTEN` modes.
+- **Failure.** Each command stops at the first failed step with a one-line reason and a non-zero exit, and prints no secret. `up` leaves the running version running when a step before step 9 fails. When the health wait runs out it exits non-zero and leaves the stack as it is; it rolls nothing back.
+- **After a failure an agent stops and reports.** No command reads the server's logs. The agent runs `status`, reports its output and the failed command's line to the owner, and runs nothing else against the server until the owner says how to go on: run the failed command again once the cause is removed, or go back. Reading container logs, or anything else on the server, is the owner's, by hand, with the native commands of the failure section of the operator's document. That section says for each command and for each step of `up` what the failure leaves behind and whether running the command again is safe.
+- **Going back.** `up --tag <previous>` runs the same steps with the previous image; a tag whose image is not on the server is refused, and nothing is pulled. Step 5 refuses, before the dump and with the running version left running, when `schema_migrations` holds a name that the image's `db/migrations` lacks: a migration ran since that image, and going back is then a restore, which the owner carries out (D5). The command would otherwise start the old image against the newer schema, because the migration step skips what is applied.
+- The bundle's `deploy` command and the wrappers are shell, like the repository's other operational scripts. The bundle command touches the server it runs on and no other host.
 - The names are `deploy:*`, not `release:*`: `release` already names the changesets workflow that versions packages.
-- The Verification Matrix of the rules file and its mirror in `constraints.yaml` `verification` gain a row for the production deployment: verified with `pnpm deploy:status`, evidence the running tag and the health answer through Caddy.
+- The Verification Matrix of the rules file and its mirror in `constraints.yaml` `verification` gain a row for a deployment: verified with `pnpm deploy:status`, evidence the running tag and the health answer through Caddy.
 
-### D8. What an agent may do in production
+### D8. What an agent may do on a server
 
-The rules change from "nothing" to this, by a decision record and edits to every place that states the old rule:
+The rules change from "nothing" to this, by a decision record and edits to every place that states the old rule. They name two environments.
 
-- An agent deploys to production only when the owner orders it in that session, and only by the runbook and the `deploy:*` scripts. Any `deploy:*` command that reaches the server, the read-only ones included (`deploy:preflight`, `deploy:status`, `deploy:ca`), needs the owner's order; the owner may order one of them alone. `deploy:build`, `pnpm test:deploy` and anything on the `local` transport need none.
-- Within a deployment an agent may build, ship, write secrets through `deploy:secrets`, take the dump, run forward migrations, start the stack and run the smoke walk.
-- An agent never runs a destructive database operation in a non-local environment: drop, truncate, restoring a dump, migration rollback, or writing to the production database directly. No order changes that; the existing rule stays as it is written, and the owner does a restore by hand from the runbook.
-  - What the rule does not cover is defined, not excepted: a committed migration under `db/migrations` that `deploy:up` applies after the dump is a forward migration, whatever statement it holds (D5). An agent drops or truncates nothing in production in any other way.
-  - Using the application as a user, as the smoke walk does, is not a direct write.
-  - The two frozen statements of the rule name drop, truncate and rollback. Restore and direct writes are named, as forbidden, by the new decision record, by the production-rule paragraph that task 1.3 adds to the rules file and by the runbook; the same three places state the definition above.
-- A read-only command the owner orders alone is not a step of the first deployment and does not wait for the owner's precondition checklist (D12).
-- An agent never reads or prints the production secrets file, and never puts a value of it into a command or asks for one in the conversation (D6).
-- An agent never opens an interactive shell on the server for anything the scripts do not cover. On the server it changes only the deployment directory and what Docker keeps for this Compose project: its images, containers, volumes and network.
-- When a `deploy:*` command fails against the server, the agent stops and reports; diagnosis beyond the scripts' output is the owner's (D7).
-- An order covers one deployment. A later deployment needs a new order. A key update, that is `deploy:secrets set` and the `deploy:up` that applies it, is a deployment in this sense, and so is going back to an earlier tag.
+**Production**, the intranet server:
 
-Places edited: the rows of D9a marked 1.3. `constraints.yaml` `environments.prod` becomes "owner-ordered deployment via pnpm deploy:* and the runbook; no other access" and its `enforced_by` names the owner's order, the deploy scripts and the rules file, not credential scoping. The enforcement index gains a row at level `review-only`. The owner's acceptance of an edit to the rules file is recorded in that pull request before the merge.
+- An agent deploys to production only when the owner orders it in that session, and only by the operator's document and the bundle's commands. That agent is the one on site; an agent that works from the development machine has no access to production and does nothing there.
+- Any bundle command run on the production server, the read-only ones included (`preflight`, `status`, `ca`), needs the owner's order; the owner may order one of them alone.
+- An order covers one deployment. A later deployment needs a new order. A key update, that is `secrets set` and the `up` that applies it, is a deployment in this sense, and so is going back to an earlier tag.
 
-**The rules file must first fit its write guard, with room to grow.** This change adds eight rows to its commands table, one to its Verification Matrix and about a dozen sentences of production rules (the order, the forward-migration definition, restore and direct writes, the scope on the server, the failed command, the secrets), about 4 KB in all, to a file that has 1.3 KB of room and twelve lines over the line limit. A task slims it first, by the guard's own repair rules (relocate before condensing, never drop a rule, move text intact into linked documents), to no line over 307 bytes and at most 27 000 bytes in all, which leaves 5.7 KB under the file limit. What a later task cannot fit in a line of 307 bytes goes to `docs/engineering/agent-operating-rules.md`, which the rules file links. The owner accepts every edit to that file before the merge.
+**The acceptance server:**
 
-`m6-ui-foundation` issues #662 and #704 edit the same file and wait for that task too. Nothing records that today: neither issue names a blocker. So the slimming task also records the dependency: its issue becomes a blocked-by of #662 and #704, with a line in each body, when this change's issues are created, and the task checks both before it merges.
+- The owner gave a standing authorisation on 2026-12-12: until this change is archived, an agent may deploy to the acceptance server by the runbook and the `deploy:*` commands without an order for each deployment. Key updates, going back and the read-only commands are covered.
+- The authorisation takes effect when the record that states it is accepted, the rules are rewritten and the old preconditions are removed (tasks 1.1, 1.3, 1.4a and 1.4b have merged) and the owner's preconditions are ticked (D12). Before that no `pnpm deploy:*` command reaches the acceptance server, the read-only ones included. From the archive on, a deployment to the acceptance server needs the owner's order, like production.
+- It does not cover spending the platform key: an agent's walk makes no AI request (D11).
+- The stack there listens on loopback only (D1). An agent never sets another `LISTEN` on the acceptance server and never publishes a port of the stack by other means. This rule has no end: it does not lapse with the standing authorisation.
+- Each statement of the authorisation carries its end, so no statement has to be edited when the change is archived.
+- **Before the acceptance deployment.** From then on the authorisation allows a deployment to the acceptance server. Such an earlier deployment is accepted by `status` and has no walk. The acceptance deployment, the one the owner accepts, also waits for the local walk (D11).
+
+**On both:**
+
+- Within a deployment an agent may ship or load the bundle, write the secrets file through `secrets`, take the dump, run forward migrations, start the stack and, on the acceptance server, run the acceptance walk. `pnpm deploy:build`, `pnpm deploy:bundle`, `pnpm test:deploy` and anything on the `local` transport reach no server and need no authorisation. Every other `pnpm deploy:*` command on the `ssh` transport reaches the acceptance server, `deploy:ship` and `deploy:tunnel` included, and runs under the standing authorisation or an order.
+- An agent never runs a destructive database operation in a non-local environment: drop, truncate, restoring a dump, migration rollback, or writing to the database directly. No order and no authorisation changes that; the existing rule stays as it is written, and the owner does a restore by hand from the operator's document.
+  - What the rule does not cover is defined, not excepted: a committed migration under `db/migrations` that `up` applies after the dump is a forward migration, whatever statement it holds (D5). An agent drops or truncates nothing on a server in any other way.
+  - Using the application as a user, as the acceptance walk does, is not a direct write.
+  - The two frozen statements of the rule name drop, truncate and rollback. Restore and direct writes are named, as forbidden, by the new decision record, by the paragraph that task 1.3 adds to the rules file and by the operator's document; the same three places state the definition above.
+- An agent never reads or prints the secrets file, never puts a secret value into a command and never asks for one in the conversation (D6). `secrets list`, which prints names, is not a read of the file.
+- An agent never opens an interactive shell on a server for anything the commands do not cover. On a server it changes only the deployment directory and what Docker keeps for this Compose project: its images, containers, volumes and network. The acceptance server holds other things of the owner's; an agent touches none of them.
+- When a command fails against a server, the agent stops and reports; diagnosis beyond the commands' output is the owner's (D7).
+- The operator's document states every rule of this section that binds an agent on site, in its own words: that agent has the bundle and not the repository.
+
+Places edited: the rows of D9a marked 1.3. In `constraints.yaml` `environments`, `prod` becomes "owner-ordered deployment on site via the offline bundle and its document; no access from the development machine", `staging` becomes "acceptance server: deployment via pnpm deploy:* and the runbook, under the owner's standing authorisation until m6-intranet-release is archived, then on the owner's order", and `enforced_by` names the owner's order and authorisation, the deploy commands and the rules file, not credential scoping. The enforcement index gains a row at level `review-only`. The owner's acceptance of an edit to the rules file is recorded in that pull request before the merge.
+
+**The rules file must first fit its write guard, with room to grow.** This change adds eleven commands to its commands table, one row to its Verification Matrix and about fifteen sentences of rules (the two environments, the order and the standing authorisation, the forward-migration definition, restore and direct writes, the scope on a server, the failed command, the secrets), about 5 KB in all, to a file that has 1.3 KB of room and twelve lines over the line limit. A task slims it first, by the guard's own repair rules (relocate before condensing, never drop a rule, move text intact into linked documents), to no line over 307 bytes and at most 26 000 bytes in all, which leaves 6.7 KB under the file limit. What a later task cannot fit in a line of 307 bytes goes to `docs/engineering/agent-operating-rules.md`, which the rules file links. The owner accepts every edit to that file before the merge.
+
+`m6-ui-foundation` issues #662 and #704 edit the same file and wait for that task too. The slimming task's issue is a blocked-by of #662 and #704, with a line in each body, and the task checks both before it merges.
 
 ### D9. Preconditions recorded as not built
 
 One decision record each, proposed first and implemented last:
 
-1. **Intranet deployment.** D1–D7. Amends TECH §2 (no Vercel) and PRD §8 (the M6 acceptance is an intranet release, not a public launch).
-2. **Agent deployment authorisation and production secrets.** D6 and D8, including the definition of a forward migration and the naming of restore and direct writes as forbidden. It amends no earlier record: the old rule was never a decision record; it lived in the rules file, `CONTEXT.md` and `constraints.yaml`, which this record now governs. Decision 0001 (agent cross-review as the code gate) is unchanged.
-3. **SSRF protection is not built.** Supersedes the precondition in decisions 0044, 0046 and 0053 as far as it names SSRF. The record states the residual risk in full: any signed-in user can make the server send requests to any address the server can reach, including other intranet services. The owner accepts it because every user is a colleague on that network. The record has no revive condition, by the owner's decision; it says that an internet-facing deployment would expose the risk to outsiders.
+1. **Deployment by offline bundle.** D1–D7: the stack, the bundle as the one way to deploy, the two environments. Amends TECH §2 (no Vercel) and PRD §8 (M6's acceptance is the accepted deployment on the acceptance server and the handed-over bundle, not a public launch).
+2. **Agent deployment authorisation and the secrets file.** D6 and D8: the order rule for production, the standing authorisation for the acceptance server with its end, the definition of a forward migration and the naming of restore and direct writes as forbidden. It amends no earlier record: the old rule was never a decision record; it lived in the rules file, `CONTEXT.md` and `constraints.yaml`, which this record now governs. Decision 0001 (agent cross-review as the code gate) is unchanged.
+3. **SSRF protection is not built.** Supersedes the precondition in decisions 0044, 0046 and 0053 as far as it names SSRF. The record states the residual risk in full: any signed-in user can make the server send requests to any address the server can reach.
+   - In production those are other intranet services. The owner accepts it because every user is a colleague on that network.
+   - On the acceptance server those are the host's other services and its cloud provider's internal addresses. The owner accepts it because only the owner and agents can sign in: the stack listens on loopback and is reached through an SSH tunnel. The record says that this acceptance rests on the loopback rule of D1 and D8.
+   - The record has no revive condition, by the owner's decision; it says that a deployment reachable from the internet would expose the risk to outsiders.
    - The response byte bound of decision 0046 stays; it is built.
-   - The provider-side spending cap of decision 0053 stays a deployment precondition when the platform key belongs to a metered provider. An intranet model endpoint has no such console; the owner's precondition checklist (D12) asks which case applies, and the runbook repeats the question.
-   - Decision 0053 says to revive in-app spend control "at the first-deployment review if that cap is not enough". This is that review, and its outcome is recorded here: in-app spend control stays not built, because production's platform AI is an intranet endpoint without metered billing; revive when the platform key is a metered key and its cap proves insufficient.
-4. **Login throttling, CI deployment, scheduled backups and metrics are not built.** Amends decision 0023's "before the first public deployment". Login throttling, CI deployment and scheduled backups each carry the revive condition of Non-Goals. The metrics item is the open question of this change (Open Questions): the record proposes a default with its revive condition, and the owner rules on it when accepting the record.
+   - The provider-side spending cap of decision 0053 stays a deployment precondition when the platform key belongs to a metered provider. DMXAPI is one, so the cap is a precondition of the acceptance server (D12). An intranet model endpoint has no such console; the operator's document asks which case applies.
+   - Decision 0053 says to revive in-app spend control "at the first-deployment review if that cap is not enough". This is that review, and its outcome is recorded here: in-app spend control stays not built. Production's platform AI is an intranet endpoint without metered billing, and the acceptance server's metered key is reachable only by the owner and agents and is capped at the provider. Revive when a metered platform key serves other users and its cap proves insufficient.
+   - Decision 0054 left a fixed character limit on pasted text to "the first-deployment review". Its outcome is recorded here too: no fixed limit; the context check and the body bound suffice, as that record found. Revive when a deployment shows import requests that the two do not bound.
+4. **Login throttling, CI deployment, scheduled backups and metrics are not built.** Amends decision 0023's "before the first public deployment". Login throttling, CI deployment and scheduled backups each carry the revive condition of Non-Goals; the record notes that the acceptance server is not reachable from the internet while the loopback rule holds. The metrics item is the open question of this change (Open Questions): the record proposes a default with its revive condition, and the owner rules on it when accepting the record.
 
 Every statement these records make false is listed in D9a with the task that edits it. No requirement in `openspec/specs/` states the old preconditions (searched 2026-12-12), so this change modifies no existing capability.
 
@@ -233,135 +308,164 @@ Every statement these records make false is listed in D9a with the task that edi
 
 Line numbers are those of `main` on 2026-12-12; a task edits the statement wherever it has moved to. "Rules file" is `AGENTS.md`.
 
-| Statement                                                                                                                                                                                                                                                                 | Where                                                                                                                                  | Edited by       |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
-| Agents may not deploy to production; agents may "run every script in `package.json`" (now: a `deploy:*` command that reaches the server needs the owner's order). The clause on destructive database operations in the same sentence and `CONTEXT.md` l.57 stay unchanged | rules file l.242, l.246; `CONTEXT.md` l.58                                                                                             | 1.3             |
-| Environment tiers: "prod none"                                                                                                                                                                                                                                            | rules file l.278; `constraints.yaml` `environments` (l.406–412), its `prod` and `enforced_by`                                          | 1.3             |
-| Production tier "Nothing — no access"; secrets rules name only `.env*`                                                                                                                                                                                                    | `docs/engineering/agent-operating-rules.md` l.21–25, l.47–48                                                                           | 1.3             |
-| Secrets come "from deployment platform settings"; never read `.env*`                                                                                                                                                                                                      | rules file l.118, l.280                                                                                                                | 1.3             |
-| No enforcement row for the production rule                                                                                                                                                                                                                                | `docs/engineering/enforcement-index.md` rule table                                                                                     | 1.3             |
-| SSRF protection is required before the first deployment; the spending cap is required unconditionally (now: for a metered platform key)                                                                                                                                   | `CONTEXT.md` l.37–38; TECH l.324, l.333–334; README l.44–45 (README keeps that the base URL is not restricted)                         | 1.4a            |
-| Login throttling is deferred to the first public deployment                                                                                                                                                                                                               | TECH l.105, l.328 (README l.51 stays: it only says there is none)                                                                      | 1.4a            |
-| The deployment is Vercel with a hosted Postgres; a deployed service cannot reach a user's Ollama                                                                                                                                                                          | TECH l.27, l.35, l.215; README l.26, l.44                                                                                              | 1.4a            |
-| Metrics are deferred until a deployment target exists                                                                                                                                                                                                                     | rules file l.236; `constraints.yaml` l.26–29; the comment of `src/instrumentation.ts` l.4–5, which wraps the statement over both lines | 1.4b            |
-| The precondition and revive wording of decisions 0023 (l.50, login throttling), 0044, 0046 and 0053                                                                                                                                                                       | each record gets its amendment note when the new records are implemented; the text is not rewritten                                    | 5.4             |
-| How to deploy: "pnpm db:migrate && pnpm build && pnpm start"; platform backup; database page intro                                                                                                                                                                        | `docs/engineering/database.md` l.3, l.12, l.37–61; TECH l.315; README l.64                                                             | 4.1             |
-| No verification row for a deployment; no `deploy:*` command                                                                                                                                                                                                               | rules file Verification Matrix and daily commands table; `constraints.yaml` `verification`                                             | 2.1a, 3.1a–3.4c |
-| M6's acceptance is "可对外发布"; README's M6 line is unticked                                                                                                                                                                                                             | PRD l.93, the 验收 cell only; README l.38                                                                                              | 5.4             |
+| Statement                                                                                                                                                                                                                                                                                             | Where                                                                                                                                  | Edited by                              |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| Agents may not deploy to production; agents may "run every script in `package.json`" (now: a `deploy:*` command that reaches a server needs the owner's order or the standing authorisation). The clause on destructive database operations in the same sentence and `CONTEXT.md` l.57 stay unchanged | rules file l.242, l.246; `CONTEXT.md` l.58                                                                                             | 1.3                                    |
+| Environment tiers: "staging via CI" and "prod none"                                                                                                                                                                                                                                                   | rules file l.278; `constraints.yaml` `environments` (l.406–412), its `staging`, `prod` and `enforced_by`                               | 1.3                                    |
+| Staging tier "Deploy only via CI; read logs"; production tier "Nothing — no access"; secrets rules name only `.env*`                                                                                                                                                                                  | `docs/engineering/agent-operating-rules.md` l.21–25, l.47–48                                                                           | 1.3                                    |
+| Secrets come "from deployment platform settings"; never read `.env*`                                                                                                                                                                                                                                  | rules file l.118, l.280                                                                                                                | 1.3                                    |
+| No enforcement row for the rules of D8                                                                                                                                                                                                                                                                | `docs/engineering/enforcement-index.md` rule table                                                                                     | 1.3                                    |
+| SSRF protection is required before the first deployment; the spending cap is required unconditionally (now: for a metered platform key)                                                                                                                                                               | `CONTEXT.md` l.37–38; TECH l.324, l.333–334; README l.44–45 (README keeps that the base URL is not restricted)                         | 1.4a                                   |
+| Login throttling is deferred to the first public deployment                                                                                                                                                                                                                                           | TECH l.105, l.328 (README l.51 stays: it only says there is none)                                                                      | 1.4a                                   |
+| The deployment is Vercel with a hosted Postgres; a deployed service cannot reach a user's Ollama                                                                                                                                                                                                      | TECH l.27, l.35, l.215; README l.26, l.44                                                                                              | 1.4a                                   |
+| Metrics are deferred until a deployment target exists                                                                                                                                                                                                                                                 | rules file l.236; `constraints.yaml` l.26–29; the comment of `src/instrumentation.ts` l.4–5, which wraps the statement over both lines | 1.4b                                   |
+| The precondition and revive wording of decisions 0023 (l.50, login throttling), 0044, 0046, 0053 and 0054 (l.31, the character limit)                                                                                                                                                                 | each record gets its amendment note when the new records are implemented; the text is not rewritten                                    | 5.4                                    |
+| How to deploy: "pnpm db:migrate && pnpm build && pnpm start"; platform backup; database page intro                                                                                                                                                                                                    | `docs/engineering/database.md` l.3, l.12, l.37–61; TECH l.315; README l.64                                                             | the task that writes the two documents |
+| No verification row for a deployment; no `deploy:*` command                                                                                                                                                                                                                                           | rules file Verification Matrix and daily commands table; `constraints.yaml` `verification`                                             | each task that adds a command          |
+| M6's acceptance is "可对外发布"; README's M6 line is unticked                                                                                                                                                                                                                                         | PRD l.93, the 验收 cell only; README l.38                                                                                              | 5.4                                    |
 
-`docs/engineering/database.md`'s "register the owner first" passage is rewritten by `m6-export-and-history` issue #750 (`ADMIN_USERNAME`); 4.1 builds on that text. The other lines of decision 0023 that name the first deployment (OAuth, password change, the first-admin flow) are closed by `m6-export-and-history`'s accounts record.
+`docs/engineering/database.md`'s "register the owner first" passage is rewritten by `m6-export-and-history` issue #750 (`ADMIN_USERNAME`); the task that writes the two documents builds on that text. The deployment section of that page points to both documents, and TECH l.315 and README l.64 point to the runbook. The other lines of decision 0023 that name the first deployment (OAuth, password change, the first-admin flow) are closed by `m6-export-and-history`'s accounts record.
 
 The M6 row of PRD §8 has two owners. `m6-export-and-history` issue #754 (its task 10.2) edits the row's 目标 cell, the milestone wording. This change's 5.4 edits the 验收 cell and nothing else of the row.
 
 A search that proves a statement gone covers the tracked files outside `decisions/` and `openspec/`: decision records keep their text, and archived changes and this change's own specs quote the old wording. It covers `src/`. A search matches within one line, and the comment wraps the metrics statement over two. So the metrics search is for `deployment target exists`, which is on one line of all three statements of that row, the second line of the comment included.
 
-### D10. Runbook
+### D10. Two documents
 
-`docs/engineering/deployment.md`, with a `## Known Limitations` section, is the one home for how to deploy. Every `pnpm` command it names is a `package.json` script; a restore and the owner's look at the logs are described with native commands, because no script performs them. Its Known Limitations name the three things unproven before the first deployment (D14) until that deployment's evidence replaces them.
+One home per fact: what happens on a server is in the operator's document, and the runbook links to it.
 
-- preconditions on the server and the development machine: Docker with the compose plugin usable by the SSH user without `sudo`, a deployment directory that user can create or write, a site address that resolves, `curl` on the development machine;
-- the first deployment, step by step (D12): the commands in order, `pnpm deploy:ca` among them; which platform AI keys to set for an intranet model; how the owner's values reach `deploy:secrets set` without entering the session, and the wait after `deploy:secrets init` for the owner's own `set` calls (D6, D12); and the owner registering the account named by `ADMIN_USERNAME` before the address is given to anyone and before the smoke walk;
-- an upgrade, which ends at `pnpm deploy:status`; changing a key; going back to the previous image, with its refusal across a migration; restoring a dump, which the owner does by hand;
-- trusting Caddy's root certificate on a client, starting from `pnpm deploy:ca`;
-- that DMXAPI is not a production provider, and how the owner keeps a copy of the encryption secret;
-- when a step fails: for each script and each step of `deploy:up`, what the failure leaves behind, whether running the command again is safe, that the agent stops and reports, and the native commands with which the owner reads the logs (D7);
+**The operator's document**, `docs/engineering/deployment-operator.md`, copied into the bundle as `DEPLOY.md`. It is written for an agent that has the bundle and nothing else, so it links to no file outside itself, and every command it names is a bundle command or a native command. It has a `## Known Limitations` section. It holds:
+
+- what the bundle contains and what the server needs (D3), and how to check the bundle against its checksum file;
+- deploying to a server for the first time, step by step: unpack, `secrets init`, the settings and keys to `set` (the site address; for production no `LISTEN`; the platform AI keys of an intranet model; the administrator's username), `secrets list`, `preflight`, `load`, `up`, `status`, `ca`; and the administrator's account being registered before the address is given to anyone;
+- how a secret value reaches `secrets set` without entering an agent's conversation (D6);
+- an upgrade from a newer bundle, which ends at `status`; changing a key; going back to the previous tag, with its refusal across a migration; restoring a dump and stopping the stack (`docker compose down`, which keeps the data volume), which the owner does by hand, with native commands;
+- trusting Caddy's root certificate on a client, starting from `ca`;
+- that DMXAPI is not a production provider; whether the platform key is metered and capped; how the owner keeps a copy of the encryption secret;
+- when a step fails: for each command and each step of `up`, what the failure leaves behind, whether running the command again is safe, that an agent stops and reports, and the native commands with which the owner reads the logs (D7);
+- every rule of D8 that binds an agent on site: the owner's order for each deployment, the read-only commands, a key update and going back included; what an agent may do within a deployment; the commands only and no interactive shell beyond them; no destructive database operation; no secret value read, printed or asked for; nothing changed outside the deployment directory and this Compose project; after a failed command, stop and report;
+- Known Limitations: what this change could not prove for production (D14), no backup between deployments.
+
+**The runbook**, `docs/engineering/deployment.md`, with a `## Known Limitations` section, for the development machine. Every `pnpm` command it names is a `package.json` script. It holds:
+
+- building and bundling, the build path in use and its measured time (D2), and handing the bundle and its checksum file to the owner;
+- the acceptance server: the target file, `pnpm deploy:ship`, the order of the wrappers, `LISTEN=loopback:<port>` and `SITE_ADDRESS=localhost`, the DMXAPI key through `--from-env`, the tunnel on the port `LISTEN` names, the acceptance walk;
+- that the acceptance server's stack never listens off loopback, and why (D9);
+- when `pnpm deploy:build`, `deploy:bundle`, `deploy:ship` or `deploy:tunnel` fails: what the failure leaves behind and whether running the command again is safe;
+- Known Limitations: the three things untested before the acceptance deployment (D14), which the closing task removes once that deployment's evidence is in the Epic; the smoke accounts on the acceptance server;
+- a link to the operator's document for every step on a server, which it does not copy;
 - what an agent may and may not do (links to D8's homes, does not copy them).
 
 ### D11. Regression checklist and the two walks
 
 - `docs/regression-checklist.md` lists every user-visible feature of M1–M6, one item per behaviour with its steps and the expected result, grouped by the capabilities in `openspec/specs/`. Each item is marked AI or no-AI; the no-AI items that need no seeded data form the smoke subset.
-- **Local walk.** After `m6-ui-foundation` and `m6-export-and-history` have archived, an agent walks the whole checklist with `agent-browser` against the verification server (mock provider), at 1440 px width in both themes and the narrow items at 390 px. A console error fails the item it occurs in. A fixed item is walked again. Evidence goes to `.run/ui-evidence/regression/`; the result table goes in the Epic. Every failed item becomes an issue, and the first deployment waits until each is fixed or the owner waives it in the Epic.
-- **Intranet walk.** After the first deployment, and after the owner has registered the administrator (D12), an agent walks the smoke subset against the site address with a fresh account `smoke-<UTC time as yyyymmddThhmmssZ>` and a random password it does not store, deletes the maps it created, and checks that the served certificate chains to the root `pnpm deploy:ca` fetched. Evidence goes to `.run/ui-evidence/regression-intranet/` and the result table in the Epic; a console error fails its item. A failed item becomes an issue and is reported to the owner; the deployment stays up; stopping it is the owner's decision and the owner's own action from the runbook. The account stays; MindSprout has no account deletion.
-- **A later deployment has no walk.** An upgrade, a key update or going back is accepted by `pnpm deploy:status`: the tag and the health answer `ok`. So the smoke accounts number one per smoke walk, not one per deployment. A walk after a later deployment is not specified by this change.
+- **Local walk.** After `m6-ui-foundation` and `m6-export-and-history` have archived, an agent walks the whole checklist with `agent-browser` against the verification server (mock provider), at 1440 px width in both themes and the narrow items at 390 px. A console error fails the item it occurs in. A fixed item is walked again. Evidence goes to `.run/ui-evidence/regression/`; the result table goes in the Epic. Every failed item becomes an issue, and the acceptance deployment waits until each is fixed or the owner waives it in the Epic.
+- **Acceptance walk.** After the acceptance deployment an agent opens the tunnel with `pnpm deploy:tunnel` and walks the smoke subset against `https://localhost:<port>` with a fresh account `smoke-<UTC time as yyyymmddThhmmssZ>` and a random password it does not store, deletes the maps it created, and checks that the served certificate chains to the root `pnpm deploy:ca` fetched. It makes no AI request: the platform key is a paid one. Evidence goes to `.run/ui-evidence/regression-acceptance/` and the result table in the Epic; a console error fails its item. A failed item becomes an issue and is reported to the owner; the deployment stays up. After its fix is deployed, the failed item is walked again there with a new smoke account, because the first one's password was not stored; the rest of the subset is not. The account stays; MindSprout has no account deletion.
+- **A later deployment has no walk.** An upgrade, a key update or going back is accepted by `status`: the tag and the health answer `ok`. So the smoke accounts number one per acceptance walk and one per walk of fixed items, not one per deployment. Apart from walking a fixed item again, a walk after a later deployment is not specified by this change.
+- **No walk in production by this change.** The operator's document gives the person on site their own acceptance: the administrator registered, the certificate trusted on a client, one generation with the intranet model.
 - The walks do not replace the Playwright suite; they are the deployment's acceptance evidence.
-- AI on the intranet is the owner's own check in the first-deployment checklist: one generation with the intranet model, which also proves that the event stream passes through Caddy.
+- AI on the acceptance server is the owner's own check: one generation with DMXAPI through the tunnel, which also proves that the event stream passes through Caddy.
 
-### D12. The first deployment
+### D12. The acceptance deployment and the hand-over
 
-- **Owner's preconditions** (a checklist in the Epic): the SSH destination and the site address; Docker Engine with the compose plugin on the server, usable by the SSH user without `sudo`, and a deployment directory that user can create or write; the intranet model's protocol, base URL, model name and key; that those values and `ADMIN_USERNAME` are ready for `deploy:secrets set` by one of the two ways of D6, exported for the session or at hand for the owner's own terminal after `init`; whether the platform key is metered and, if so, that its spending cap is set; the chosen `ADMIN_USERNAME`; the order to deploy. The Epic holds ticks only, no value. The order is both the ticked item and the owner's instruction in the session that deploys.
-- **Agent's steps**, in one session on that order: `deploy:preflight`, `deploy:secrets init`, `deploy:secrets set` for each key the owner exported (D6), the wait for the owner's own `set` calls (below), `deploy:secrets list`, `deploy:build`, `deploy:ship`, `deploy:up`, `deploy:status`, `deploy:ca`. The agent then posts the owner's checklist in the Epic and waits.
-- **The owner's own `set` calls come after `init`.** `set` refuses without the file (D6), and `init` creates it in this session. So after `init` and its own `set` commands the agent adds one item to the Epic, tells the owner that `init` has run, and waits. The owner runs `set` in a terminal of their own for each key they did not export and ticks the item; an owner who exported everything ticks it without running anything. The agent runs `deploy:secrets list` only after the tick, reports the names, and goes on to `deploy:build`. The item is not one of the owner's preconditions: it cannot be ticked before `init`. One tick on both paths means the agent never has to work out which way the owner chose.
-- **The owner registers the administrator first.** An account becomes the administrator when it registers under `ADMIN_USERNAME` while no administrator exists, and from `deploy:up` on anyone who reaches the address can register. So the owner registers that account as soon as `deploy:status` shows a healthy stack, before the address is given to anyone else and before the smoke walk, and ticks it in the Epic. The agent starts the intranet walk only after that tick. If the name is already taken, the deployment is not accepted and the owner decides what follows; no agent step repairs it.
-- **Intranet walk** by the agent, in the same session and under the same order (D11).
-- **Owner's acceptance:** the administrator registered (above), the certificate trusted on a client, one generation, and the tick in the Epic.
-- The change archives after that, and after the two earlier M6 changes have archived. README's M6 line is ticked then.
+- **Owner's preconditions** (a checklist in the Epic, ticks only, no value):
+  - the SSH destination is in `deploy/target.conf`;
+  - the acceptance server is amd64 and has Docker Engine with the compose plugin, usable by the SSH user without `sudo`, and that user can create or write the deployment directory;
+  - `DMXAPI_KEY` is exported in the shell that starts the agent's session, the key is metered and its spending cap is set;
+  - the agent has been told the DMXAPI protocol, base URL and model name, and the administrator's username. They are plain settings (D6); the Epic still holds none of them.
+  - There is no order to tick: the standing authorisation of D8 covers the deployment once tasks 1.1, 1.3, 1.4a and 1.4b have merged. The acceptance deployment also waits for the local walk (D11).
+- **Agent's steps**, in one session: `pnpm deploy:build`, `deploy:bundle`, `deploy:ship`, `deploy:secrets init`, `deploy:secrets set` for `SITE_ADDRESS=localhost`, `LISTEN=loopback:<port>` with the port `DEPLOY_TUNNEL_PORT` of the target file, the plain settings and the API key with `--from-env DMXAPI_KEY` (D6), `deploy:secrets list`, `deploy:preflight`, `deploy:load`, `deploy:up`, `deploy:status`, `deploy:ca`, then the acceptance walk through `deploy:tunnel` (D11). A missing variable makes `set` refuse; the agent then stops and reports. The agent records in the Epic the tag and the health answer `deploy:status` printed. A session that ends with no failed step is continued by a later one under the same authorisation.
+- The agent registers no account on the acceptance server other than its smoke account.
+- **Owner's acceptance**, through a tunnel of their own: the administrator's account registered under `ADMIN_USERNAME`, one generation, and the tick in the Epic. Only the owner and agents reach the address, so nobody else can take the administrator's name first.
+- **The hand-over.** After the acceptance the agent records in the Epic the tag and the SHA-256 of the bundle that was deployed, and tells the owner where the two files are (`deploy/out/`). That bundle is the one of the tag that is running when the owner ticks the acceptance; a walk that failed, a fix and a later deployment move it to the later tag. It, and no rebuilt one, is what goes to production: from `pnpm deploy:ship` of that tag until the owner ticks the hand-over, `pnpm deploy:bundle` is not run again for it, and the checksum in the Epic equals that of the file in `deploy/out/` and of its checksum file. The owner ticks the hand-over.
+- **Production is deployed on site after M6**, from that bundle, by the operator's document, on the owner's order there. This change has no task for it and no evidence of it.
+- The change archives after the hand-over, and after the two earlier M6 changes have archived. README's M6 line is ticked then.
 
 ### D13. Ownership
 
 | Concern                          | Home                                                                                                                                   |
 | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | Image                            | `Dockerfile`, `.dockerignore`                                                                                                          |
-| Stack and proxy                  | `deploy/compose.yaml`, `deploy/Caddyfile`                                                                                              |
+| Stack and proxy                  | `deploy/compose.yaml`, `deploy/compose.http.yaml`, `deploy/Caddyfile`                                                                  |
+| Bundle command                   | `deploy/bundle/` (the `deploy` command and its shell files)                                                                            |
+| Wrappers and the tests           | `scripts/deploy/`, `package.json`                                                                                                      |
 | Target (ignored) and its example | `deploy/target.conf` (a `.gitignore` entry), `deploy/target.conf.example`                                                              |
-| Deploy scripts and their tests   | `scripts/deploy/`, `package.json`                                                                                                      |
-| Runbook                          | `docs/engineering/deployment.md`                                                                                                       |
+| Bundles (ignored)                | `deploy/out/` (a `.gitignore` entry)                                                                                                   |
+| Operator's document and runbook  | `docs/engineering/deployment-operator.md`, `docs/engineering/deployment.md`                                                            |
 | Regression checklist             | `docs/regression-checklist.md`                                                                                                         |
-| Production rules                 | the rules file, `CONTEXT.md`, `constraints.yaml`, `docs/engineering/agent-operating-rules.md`, `docs/engineering/enforcement-index.md` |
+| Rules for servers                | the rules file, `CONTEXT.md`, `constraints.yaml`, `docs/engineering/agent-operating-rules.md`, `docs/engineering/enforcement-index.md` |
 | Records                          | `decisions/`                                                                                                                           |
 
 ### D14. Tests
 
-- **Script tests (`pnpm test:deploy`), local transport, no Docker:**
+- **Script tests (`pnpm test:deploy`), local transport, no Docker** (a stub stands for `docker`, and for `ssh` where a wrapper is tested):
   - target parsing and its refusals; each preflight check;
   - `secrets init` creates a mode-600 file, never replaces a value, and generates values in the formats of D6: the file it writes is accepted by the real `loadEnv` as the `app` service's environment, and the encryption secret decodes to 32 bytes;
-  - `secrets set` and `list` put no value in standard output, standard error or an argument list; `set` refuses an empty value, a value it cannot write literally, a call with neither the variable nor a terminal, and a call before `init`, which creates nothing;
-  - the transport starts a `docker` command with a cleared environment, and over a stubbed `ssh` the clearing is in the command the server runs;
-  - `deploy:build` refuses a dirty tree and, on the host-built path, builds `.next` itself;
-  - `deploy:ship` stops when a tag is missing after the load;
-  - `deploy:up` refuses when a required key is missing, when an image is absent, when the environment check names a field (an incomplete provider among the cases) and when `schema_migrations` holds a name the image lacks; prints its note for a missing `ADMIN_USERNAME` or `AI_PROVIDER`; lets no variable of the calling shell reach a `docker` command or the environment check (`OPENAI_API_KEY` and `DATABASE_URL` exported, the file's values received); stops when the dump or the migration step fails; exits non-zero when the health wait runs out or the certificate does not verify; and keeps 5 dumps.
-- **Build checks, Docker without the stack:** the image built and inspected, one container of it against the local Postgres, `docker compose config` on the compose file, and Caddy's own validation of the Caddyfile with a name and with an IP address as `SITE_ADDRESS`.
-- **Rehearsal, local transport, Docker:** the whole flow on the development machine with the site address `localhost` (preflight, `deploy:secrets init`, build, ship, up, status, `deploy:ca`): the image builds for `linux/amd64`, the stack starts from the loaded tags, `/api/healthz` answers `ok` through Caddy over HTTPS with a certificate that names `localhost` and chains to Caddy's root, port 80 redirects and no response carries HSTS, `app` and `db` publish no host port, each container holds only its own keys, a key exported in the rehearsal's shell does not replace the file's, sign-up and a saved map work in a browser, a second `deploy:up` writes a dump and migrates nothing, and a changed key reaches `app` after `deploy:up --tag`. It needs every script, so it is the evidence of the last script task, not of the task that writes the compose file.
+  - `secrets set` and `list` put no secret value in standard output, standard error or an argument list; `set` takes a plain setting as an argument and refuses one for a secret key; it refuses an empty value, a value it cannot write literally, a malformed `SITE_ADDRESS` or `LISTEN`, a call with no source of a value, and a call before `init`, which creates nothing;
+  - the wrapper's `set` reads `--from-env`, then `DEPLOY_SECRET_<KEY>`, sends the value on standard input, and puts it in no argument of the stubbed `ssh`;
+  - a bundle command starts a `docker` command with a cleared environment;
+  - `pnpm deploy:build` refuses a dirty tree and, on the host-built path, builds `.next` itself;
+  - `pnpm deploy:bundle` refuses a dirty tree and a missing image, and writes exactly the entries of D3: no secrets file, no target file, no key, nothing of `.git`;
+  - `pnpm deploy:ship` refuses without a bundle of the tag, stops when the checksum differs and leaves the previous bundle; `load` stops when `images.tar` does not match `MANIFEST` or a tag is missing after the load;
+  - `up` refuses when a required key is missing, when `DEPLOY_REQUIRE_LOOPBACK=1` and `LISTEN` is absent, when an image is absent, when the environment check names a field (an incomplete provider among the cases) and when `schema_migrations` holds a name the image lacks; prints its note for a missing `ADMIN_USERNAME` or `AI_PROVIDER`; lets no variable of the calling shell reach a `docker` command or the environment check (`OPENAI_API_KEY` and `DATABASE_URL` exported, the file's values received); stops when the dump or the migration step fails; stops `proxy` when a published port is not on loopback; exits non-zero when the health wait runs out or the certificate does not verify; and keeps 5 dumps;
+  - every bundle command runs with a `PATH` that holds no `node`, no `pnpm` and no `git`.
+- **Build checks, Docker without the stack:** the image built and inspected, one container of it against the local Postgres, `docker compose config` on the compose files in both `LISTEN` modes, and Caddy's own validation of the Caddyfile with a name and with an IP address as `SITE_ADDRESS`.
+- **Rehearsal, local transport, Docker:** the whole flow on the development machine, from the bundle, in a deployment directory outside the repository, with `SITE_ADDRESS=localhost` and a loopback `LISTEN` (build, bundle, ship, `secrets init`, `set` and `list`, preflight, load, up, status, `ca`): the image builds for `linux/amd64`, the stack starts from the loaded tags, `/api/healthz` answers `ok` through Caddy over HTTPS with a certificate that names `localhost` and chains to Caddy's root, no response carries HSTS, the one published port is on `127.0.0.1`, `app` and `db` publish no host port, each container holds only its own keys, a key exported in the rehearsal's shell does not replace the file's, sign-up and a saved map work in a browser, a second `up` writes a dump and migrates nothing, and a changed key reaches `app` after `up`. The bundle commands run there with a `PATH` without `node`, `pnpm` and `git`. It needs every command, so it is the evidence of the last script task, not of the task that writes the compose file.
 - **CI:** `pnpm test:deploy` runs as a step of the `Unit + contract tests` job (`layer2-unit-tests`) in `.github/workflows/ci.yml`, which the required check `All checks passed` aggregates. The step lands with the first script task's tests, so every later script task is gated.
-- **Not tested before the first deployment:**
-  - the SSH transport against the real server;
-  - an event stream through Caddy with a real model;
+- **Not tested before the acceptance deployment**, and proven by it:
+  - the `ssh` transport against a real server;
+  - an event stream through Caddy with a real model (the owner's generation);
   - loading the images into a daemon that never pulled them: the rehearsal loads into the daemon that built them.
-
-  The preflight, the tag check of `deploy:ship` and `deploy:up`, and the owner's generation cover them at the first deployment (D11, D12).
+- **Not proven by this change at all:** production itself. Its host, its `LISTEN`-absent mode on ports 80 and 443 with the HTTP redirect and a name or an IP address as the site address, and its intranet model endpoint are exercised only by the build checks and by the deployment on site. The operator's document lists them under Known Limitations.
 
 ## Sketch seams under test
 
-- One transport function with `ssh` and `local`; every server-side step goes through it.
-- `secrets init | set | list` over that transport.
-- The deployment steps as separate functions: preflight checks, key check, image check, environment check, schema check, dump, migrate, role login, start, health request, dump retention.
+- The bundle command's subcommands, each a function over the deployment directory: preflight checks, `secrets init | set | list`, load, the steps of `up`, status, `ca`.
+- The steps of `up` as separate functions: key check, image check, environment check, schema check, dump, migrate, role login, start, listen check, health request, dump retention.
+- One transport function with `ssh` and `local`, which runs a bundle command on the target; the wrappers over it.
+- The bundle as a list of entries: what is in it and what is not.
 - The image: build stage, runtime stage, health check, environment check.
-- The Caddyfile with a name and with an IP address as `SITE_ADDRESS`.
+- The Caddyfile with a name and with an IP address as `SITE_ADDRESS`; the compose files in both `LISTEN` modes.
 - The compose file's `environment:` lists: which key reaches which container.
-- The cleared environment of a step's `docker` commands: what the calling shell cannot change.
+- The cleared environment of a `docker` command: what the calling shell cannot change.
 - The checklist as data the two walks read: items, AI or no-AI, smoke subset.
 
 ## Not yet specified
 
-None. The build path, which stood here, is decided in D2; the site address is handled for both of its forms in D4, and its value is an input from the owner (Open Questions).
+None. The build path is decided in D2; the site address is handled for both of its forms in D4; the acceptance server's port is a value of the target file and the secrets file, chosen at the deployment.
 
 ## Risks / Trade-offs
 
 - **SSRF from inside.** See D9. → Accepted by the owner; recorded in full.
-- **A self-signed CA.** Every client must trust it once or click through a warning. → The runbook covers it; a public name later gets a public certificate.
+- **The acceptance server has a public address.** If its stack listened off loopback, anyone could register, spend the DMXAPI key and use the SSRF path against the host. → `LISTEN` loopback is required over the `ssh` transport; `up` checks the published ports and stops `proxy` when one is off loopback; the rule is in D8 and in the records.
+- **Production is deployed unseen.** No agent of the development machine can watch it or fix it. → One way to deploy, proven on the acceptance server with the very bundle that is handed over; a document written for an operator with nothing else; Known Limitations name what stays unproven.
+- **A self-signed CA.** Every client must trust it once or click through a warning. → The operator's document covers it; a public name later gets a public certificate.
 - **No backup between deployments.** A disk failure loses everything since the last dump, and the dumps sit on the same disk. → The owner's decision; recorded with its revive condition.
-- **Forward-only migrations.** Going back across a migration is a restore that loses newer data. → The dump before each migration; `deploy:up` refuses an image older than the schema; the runbook says so plainly.
+- **Forward-only migrations.** Going back across a migration is a restore that loses newer data. → The dump before each migration; `up` refuses an image older than the schema; the operator's document says so plainly.
 - **A migration that drops data.** A committed migration may drop a table, and an agent applies it. → It is reviewed as a Critical Path before it merges, and the dump precedes it (D5).
-- **A lost `PROVIDER_KEY_ENCRYPTION_SECRET`.** Stored user keys become unreadable. → `secrets init` never replaces it; the runbook tells the owner to keep a copy outside the server.
-- **Agent on a production host.** A mistaken command can damage real data. → Owner's order per deployment, scripts only, destructive operations forbidden without exception, every step logged without secrets.
-- **An agent cannot read the production logs.** A failed deployment may need the owner to look. → The agent stops and reports; the runbook gives the owner the commands; a log script is a Non-Goal with a revive condition.
-- **The administrator's name is open until the owner registers it.** From `deploy:up` until that registration, anyone who reaches the address could take the name. → The owner registers before the address is shared and before the walk (D12); the window is the minutes between.
+- **A lost `PROVIDER_KEY_ENCRYPTION_SECRET`.** Stored user keys become unreadable. → `secrets init` never replaces it; the operator's document tells the owner to keep a copy outside the server.
+- **An agent on a server.** A mistaken command can damage real data, and the acceptance server holds other things of the owner's. → Commands only, the deployment directory and this Compose project only, destructive operations forbidden without exception, every step logged without secrets; in production the owner's order for each deployment.
+- **A standing authorisation.** An agent deploys to the acceptance server without asking. → It ends with the change's archive, covers that server only, and does not cover spending the key.
+- **A paid key on the acceptance server.** → Capped at the provider; reachable only through the tunnel; the agent's walk makes no AI request.
+- **An agent cannot read a server's logs.** A failed deployment may need the owner to look. → The agent stops and reports; the operator's document gives the owner the commands; a log command is a Non-Goal with a revive condition.
 - **Emulated build.** Slow or failing under emulation. → The host-built path of D2.
-- **Smoke accounts accumulate.** One per smoke walk. → Accepted; listed in the runbook's Known Limitations.
+- **Smoke accounts accumulate.** One per acceptance walk. → Accepted; listed under Known Limitations.
 - **The rules file has no room.** → The slimming task comes first; `m6-ui-foundation` issues #662 and #704, which also edit that file, are blocked on it (D8).
 
 ## Migration Plan
 
 1. The four proposed records and the slimmed rules file land first.
-2. The rules rewrite and the removal of the SSRF precondition follow; nothing is deployed before both merge.
-3. The image, the stack and the scripts land with their tests; the last script task lands the rehearsal's evidence; the runbook lands with the scripts it describes.
+2. The rules rewrite and the removal of the old preconditions follow; no command reaches the acceptance server before tasks 1.1, 1.3, 1.4a and 1.4b have merged and the owner's preconditions are ticked (D8).
+3. The image, the stack, the bundle command and the wrappers land with their tests; the last script task lands the rehearsal's evidence; the two documents land with the commands they describe.
 4. The checklist lands; the local walk runs after the two earlier M6 changes have archived.
-5. The owner's preconditions, the first deployment, the administrator's registration, the intranet walk and the owner's acceptance.
+5. The owner's preconditions, the acceptance deployment, the acceptance walk, the owner's acceptance and the hand-over of the bundle.
 6. The last task implements the records, edits PRD and README, and archives the change.
 
-Rollback of this change before the first deployment is reverting its commits. After it, the owner stops the stack with `docker compose down`, as the runbook describes; the data volume stays.
+Rollback of this change before the acceptance deployment is reverting its commits. After it, the owner stops the stack on the acceptance server with `docker compose down`, as the operator's document describes; the data volume stays.
 
 ## Open Questions
 
-- **Do metrics stay not built?** The recorded downgrade said "deferred until a deployment target exists" (the rules file's Observability section, `constraints.yaml` and a comment in `src/instrumentation.ts`), and the target now exists. The fourth record (D9) proposes a default: still not built; revive when the intranet deployment has a problem its logs cannot explain. This default was not part of the owner's grill. The owner rules on it when accepting that record in task 1.1, and task 1.4b writes what the owner ruled.
+- **Do metrics stay not built?** The recorded downgrade said "deferred until a deployment target exists" (the rules file's Observability section, `constraints.yaml` and a comment in `src/instrumentation.ts`), and the target now exists. The fourth record (D9) proposes a default: still not built; revive when a deployment has a problem its logs cannot explain. This default was not part of the owner's grill. The owner rules on it when accepting that record in task 1.1, and task 1.4b writes what the owner ruled.
+- **Defaults drawn from the owner's answers of 2026-12-12**, which the owner rules on when accepting the records in task 1.1: the standing authorisation ends when this change is archived; M6 closes on the accepted acceptance deployment and the hand-over, not on a production deployment; the agent on site works under the order rule; a plain setting may be written in a command.
 
-Two values come from the owner at the first deployment and are inputs, not questions: the server's SSH destination and site address, and the intranet model's endpoint and key (D12).
+The values the owner supplies are inputs, not questions: the acceptance server's SSH destination, the DMXAPI settings, and, on site, production's site address and its intranet model's endpoint and key (D12).
