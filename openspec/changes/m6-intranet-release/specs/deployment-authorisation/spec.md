@@ -14,7 +14,7 @@ Every `deploy:*` command that reaches the server SHALL need the owner's order, t
 
 Within a deployment an agent SHALL be allowed to build, ship, write secrets through `pnpm deploy:secrets`, take the dump, run forward migrations, start the stack and run the smoke walk (`release-regression` "The smoke subset is walked on the intranet after the first deployment").
 
-An order SHALL cover one deployment. A later deployment SHALL need a new order.
+An order SHALL cover one deployment. A later deployment SHALL need a new order. A key update, that is `pnpm deploy:secrets set` and the `pnpm deploy:up` that applies it (`production-deployment` "A changed key takes effect at the next deploy:up"), SHALL be a deployment in this sense, and so SHALL going back to an earlier tag (`production-deployment` "Going back is starting the previous image").
 
 `AGENTS.md` `## Agent Operating Rules` SHALL state all four paragraphs. Its `### What agents may not do` SHALL NOT forbid a production deployment outright. Its `### What agents may do`, which today lets an agent "run every script in `package.json`", SHALL except the `deploy:*` commands that reach the server: those run only on the owner's order.
 
@@ -45,6 +45,11 @@ An order SHALL cover one deployment. A later deployment SHALL need a new order.
 - **WHEN** `## Agent Operating Rules` in `AGENTS.md` is read after task 1.3
 - **THEN** it says that an order covers one deployment and that a later deployment needs a new order
 
+#### Scenario: A key update and going back are deployments
+
+- **WHEN** `## Agent Operating Rules` in `AGENTS.md` is read after task 1.3
+- **THEN** it says that a key update and going back to an earlier tag each need the owner's order, like any deployment
+
 #### Scenario: Old wording is gone
 
 - **WHEN** the repository is searched for `non-local environment; deploy to production` after task 1.3
@@ -52,12 +57,23 @@ An order SHALL cover one deployment. A later deployment SHALL need a new order.
 
 ### Requirement: Destructive database operations stay forbidden to agents
 
-An agent SHALL NOT run a destructive database operation in a non-local environment. The destructive operations are: drop, truncate, restoring a dump, rolling a migration back, and editing production data by hand. No order SHALL change that: neither an order to deploy nor an order that names the operation lets an agent run one.
+An agent SHALL NOT run a destructive database operation in a non-local environment. The destructive operations are: drop, truncate, restoring a dump, rolling a migration back, and editing production data by hand, that is writing to the production database directly. No order SHALL change that: neither an order to deploy nor an order that names the operation lets an agent run one.
+
+Two things are not destructive operations in this sense. That is the definition of the term, not an exception to the rule:
+
+- applying a committed migration. A statement in a file under `db/migrations` that the migration step of `pnpm deploy:up` applies is a forward migration, whatever it holds, a `drop` or a `truncate` included (`production-deployment` "Migrations run in a one-off container before the new app starts"). Such a file reaches `db/migrations` only through a reviewed pull request on a Critical Path, and the dump precedes it; the first deployment has no dump because its database is empty. An agent SHALL NOT drop or truncate anything in production in any other way;
+- using the application as a user, as the smoke walk does. It is not a direct write.
 
 This change SHALL NOT edit the two statements of that rule. After every task of this change each SHALL read as it reads today:
 
 - `AGENTS.md` `### What agents may not do`: the clause `run destructive database operations against any non-local environment`. Task 1.3 edits the clause `deploy to production` of the same sentence and leaves this one as it is.
 - `CONTEXT.md` `## Forbidden Logic & Irreversible Operations`: the row whose rule is `No destructive database operation against any non-local environment`, whose scope is `` `drop`, `truncate`, migration rollback `` and whose reason is `user data is irreversible`.
+
+The two statements name drop, truncate and rollback. Restoring a dump and writing to the production database directly SHALL be named, as forbidden to an agent whatever the order, in each of these three places, and each SHALL also state the definition above:
+
+- the authorisation record ("Four decision records carry the deployment decisions");
+- the paragraph on production that task 1.3 adds to `AGENTS.md` `## Agent Operating Rules`, which is not the frozen clause;
+- the runbook.
 
 The rule on deployment that task 1.3 adds ("An agent deploys to production only on the owner's order and only by the runbook and the scripts") SHALL NOT weaken either statement. No sentence that task 1.3 adds to `AGENTS.md`, `CONTEXT.md`, `constraints.yaml`, `docs/engineering/agent-operating-rules.md` or `docs/engineering/enforcement-index.md` SHALL let an agent run a destructive database operation in production, and the steps that rule allows within a deployment SHALL name none.
 
@@ -79,7 +95,25 @@ No `deploy:*` command performs such an operation: that is `production-deployment
 
 - **WHEN** the sentences that task 1.3 added to `AGENTS.md`, `CONTEXT.md`, `constraints.yaml`, `docs/engineering/agent-operating-rules.md` and `docs/engineering/enforcement-index.md` are read
 - **THEN** none lets an agent drop, truncate, restore a dump, roll a migration back or edit production data by hand in production, with or without an order
+- **AND** the only drop or truncate any of them describes is a statement of a committed migration that `pnpm deploy:up` applies, which they call a forward migration
 - **AND** the steps `AGENTS.md` names for an agent within a deployment hold none of those operations
+
+#### Scenario: Restore and direct writes are named where the rule is added
+
+- **WHEN** the authorisation record and the paragraph on production in `## Agent Operating Rules` of `AGENTS.md` are read after task 1.3
+- **THEN** each says that an agent never restores a dump and never writes to the production database directly, whatever the order
+- **AND** `AGENTS.md` says it in the paragraph task 1.3 added, and the clause `run destructive database operations against any non-local environment` is unchanged
+
+#### Scenario: A committed migration is defined as a forward migration
+
+- **WHEN** the authorisation record, the paragraph on production in `## Agent Operating Rules` of `AGENTS.md` and the runbook are read
+- **THEN** each says that a committed migration under `db/migrations`, applied by `pnpm deploy:up` after the dump, is a forward migration whatever statement it holds
+- **AND** each says that an agent drops or truncates nothing in production in any other way
+
+#### Scenario: Using the application is not a direct write
+
+- **WHEN** the authorisation record is read
+- **THEN** it says that using the application as a user, as the smoke walk does, is not a direct write to the production database
 
 #### Scenario: The restore is the owner's, by hand
 
@@ -88,7 +122,9 @@ No `deploy:*` command performs such an operation: that is `production-deployment
 
 ### Requirement: The production secrets file is written only through `pnpm deploy:secrets` and never read by an agent
 
-An agent SHALL write the production secrets file (`production-deployment` "One secrets file on the server holds the production environment") only through `pnpm deploy:secrets`, whose behaviour `production-deployment` defines. An agent SHALL NOT read or print the file or any value in it. Under the rule of "An agent deploys to production only on the owner's order and only by the runbook and the scripts", an agent SHALL be allowed to create the file and to update a key when needed.
+An agent SHALL write the production secrets file (`production-deployment` "One secrets file on the server holds the production environment") only through `pnpm deploy:secrets`, whose behaviour `production-deployment` defines. An agent SHALL NOT read or print the file or any value in it. Under the rule of "An agent deploys to production only on the owner's order and only by the runbook and the scripts", an agent SHALL be allowed to create the file and to update a key when needed; a key update is ordered like a deployment.
+
+A value of the file SHALL NOT pass through the agent's session. An agent SHALL NOT write a value into a command, SHALL NOT ask the owner for one in the conversation, and SHALL NOT print or expand an environment variable that holds one. The owner's values reach `pnpm deploy:secrets set` in the two ways that `production-deployment` "deploy:secrets set sends one value on standard input" defines: the owner's export, as `DEPLOY_SECRET_<KEY>`, before the session starts, or the owner's own terminal, after `pnpm deploy:secrets init` has created the file.
 
 The owner's copy of `PROVIDER_KEY_ENCRYPTION_SECRET` outside the server is made by the owner, by hand. An agent SHALL NOT make it.
 
@@ -105,6 +141,7 @@ The secrets rules of `AGENTS.md` and of `docs/engineering/agent-operating-rules.
 - **WHEN** `## Secrets handling` in `docs/engineering/agent-operating-rules.md` is read after task 1.3
 - **THEN** it keeps its two existing rules for `.env*` files
 - **AND** it says that an agent writes the production secrets file only through `pnpm deploy:secrets`, may update a key when needed under the deployment rule, and never reads or prints the file's values
+- **AND** it says that an agent never writes a value into a command, never asks for one in the conversation and never prints or expands a variable that holds one, and names the two ways in which the owner's values reach `pnpm deploy:secrets set`
 
 #### Scenario: The copy of the encryption secret is the owner's
 
@@ -113,15 +150,25 @@ The secrets rules of `AGENTS.md` and of `docs/engineering/agent-operating-rules.
 
 ### Requirement: An agent opens no shell on the server beyond the scripts and changes nothing outside the deployment directory
 
-An agent SHALL NOT open an interactive shell on the production server for anything the `deploy:*` scripts do not cover. An agent SHALL NOT change the server outside the deployment directory that the target file names (`production-deployment` "The target file names the server and holds no secret").
+An agent SHALL NOT open an interactive shell on the production server for anything the `deploy:*` scripts do not cover.
 
-`AGENTS.md` `## Agent Operating Rules` SHALL state both prohibitions.
+On the server an agent SHALL change only the deployment directory that the target file names (`production-deployment` "The target file names the server and holds no secret") and what Docker keeps for this Compose project: its images, containers, volumes and network. It SHALL change nothing else there.
+
+When a `deploy:*` command fails against the server, the agent SHALL stop. It SHALL run `pnpm deploy:status`, report that output and the failed command's line to the owner, and run nothing else against the server until the owner says how to go on. No script reads the server's logs: reading them, and any other diagnosis on the server, is the owner's, by hand, from the runbook (`production-deployment` "The runbook is the one home for how to deploy").
+
+`AGENTS.md` `## Agent Operating Rules` SHALL state the two prohibitions and the rule for a failed command.
 
 #### Scenario: The rules file states both prohibitions
 
 - **WHEN** `AGENTS.md` is read after task 1.3
 - **THEN** `## Agent Operating Rules` says that an agent never opens an interactive shell on the production server for anything the scripts do not cover
-- **AND** it says that an agent never changes the server outside the deployment directory
+- **AND** it says that on the server an agent changes only the deployment directory and this Compose project's images, containers, volumes and network
+
+#### Scenario: The rules file states what follows a failed command
+
+- **WHEN** `AGENTS.md` is read after task 1.3
+- **THEN** `## Agent Operating Rules` says that after a failed `deploy:*` command against the server the agent runs `pnpm deploy:status`, reports and waits for the owner
+- **AND** it says that reading the server's logs is the owner's, by hand, from the runbook
 
 ### Requirement: Every place that states the production rule states the same rule
 
@@ -183,7 +230,9 @@ After task 1.3 each of the following SHALL state the rule of the four requiremen
 
 ### Requirement: The rules file fits its write guard with room to grow
 
-Task 1.2 SHALL bring `AGENTS.md` to no line over 307 bytes and at most 27 000 bytes in all, before any other task of this change edits that file. `m6-ui-foundation` issues #662 and #704, which edit the same file, SHALL wait for task 1.2 as well. After every later task of this change that edits the file, it SHALL have no line over 307 bytes and SHALL be at most 32 768 bytes, the limits of `.claude/hooks/instruction-guard/instruction-guard.sh`.
+Task 1.2 SHALL bring `AGENTS.md` to no line over 307 bytes and at most 27 000 bytes in all, before any other task of this change edits that file. `m6-ui-foundation` issues #662 and #704, which edit the same file, SHALL wait for task 1.2 as well. Neither issue names that dependency today, so task 1.2 SHALL record it: the issue of task 1.2 SHALL be a blocked-by dependency of #662 and of #704, and the body of each SHALL say that it waits for the slimming. The dependency is recorded when this change's issues are created; task 1.2 SHALL check both issues and add what is missing before its pull request merges.
+
+After every later task of this change that edits the file, it SHALL have no line over 307 bytes and SHALL be at most 32 768 bytes, the limits of `.claude/hooks/instruction-guard/instruction-guard.sh`.
 
 #### Scenario: The guard's check passes after the slimming
 
@@ -199,6 +248,11 @@ Task 1.2 SHALL bring `AGENTS.md` to no line over 307 bytes and at most 27 000 by
 
 - **WHEN** a later task of this change has edited `AGENTS.md` and `bash .claude/hooks/instruction-guard/instruction-guard.sh check` runs at the repository root on its branch
 - **THEN** it exits 0
+
+#### Scenario: The earlier issues are blocked on the slimming
+
+- **WHEN** the pull request of task 1.2 is ready to merge
+- **THEN** #662 and #704 each list the issue of task 1.2 as a blocked-by dependency, and the body of each names it
 
 #### Scenario: No task edits the file before the slimming has merged
 
@@ -248,7 +302,7 @@ Every pull request of this change that edits `AGENTS.md` SHALL be merged only af
 This change SHALL add four decision records, each with the next free id at the time it is written:
 
 1. **Intranet deployment.** It SHALL record the topology, the image, building on the development machine, HTTPS, the database roles with the dump before migration, the secrets file and the deploy scripts (design D1–D7). It SHALL state that it amends TECH §2, which no longer names Vercel, and PRD §8, whose M6 acceptance is an intranet release and not a public launch.
-2. **Agent deployment authorisation and production secrets.** It SHALL record the rule of the first four requirements of this capability. It SHALL state that it amends no earlier decision record, that the old rule lived in `AGENTS.md`, `CONTEXT.md` and `constraints.yaml`, which it now governs, and that decision 0001 is unchanged.
+2. **Agent deployment authorisation and production secrets.** It SHALL record the rule of the first four requirements of this capability, the definition of a forward migration among it, and SHALL name restoring a dump and writing to the production database directly as forbidden ("Destructive database operations stay forbidden to agents"). It SHALL state that it amends no earlier decision record, that the old rule lived in `AGENTS.md`, `CONTEXT.md` and `constraints.yaml`, which it now governs, and that decision 0001 is unchanged.
 3. **SSRF protection is not built.** See "The SSRF record states the residual risk and has no revive condition".
 4. **Login throttling, CI deployment, scheduled backups and metrics are not built.** See "The not-built record gives each item its revive condition".
 
@@ -348,7 +402,7 @@ It SHALL restate the metrics deferral: the deployment target that the deferral w
 
 ### Requirement: The records are proposed first and implemented by the closing task
 
-Task 1.1 SHALL add the four records under `decisions/proposed/`. The owner SHALL accept them, the metrics default included, in the pull request that adds them; task 1.4 SHALL follow what the owner ruled there ("The metrics deferral no longer waits for a deployment target").
+Task 1.1 SHALL add the four records under `decisions/proposed/`. The owner SHALL accept them, the metrics default included, in the pull request that adds them; task 1.4b SHALL follow what the owner ruled there ("The metrics deferral no longer waits for a deployment target").
 
 Task 5.4 SHALL move the records to `decisions/implemented/` with `status: implemented`, after the owner's acceptance of the first deployment (`release-regression` "The owner accepts the first deployment"). No other task SHALL move them.
 
@@ -357,7 +411,7 @@ Task 5.4, and no earlier task, SHALL add to each of decisions 0023, 0044, 0046 a
 #### Scenario: The owner's acceptance of the records is on record
 
 - **WHEN** the merged pull request of task 1.1 is read
-- **THEN** it records the owner's acceptance of the four records and the owner's ruling on the metrics default, dated before the merge of task 1.4
+- **THEN** it records the owner's acceptance of the four records and the owner's ruling on the metrics default, dated before the merge of task 1.4b
 
 #### Scenario: The records stay proposed until the acceptance
 
@@ -386,7 +440,7 @@ Task 5.4, and no earlier task, SHALL add to each of decisions 0023, 0044, 0046 a
 
 ### Requirement: No document states SSRF protection as a deployment precondition
 
-After task 1.4 no document outside `decisions/` and `openspec/` SHALL state that SSRF protection for user base URLs is required, planned or a precondition of a deployment, and none SHALL describe MindSprout as local-only.
+After task 1.4a no document outside `decisions/` and `openspec/` SHALL state that SSRF protection for user base URLs is required, planned or a precondition of a deployment, and none SHALL describe MindSprout as local-only.
 
 - `CONTEXT.md` `## Core Invariants`: the invariant that begins `SSRF protection for user-supplied provider base URLs is required before the first deployment` SHALL be removed or rewritten so that it states no SSRF precondition and no local-only stage. The invariant on bounded responses SHALL keep its bounds, 8 MiB for a 2xx generation response and 64 KiB for non-2xx generation and connection-probe responses, with the overflow behaviour, and SHALL NOT call the bound a first-deployment prerequisite alongside SSRF protection.
 - TECH §8: the sentence that begins `本地-only 阶段` SHALL be removed or rewritten in the same way. The sentence on the response bound SHALL keep its bounds and behaviour and SHALL NOT end with the precondition clause that names `SSRF 防护`.
@@ -394,75 +448,75 @@ After task 1.4 no document outside `decisions/` and `openspec/` SHALL state that
 
 #### Scenario: The SSRF invariant is gone
 
-- **WHEN** the repository is searched for `SSRF protection for user-supplied provider base URLs is required` and for `a hosted deployment must not expose unrestricted server-side requests` after task 1.4
+- **WHEN** the repository is searched for `SSRF protection for user-supplied provider base URLs is required` and for `a hosted deployment must not expose unrestricted server-side requests` after task 1.4a
 - **THEN** nothing is found
 
 #### Scenario: The byte bound stays in the invariants
 
-- **WHEN** `## Core Invariants` in `CONTEXT.md` is read after task 1.4
+- **WHEN** `## Core Invariants` in `CONTEXT.md` is read after task 1.4a
 - **THEN** one invariant still says that each 2xx generation response is limited to 8 MiB, that non-2xx generation and connection-probe responses retain 64 KiB, and that overflow cancels the source body and fails closed without platform fallback
 - **AND** the phrase `first-deployment prerequisite alongside SSRF protection` is not in the file
 
 #### Scenario: TECH no longer makes SSRF a precondition
 
-- **WHEN** the repository is searched for `首次部署前必须加入 SSRF 防护` and for `该响应上限与 SSRF 防护` after task 1.4
+- **WHEN** the repository is searched for `首次部署前必须加入 SSRF 防护` and for `该响应上限与 SSRF 防护` after task 1.4a
 - **THEN** nothing is found
 - **AND** TECH §8 still states the 8 MiB and 64 KiB bounds of a user-configured provider's responses
 
 #### Scenario: README no longer says local-only
 
-- **WHEN** the repository is searched for `仅限本地使用`, for `只支持本地运行` and for `任何部署之前必须先有` after task 1.4
+- **WHEN** the repository is searched for `仅限本地使用`, for `只支持本地运行` and for `任何部署之前必须先有` after task 1.4a
 - **THEN** nothing is found
 
 #### Scenario: README keeps that the base URL is not restricted
 
-- **WHEN** the entry `自定义提供方` of `## Known Limitations` in README is read after task 1.4
+- **WHEN** the entry `自定义提供方` of `## Known Limitations` in README is read after task 1.4a
 - **THEN** it still holds `Base URL 不限制目标主机，内网和本机地址都能填`
 
 ### Requirement: The spending cap stays a precondition for a metered platform key
 
-The provider-side spending cap on the platform key SHALL stay a deployment precondition when the platform key belongs to a metered provider. Task 1.4 SHALL NOT remove that precondition from a document that states it. After task 1.4 no document outside `decisions/` and `openspec/` SHALL state the cap as required unconditionally; each of these SHALL say that it applies to a platform key of a metered provider:
+The provider-side spending cap on the platform key SHALL stay a deployment precondition when the platform key belongs to a metered provider. Task 1.4a SHALL NOT remove that precondition from a document that states it. After task 1.4a no document outside `decisions/` and `openspec/` SHALL state the cap as required unconditionally; each of these SHALL say that it applies to a platform key of a metered provider:
 
 - `CONTEXT.md` `## Core Invariants`;
 - TECH §8, the sentence on platform spend, which today reads `首次部署前必须在提供方控制台为平台 Key 设置消费上限`;
-- TECH §8, every other sentence that task 1.4 edits and that names the cap.
+- TECH §8, every other sentence that task 1.4a edits and that names the cap.
 
 Which case applies to a deployment is asked in the runbook's preconditions (`production-deployment` "The runbook is the one home for how to deploy") and in the owner's checklist (`release-regression` "The first deployment waits for the owner's preconditions and order").
 
 #### Scenario: The cap survives the edit of the invariants
 
-- **WHEN** `## Core Invariants` in `CONTEXT.md` is read after task 1.4
+- **WHEN** `## Core Invariants` in `CONTEXT.md` is read after task 1.4a
 - **THEN** it names the provider-side spending cap as a deployment precondition for a platform key of a metered provider, with decision 0053
 
 #### Scenario: The platform-spend sentence of TECH is conditional
 
-- **WHEN** the sentence on platform spend in TECH §8 is read after task 1.4
+- **WHEN** the sentence on platform spend in TECH §8 is read after task 1.4a
 - **THEN** it says that the cap is set before a deployment when the platform key belongs to a metered provider, with decision 0053
 
 #### Scenario: The cap survives the edit of TECH
 
-- **WHEN** TECH §8 is read after task 1.4
+- **WHEN** TECH §8 is read after task 1.4a
 - **THEN** it still states the spending cap on the platform key as a deployment precondition, with decision 0053
-- **AND** every sentence that task 1.4 edited and that names the cap says that it applies to a platform key of a metered provider
+- **AND** every sentence that task 1.4a edited and that names the cap says that it applies to a platform key of a metered provider
 
 ### Requirement: No document defers login throttling to a first public deployment
 
-After task 1.4 TECH SHALL state that login throttling is not built, in both places that today defer it, and SHALL NOT defer it to a first public deployment. README's entry `**登录限流**：登录与注册没有频率限制或锁定策略。` SHALL stay.
+After task 1.4a TECH SHALL state that login throttling is not built, in both places that today defer it, and SHALL NOT defer it to a first public deployment. README's entry `**登录限流**：登录与注册没有频率限制或锁定策略。` SHALL stay.
 
 #### Scenario: The two deferrals are gone
 
-- **WHEN** the repository is searched for `Login throttling is deferred until the first public deployment` and for `登录限流推迟到首次公网部署前` after task 1.4
+- **WHEN** the repository is searched for `Login throttling is deferred until the first public deployment` and for `登录限流推迟到首次公网部署前` after task 1.4a
 - **THEN** nothing is found
 - **AND** TECH says in both places that login throttling is not built
 
 #### Scenario: README keeps its entry
 
-- **WHEN** `## Known Limitations` in README is read after task 1.4
+- **WHEN** `## Known Limitations` in README is read after task 1.4a
 - **THEN** it holds the line `- **登录限流**：登录与注册没有频率限制或锁定策略。` unchanged
 
 ### Requirement: No document names Vercel as the deployment
 
-After task 1.4 TECH §2 and README's stack table SHALL name the intranet deployment and SHALL NOT name Vercel or a hosted Postgres as the deployment, and neither document SHALL say that a deployed service cannot reach a user's Ollama:
+After task 1.4a TECH §2 and README's stack table SHALL name the intranet deployment and SHALL NOT name Vercel or a hosted Postgres as the deployment, and neither document SHALL say that a deployed service cannot reach a user's Ollama:
 
 - TECH §2, the `部署` row: one Docker Compose project of the app, Postgres 16 and Caddy on one intranet server.
 - TECH §2, the `框架` row: its reason SHALL NOT name a Vercel deployment.
@@ -474,64 +528,80 @@ Mentions of Vercel that are not about the deployment (the AI SDK, `@vercel/otel`
 
 #### Scenario: Vercel is not the deployment in TECH
 
-- **WHEN** the repository is searched for `Vercel 零配置部署` and for `Vercel + 托管 Postgres` after task 1.4
+- **WHEN** the repository is searched for `Vercel 零配置部署` and for `Vercel + 托管 Postgres` after task 1.4a
 - **THEN** nothing is found
 - **AND** the `部署` row of TECH §2 names Docker Compose, Postgres 16 and Caddy
 
 #### Scenario: Vercel is not the deployment in README
 
-- **WHEN** the stack table of README is read after task 1.4
+- **WHEN** the stack table of README is read after task 1.4a
 - **THEN** its `部署` row does not contain `Vercel`
 
 #### Scenario: The Ollama sentences are rewritten
 
-- **WHEN** the repository is searched for `线上部署不支持连接用户的本地 Ollama` and for `部署后的服务不会连接用户本机的 Ollama` after task 1.4
+- **WHEN** the repository is searched for `线上部署不支持连接用户的本地 Ollama` and for `部署后的服务不会连接用户本机的 Ollama` after task 1.4a
 - **THEN** nothing is found
 
 #### Scenario: Other mentions of Vercel stay
 
-- **WHEN** TECH is read after task 1.4
+- **WHEN** TECH is read after task 1.4a
 - **THEN** its `AI` row of §2 still names `Vercel AI SDK`
 
 ### Requirement: The metrics deferral no longer waits for a deployment target
 
-After task 1.4 the two statements of the metrics deferral SHALL say that metrics are not built and SHALL give the revive condition of "The not-built record gives each item its revive condition":
+The metrics deferral is stated in three places. After task 1.4b the two that record it SHALL say that metrics are not built and SHALL give the revive condition of "The not-built record gives each item its revive condition":
 
 - `AGENTS.md` `## Observability`, the `Metrics` entry;
 - `constraints.yaml` `downgrades`, the `metrics_collection` entry, in both `chosen` and `reason`. The entry SHALL stay a recorded downgrade with `profile_default: "required"`.
 
-Neither SHALL say that a deployment target does not exist.
+The third is the comment above `register` in `src/instrumentation.ts`, which today wraps the statement over two lines: `Metrics are deferred until a`, then `deployment target exists (constraints.yaml).` After task 1.4b it SHALL say in short what the other two say, which under the default is that metrics are not built, and SHALL name `constraints.yaml` as the home of the downgrade; it need not repeat the revive condition, which is there. Under `src/`, task 1.4b SHALL change the lines of that comment and no other line, and no other task of this change SHALL change a file under `src/`.
 
-This is the default of the fourth record. If the owner rules otherwise when accepting that record ("The records are proposed first and implemented by the closing task"), both statements SHALL state the owner's ruling in place of the default.
+None of the three SHALL say that metrics wait for a deployment target or that a deployment target does not exist, and none SHALL contain the phrase `deployment target exists`. The search is for that phrase because it is on one line of each old statement, the second line of the comment included.
+
+This is the default of the fourth record. If the owner rules otherwise when accepting that record ("The records are proposed first and implemented by the closing task"), the two that record the deferral SHALL state the owner's ruling in place of the default, and the comment SHALL agree with that ruling and SHALL NOT state the default.
 
 #### Scenario: The old deferral is gone
 
-- **WHEN** the repository is searched for `deferred until a deployment target exists` and for `no deployment target exists yet` after task 1.4
-- **THEN** nothing is found
+- **WHEN** the repository is searched for `deployment target exists` after task 1.4b
+- **THEN** nothing is found: not in `AGENTS.md`, not in `constraints.yaml` and not in `src/instrumentation.ts`
+
+#### Scenario: The comment is rewritten and no code changes
+
+- **WHEN** the pull request of task 1.4b is read
+- **THEN** under `src/` it changes only comment lines above `register` in `src/instrumentation.ts`
+- **AND** that comment names `constraints.yaml` and, under the default, says that metrics are not built
 
 #### Scenario: The downgrade is still recorded
 
-- **WHEN** `downgrades` in `constraints.yaml` is read after task 1.4
+- **WHEN** `downgrades` in `constraints.yaml` is read after task 1.4b
 - **THEN** it holds an entry with `control: metrics_collection` and `profile_default: "required"`, whose `chosen` says that metrics are not built and whose `reason` gives the revive condition
 
 #### Scenario: The owner rules otherwise
 
 - **WHEN** the owner has ruled on the fourth record that metrics are built, or that they revive on another condition
 - **THEN** the `Metrics` entry of `AGENTS.md` and the `metrics_collection` entry of `constraints.yaml` state that ruling, and neither states the default
+- **AND** the comment of `src/instrumentation.ts` agrees with that ruling and does not state the default
 
 #### Scenario: The gates pass
 
-- **WHEN** `pnpm test:guardrails`, `pnpm docs:check` and `pnpm anti-drift` run on the branch of task 1.4
+- **WHEN** `pnpm test:guardrails`, `pnpm docs:check`, `pnpm anti-drift` and `pnpm lint` run on the branch of task 1.4b
 - **THEN** each exits 0
 
 ### Requirement: PRD and README state the intranet release as M6 only after the owner's acceptance
 
-Task 5.4 SHALL edit PRD §8 so that the acceptance of M6 is the intranet release, and SHALL tick README's M6 line. Both edits SHALL be made after the owner's acceptance of the first deployment (`release-regression` "The owner accepts the first deployment") and by no earlier task.
+Task 5.4 SHALL edit PRD §8 so that the acceptance of M6 is the intranet release, and SHALL tick README's M6 line. Both edits SHALL be made after the owner's acceptance of the first deployment (`release-regression` "The owner accepts the first deployment") and by no earlier task of this change.
+
+The M6 row of the table in PRD §8 has two owners. Its 目标 cell, the milestone wording, belongs to `m6-export-and-history` issue #754 (that change's task 10.2), which lands before task 5.4 (`release-regression` "The change archives last"). Task 5.4 SHALL edit the row's 验收 cell and SHALL leave its 目标 cell as it finds it.
 
 #### Scenario: The M6 acceptance is the intranet release
 
 - **WHEN** the M6 row of the table in PRD §8 is read after task 5.4
-- **THEN** its acceptance cell names the intranet release and is no longer `可对外发布`
+- **THEN** its 验收 cell names the intranet release and is no longer `可对外发布`
+
+#### Scenario: The 目标 cell is left as the earlier change wrote it
+
+- **WHEN** the diff of task 5.4 over PRD §8 is taken
+- **THEN** it changes the 验收 cell of the M6 row and no other cell of the table: the 目标 cell reads as #754 left it
 
 #### Scenario: README ticks M6
 
@@ -540,8 +610,8 @@ Task 5.4 SHALL edit PRD §8 so that the acceptance of M6 is the intranet release
 
 #### Scenario: Neither is edited before the acceptance
 
-- **WHEN** PRD §8 and README's roadmap are read after any task of this change before 5.4
-- **THEN** the M6 acceptance cell is `可对外发布` and the M6 line begins `- [ ] M6`
+- **WHEN** the diff of any task of this change before 5.4 is taken over the M6 row of PRD §8 and over README's roadmap
+- **THEN** it is empty: no task of this change before 5.4 changes that row or that line
 
 #### Scenario: The docs gate passes
 
