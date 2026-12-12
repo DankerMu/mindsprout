@@ -2000,7 +2000,7 @@ The tests SHALL use made-up values for secrets and SHALL assert that each appear
 
 ### Requirement: The rehearsal proves the whole deployment locally
 
-The rehearsal SHALL run the whole flow on the development machine with the `local` transport and Docker, from the bundle, in a deployment directory outside the repository, with `SITE_ADDRESS=localhost` and a loopback `LISTEN`: `pnpm deploy:build`, `pnpm deploy:bundle`, `pnpm deploy:ship`, `pnpm deploy:secrets init` and `set`, `pnpm deploy:preflight`, `pnpm deploy:load`, `pnpm deploy:up`, `pnpm deploy:status` and `pnpm deploy:ca`, in that order. The bundle commands SHALL run there with a `PATH` that holds no `node`, no `pnpm` and no `git`.
+The rehearsal SHALL run the whole flow on the development machine with the `local` transport and Docker, from the bundle, in a deployment directory outside the repository, with `SITE_ADDRESS=localhost` and a loopback `LISTEN`: `pnpm deploy:build`, `pnpm deploy:bundle`, `pnpm deploy:ship`, `pnpm deploy:secrets init`, `set` and `list`, `pnpm deploy:preflight`, `pnpm deploy:load`, `pnpm deploy:up`, `pnpm deploy:status` and `pnpm deploy:ca`, in that order. The bundle commands SHALL run there with a `PATH` that holds no `node`, no `pnpm` and no `git`.
 
 It SHALL prove:
 

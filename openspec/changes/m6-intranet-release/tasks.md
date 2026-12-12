@@ -37,7 +37,7 @@
 - Each task lands the docs that its own work makes stale. Its verify clause names those doc lines.
 - A new document carries a `## Known Limitations` section and passes `pnpm docs:check`.
 
-**Diff size.** Every task is planned to fit the 400-line limit. 4.2a to 4.2d each add list items to one document and may exceed it; such a pull request carries `diff-limit-exempt` with the justification that it holds checklist items and no code.
+**Diff size.** Every task is planned to fit the 400-line limit. 4.2a to 4.2d each add list items to one document and may exceed it; such a pull request carries `diff-limit-exempt` with the justification that it holds checklist items and no code. 5.4 archives the change, which adds the three capabilities to `openspec/specs/` (about 4,100 lines); its pull request carries `diff-limit-exempt` with the justification that splitting the archive would leave a capability partly synced.
 
 **Verification tiers.**
 
@@ -135,7 +135,7 @@
   - The rows of design D9a marked 1.4a: `CONTEXT.md`, TECH (the framework and deployment rows of §2, the Ollama sentence, both login-throttling sentences, the SSRF sentences and the platform-spend sentence of §8), README's stack table, its two local-only statements and its Ollama sentence. It edits neither the rules file nor `constraints.yaml`.
   - The deployment rows of TECH §2 and of README's stack table name one Docker Compose project of the app, Postgres 16 and Caddy on one server. TECH says in both places that login throttling is not built.
   - The spending-cap precondition stays, in every statement for a platform key of a metered provider, with decision 0053. The byte bounds stay, with the overflow behaviour. README keeps the entry that says there is no login throttling and keeps that the base URL is not restricted. Mentions of Vercel that are not the deployment stay.
-  - Verify (docs): the search of design D9a finds none of the old wording of each row; `CONTEXT.md` and TECH still state the 8 MiB and 64 KiB bounds and the cap for a metered key, and no edited sentence states the cap unconditionally; the deployment rows name Docker Compose, Postgres 16 and Caddy; README's entries on login throttling and on the unrestricted base URL read as before; the `AI` row of TECH §2 still names the Vercel AI SDK; `pnpm docs:check` passes.
+  - Verify (docs): a search of the tracked files outside `decisions/` and `openspec/` finds none of `SSRF protection for user-supplied provider base URLs is required`, `a hosted deployment must not expose unrestricted server-side requests`, `首次部署前必须加入 SSRF 防护`, `该响应上限与 SSRF 防护`, `仅限本地使用`, `只支持本地运行`, `任何部署之前必须先有`, `Login throttling is deferred until the first public deployment`, `登录限流推迟到首次公网部署前`, `Vercel 零配置部署`, `Vercel + 托管 Postgres`, `线上部署不支持连接用户的本地 Ollama` and `部署后的服务不会连接用户本机的 Ollama`; `CONTEXT.md` does not hold `first-deployment prerequisite alongside SSRF protection`; the `部署` row of README's stack table does not contain `Vercel`; `CONTEXT.md` and TECH still state the 8 MiB and 64 KiB bounds and the cap for a metered key, and no edited sentence states the cap unconditionally; the deployment rows name Docker Compose, Postgres 16 and Caddy; README's entries on login throttling and on the unrestricted base URL read as before; the `AI` row of TECH §2 still names the Vercel AI SDK; `pnpm docs:check` passes.
 - [ ] 1.4b Rewrite the metrics deferral as the owner ruled (design D9, Open Questions).
   - The row of design D9a marked 1.4b: the metrics entry of the rules file, `downgrades.metrics_collection` in `constraints.yaml`, both its `chosen` and its `reason`, and the comment above `register` in `src/instrumentation.ts`.
   - The rules file and `constraints.yaml` state the default of the fourth record with its revive condition, or the owner's ruling where it differs (1.1). The comment says in short what those two say and names `constraints.yaml` as the home of the downgrade; it need not repeat the revive condition.
@@ -190,7 +190,7 @@ Minimal mergeable slice: 1.1 - the records land alone; 1.2 is independent of the
     - `docker-compose.yml` and the dependencies of `package.json` have no diff.
 
 Suggested fixture level: expanded - an image with a patched native dependency under emulation and a three-service stack in two listen modes.
-Minimal mergeable slice: 2.1 - the image and `deploy:build` merge alone once 3.1a has landed `pnpm test:deploy`; the image is usable against the local database.
+Minimal mergeable slice: 2.1 - the image and `deploy:build` merge alone once 3.1a (with `pnpm test:deploy`), 3.5 and 1.2 have landed; the image is usable against the local database.
 
 ## 3. The bundle command and the wrappers
 
@@ -431,7 +431,7 @@ Minimal mergeable slice: 3.1a - the skeleton, the target, the transport and `pnp
     - an upgrade: `pnpm deploy:build`, `deploy:bundle`, `deploy:ship`, `deploy:load`, `deploy:up`, `deploy:status`;
     - a key update: `pnpm deploy:secrets set`, `deploy:up`, `deploy:status`, with `deploy:up --tag <running tag>` when the unpacked bundle names another tag;
     - going back: `pnpm deploy:up --tag <previous tag>`, `deploy:status`.
-  - A first deployment made before the acceptance deployment follows the acceptance server's order and stops at `pnpm deploy:status`.
+  - An earlier deployment, made before the acceptance deployment, follows the acceptance server's order and stops at `pnpm deploy:status`.
   - Every one of these ends at `pnpm deploy:status` and is accepted only when it exits 0. No account is registered and no item is walked, with one exception: an item that failed in the acceptance walk is walked again after its fix is deployed, and the rest of the subset is not (design D11).
   - That the acceptance server's stack never listens off loopback, and why: the decisions not to build SSRF protection and login throttling rest on it. That its platform AI is DMXAPI, which is not used in production.
   - When `pnpm deploy:build`, `deploy:bundle`, `deploy:ship` or `deploy:tunnel` fails: what the failure leaves behind and whether running the command again is safe. The entry for `deploy:bundle` says that a refusal for a bundle that exists leaves both files, that running it again is refused again, and that the two files of a tag are removed by hand, to bundle it again, only while that tag has not been shipped to the acceptance server: never during the hand-over freeze (design D12).
