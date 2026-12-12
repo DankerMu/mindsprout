@@ -151,7 +151,7 @@ The rule binds an agent whatever the commands check. That the `ssh` transport de
 
 ### Requirement: The rules name the steps of a deployment and the commands that need no authorisation
 
-Within a deployment an agent SHALL be allowed to ship or load the bundle, write the secrets file through the `secrets` command, take the dump, run forward migrations, start the stack and, on the acceptance server, run the acceptance walk. It takes the dump, migrates and starts the stack by running `up` (`production-deployment` "up deploys the tag of MANIFEST in eleven steps").
+Within a deployment an agent SHALL be allowed to ship the bundle or, on site, to create the deployment directory and unpack the bundle into it with the native commands of the operator's document, to load it, write the secrets file through the `secrets` command, take the dump, run forward migrations, start the stack and, on the acceptance server, run the acceptance walk. It takes the dump, migrates and starts the stack by running `up` (`production-deployment` "up deploys the tag of MANIFEST in eleven steps").
 
 `pnpm deploy:build`, `pnpm deploy:bundle`, `pnpm test:deploy` and any command on the `local` transport reach no server. They SHALL need neither an order nor the standing authorisation.
 
@@ -162,7 +162,7 @@ Every other `pnpm deploy:*` command on the `ssh` transport reaches the acceptanc
 #### Scenario: The steps of a deployment are listed
 
 - **WHEN** `## Agent Operating Rules` in `AGENTS.md` is read after task 1.3
-- **THEN** it names what an agent may do within a deployment: ship or load the bundle, write the secrets file through the `secrets` command, take the dump, run forward migrations, start the stack and, on the acceptance server, run the acceptance walk
+- **THEN** it names what an agent may do within a deployment: ship the bundle or, on site, create the deployment directory and unpack the bundle by the operator's document, load it, write the secrets file through the `secrets` command, take the dump, run forward migrations, start the stack and, on the acceptance server, run the acceptance walk
 
 #### Scenario: What needs no authorisation
 
@@ -300,7 +300,7 @@ An agent SHALL NOT open an interactive shell on a server for anything the comman
 
 On a server an agent SHALL change only the deployment directory (`production-deployment`, the deployment directory) and what Docker keeps for this Compose project: its images, containers, volumes and network. It SHALL change nothing else there. The acceptance server holds other things of the owner's; an agent SHALL touch none of them.
 
-When a command fails against a server, the agent SHALL stop. It SHALL run `status`, report that output and the failed command's line to the owner, and run nothing else against the server until the owner says how to go on: run the failed command again once the cause is removed, or go back. No command reads a server's logs: reading them, and any other diagnosis on a server, is the owner's, by hand, with the native commands of the failure section of the operator's document.
+When a command fails against a server, the agent SHALL stop. It SHALL run `status`, report that output and the failed command's line to the owner, and run nothing else against the server until the owner says how to go on: run the failed command again once the cause is removed, or go back. `status` may itself exit non-zero, when no deployment is running or the stack is not healthy (`production-deployment` "status reports the running deployment"): that is its report and not a second failed command, and the agent reports its output whatever its exit status. No command reads a server's logs: reading them, and any other diagnosis on a server, is the owner's, by hand, with the native commands of the failure section of the operator's document.
 
 `AGENTS.md` `## Agent Operating Rules` SHALL state the two prohibitions and the rule for a failed command. The operator's document states all three for the agent on site ("Every place that states the rules for a server states the same rules"). Its failure section, with what each failed command leaves behind and the owner's native commands, is `production-deployment` "The operator's document is the one home for every step on a server".
 
@@ -345,7 +345,7 @@ The operator's document is written by the task that writes the two documents, no
 
 - the owner's order: an agent deploys only when the owner orders it in that session; every bundle command needs the order, `preflight`, `status` and `ca` included, and the owner may order one of them alone; an order covers one deployment; a key update and going back to an earlier tag each need a new order;
 - the operator's document and the bundle's commands only, and no interactive shell on the server for anything they do not cover;
-- what an agent may do within a deployment: load the bundle, write the secrets file through `secrets`, take the dump, run forward migrations and start the stack;
+- what an agent may do within a deployment: create the deployment directory and unpack the bundle into it with the native commands the document gives, load the bundle, write the secrets file through `secrets`, take the dump, run forward migrations and start the stack;
 - no destructive database operation, whatever the order: no drop, no truncate, no restore of a dump, no migration rollback and no direct write to the database, with the definition of a forward migration ("Destructive database operations stay forbidden to agents");
 - no secret value read, printed, put into a command or asked for in the conversation, and that `secrets list`, which prints names, is not a read of the file;
 - nothing changed outside the deployment directory and what Docker keeps for this Compose project: its images, containers, volumes and network;
@@ -433,7 +433,7 @@ It SHALL NOT refer the reader to `AGENTS.md` or to any other file for them: the 
 
 Task 1.2 SHALL bring `AGENTS.md` to no line over 307 bytes and at most 26 000 bytes in all, before any other task of this change edits that file. The room is for what this change adds to the file, about 5 KB in all: eleven commands in its daily commands table, one row in its Verification Matrix (`production-deployment`, the commands in the rules file) and about fifteen sentences of rules (this capability).
 
-`m6-ui-foundation` issues #662 and #704, which edit the same file, SHALL wait for task 1.2 as well. The issue of task 1.2 SHALL be a blocked-by dependency of #662 and of #704, and the body of each SHALL say that it waits for the slimming. Task 1.2 SHALL check both issues and add what is missing before its pull request merges.
+Three issues of the earlier M6 changes edit the same file and SHALL wait for task 1.2 as well: `m6-ui-foundation` #662 and #704, and `m6-export-and-history` #734, whose task 7.1 names map versions in the account row of "Module Boundaries". The issue of task 1.2 SHALL be a blocked-by dependency of each of the three, and the body of each SHALL say that it waits for the slimming. Task 1.2 SHALL check the three issues and add what is missing before its pull request merges. Their edits, one sentence, one table row and a few words in a row, fit in the 1.7 KB that the 6.7 KB of room leaves beside this change's 5 KB.
 
 After every later task of this change that edits the file, it SHALL have no line over 307 bytes and SHALL be at most 32 768 bytes, the limits of `.claude/hooks/instruction-guard/instruction-guard.sh`. What a later task cannot fit in a line of 307 bytes SHALL go to `docs/engineering/agent-operating-rules.md`, which `AGENTS.md` links.
 
@@ -460,11 +460,12 @@ After every later task of this change that edits the file, it SHALL have no line
 #### Scenario: The earlier issues are blocked on the slimming
 
 - **WHEN** the pull request of task 1.2 is ready to merge
-- **THEN** #662 and #704 each list the issue of task 1.2 as a blocked-by dependency, and the body of each names it
+- **THEN** #662, #704 and #734 each list the issue of task 1.2 as a blocked-by dependency, and the body of each names it
+- **AND** a search of the tasks of `m6-ui-foundation` and `m6-export-and-history` for an edit of that file finds the tasks of these three issues and no other
 
 #### Scenario: No task edits the file before the slimming has merged
 
-- **WHEN** the pull request of any task of this change other than 1.2, or of `m6-ui-foundation` issue #662 or #704, changes `AGENTS.md`
+- **WHEN** the pull request of any task of this change other than 1.2, or of `m6-ui-foundation` issue #662 or #704, or of `m6-export-and-history` issue #734, changes `AGENTS.md`
 - **THEN** the merge commit of task 1.2 is an ancestor of that pull request's branch
 
 ### Requirement: The slimming drops no rule and no command
@@ -584,6 +585,8 @@ While it is proposed, each record SHALL present its defaults as defaults that th
 
 Where the owner's ruling is the default, the requirements of this capability stand as written. Where it differs, the record SHALL state the ruling before the pull request of task 1.1 merges, and every place the table names SHALL state the ruling in place of the default; none SHALL state the default. That holds for the values this capability gives word for word under the default: `staging` and `prod` in `constraints.yaml`, the row of `CONTEXT.md` and the 验收 cell of PRD §8.
 
+One ruling changes more than those places. `production-deployment` and `release-regression` specify commands, a runbook and an acceptance deployment in which a plain setting is written with a value argument. When the owner rules that a plain setting is not written in a command, this change's artifacts SHALL be revised to that ruling, and its issues aligned with them, before the task that adds `secrets set` (3.2b in `tasks.md`) starts. No task SHALL implement that ruling from requirements that still state the default.
+
 The fifth default, on metrics, is the not-built record's ("The metrics deferral no longer waits for a deployment target").
 
 #### Scenario: The records present the defaults as the owner's to rule on
@@ -614,6 +617,12 @@ The fifth default, on metrics, is the not-built record's ("The metrics deferral 
 - **WHEN** the owner has ruled that a plain setting is not written in a command
 - **THEN** the authorisation record, the secrets rules of `AGENTS.md` and of `docs/engineering/agent-operating-rules.md`, and the operator's document state that ruling
 - **AND** none of them says that a plain setting may be written in a command
+
+#### Scenario: A ruling against value arguments revises the change first
+
+- **WHEN** the owner has ruled that a plain setting is not written in a command
+- **THEN** the pull request of task 1.1 says that the change is revised before the task that adds `secrets set` starts, and that task's issue names the revision as its blocker
+- **AND** no pull request of this change implements a value argument for a plain setting, or its removal, before the revised artifacts have merged
 
 #### Scenario: The owner rules otherwise on what closes M6
 

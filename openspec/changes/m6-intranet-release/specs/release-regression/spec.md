@@ -17,7 +17,19 @@ Each item SHALL carry:
 - its steps;
 - the expected result;
 - one mark, AI or no-AI: an item is AI when a step of it sends a request to an AI model;
+- the server configuration it needs, exactly one of the four below;
 - whether it belongs to the smoke subset ("The smoke subset is the no-AI items that need no seeded data").
+
+Some behaviours show only under a configuration that the verification server and the acceptance server do not have as they start. So each item SHALL name its configuration, and the checklist SHALL say how a walk provides each:
+
+| Configuration             | What the item needs                                                                                      | How the local walk provides it                                                                                                                                  |
+| ------------------------- | -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `default`                 | a server with a platform AI                                                                              | the verification server as `pnpm dev:bg` starts it, with the mock provider                                                                                      |
+| `AI unavailable`          | an AI status answer that says no AI is configured (`ai-availability`)                                    | the same server, with the status answer stubbed to unavailable in the browser of the walk, as the Playwright suite does for that capability                     |
+| `user endpoint`           | a user's own provider configuration (`provider-settings`), to whose address the server sends the request | the same server, with a configuration stored through the settings page whose base URL is a loopback address of the development machine at which nothing listens |
+| `answering user endpoint` | a user's endpoint that answers                                                                           | no walk provides it: only a paid key reaches such an endpoint, and the owner's opt-in `pnpm e2e:live:user` covers it                                            |
+
+An item marked `user endpoint` SHALL expect what the interface shows when the endpoint does not answer. A behaviour that needs an answer from a user's endpoint SHALL be an item marked `answering user endpoint`: it is listed like every other item, and `## Known Limitations` SHALL name it as a behaviour that no walk reaches.
 
 The checklist SHALL be written after `m6-ui-foundation` and `m6-export-and-history` have archived, so that `openspec/specs/` holds the capabilities of all of M6. It SHALL carry a `## Known Limitations` section and SHALL pass `pnpm docs:check`.
 
@@ -35,7 +47,28 @@ The checklist SHALL be written after `m6-ui-foundation` and `m6-export-and-histo
 #### Scenario: An item is complete
 
 - **WHEN** any item of the checklist is read
-- **THEN** it has steps, an expected result, exactly one of the marks AI and no-AI, and a mark that says whether it is in the smoke subset
+- **THEN** it has steps, an expected result, exactly one of the marks AI and no-AI, exactly one of the four configurations, and a mark that says whether it is in the smoke subset
+
+#### Scenario: An AI 未配置 state is an item of its own configuration
+
+- **WHEN** an item's expected result is an `AI 未配置` state of `ai-availability`
+- **THEN** the item is marked `AI unavailable`
+
+#### Scenario: A user-endpoint item expects no answer
+
+- **WHEN** an item is marked `user endpoint`
+- **THEN** its steps store a provider configuration with a loopback base URL, and its expected result is what the interface shows when that endpoint does not answer
+
+#### Scenario: A behaviour that needs an answering endpoint is listed and named as unreached
+
+- **WHEN** a user-visible behaviour needs an answer from a user's own endpoint, such as a connection test that succeeds
+- **THEN** the checklist holds an item for it marked `answering user endpoint`
+- **AND** `## Known Limitations` names it as a behaviour that no walk reaches
+
+#### Scenario: The checklist says how each configuration is provided
+
+- **WHEN** `docs/regression-checklist.md` is read
+- **THEN** it says for each of the four configurations how the local walk provides it, or that no walk does
 
 #### Scenario: The document passes the docs gate
 
@@ -44,7 +77,7 @@ The checklist SHALL be written after `m6-ui-foundation` and `m6-export-and-histo
 
 ### Requirement: The smoke subset is the no-AI items that need no seeded data
 
-The smoke subset SHALL be exactly the items that are marked no-AI and need no seeded data. An item needs seeded data when its steps cannot be carried out by a freshly registered account through the user interface alone. An item marked AI SHALL NOT be in the smoke subset.
+The smoke subset SHALL be exactly the items that are marked no-AI, need no seeded data and have the `default` configuration: the acceptance server has a platform AI, and its walk stubs nothing and stores no provider configuration. An item needs seeded data when its steps cannot be carried out by a freshly registered account through the user interface alone. An item marked AI SHALL NOT be in the smoke subset.
 
 #### Scenario: An AI item is never in the subset
 
@@ -56,23 +89,32 @@ The smoke subset SHALL be exactly the items that are marked no-AI and need no se
 - **WHEN** an item is marked no-AI and its steps need an account, a map or a stored key that exists before the walk begins
 - **THEN** it is not marked as part of the smoke subset
 
+#### Scenario: An item of another configuration is not in the subset
+
+- **WHEN** an item's configuration is `AI unavailable`, `user endpoint` or `answering user endpoint`
+- **THEN** it is not marked as part of the smoke subset, whatever its other marks
+
 #### Scenario: Every other no-AI item is in the subset
 
-- **WHEN** an item is marked no-AI and a freshly registered account can carry out its steps through the user interface alone
+- **WHEN** an item is marked no-AI, its configuration is `default`, and a freshly registered account can carry out its steps through the user interface alone
 - **THEN** it is marked as part of the smoke subset
 
 ### Requirement: The whole checklist is walked locally before the acceptance deployment
 
-After `m6-ui-foundation` and `m6-export-and-history` have archived, an agent SHALL walk every item of the checklist with `agent-browser` against the local verification server (`pnpm dev:bg`, `verification-server`), which runs the mock provider.
+After `m6-ui-foundation` and `m6-export-and-history` have archived, an agent SHALL walk every item of the checklist with `agent-browser` against the local verification server (`pnpm dev:bg`, `verification-server`), which runs the mock provider. Each item SHALL be walked in the configuration it names, provided as "The regression checklist lists every user-visible behaviour of M1–M6" says: the walk starts no other server and changes no script.
 
-- Every item SHALL be walked at a viewport 1440 px wide, once in the light theme and once in the dark theme.
+An item marked `answering user endpoint` SHALL NOT be walked. Its row in the result table SHALL read `not walked` and name the configuration; such a row is no failure and becomes no issue.
+
+The walk MAY be carried out in parts, one for each part of the checklist (tasks 4.3a to 4.3d). Each part posts its rows, and a session that ends before a part is finished is continued by a later one from the first item without a row.
+
+- Every walked item SHALL be walked at a viewport 1440 px wide, once in the light theme and once in the dark theme.
 - Every item whose steps name the narrow layout SHALL be walked at a viewport 390 px wide.
 - Evidence of every item SHALL be written to `.run/ui-evidence/regression/`.
 - A console error SHALL fail the item it occurs in.
 - An item that failed and was fixed SHALL be walked again.
 - The result table SHALL be posted in the Epic, one row per item.
 
-The local walk SHALL NOT use a paid AI key.
+The local walk SHALL NOT use a paid AI key and SHALL send no request to an address off the development machine.
 
 #### Scenario: The walk does not start before the earlier changes archive
 
@@ -82,7 +124,7 @@ The local walk SHALL NOT use a paid AI key.
 #### Scenario: Every item is walked in both themes at 1440 px
 
 - **WHEN** the local walk has ended and `.run/ui-evidence/regression/` is listed
-- **THEN** it holds evidence of every item of the checklist at a viewport 1440 px wide in the light theme and in the dark theme
+- **THEN** it holds evidence of every walked item of the checklist at a viewport 1440 px wide in the light theme and in the dark theme
 
 #### Scenario: Narrow items are walked at 390 px
 
@@ -94,10 +136,31 @@ The local walk SHALL NOT use a paid AI key.
 - **WHEN** the local walk runs an item marked AI
 - **THEN** the request is answered by the mock provider of the server that `pnpm dev:bg` started, and no paid key is used
 
+#### Scenario: An AI 未配置 item is walked with the status answer stubbed
+
+- **WHEN** the local walk runs an item marked `AI unavailable`
+- **THEN** the server is the one `pnpm dev:bg` started, the AI status answer is stubbed to unavailable in the browser of the walk, and the item's evidence shows the `AI 未配置` state
+
+#### Scenario: A user-endpoint item reaches no address off the machine
+
+- **WHEN** the local walk runs an item marked `user endpoint`
+- **THEN** the base URL it stores is a loopback address of the development machine, and the walk sends no request to another host and uses no paid key
+
+#### Scenario: An item that needs an answering endpoint is not walked
+
+- **WHEN** the result table is read after the local walk
+- **THEN** every item marked `answering user endpoint` has a row that reads `not walked` and names the configuration
+- **AND** no such row links an issue or holds the acceptance deployment
+
+#### Scenario: The walk in parts gives one table
+
+- **WHEN** the four parts of the local walk have ended
+- **THEN** the Epic's table holds one row for every item of the checklist and no row for anything else
+
 #### Scenario: The result table is in the Epic
 
 - **WHEN** the Epic is read after the local walk
-- **THEN** it holds a table with one row per item of the checklist and each row's result, pass or fail
+- **THEN** it holds a table with one row per item of the checklist and each row's result: pass, fail, or `not walked` for an item marked `answering user endpoint`
 
 #### Scenario: A console error fails the item
 
@@ -163,7 +226,7 @@ The Epic SHALL hold the owner's preconditions as a checklist. No deployment to t
 - `DMXAPI_KEY` is exported in the shell that starts the agent's session, the key is metered and its spending cap is set (`deployment-authorisation` "The spending cap stays a precondition for a metered platform key"): one item;
 - the owner has told the agent the DMXAPI protocol, base URL and model name, and the administrator's username.
 
-The checklist SHALL hold ticks only. The owner ticks each item; an agent SHALL NOT tick one. The Epic SHALL hold none of the values behind the items: no SSH destination and no address of the acceptance server, no key, and no protocol, base URL, model name or administrator's username. The last four are plain settings (`production-deployment` "Seven keys are secret keys and nine are plain settings"): the owner tells them to the agent in the session, and the agent writes them in a command, but the Epic still holds none of them.
+The checklist SHALL hold ticks only. The owner ticks each item; an agent SHALL NOT tick one. The Epic SHALL hold none of the values behind the items: no SSH destination and no address of the acceptance server, no key, and no protocol, base URL, model name or administrator's username. The last four are plain settings (`production-deployment` "Seven keys are secret keys and ten are plain settings"): the owner tells them to the agent in the session, and the agent writes them in a command, but the Epic still holds none of them.
 
 The checklist SHALL hold no item for an order to deploy. The standing authorisation covers a deployment to the acceptance server (`deployment-authorisation` "Agents deploy to the acceptance server under the owner's standing authorisation until this change is archived"), and the agent waits for no order beyond it.
 
@@ -178,7 +241,7 @@ No `pnpm deploy:*` command SHALL reach the acceptance server before those four t
 
 The acceptance deployment, the one the owner accepts, SHALL wait for one thing more: the local walk and its failed items ("A failed item of the local walk becomes an issue and holds the acceptance deployment"). A deployment an agent makes to the acceptance server before that is not the acceptance deployment:
 
-- it SHALL be accepted by `pnpm deploy:status`: the running tag is the one deployed and the health answer is `ok`;
+- it SHALL be accepted by `pnpm deploy:status`: the command exits 0, the running tag is the one deployed and the health answer is `ok`;
 - it SHALL have no walk: the agent registers no account and walks no item of the checklist;
 - the owner is not asked to accept it, and the Epic holds no result of an acceptance walk for it.
 
@@ -207,7 +270,7 @@ Supplying the preconditions is the owner's: it is a checklist item of the Epic, 
 #### Scenario: A deployment before the local walk is accepted by status
 
 - **WHEN** every item of the checklist is ticked, tasks 1.1, 1.3, 1.4a and 1.4b have merged, the local walk has not ended, and an agent deploys to the acceptance server by the runbook
-- **THEN** the deployment is allowed, and its last command is `pnpm deploy:status`, which prints the deployed tag and the health answer `ok`
+- **THEN** the deployment is allowed, and its last command is `pnpm deploy:status`, which prints the deployed tag and the health answer `ok` and exits 0
 - **AND** the agent registers no account and walks no item of the checklist, and the Epic holds no result of an acceptance walk
 
 #### Scenario: The acceptance deployment waits for the local walk
@@ -256,6 +319,8 @@ An agent SHALL carry out the acceptance deployment in one session, with the comm
 
 What each command does is defined in `production-deployment`. Each command from step 3 to step 11 runs over the `ssh` transport against the acceptance server.
 
+A tag is bundled once (`production-deployment` "deploy:bundle writes the bundle and its checksum file"). When `deploy/out/` already holds the bundle of the current commit's tag, as after a rehearsal or an earlier deployment of that commit, steps 1 and 2 SHALL be left out and the deployment SHALL start at step 3 with the bundle that is there. The agent SHALL NOT remove that bundle to write it again.
+
 A session that ends with no failed step SHALL be continued by a later one, under the same authorisation and without an order of the owner, with the remaining steps in the order above.
 
 The session SHALL hold no wait for the owner between `pnpm deploy:secrets init` and `pnpm deploy:secrets list`: the owner runs no `set` of their own, and the Epic holds no item for one.
@@ -277,10 +342,16 @@ The Epic SHALL record the running tag and the health answer that `pnpm deploy:st
 - **WHEN** the log of the session is read
 - **THEN** it holds the twelve steps in the order above: `pnpm deploy:build`, `pnpm deploy:bundle` and `pnpm deploy:ship` before `pnpm deploy:secrets init`, `pnpm deploy:preflight` after `pnpm deploy:secrets list`, and `pnpm deploy:load` between `pnpm deploy:preflight` and `pnpm deploy:up`
 
+#### Scenario: A tag that is already bundled is shipped as it is
+
+- **WHEN** `deploy/out/` holds the bundle and the checksum file of the current commit's tag before the session starts
+- **THEN** the session's log starts at `pnpm deploy:ship`, holds no `pnpm deploy:build` and no `pnpm deploy:bundle`, and no command removed either file
+- **AND** the bundle that `pnpm deploy:ship` copied is the one that was there
+
 #### Scenario: The deployment ends healthy on the loopback address
 
 - **WHEN** the steps have run with `DEPLOY_TUNNEL_PORT=8443` and `pnpm deploy:status` runs
-- **THEN** it prints the running tag, which is the tag of the shipped bundle's `MANIFEST` and the first 12 characters of the commit that `pnpm deploy:build` built from, and the health answer `ok`
+- **THEN** it exits 0 and prints the running tag, which is the tag of the shipped bundle's `MANIFEST` and the first 12 characters of the commit that `pnpm deploy:build` built from, and the health answer `ok`
 - **AND** the one published address it prints is `127.0.0.1:8443`
 - **AND** the Epic records that tag and that health answer
 
@@ -364,6 +435,7 @@ The Epic SHALL record the running tag and the health answer that `pnpm deploy:st
 After `pnpm deploy:status` has shown a healthy stack and `pnpm deploy:ca` has written the root certificate, the agent SHALL open the tunnel with `pnpm deploy:tunnel` and SHALL walk the smoke subset, and no other item, with `agent-browser` against `https://localhost:<port>`, where `<port>` is the tunnel's port. The walk runs in the session of the deployment, under the standing authorisation.
 
 - The walk SHALL reach the app through the tunnel only. It SHALL send no request to another address of the acceptance server.
+- The browser of the walk SHALL run in an isolated profile and SHALL accept the site's certificate only through the root certificate in the file `pnpm deploy:ca` wrote. Either that file is the only root added to the profile, or, where the browser takes no root for one profile, the served chain is first verified against that file as the only trusted root, which is the chain check below, and the browser is then started with a pin on the public key of a certificate of that verified chain. It SHALL NOT run with an option that accepts every certificate, and the walk SHALL change no trust store of the development machine. A page whose certificate is not accepted this way therefore fails to load, and fails the walk at its first page.
 - The walk SHALL register a fresh account named `smoke-<UTC time as yyyymmddThhmmssZ>`, with a random password that the agent does not store. The agent SHALL register no other account.
 - The walk SHALL delete every map it created.
 - The account SHALL stay: MindSprout has no account deletion. The runbook lists the smoke accounts on the acceptance server under its Known Limitations (`production-deployment` "The runbook covers the development machine and links to the operator's document").
@@ -420,10 +492,18 @@ After the fix of a failed item is deployed to the acceptance server, the agent S
 - **WHEN** `pnpm deploy:ca /tmp/ms-root.crt` has run and the certificate served at `https://localhost:8443` through the tunnel is verified with `/tmp/ms-root.crt` as the only trusted root
 - **THEN** the verification succeeds, and its output is in the Epic
 
+#### Scenario: The browser accepts the certificate through the fetched root only
+
+- **WHEN** the browser of the acceptance walk is started
+- **THEN** it runs in a profile of its own and accepts the certificate served through the tunnel through the file `pnpm deploy:ca` wrote: as the profile's only added root, or by a pin taken from the chain that the chain check verified against that file
+- **AND** no option accepts every certificate, and no trust store of the development machine has changed
+- **AND** started the same way from another root certificate, or with a pin that is not of the served chain, it fails to load `https://localhost:8443`, and the Epic holds that check
+
 #### Scenario: A certificate that does not chain fails the walk
 
 - **WHEN** the certificate served through the tunnel does not chain to the root certificate in the fetched file
-- **THEN** the Epic records the chain check as failed, with its output
+- **THEN** the first page load of the walk fails and no item is walked
+- **AND** the Epic records the chain check as failed, with its output
 
 #### Scenario: A console error fails the smoke item
 
@@ -492,7 +572,7 @@ The administrator's registration is part of this acceptance and no gate before t
 After the owner's acceptance the agent SHALL record in the Epic the tag and the SHA-256 of the bundle that was deployed, and SHALL tell the owner where the two files are: `deploy/out/mindsprout-<tag>.tar` and `deploy/out/mindsprout-<tag>.tar.sha256` (`production-deployment` "deploy:bundle writes the bundle and its checksum file").
 
 - The bundle handed over SHALL be the bundle that was deployed and accepted: the file that `pnpm deploy:ship` copied to the acceptance server, of the tag that was running when the owner ticked the acceptance. A walk that failed, a fix and a later deployment move it to the later tag: the bundle of an earlier tag SHALL NOT be handed over.
-- That bundle, and no rebuilt one, goes to production. From its `pnpm deploy:ship` until the owner's tick on the hand-over, no `pnpm deploy:bundle` SHALL write that tag's two files again.
+- That bundle, and no rebuilt one, goes to production. From its `pnpm deploy:ship` until the owner's tick on the hand-over, no `pnpm deploy:bundle` SHALL write that tag's two files again. The command enforces it: it refuses a tag whose bundle is in `deploy/out/` (`production-deployment` "deploy:bundle writes the bundle and its checksum file"). An agent SHALL NOT remove either file in that time.
 - The SHA-256 in the Epic SHALL be the SHA-256 of the file in `deploy/out/` and the value its checksum file holds.
 - The owner SHALL tick the hand-over in the Epic. An agent SHALL NOT tick it. Carrying the two files to production is the owner's.
 - That neither file is committed is `production-deployment` "deploy:bundle writes the bundle and its checksum file".
@@ -527,7 +607,7 @@ After the owner's acceptance the agent SHALL record in the Epic the tag and the 
 #### Scenario: No rebuilt bundle is handed over
 
 - **WHEN** the log of the sessions between the `pnpm deploy:ship` of the accepted bundle and the owner's tick on the hand-over is read
-- **THEN** no `pnpm deploy:bundle` wrote the files of that tag again
+- **THEN** no `pnpm deploy:bundle` wrote the files of that tag again, and no command removed either of them
 
 #### Scenario: The hand-over tick is the owner's
 
@@ -570,20 +650,34 @@ The acceptance deployment proves the path production takes: the same bundle and 
 
 ### Requirement: A later deployment is accepted by deploy:status
 
-A deployment to the acceptance server after the acceptance deployment, that is an upgrade, a key update or going back, SHALL be accepted by `pnpm deploy:status`: the running tag is the one deployed and the health answer is `ok`. This change specifies no walk for a later deployment, except that an item that failed in the acceptance walk is walked again after the deployment of its fix ("The smoke subset is walked on the acceptance server through the tunnel"); the acceptance walk belongs to the acceptance deployment. So a smoke account is left once per acceptance walk and once per walk of fixed items, not once per deployment. A deployment made before the acceptance deployment is accepted the same way ("The acceptance deployment waits for the owner's preconditions").
+A deployment to the acceptance server after the acceptance deployment, that is an upgrade, a key update or going back, SHALL be accepted by `pnpm deploy:status`: the command exits 0, the running tag is the one deployed and the health answer is `ok` (`production-deployment` "status reports the running deployment"). This change specifies no walk for a later deployment, except that an item that failed in the acceptance walk is walked again after the deployment of its fix ("The smoke subset is walked on the acceptance server through the tunnel"); the acceptance walk belongs to the acceptance deployment. So a smoke account is left once per acceptance walk and once per walk of fixed items, not once per deployment. A deployment made before the acceptance deployment is accepted the same way ("The acceptance deployment waits for the owner's preconditions").
 
-A later deployment follows the commands in the order the runbook gives and ends at `pnpm deploy:status`. A failed step of it is handled as "The acceptance deployment is the agent's steps in one session" says for a failed step. In production the operator's document gives a later deployment the same acceptance: its upgrade section ends at `status` (`production-deployment` "The operator's document is the one home for every step on a server").
+A later deployment SHALL follow the order that the runbook's section on a later deployment gives for its kind and SHALL end at `pnpm deploy:status` (`production-deployment` "The runbook covers the development machine and links to the operator's document"):
+
+- an upgrade: `pnpm deploy:build`, `pnpm deploy:bundle`, `pnpm deploy:ship`, `pnpm deploy:load`, `pnpm deploy:up`, `pnpm deploy:status`;
+- a key update: `pnpm deploy:secrets set`, `pnpm deploy:up`, `pnpm deploy:status`;
+- going back: `pnpm deploy:up --tag <previous tag>`, `pnpm deploy:status`.
+
+When that `pnpm deploy:status` does not exit 0, the deployment is not accepted. That and a failed step are handled as "The acceptance deployment is the agent's steps in one session" says for a failed step. In production the operator's document gives a later deployment the same acceptance: its upgrade section ends at `status` (`production-deployment` "The operator's document is the one home for every step on a server").
+
+This change makes a later deployment to the acceptance server only when one is needed: the fix of a failed smoke item, or a key update. It makes none to prove the orders, because an upgrade moves the tag that is accepted and handed over. That the three orders work as written is proven with the `local` transport (`production-deployment` "The runbook covers the development machine and links to the operator's document").
 
 #### Scenario: An upgrade ends at deploy:status
 
-- **WHEN** tag `B` is deployed over tag `A` on the acceptance server by the runbook's commands
-- **THEN** the last command is `pnpm deploy:status`, which prints the tag `B` and the health answer `ok`
+- **WHEN** tag `B` is deployed over tag `A` on the acceptance server
+- **THEN** the commands are those of the runbook's order for an upgrade, and the last is `pnpm deploy:status`, which prints the tag `B` and the health answer `ok` and exits 0
 - **AND** no account is registered and no item of the checklist is walked, when the upgrade does not deploy the fix of a failed item
+
+#### Scenario: A status that does not exit 0 accepts nothing
+
+- **WHEN** the `pnpm deploy:status` that ends a later deployment exits 1
+- **THEN** the deployment is not accepted: the agent reports the output to the owner, runs nothing else against the acceptance server and goes on only as the owner says
 
 #### Scenario: Smoke accounts number one per walk
 
-- **WHEN** the acceptance deployment and two upgrades have been made, and no item failed in the acceptance walk
-- **THEN** the acceptance server holds one account whose name begins `smoke-`
+- **WHEN** the logs of the sessions from the acceptance deployment to the hand-over are read
+- **THEN** every later deployment in them ended at a `pnpm deploy:status` that exited 0 with the deployed tag
+- **AND** the accounts agents registered on the acceptance server number one for the acceptance walk and one for each second walk of a fixed item, and a deployment that carried no fix registered none
 
 ### Requirement: The change archives last
 

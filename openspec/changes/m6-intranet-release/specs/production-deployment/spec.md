@@ -6,7 +6,7 @@ In this capability:
 
 - production is the intranet server, the acceptance server is the server that an agent working from the development machine deploys to, and a server is either of them;
 - the bundle is the file `mindsprout-<tag>.tar` of "The bundle holds a fixed list of entries and nothing else";
-- a bundle command is a subcommand of the bundle's `deploy` command. It runs on a server, in the directory the bundle was unpacked into, and is written `./deploy up` or by its name alone, `up`;
+- a bundle command is a subcommand of the bundle's `deploy` command. It runs on a server, in the directory the bundle was unpacked into, which is `bundle/` in the deployment directory, and is written `./deploy up` or by its name alone, `up`;
 - a wrapper is one of `pnpm deploy:preflight`, `pnpm deploy:secrets`, `pnpm deploy:load`, `pnpm deploy:up`, `pnpm deploy:status` and `pnpm deploy:ca`: a command of the development machine that runs the bundle command of the same name on the target;
 - the target is what the target file names: the acceptance server with the `ssh` transport, a directory of the development machine with the `local` transport;
 - the operator is whoever runs bundle commands on a server on site;
@@ -185,7 +185,7 @@ How the image is named and tagged is defined in "deploy:build builds from a clea
 
 #### Scenario: The environment check accepts a valid environment
 
-- **WHEN** the environment check runs with `NODE_ENV=production`, `LOG_LEVEL=info`, a `DATABASE_URL` and a `PROVIDER_KEY_ENCRYPTION_SECRET` in the formats of "secrets init generates values on the server and never replaces one", and the eight optional keys of `app` empty
+- **WHEN** the environment check runs with `NODE_ENV=production`, `LOG_LEVEL=info`, a `DATABASE_URL` and a `PROVIDER_KEY_ENCRYPTION_SECRET` in the formats of "secrets init generates values on the server and never replaces one", and the nine optional keys of `app` empty
 - **THEN** it exits 0
 
 #### Scenario: The environment check names the field and no value
@@ -400,6 +400,8 @@ It SHALL refuse a working tree that `pnpm deploy:build` would refuse ("deploy:bu
 
 It SHALL build nothing and pull nothing. When an image of that tag is not in the local daemon, that is the app image `mindsprout-app:<tag>` or one of the two pinned images, it SHALL exit non-zero with one line that names `pnpm deploy:build`, and SHALL leave no bundle of that tag in `deploy/out/`.
 
+A tag SHALL be bundled once: a second bundle of a tag is not guaranteed to hold the same bytes, and so the same checksum, as the one that was shipped. When `deploy/out/` already holds the bundle of the current commit's tag or its checksum file, `pnpm deploy:bundle` SHALL exit non-zero with one line that names the file and SHALL leave both files as they are. It SHALL write the two files under temporary names and rename them when both are complete, so that a run that fails leaves neither. The freeze of the hand-over rests on this refusal (`release-regression` "The accepted bundle is handed over for production").
+
 It SHALL read no target file, SHALL start no container of the stack and SHALL reach no server.
 
 `.gitignore` SHALL ignore `deploy/out/`. Neither the bundle nor its checksum file SHALL be committed.
@@ -414,6 +416,22 @@ It SHALL read no target file, SHALL start no container of the stack and SHALL re
 
 - **WHEN** the working tree is clean, the local daemon holds no `mindsprout-app` image of the current commit's tag, and `pnpm deploy:bundle` runs
 - **THEN** the command exits non-zero with one line that names `pnpm deploy:build`, builds and pulls nothing, and `deploy/out/` holds no bundle of that tag
+
+#### Scenario: A tag is bundled once
+
+- **WHEN** `deploy/out/` holds `mindsprout-0123456789ab.tar` and its checksum file, the images of that tag are in the local daemon, and `pnpm deploy:bundle` runs at that commit
+- **THEN** the command exits non-zero with one line that names the bundle
+- **AND** both files hold the bytes they held before
+
+#### Scenario: One of the two files is enough to refuse
+
+- **WHEN** `deploy/out/` holds the checksum file of the current commit's tag and no bundle, and `pnpm deploy:bundle` runs
+- **THEN** the command exits non-zero with one line that names the file, and writes nothing
+
+#### Scenario: A failed run leaves neither file
+
+- **WHEN** `pnpm deploy:bundle` fails after it began to write the bundle
+- **THEN** `deploy/out/` holds neither the bundle of that tag nor its checksum file
 
 #### Scenario: A dirty tree is refused
 
@@ -534,7 +552,9 @@ The site address is a host name or an IP address, without scheme and without por
 
 `ca` SHALL print Caddy's root certificate, which is public, on standard output. It SHALL read the certificate from the `proxy` container, SHALL change nothing on the server and SHALL print no secret.
 
-`pnpm deploy:ca <file>` SHALL run `ca` on the target and SHALL write the certificate to `<file>` on the development machine.
+`pnpm deploy:ca <file>` SHALL run `ca` on the target and SHALL write the certificate to `<file>` on the development machine. `<file>` is the wrapper's own argument: the bundle command it runs is `ca`, with no argument ("The wrappers add nothing to the bundle commands").
+
+When the project has no `proxy` container, or the certificate cannot be read from it, `ca` SHALL print one line that names `proxy`, SHALL print no certificate and SHALL exit non-zero. `pnpm deploy:ca <file>` SHALL then exit non-zero and SHALL write no file.
 
 Users trust the CA once; until then the browser warns. The operator's document SHALL say how a client installs the certificate ("The operator's document is the one home for every step on a server").
 
@@ -548,6 +568,16 @@ Users trust the CA once; until then the browser warns. The operator's document S
 
 - **WHEN** the rehearsal's stack is up and `pnpm deploy:ca /tmp/ms-root.crt` runs with the `local` transport
 - **THEN** `/tmp/ms-root.crt` on the development machine holds Caddy's root certificate, and the certificate served at `https://localhost:8443` verifies with that file as the only trusted root
+
+#### Scenario: ca without a proxy container
+
+- **WHEN** no `up` has run on the server, so the project has no `proxy` container, and `ca` runs
+- **THEN** the command exits non-zero with one line that names `proxy`, and its standard output holds no certificate
+
+#### Scenario: deploy:ca writes no file when ca fails
+
+- **WHEN** the same server is the target and `pnpm deploy:ca /tmp/ms-root.crt` runs
+- **THEN** the command exits non-zero and `/tmp/ms-root.crt` does not exist
 
 #### Scenario: The certificate is no secret of the file
 
@@ -585,6 +615,8 @@ Migration `0001` creates `mindsprout_app` without login. After the migrations of
 
 Before running migrations, `up` SHALL write a `pg_dump` of the database in custom format to `backups/` under the deployment directory, named `<UTC time as yyyymmddThhmmssZ>-<tag being deployed>.dump`. The dump SHALL be skipped only when the database holds no `schema_migrations` table: that database is empty.
 
+`backups/` SHALL have mode 700 and every dump mode 600, whatever the umask of the shell that runs `up`: a dump holds every user's maps and the ciphertext of their keys.
+
 The newest 5 dumps SHALL be kept and older ones removed.
 
 When the dump fails, the deployment SHALL stop: no migration SHALL run, the new `app` SHALL NOT start, and the running version SHALL keep running.
@@ -601,6 +633,11 @@ No command SHALL schedule a dump or copy a dump off the server.
 - **WHEN** `up` deploys the tag `0123456789ab` at 09:30:00 UTC on 2026-12-12 to a database that holds a `schema_migrations` table
 - **THEN** `backups/` gains the custom-format dump `20261212T093000Z-0123456789ab.dump`
 - **AND** the dump is complete before the migration step starts
+
+#### Scenario: The dumps are readable by their owner only
+
+- **WHEN** `up` has written its first dump from a shell whose umask is 022
+- **THEN** `backups/` has mode 700 and the dump has mode 600
 
 #### Scenario: A deployment that migrates nothing still dumps
 
@@ -680,18 +717,18 @@ The operator's document SHALL describe the restore as a procedure the owner carr
 A deployment's whole configuration on a server SHALL live in one file there, `secrets.env` in the deployment directory, with mode 600: the secrets and the two site settings. It SHALL hold these keys and no other:
 
 - written by `secrets init`: `POSTGRES_PASSWORD` (the owner role), `APP_DB_PASSWORD` (`mindsprout_app`), `DATABASE_URL`, `MIGRATION_DATABASE_URL`, `PROVIDER_KEY_ENCRYPTION_SECRET`, `NODE_ENV` with the value `production`, and `LOG_LEVEL` with the value `info`;
-- written by `secrets set`: the two site settings `SITE_ADDRESS` and `LISTEN`, and the app's nine keys: `ADMIN_USERNAME` (`account-auth` "The administrator is the account named by ADMIN_USERNAME"), `AI_PROVIDER`, `AI_MODEL`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_API_KEY`, `AI_CONTEXT_TOKENS` and `LOG_LEVEL`.
+- written by `secrets set`: the two site settings `SITE_ADDRESS` and `LISTEN`, and the app's ten keys: `ADMIN_USERNAME` (`account-auth` "The administrator is the account named by ADMIN_USERNAME"), `AI_PROVIDER`, `AI_MODEL`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_API_KEY`, `AI_CONTEXT_TOKENS`, `LOG_LEVEL` and `OTEL_EXPORTER_OTLP_ENDPOINT`, the address the app exports its traces to.
 
-That is seventeen keys: `LOG_LEVEL` is in both lists. A command that names another key SHALL be refused ("secrets set writes one key to a secrets file that exists").
+That is eighteen keys: `LOG_LEVEL` is in both lists. A command that names another key SHALL be refused ("secrets set writes one key to a secrets file that exists").
 
 No service SHALL read the file whole. `deploy/compose.yaml` SHALL list each service's variables under `environment:`, filled from the file, which the bundle commands name to Compose with `--env-file`; no service SHALL have an `env_file`. Each container SHALL hold these keys of the file and no other:
 
-| Container                       | Keys of the file in its environment                                                  |
-| ------------------------------- | ------------------------------------------------------------------------------------ |
-| `db`                            | `POSTGRES_PASSWORD`                                                                  |
-| `app`                           | `DATABASE_URL`, `PROVIDER_KEY_ENCRYPTION_SECRET`, `NODE_ENV` and the app's nine keys |
-| the one-off migration container | `MIGRATION_DATABASE_URL`                                                             |
-| `proxy`                         | `SITE_ADDRESS`                                                                       |
+| Container                       | Keys of the file in its environment                                                 |
+| ------------------------------- | ----------------------------------------------------------------------------------- |
+| `db`                            | `POSTGRES_PASSWORD`                                                                 |
+| `app`                           | `DATABASE_URL`, `PROVIDER_KEY_ENCRYPTION_SECRET`, `NODE_ENV` and the app's ten keys |
+| the one-off migration container | `MIGRATION_DATABASE_URL`                                                            |
+| `proxy`                         | `SITE_ADDRESS`                                                                      |
 
 Two keys SHALL be in no container's environment:
 
@@ -700,7 +737,7 @@ Two keys SHALL be in no container's environment:
 
 So `app` never holds the owner role's credentials, and `proxy` never holds a model key or the encryption secret.
 
-Four of the keys of `app` are always in the file, because `init` writes them: `DATABASE_URL`, `PROVIDER_KEY_ENCRYPTION_SECRET`, `NODE_ENV` and `LOG_LEVEL`. The other eight are optional: one that the file lacks SHALL reach `app` empty or not at all, and `src/shared/env.ts` reads an empty value of an optional key as unset.
+Four of the keys of `app` are always in the file, because `init` writes them: `DATABASE_URL`, `PROVIDER_KEY_ENCRYPTION_SECRET`, `NODE_ENV` and `LOG_LEVEL`. The other nine are optional: one that the file lacks SHALL reach `app` empty or not at all, and `src/shared/env.ts` reads an empty value of an optional key as unset. `OTEL_EXPORTER_OTLP_ENDPOINT` is read by the tracing setup that `src/instrumentation.ts` starts, not by `src/shared/env.ts`: unset or empty, the exporter keeps its default address, port 4318 of the container's own loopback address, where nothing listens, so no trace leaves the container; set, the app exports to that address.
 
 Every value in the file SHALL be single-quoted, so that neither Compose nor a shell expands a `$` in it or cuts it at a `#`.
 
@@ -716,7 +753,7 @@ The file SHALL be written only by `secrets init` and `secrets set`. It SHALL NOT
 - **WHEN** `deploy/compose.yaml` is read
 - **THEN** no service has an `env_file`, and `deploy/compose.yaml` itself holds no value of a key of the file
 - **AND** the `environment:` of `db` names `POSTGRES_PASSWORD` and no other key of the file
-- **AND** the `environment:` of `app` names `DATABASE_URL`, `PROVIDER_KEY_ENCRYPTION_SECRET`, `NODE_ENV` and the app's nine keys, and names none of `MIGRATION_DATABASE_URL`, `POSTGRES_PASSWORD`, `APP_DB_PASSWORD`, `SITE_ADDRESS` and `LISTEN`
+- **AND** the `environment:` of `app` names `DATABASE_URL`, `PROVIDER_KEY_ENCRYPTION_SECRET`, `NODE_ENV` and the app's ten keys, and names none of `MIGRATION_DATABASE_URL`, `POSTGRES_PASSWORD`, `APP_DB_PASSWORD`, `SITE_ADDRESS` and `LISTEN`
 - **AND** the `environment:` of `proxy` names `SITE_ADDRESS` and no other key of the file
 
 #### Scenario: The app container holds no credential of the owner role
@@ -727,7 +764,7 @@ The file SHALL be written only by `secrets init` and `secrets set`. It SHALL NOT
 #### Scenario: The proxy holds the site address and no other key
 
 - **WHEN** the rehearsal's stack is up and the names of the variables in the running `proxy` container's environment are listed
-- **THEN** `SITE_ADDRESS` is among them, and none of the other sixteen keys of the secrets file is
+- **THEN** `SITE_ADDRESS` is among them, and none of the other seventeen keys of the secrets file is
 
 #### Scenario: LISTEN and the app role's password reach no container
 
@@ -741,8 +778,8 @@ The file SHALL be written only by `secrets init` and `secrets set`. It SHALL NOT
 
 #### Scenario: The file holds no key outside the list
 
-- **WHEN** `secrets init` has run and `secrets set` has run for each of its eleven keys
-- **THEN** `secrets list` prints the seventeen key names of the two lists above and no other
+- **WHEN** `secrets init` has run and `secrets set` has run for each of its twelve keys
+- **THEN** `secrets list` prints the eighteen key names of the two lists above and no other
 
 ### Requirement: The secrets file is the only source of a key
 
@@ -788,11 +825,11 @@ A variable of the shell that called the bundle command SHALL neither replace a k
 - **WHEN** a script test runs `up` and the stub records the argument list of every process the command starts
 - **THEN** the value of `MIGRATION_DATABASE_URL` in the secrets file is in none of them
 
-### Requirement: Seven keys are secret keys and nine are plain settings
+### Requirement: Seven keys are secret keys and ten are plain settings
 
 The secret keys SHALL be the five keys that hold a generated value, `POSTGRES_PASSWORD`, `APP_DB_PASSWORD`, `DATABASE_URL`, `MIGRATION_DATABASE_URL` and `PROVIDER_KEY_ENCRYPTION_SECRET`, and the two keys that end in `_API_KEY`: `ANTHROPIC_API_KEY` and `OPENAI_API_KEY`.
 
-Every other key that `secrets set` writes SHALL be a plain setting, which is an address, a name or a number: `SITE_ADDRESS`, `LISTEN`, `ADMIN_USERNAME`, `AI_PROVIDER`, `AI_MODEL`, `ANTHROPIC_BASE_URL`, `OPENAI_BASE_URL`, `AI_CONTEXT_TOKENS` and `LOG_LEVEL`.
+Every other key that `secrets set` writes SHALL be a plain setting, which is an address, a name or a number: `SITE_ADDRESS`, `LISTEN`, `ADMIN_USERNAME`, `AI_PROVIDER`, `AI_MODEL`, `ANTHROPIC_BASE_URL`, `OPENAI_BASE_URL`, `AI_CONTEXT_TOKENS`, `LOG_LEVEL` and `OTEL_EXPORTER_OTLP_ENDPOINT`.
 
 The value of a plain setting MAY be written in a command. The value of a secret key SHALL never be an argument of any process, SHALL never be logged and SHALL never be echoed, by a bundle command or by a command of the development machine. What an agent may say or ask for in its conversation is `deployment-authorisation` (the rule on the secrets file).
 
@@ -814,7 +851,7 @@ The value of a plain setting MAY be written in a command. The value of a secret 
 
 #### Scenario: Each plain setting takes an argument
 
-- **WHEN** `./deploy secrets set <KEY> <value>` runs for each of the nine plain settings with a value of that key's form
+- **WHEN** `./deploy secrets set <KEY> <value>` runs for each of the ten plain settings with a value of that key's form
 - **THEN** each run exits 0 and the secrets file holds that key with that value
 
 ### Requirement: secrets init generates values on the server and never replaces one
@@ -828,7 +865,7 @@ The value of a plain setting MAY be written in a command. The value of a secret 
 
 The owner role and the database are both named `mindsprout`. `deploy/compose.yaml` SHALL give `db` those two names, which are not secrets.
 
-`init` SHALL be the only command that creates the secrets file. When the deployment directory is absent, `init` SHALL create it, with mode 700, before it creates the file. `init` and `pnpm deploy:ship` SHALL be the only commands that create the deployment directory ("deploy:ship copies the bundle to the target and unpacks it"). No command SHALL create anything else on a server outside the deployment directory, except what Docker keeps for this Compose project: its images, containers, volumes and network.
+`init` SHALL be the only command that creates the secrets file. When the deployment directory is absent, `init` SHALL create it, with mode 700, before it creates the file. `init` and `pnpm deploy:ship` SHALL be the only commands that create the deployment directory ("deploy:ship copies the bundle to the target and unpacks it"). On site no `pnpm deploy:ship` runs and the bundle has to be unpacked before `init` can run: there the operator creates the directory by hand, with mode 700, as the operator's document says ("The operator's document is the one home for every step on a server"), and `init` finds it. No command SHALL create anything else on a server outside the deployment directory, except what Docker keeps for this Compose project: its images, containers, volumes and network.
 
 No command SHALL send a generated value off the server, and none SHALL appear in the command's output.
 
@@ -886,9 +923,9 @@ No command SHALL send a generated value off the server, and none SHALL appear in
 
 `secrets set <KEY> [<value>]` SHALL write one key to the secrets file and SHALL change nothing else: the value is written under `<KEY>`, single-quoted, every other key stays as it was, and the file keeps mode 600. Where the value comes from is "secrets set takes its value from an argument, a DEPLOY_SECRET variable or standard input".
 
-`set` SHALL write only to a secrets file that exists. When the deployment directory holds no secrets file, or does not exist, it SHALL refuse with one line that names `secrets init` and a non-zero exit, before it reads or asks for a value. It SHALL create neither the file nor the deployment directory: only `init` creates the file, and only `init` and `pnpm deploy:ship` create the directory ("secrets init generates values on the server and never replaces one").
+`set` SHALL write only to a secrets file that exists. When the deployment directory holds no secrets file, or does not exist, it SHALL refuse with one line that names `secrets init` and a non-zero exit, before it reads or asks for a value. It SHALL create neither the file nor the deployment directory: only `init` creates the file, and no command but `init` and `pnpm deploy:ship` creates the directory ("secrets init generates values on the server and never replaces one").
 
-`set` SHALL write only the eleven keys that "One secrets file on the server holds the deployment's configuration" lists for it. Every other `<KEY>` SHALL be refused with one line that names the key and a non-zero exit, and the file SHALL stay unchanged:
+`set` SHALL write only the twelve keys that "One secrets file on the server holds the deployment's configuration" lists for it. Every other `<KEY>` SHALL be refused with one line that names the key and a non-zero exit, and the file SHALL stay unchanged:
 
 - a key outside the closed list;
 - each of the five keys that hold a generated value: `POSTGRES_PASSWORD`, `APP_DB_PASSWORD`, `DATABASE_URL`, `MIGRATION_DATABASE_URL` and `PROVIDER_KEY_ENCRYPTION_SECRET`;
@@ -979,7 +1016,7 @@ No command SHALL send a generated value off the server, and none SHALL appear in
 
 `secrets set <KEY>` SHALL take the value from the first of these sources that applies:
 
-1. the command's second argument, `secrets set <KEY> <value>`, for a plain setting only. A secret key with a value argument SHALL be refused before anything is read ("Seven keys are secret keys and nine are plain settings");
+1. the command's second argument, `secrets set <KEY> <value>`, for a plain setting only. A secret key with a value argument SHALL be refused before anything is read ("Seven keys are secret keys and ten are plain settings");
 2. the variable `DEPLOY_SECRET_<KEY>` of the command's environment, when it is set and not empty;
 3. standard input: a prompt without echo when it is a terminal, otherwise its first line.
 
@@ -1161,11 +1198,11 @@ The commands of the development machine that reach a target, which are `pnpm dep
 - `DEPLOY_SSH`: the SSH destination of the acceptance server. It is required for the `ssh` transport;
 - `DEPLOY_DIR`: the deployment directory on the target, `/opt/mindsprout` when the key is absent;
 - `DEPLOY_TRANSPORT`: `ssh` when the key is absent, or `local` ("One transport function runs a bundle command on the target");
-- `DEPLOY_TUNNEL_PORT`: the port of "deploy:tunnel opens an SSH tunnel to the target's loopback port", 8443 when the key is absent.
+- `DEPLOY_TUNNEL_PORT`: the port of "deploy:tunnel opens an SSH tunnel to the target's loopback port", 8443 when the key is absent. It SHALL be an integer from 1024 to 65535: the acceptance server's `LISTEN` holds the same port, and that is the range `secrets set` accepts for it ("secrets set writes one key to a secrets file that exists").
 
 The site address and `LISTEN` are not keys of this file: they are settings of the secrets file on the server.
 
-A missing file, a missing required key, an unknown key, a `DEPLOY_TRANSPORT` value other than `ssh` or `local`, a `DEPLOY_TUNNEL_PORT` that is not a number, or a line of another shape SHALL be refused: the command SHALL print one line and exit non-zero before anything runs on a target.
+A missing file, a missing required key, an unknown key, a `DEPLOY_TRANSPORT` value other than `ssh` or `local`, a `DEPLOY_TUNNEL_PORT` that is not an integer from 1024 to 65535, or a line of another shape SHALL be refused: the command SHALL print one line and exit non-zero before anything runs on a target.
 
 `.gitignore` SHALL ignore `deploy/target.conf`. `deploy/target.conf.example` SHALL be committed and SHALL hold example values only. The acceptance server's SSH destination and its address SHALL appear in no committed file.
 
@@ -1205,6 +1242,16 @@ Production has no target file: the operator works on the server.
 
 - **WHEN** `deploy/target.conf` holds the line `DEPLOY_TUNNEL_PORT=https` beside `DEPLOY_SSH`, and `pnpm deploy:tunnel` runs
 - **THEN** the command prints one line that names `DEPLOY_TUNNEL_PORT`, exits non-zero and starts no `ssh` process
+
+#### Scenario: A tunnel port outside the range of LISTEN
+
+- **WHEN** `deploy/target.conf` holds the line `DEPLOY_TUNNEL_PORT=443` beside `DEPLOY_SSH`, and again with `DEPLOY_TUNNEL_PORT=65536`, and `pnpm deploy:tunnel` runs
+- **THEN** each run prints one line that names `DEPLOY_TUNNEL_PORT`, exits non-zero and starts no `ssh` process
+
+#### Scenario: The ends of the range are accepted
+
+- **WHEN** `deploy/target.conf` holds `DEPLOY_TUNNEL_PORT=1024` beside `DEPLOY_SSH`, and again with `DEPLOY_TUNNEL_PORT=65535`, and `pnpm deploy:tunnel` runs against a stub `ssh`
+- **THEN** each run forwards that port, and `./deploy secrets set LISTEN loopback:<port>` accepts the same two ports
 
 #### Scenario: A line of another shape
 
@@ -1270,9 +1317,14 @@ The function carries a whole bundle command and no single step of one. Every wra
 
 ### Requirement: The wrappers add nothing to the bundle commands
 
-Each of `pnpm deploy:preflight`, `pnpm deploy:secrets`, `pnpm deploy:load`, `pnpm deploy:up`, `pnpm deploy:status` and `pnpm deploy:ca` SHALL read the target file, run the one bundle command of the same name on the target through the transport, with the arguments it was given, and pass that command's output and exit status on. No step of a deployment SHALL be implemented on the development machine.
+Each of `pnpm deploy:preflight`, `pnpm deploy:secrets`, `pnpm deploy:load`, `pnpm deploy:up`, `pnpm deploy:status` and `pnpm deploy:ca` SHALL read the target file, run the one bundle command of the same name on the target through the transport, with its arguments except those a wrapper consumes itself, and pass that command's output and exit status on. No step of a deployment SHALL be implemented on the development machine.
 
-A wrapper does two things beside that, each stated in its own requirement and neither a step of a deployment: `pnpm deploy:secrets set` finds the value and sends it on standard input, and `pnpm deploy:ca <file>` writes the certificate it received to a file.
+Two wrappers consume arguments and do one thing beside running the bundle command, each stated in its own requirement and neither a step of a deployment:
+
+- `pnpm deploy:secrets set` consumes the value argument and `--from-env <NAME>`. It finds the value and sends it on standard input, and the bundle command it runs is `secrets set <KEY>` with no value argument ("The deploy:secrets set wrapper sends the value on standard input");
+- `pnpm deploy:ca <file>` consumes `<file>`. The bundle command it runs is `ca`, and the wrapper writes the certificate it received to that file ("ca prints Caddy's root certificate").
+
+Every other argument of a wrapper SHALL be passed on unchanged, as `--tag` of `pnpm deploy:up` is.
 
 `pnpm deploy:build`, `pnpm deploy:bundle`, `pnpm deploy:ship` and `pnpm deploy:tunnel` are not wrappers: they run no bundle command.
 
@@ -1282,6 +1334,12 @@ The wrappers, the other commands of the development machine and the script tests
 
 - **WHEN** `ssh` is a stub that records each command it is asked to run, and `pnpm deploy:up --tag 0123456789ab` runs with the `ssh` transport
 - **THEN** exactly one command is recorded: `./deploy up --tag 0123456789ab`
+
+#### Scenario: A wrapper keeps the arguments it consumes
+
+- **WHEN** `ssh` is the same stub, and `pnpm deploy:ca /tmp/ms-root.crt` and `pnpm deploy:secrets set AI_MODEL made-up-model` run with the `ssh` transport
+- **THEN** the two recorded commands are `./deploy ca` and `./deploy secrets set AI_MODEL`
+- **AND** neither `/tmp/ms-root.crt` nor `made-up-model` is in an argument of an `ssh` process
 
 #### Scenario: The exit status and the output pass through
 
@@ -1510,7 +1568,7 @@ It SHALL run these steps in this order:
 1. key check: every required key is present in the secrets file, by name and without reading a value out. Where a loopback `LISTEN` is required, the file's `LISTEN` is checked too ("up requires a loopback LISTEN over the ssh transport and stops proxy off loopback");
 2. image check: `mindsprout-app:<tag>` and the two pinned images are on the server ("Images are built on the development machine and loaded on the server");
 3. environment check ("up refuses an invalid environment before it changes anything");
-4. start `db` and wait for it;
+4. start `db` and wait up to 120 s for its health check;
 5. schema check ("Going back is starting the previous image");
 6. dump ("A dump precedes every migration");
 7. migrate ("Migrations run in a one-off container before the new app starts");
@@ -1519,7 +1577,9 @@ It SHALL run these steps in this order:
 10. listen check ("up requires a loopback LISTEN over the ssh transport and stops proxy off loopback");
 11. wait up to 120 s until the health request answers with the status `ok`.
 
-Steps 1 to 3 SHALL change nothing on the server: when one of them fails, no service of the stack is started or replaced, no dump is written and no migration runs. The one-off container of step 3 is removed when its check ends. When a step before step 9 fails, the running version SHALL keep running.
+Steps 1 to 3 SHALL change nothing on the server: when one of them fails, no service of the stack is started or replaced, no dump is written and no migration runs. The one-off container of step 3 is removed when its check ends. When a step before step 9 fails, the running version SHALL keep running: its `app` and `proxy` containers are not touched.
+
+When the health check of `db` has not passed after the 120 s of step 4, the command SHALL stop with one line that names the `db` step and SHALL exit non-zero. No dump SHALL be written and no migration SHALL run. `db` is left as the step left it: started, or recreated when its pinned image or its environment changed. Running `up` again is safe.
 
 The required keys are the seven that `secrets init` writes and `SITE_ADDRESS`. When one is missing, the command SHALL stop before anything else runs, with one line that names the missing key.
 
@@ -1550,6 +1610,12 @@ When the health wait runs out, the command SHALL exit non-zero with one line nam
 
 - **WHEN** the secrets file holds the eight required keys and no `AI_PROVIDER`, and `up` runs
 - **THEN** the output holds one line naming `AI_PROVIDER`, and the command goes on to the next step
+
+#### Scenario: A database that never becomes healthy
+
+- **WHEN** tag `A` is running, `up` deploys tag `B`, and the health check of `db` has not passed 120 s after step 4 started it
+- **THEN** the command exits non-zero with one line naming the `db` step
+- **AND** no dump was written, no migration ran, and no `app` or `proxy` container was started, stopped or replaced
 
 #### Scenario: The steps run in their order
 
@@ -1668,7 +1734,7 @@ That no agent sets another `LISTEN` on the acceptance server, or publishes a por
 - it SHALL verify the served certificate against Caddy's root certificate, which the command reads from the `proxy` container for that request, the read `ca` performs ("ca prints Caddy's root certificate");
 - it SHALL NOT skip verification, SHALL NOT need an earlier `ca`, SHALL change no trust store and SHALL resolve no name;
 - it SHALL be the same request in both `LISTEN` modes;
-- a certificate that does not verify SHALL count as no answer.
+- a certificate that does not verify, and a root certificate that cannot be read from `proxy`, SHALL count as no answer.
 
 The development machine SHALL send no health request: `pnpm deploy:up` and `pnpm deploy:status` pass on what the bundle command found.
 
@@ -1749,12 +1815,44 @@ Going back across a migration is therefore a restore, which "Destructive databas
 
 `status` SHALL print the running tag, the state of each of the three services, the published addresses and the answer of the health request ("The health request is sent on the server and verifies Caddy's certificate"). It SHALL change nothing on the server and SHALL print no secret.
 
-`pnpm deploy:status` runs it on the target ("The wrappers add nothing to the bundle commands").
+`status` SHALL send the health request once. It SHALL NOT wait and SHALL NOT retry. Its exit status SHALL say whether the deployment is healthy:
+
+- 0: the three services run and the health answer is `ok`;
+- 1, with one line saying that no deployment is running: the project has no container, as on a server where no `up` has started one. No health request is sent;
+- 1, with the tag, the state of each service, the published addresses and the health answer `no answer`: a service does not run, or the health request got no `ok` ("The health request is sent on the server and verifies Caddy's certificate").
+
+A non-zero `status` is a report and not a failed step of a deployment. `status` is the command an agent runs after another command failed, also before any `up` has run, and the agent reports its output whatever the exit status (`deployment-authorisation` "An agent opens no shell on a server beyond the commands and changes nothing outside the deployment directory").
+
+A deployment SHALL count as accepted by `status` only when `status` exits 0 (`release-regression` "A later deployment is accepted by deploy:status").
+
+`pnpm deploy:status` runs it on the target and passes its exit status on ("The wrappers add nothing to the bundle commands").
 
 #### Scenario: A healthy stack
 
 - **WHEN** tag `A` was deployed with `LISTEN` `loopback:8443` and `status` runs
 - **THEN** the output holds the tag `A`, a state for each of `app`, `db` and `proxy`, the one published address `127.0.0.1:8443`, and the health answer `ok`
+- **AND** the command exits 0
+
+#### Scenario: No deployment is running
+
+- **WHEN** `pnpm deploy:ship`, `secrets init` and `load` have run on a server, no `up` has run, and `status` runs
+- **THEN** it prints one line saying that no deployment is running and exits 1
+- **AND** it sent no health request
+
+#### Scenario: A service that does not run
+
+- **WHEN** tag `A` was deployed, the `app` container has stopped, and `status` runs
+- **THEN** it prints the tag `A`, a state for each of the three services, that of `app` not running, the published address and the health answer `no answer`, and exits 1
+
+#### Scenario: Health gives no answer and status does not wait
+
+- **WHEN** the three services run, the health request gets no `ok`, and `status` runs
+- **THEN** it prints the health answer `no answer` and exits 1 after that one request
+
+#### Scenario: A root certificate that cannot be read
+
+- **WHEN** the `db` and `app` containers run, the `proxy` container is absent, and `status` runs
+- **THEN** it prints the states, `proxy` among them as absent, and the health answer `no answer`, and exits 1
 
 #### Scenario: Status changes nothing
 
@@ -1764,7 +1862,7 @@ Going back across a migration is therefore a restore, which "Destructive databas
 #### Scenario: Status through the wrapper
 
 - **WHEN** the rehearsal's stack runs tag `A` and `pnpm deploy:status` runs with the `local` transport
-- **THEN** its output holds the tag `A` and the health answer `ok`
+- **THEN** its output holds the tag `A` and the health answer `ok`, and it exits 0
 
 ### Requirement: A changed key takes effect at the next up
 
@@ -1823,7 +1921,7 @@ With the `local` transport there is no SSH destination: the command SHALL exit n
 
 `pnpm test:deploy` SHALL test the bundle commands and the commands of the development machine with the `local` transport, against a local directory in place of a server, and SHALL need no Docker: a stub stands for `docker`, and for `ssh` where a wrapper is tested. It SHALL prove at least:
 
-- target parsing and its refusals: a missing file, a missing `DEPLOY_SSH` with the `ssh` transport, an unknown key, an unknown transport, a tunnel port that is not a number and a line of another shape;
+- target parsing and its refusals: a missing file, a missing `DEPLOY_SSH` with the `ssh` transport, an unknown key, an unknown transport, a tunnel port that is not an integer from 1024 to 65535 and a line of another shape;
 - preflight: each failed check names itself; less than 10 GB free fails; a deployment directory that does not exist passes the directory check when the user can create it, fails it otherwise, and is not created; `DEPLOY_EMULATED=1` turns the architecture failure into a note; the port check follows `LISTEN`, with a loopback `LISTEN` it is for the one port, and without a secrets file it is for 80 and 443 and says so;
 - `secrets init`: creates a mode-600 file with its seven keys, creates an absent deployment directory with mode 700, never replaces a value, and generates values in their formats: the file it writes is accepted by the real `loadEnv` of `src/shared/env.ts` as the `app` service's environment, and the encryption secret decodes to 32 bytes;
 - `secrets set` and `secrets list`:
@@ -1832,11 +1930,11 @@ With the `local` transport there is no SSH destination: the command SHALL exit n
   - `set` refuses a key outside the list, each of the five generated keys and `NODE_ENV`; an empty value and a value with a single quote; a malformed `SITE_ADDRESS` and a malformed `LISTEN`; a call with no source of a value; and a call before `init`, which creates nothing;
   - a value with `$` and `#` is written literally;
 - the `pnpm deploy:secrets set` wrapper: it reads `--from-env`, then `DEPLOY_SECRET_<KEY>`, sends the value on standard input and puts it in no argument of the stubbed `ssh`; it refuses a secret key with a value argument and a named variable that is unset or empty, without going on to `DEPLOY_SECRET_<KEY>`, and starts no transport for either;
-- the wrappers and the transport: a wrapper runs one bundle command with its arguments and passes the output and the exit status on; over `ssh` the command runs in `<DEPLOY_DIR>/bundle/` with `DEPLOY_REQUIRE_LOOPBACK=1`, and with `local` it runs with `DEPLOY_EMULATED=1`; with either, the command receives no `DEPLOY_SECRET_` variable;
+- the wrappers and the transport: a wrapper runs one bundle command with its arguments, except the value argument and `--from-env` of `set` and the `<file>` of `pnpm deploy:ca`, which it keeps, and passes the output and the exit status on; over `ssh` the command runs in `<DEPLOY_DIR>/bundle/` with `DEPLOY_REQUIRE_LOOPBACK=1`, and with `local` it runs with `DEPLOY_EMULATED=1`; with either, the command receives no `DEPLOY_SECRET_` variable;
 - the cleared environment: a bundle command starts every `docker` command with it ("The secrets file is the only source of a key");
 - the environment check, built on the development machine the way the image builds it: it accepts a valid environment, names the fields of an incomplete provider and prints no value;
 - `pnpm deploy:build`: refuses a dirty tree, a modified tracked file and an untracked file that is not ignored alike; refuses a pinned reference without a digest; and on the host-built path deletes `.next` and builds it itself;
-- `pnpm deploy:bundle`: refuses a dirty tree; refuses when an image of the tag is absent, and names `pnpm deploy:build`; writes exactly the entries of "The bundle holds a fixed list of entries and nothing else", with no secrets file, no target file, no key and nothing of `.git`; writes the checksum file;
+- `pnpm deploy:bundle`: refuses a dirty tree; refuses when an image of the tag is absent, and names `pnpm deploy:build`; writes exactly the entries of "The bundle holds a fixed list of entries and nothing else", with no secrets file, no target file, no key and nothing of `.git`; writes the checksum file; refuses a tag whose bundle or checksum file is in `deploy/out/` and leaves both as they are; leaves neither file when it fails;
 - `pnpm deploy:ship`: refuses without a bundle of the tag; creates the deployment directory with mode 700; stops when the copy fails or the checksum differs, and leaves the previous bundle;
 - `load`: stops when `images.tar` does not match `MANIFEST` and when a tag is missing after the load, and leaves the stack files that were there; puts the three stack files in the deployment directory byte for byte;
 - `up`:
@@ -1844,11 +1942,13 @@ With the `local` transport there is no SSH destination: the command SHALL exit n
   - deploys the tag of `MANIFEST`; refuses a tag whose image is absent and a missing pinned image, and pulls nothing;
   - refuses when the environment check names a field, an incomplete provider among the cases, before anything changes;
   - refuses in the schema check when `schema_migrations` holds a name the image lacks: with a recorded migration of tag `B` that the image of tag `A` lacks, `up --tag A` writes no dump, starts nothing, removes no row and restores nothing;
+  - stops, naming the `db` step, when the health check of `db` has not passed after 120 s, and touches neither `app` nor `proxy`;
   - stops when the dump or the migration step fails and starts nothing; gives the migration container `MIGRATION_DATABASE_URL` and no other key;
   - lets no variable of the calling shell reach a `docker` command or the environment check: with `OPENAI_API_KEY` and `DATABASE_URL` exported in the shell, neither value is in the environment or the arguments of a `docker` call, and the environment check receives the secrets file's values;
   - sets the published address from `LISTEN` and names `compose.http.yaml` to Compose only when `LISTEN` is absent; stops `proxy` when a published port is not on loopback;
   - sends the health request to the loopback address with the site address as the server name; exits non-zero when the health wait runs out or the certificate does not verify, and rolls nothing back;
-  - names the dump as "A dump precedes every migration" defines, and keeps 5 dumps;
+  - names the dump as "A dump precedes every migration" defines, writes it with mode 600 into a `backups/` of mode 700, and keeps 5 dumps;
+- `status` and `ca`: `status` exits 0 for a healthy stack; with no container it prints one line and exits 1; with a service that does not run, no health answer or an unreadable root certificate it prints `no answer`, exits 1 and does not wait; `ca` without a `proxy` container exits non-zero with one line naming `proxy`, and `pnpm deploy:ca` then writes no file;
 - `pnpm deploy:tunnel`: forwards the port of the target file between the two loopback addresses and refuses the `local` transport;
 - every bundle command runs with a `PATH` that holds no `node`, no `pnpm` and no `git`.
 
@@ -1886,7 +1986,7 @@ The tests SHALL use made-up values for secrets and SHALL assert that each appear
 
 ### Requirement: CI runs the script tests
 
-`pnpm test:deploy` SHALL run as a step of the `Unit + contract tests` job (`layer2-unit-tests`) in `.github/workflows/ci.yml`, a job that the required check `All checks passed` aggregates. The step SHALL land with the tests of the first task that adds a command, so that every later such task is gated.
+`pnpm test:deploy` SHALL run as a step of the `Unit + contract tests` job (`layer2-unit-tests`) in `.github/workflows/ci.yml`, a job that the required check `All checks passed` aggregates. The step SHALL land in a task of its own, right after the task that creates `pnpm test:deploy` and before every other task that adds a command, so that each of those is gated. In `tasks.md` these are 3.5 and 3.1a.
 
 #### Scenario: The step exists
 
@@ -1910,11 +2010,13 @@ It SHALL prove:
 - no response carries `Strict-Transport-Security`;
 - the one published port is on `127.0.0.1`, and `app` and `db` publish no port on the host;
 - each container holds only its own keys of the secrets file, and a key exported in the shell that runs the rehearsal does not replace the file's;
-- sign-up and a saved map work in a browser;
+- sign-up and a saved map work in a browser that accepts the certificate only through the fetched root (below);
 - a second `up` writes a dump and migrates nothing;
 - a changed key reaches `app` after `up`.
 
-The rehearsal needs every command. Its output SHALL be the evidence of the task that lands the last of them, and no earlier task SHALL claim a result of the running stack.
+The browser of the rehearsal SHALL run in an isolated profile and SHALL accept the site's certificate only through the root certificate in the file `pnpm deploy:ca` wrote. Either that file is the only root added to the profile, or, where the browser takes no root for one profile, the served chain is first verified against that file as the only trusted root and the browser is then started with a pin on the public key of a certificate of that verified chain. It SHALL NOT run with an option that accepts every certificate, and the rehearsal SHALL change no trust store of the development machine. A page whose certificate is not accepted this way SHALL fail to load.
+
+The rehearsal needs every command except `pnpm deploy:tunnel`, which refuses the `local` transport. Its output SHALL be the evidence of the task that finishes `up`, 3.4b in `tasks.md`, which lands after every other command the rehearsal runs; `pnpm deploy:tunnel` may land before or after it. No earlier task SHALL claim a result of the running stack.
 
 Neither the rehearsal nor `pnpm test:deploy` tests these three things:
 
@@ -1958,6 +2060,13 @@ This change does not prove production itself. Its host, its mode without `LISTEN
 
 - **WHEN** a browser opens `https://localhost:8443`, registers an account, creates a map and reloads the page
 - **THEN** the map is there after the reload
+
+#### Scenario: The browser accepts the certificate through the fetched root only
+
+- **WHEN** the rehearsal's browser is started
+- **THEN** it runs in a profile of its own and accepts the certificate served at `https://localhost:8443` through the file `pnpm deploy:ca` wrote: as the profile's only added root, or by a pin taken from the chain that was verified against that file
+- **AND** no option accepts every certificate, and no trust store of the development machine has changed
+- **AND** started the same way from another root certificate, or with a pin that is not of the served chain, it fails to load `https://localhost:8443`
 
 #### Scenario: The second run
 
@@ -2028,19 +2137,31 @@ The limits `AGENTS.md` must stay within, and the owner's acceptance of each edit
 It SHALL hold these sections:
 
 - what the bundle contains and what the server needs ("A bundle command needs Docker, a shell and curl on the server and nothing else"), and how to check the bundle against its checksum file;
+- where the bundle goes, with native commands, because no bundle command can run before the bundle is unpacked:
+  - the deployment directory is `/opt/mindsprout` unless `DEPLOY_DIR` names another, and then `DEPLOY_DIR` is set for every bundle command;
+  - when it is absent the operator creates it with mode 700 (`mkdir -m 700`);
+  - the bundle file is copied into it, checked against its checksum file and unpacked into `bundle/` there; every bundle command runs from that `bundle/`. That is the layout of "deploy:ship copies the bundle to the target and unpacks it", a command the document does not name;
+  - `backups/` has mode 700 and a dump mode 600 ("A dump precedes every migration");
 - deploying to a server for the first time, step by step and in this order: unpacking the bundle, `secrets init`, the settings and keys to `set`, `secrets list`, `preflight`, `load`, `up`, `status` and `ca`. The section SHALL say:
   - which settings and keys to `set`: the site address, for production no `LISTEN`, the platform AI keys of an intranet model, and the administrator's username;
+  - the platform AI settings key by key, because the reader has no other file:
+    - `AI_PROVIDER` and its two production values, `anthropic` and `openai-compatible`; `mock` is refused in production, and without the key the app runs with `AI 未配置`;
+    - the keys `up` requires for each protocol ("up refuses an invalid environment before it changes anything"): `ANTHROPIC_API_KEY` and `AI_MODEL` for `anthropic`, with `ANTHROPIC_BASE_URL` optional; `OPENAI_API_KEY`, `OPENAI_BASE_URL` and `AI_MODEL` for `openai-compatible`;
+    - that a base URL begins `http://` or `https://`, and that an API key is required and not empty even for an endpoint that asks for none;
+    - `AI_CONTEXT_TOKENS`: a positive whole number, 500000 when unset, to set when the model's context length differs;
+    - `OTEL_EXPORTER_OTLP_ENDPOINT`: optional, set only when the network has a trace collector; without it no trace leaves the server;
+    - which of these are secret keys, typed at the prompt or exported as `DEPLOY_SECRET_<KEY>`, and which are plain settings, given as a value argument ("Seven keys are secret keys and ten are plain settings");
   - that the administrator's account is registered before the address is given to anyone;
   - what accepts the deployment on site, where this change holds no walk (`release-regression` "This change holds no production deployment and no walk in production"): the administrator registered, the certificate trusted on a client, and one generation with the intranet model;
 - how a secret value reaches `secrets set` without entering an agent's conversation: the operator runs `./deploy secrets set <KEY>` with a value argument for a plain setting, and for an API key the person the agent works for types the value at the prompt or exports `DEPLOY_SECRET_<KEY>` before the session ("secrets set takes its value from an argument, a DEPLOY_SECRET variable or standard input");
-- an upgrade from a newer bundle, which ends at `status`;
+- an upgrade from a newer bundle: the new bundle is checked against its checksum file and replaces `bundle/` whole, the old directory removed before the new one is unpacked, so that nothing of the previous bundle stays; then `load` and `up`. It ends at `status`, and only an exit status of 0 accepts the upgrade ("status reports the running deployment");
 - changing a key ("A changed key takes effect at the next up");
 - going back to the previous tag, and its refusal across a migration ("Going back is starting the previous image");
 - restoring a dump, which the owner carries out by hand, described with native commands because no command performs it. The section SHALL name no step of it for an agent;
 - stopping the stack, which the owner does by hand with `docker compose down`, and that the data volume stays;
 - trusting Caddy's root certificate on a client, starting from `ca`;
 - that DMXAPI is not a production provider ("The production platform AI is an intranet endpoint"); the question whether the platform key belongs to a metered provider and, if so, whether its spending cap is set (`deployment-authorisation`, the spending cap); and how the owner keeps a copy of `PROVIDER_KEY_ENCRYPTION_SECRET` outside the server, by reading the file there by hand, because stored user keys are unreadable without it;
-- what to do when a step fails. For each bundle command and for each of the eleven steps of `up` the section SHALL say what the failure leaves behind and whether running the command again is safe. It SHALL give the native commands with which the owner reads the containers' logs by hand, because no command reads them. What an agent does after a failed command is one of the rules the document states (`deployment-authorisation` "Every place that states the rules for a server states the same rules");
+- what to do when a step fails. For each bundle command and for each of the eleven steps of `up` the section SHALL say what the failure leaves behind and whether running the command again is safe. The entry for step 4 of `up` SHALL say that `app` and `proxy` were not touched and that `db` is as the step left it; the entry for `status` SHALL give its two non-zero outcomes. It SHALL give the native commands with which the owner reads the containers' logs by hand, because no command reads them. What an agent does after a failed command is one of the rules the document states (`deployment-authorisation` "Every place that states the rules for a server states the same rules");
 - the rules that bind an agent on site, in the document's own words and with no link to another file. Which rules the section states is `deployment-authorisation` "Every place that states the rules for a server states the same rules";
 - `## Known Limitations`, which SHALL name these two things and SHALL NOT name the smoke accounts, which are the acceptance server's ("The runbook covers the development machine and links to the operator's document"):
   - what this change could not prove for production ("The rehearsal proves the whole deployment locally"): the host, the mode without `LISTEN` on ports 80 and 443, with the HTTP redirect and a name or an IP address as the site address, and the intranet model endpoint;
@@ -2063,6 +2184,28 @@ The document SHALL say that migrations are forward-only and that going back acro
 
 - **WHEN** the bundle of commit `A` is unpacked on a server with no repository
 - **THEN** `DEPLOY.md` there is the operator's document of commit `A`, and every step it describes can be followed with the bundle and the server alone
+
+#### Scenario: The document says where the bundle goes
+
+- **WHEN** the passage on unpacking the bundle is read
+- **THEN** it gives native commands that create an absent deployment directory with mode 700, check the bundle against its checksum file and unpack it into `bundle/` in the deployment directory
+- **AND** it says that the directory is `/opt/mindsprout` unless `DEPLOY_DIR` names another for every bundle command, and that bundle commands run from `bundle/`
+- **AND** it gives mode 700 for `backups/` and mode 600 for a dump
+
+#### Scenario: The unpacking commands give the layout of deploy:ship
+
+- **WHEN** the native commands of that passage are run by hand with a bundle in an empty directory of the development machine
+- **THEN** the deployment directory has mode 700 and its `bundle/` holds the eight entries of the bundle, and `./deploy preflight` runs from it
+
+#### Scenario: The document names the platform AI settings
+
+- **WHEN** the passage on the platform AI settings is read beside `src/shared/env.ts`
+- **THEN** it names `AI_PROVIDER` with the values `anthropic` and `openai-compatible` and says that `mock` is refused in production
+- **AND** it gives `ANTHROPIC_API_KEY` and `AI_MODEL` as required for `anthropic` and `ANTHROPIC_BASE_URL` as optional, and `OPENAI_API_KEY`, `OPENAI_BASE_URL` and `AI_MODEL` as required for `openai-compatible`
+- **AND** it says that a base URL begins `http://` or `https://`, gives `AI_CONTEXT_TOKENS` with its default of 500000 and when to set it, and names `OTEL_EXPORTER_OTLP_ENDPOINT` as optional
+- **AND** it marks `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` as secret keys and every other key of the passage as a plain setting, as "Seven keys are secret keys and ten are plain settings" has them
+- **AND** what it says of the values of `AI_PROVIDER`, of the keys each protocol requires, of the scheme of a base URL and of the default of `AI_CONTEXT_TOKENS` is what `src/shared/env.ts` enforces
+- **AND** what it says of `OTEL_EXPORTER_OTLP_ENDPOINT` is what "One secrets file on the server holds the deployment's configuration" says of the tracing setup, which reads that key where `src/shared/env.ts` does not
 
 #### Scenario: The first-time section holds the whole order
 
@@ -2100,6 +2243,16 @@ The document SHALL say that migrations are forward-only and that going back acro
 - **THEN** it says that the new containers stay as they are and that nothing was rolled back
 - **AND** it says that going back is `up --tag <previous>` on the owner's word, and that it is refused when a migration ran since that image
 
+#### Scenario: A database that did not become healthy has its entry
+
+- **WHEN** the entry for step 4 of `up` is read
+- **THEN** it says that the command waited 120 s for `db`, that `app` and `proxy` were not touched, that `db` is as the step left it, and that running `up` again is safe
+
+#### Scenario: A status that is not healthy has its entry
+
+- **WHEN** the entry for `status` is read
+- **THEN** it gives the two non-zero outcomes, no deployment running and a stack that is not healthy, and says that `status` changed nothing
+
 #### Scenario: A failed listen check has its entry
 
 - **WHEN** the entry for the listen check of `up` is read
@@ -2113,7 +2266,8 @@ The document SHALL say that migrations are forward-only and that going back acro
 #### Scenario: An upgrade ends at status
 
 - **WHEN** the upgrade section is read
-- **THEN** it starts from a newer bundle, names `load` and `up`, ends at `status`, and names no walk
+- **THEN** it starts from a newer bundle, which is checked against its checksum file and replaces `bundle/` whole, names `load` and `up`, ends at `status`, and names no walk
+- **AND** it says that only an exit status of 0 of `status` accepts the upgrade
 
 #### Scenario: The restore is native commands
 
@@ -2166,11 +2320,15 @@ The runbook SHALL hold:
   - `pnpm deploy:ship` and the order of the wrappers after it: `pnpm deploy:secrets init`, `pnpm deploy:secrets set`, `pnpm deploy:secrets list`, `pnpm deploy:preflight`, `pnpm deploy:load`, `pnpm deploy:up`, `pnpm deploy:status` and `pnpm deploy:ca`;
   - the settings `SITE_ADDRESS=localhost` and `LISTEN=loopback:<port>`, with the port that the target file holds as `DEPLOY_TUNNEL_PORT`;
   - the plain settings written with a value argument, and the DMXAPI key through `--from-env` ("The deploy:secrets set wrapper sends the value on standard input");
-  - the tunnel on the port `LISTEN` names ("deploy:tunnel opens an SSH tunnel to the target's loopback port") and the acceptance walk through it (`release-regression` "The smoke subset is walked on the acceptance server through the tunnel");
+  - the tunnel on the port `LISTEN` names ("deploy:tunnel opens an SSH tunnel to the target's loopback port") and the acceptance walk through it, with how the walk's browser accepts Caddy's certificate through the file `pnpm deploy:ca` wrote (`release-regression` "The smoke subset is walked on the acceptance server through the tunnel");
 - that the acceptance server's stack never listens off loopback, and why: the decisions not to build SSRF protection and login throttling rest on it (`deployment-authorisation` "The acceptance server's stack listens on loopback only");
-- changing a key on the acceptance server ("A changed key takes effect at the next up");
+- a later deployment to the acceptance server, each kind with its own order, each ending at `pnpm deploy:status` and accepted only when that command exits 0 (`release-regression` "A later deployment is accepted by deploy:status"):
+  - an upgrade: `pnpm deploy:build`, `pnpm deploy:bundle`, `pnpm deploy:ship`, `pnpm deploy:load`, `pnpm deploy:up`, `pnpm deploy:status`;
+  - changing a key ("A changed key takes effect at the next up"): `pnpm deploy:secrets set`, `pnpm deploy:up`, `pnpm deploy:status`, with `pnpm deploy:up --tag <running tag>` when the unpacked bundle names another tag;
+  - going back: `pnpm deploy:up --tag <previous tag>`, `pnpm deploy:status`. What the command does and when it refuses is the operator's document's;
+- that a tag is bundled once ("deploy:bundle writes the bundle and its checksum file"): a tag whose bundle is in `deploy/out/` is neither built nor bundled again, and its deployment starts at `pnpm deploy:ship` with the bundle that is there;
 - that the acceptance server's platform AI is DMXAPI, which is not used in production ("The production platform AI is an intranet endpoint");
-- what to do when `pnpm deploy:build`, `pnpm deploy:bundle`, `pnpm deploy:ship` or `pnpm deploy:tunnel` fails: for each of the four, what the failure leaves behind and whether running the command again is safe. These four run no bundle command, so the operator's document does not cover them;
+- what to do when `pnpm deploy:build`, `pnpm deploy:bundle`, `pnpm deploy:ship` or `pnpm deploy:tunnel` fails: for each of the four, what the failure leaves behind and whether running the command again is safe. The entry for `pnpm deploy:bundle` SHALL cover its refusal of a tag that is already bundled: both files stay, running it again is refused again, and the two files of a tag are removed by hand, to bundle it again, only while that tag has not been shipped to the acceptance server. These four run no bundle command, so the operator's document does not cover them;
 - a link to the operator's document for every step on a server: what a bundle command does, a failed bundle command, going back, restoring a dump and trusting the certificate;
 - what an agent may and may not do, as links to the homes of those rules (`deployment-authorisation`), not as a copy of them;
 - `## Known Limitations`, which SHALL name:
@@ -2196,6 +2354,25 @@ The introduction of `docs/engineering/database.md` SHALL no longer present the p
 - **WHEN** the runbook is read
 - **THEN** it names, in this order, `pnpm deploy:build`, `pnpm deploy:bundle`, `pnpm deploy:ship`, `pnpm deploy:secrets init`, `pnpm deploy:secrets set`, `pnpm deploy:secrets list`, `pnpm deploy:preflight`, `pnpm deploy:load`, `pnpm deploy:up`, `pnpm deploy:status` and `pnpm deploy:ca`, then `pnpm deploy:tunnel` and the acceptance walk
 - **AND** it gives `SITE_ADDRESS=localhost` and `LISTEN=loopback:<port>`, and says that the port is the one of `DEPLOY_TUNNEL_PORT`
+- **AND** it says how the walk's browser accepts the certificate through the file `pnpm deploy:ca` wrote, and names no option that accepts every certificate and no change to a trust store
+
+#### Scenario: A later deployment has its own order
+
+- **WHEN** the runbook's section on a later deployment is read
+- **THEN** it gives an upgrade as `pnpm deploy:build`, `pnpm deploy:bundle`, `pnpm deploy:ship`, `pnpm deploy:load`, `pnpm deploy:up` and `pnpm deploy:status`, a key update as `pnpm deploy:secrets set`, `pnpm deploy:up` and `pnpm deploy:status`, and going back as `pnpm deploy:up --tag <previous tag>` and `pnpm deploy:status`
+- **AND** it says that each is accepted only when `pnpm deploy:status` exits 0
+
+#### Scenario: The later-deployment orders work as written
+
+- **WHEN** the three orders are carried out in the rehearsal with the `local` transport, the upgrade from commit `A` to a commit `B` that holds no migration `A` lacks
+- **THEN** the upgrade ends at a `pnpm deploy:status` that prints the tag `B` and the health answer `ok` and exits 0
+- **AND** the key update ends at a `pnpm deploy:status` that exits 0 with the same tag, and going back ends at one that prints the tag `A` and exits 0
+
+#### Scenario: A tag that is already bundled starts at deploy:ship
+
+- **WHEN** the runbook is read
+- **THEN** it says that a tag is bundled once, and that a deployment of a tag whose bundle is in `deploy/out/` starts at `pnpm deploy:ship`
+- **AND** its entry for a failed `pnpm deploy:bundle` covers the refusal of a tag that is already bundled
 
 #### Scenario: The key travels by the name of a variable
 
@@ -2210,7 +2387,8 @@ The introduction of `docs/engineering/database.md` SHALL no longer present the p
 #### Scenario: Steps on a server are linked, not copied
 
 - **WHEN** the runbook is read
-- **THEN** it holds no section of its own on a failed bundle command, on going back, on restoring a dump or on trusting the certificate, and links to the operator's document for each
+- **THEN** it holds no section of its own on a failed bundle command, on restoring a dump or on trusting the certificate, and links to the operator's document for each
+- **AND** for going back it gives the order of its two wrappers and links to the operator's document for what the command does and when it refuses
 
 #### Scenario: The runbook covers a failure of its own four commands
 
