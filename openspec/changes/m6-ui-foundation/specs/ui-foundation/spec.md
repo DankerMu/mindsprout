@@ -13,10 +13,45 @@ The app's shared controls SHALL be vendored components of one component set: but
 - **WHEN** a change adds a vendored component
 - **THEN** the component is of the flavour recorded in the repository's component configuration, and its file is in `src/components/ui/` under its generated name
 
-#### Scenario: Two screens share one control
+#### Scenario: Confirmations share one control
 
-- **WHEN** the settings page asks to confirm 清除配置 and the admin page asks to confirm a password reset
-- **THEN** both confirmations are the same vendored confirmation dialog
+- **WHEN** the settings page asks to confirm 清除配置, the admin page asks to confirm a password reset, and the chat panel asks to confirm 清空对话
+- **THEN** the three confirmations are the same vendored confirmation dialog
+
+### Requirement: The shared confirmation dialog behaves the same everywhere
+
+Every confirmation that uses the shared confirmation dialog SHALL behave as stated here: 清除配置 (`provider-settings` "Settings page"), 重置密码 (`account-admin` "Admin password reset") and 清空对话 (`chat-panel` "清空对话 clears the map's history after confirmation"). The question and the name of the confirming button are the calling capability's.
+
+- **Modal.** While the dialog is open, the page outside it SHALL NOT be operable, and Tab and Shift+Tab SHALL keep keyboard focus inside the dialog. The dialog SHALL open with keyboard focus inside it.
+- **Two buttons.** The dialog SHALL offer exactly the confirming button and 取消, and no other close control.
+- **Cancelling.** 取消 and Escape SHALL close the dialog, SHALL send no request and SHALL change nothing. Keyboard focus SHALL then return to the control that opened the dialog.
+- **A press outside.** A press outside the dialog SHALL NOT close it and SHALL send nothing.
+- **Confirming.** The confirming button SHALL close the dialog and run the confirmed action exactly once. Where keyboard focus goes after a confirmation is not pinned by this requirement.
+
+#### Scenario: Escape cancels
+
+- **WHEN** a user with a stored configuration presses `清除配置` on the settings page and presses Escape in the dialog
+- **THEN** the dialog closes, no request is sent, the stored configuration is unchanged, and keyboard focus is on `清除配置`
+
+#### Scenario: 取消 returns focus to the opening control
+
+- **WHEN** the administrator chooses 重置密码 for `alice` and chooses 取消 in the dialog
+- **THEN** the dialog closes, no reset request is sent, and keyboard focus is on alice's 重置密码 control
+
+#### Scenario: A press outside keeps the dialog open
+
+- **WHEN** the 清空对话 confirmation is open and the user presses the page outside the dialog
+- **THEN** the dialog is still open, no request is sent, and nothing outside the dialog reacted to the press
+
+#### Scenario: Focus stays inside the dialog
+
+- **WHEN** a confirmation is open and the user presses Tab as many times as the page has focusable controls
+- **THEN** keyboard focus is inside the dialog when it opens and after every Tab
+
+#### Scenario: Confirming runs the action once
+
+- **WHEN** a confirmation is open and the user activates the confirming button
+- **THEN** the dialog closes and the confirmed request is sent exactly once
 
 ### Requirement: Every operable control uses the shared layer
 
@@ -36,8 +71,10 @@ Every control a user can operate, on every screen, SHALL be a vendored component
 
 The global stylesheet SHALL define one set of semantic colour tokens, each with a value for the light theme and a value for the dark theme:
 
-- background, foreground, muted, border, ring, primary and destructive;
+- background, foreground, muted, border, ring, primary, destructive, info and warning;
 - the six node colours red, orange, yellow, green, blue and purple, each with its own foreground.
+
+The destructive, warning and info tokens colour the three notice levels (`notices` "The editor shows one levelled notice at a time").
 
 Components SHALL take every colour from a token. A raw colour value outside the global stylesheet is a review finding; no automated check covers it. The six node colour tokens SHALL keep the names stored maps use, so a stored map needs no change.
 

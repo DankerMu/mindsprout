@@ -6,7 +6,13 @@ Define what a user sees when a page has nothing to show or its content is pendin
 
 ### Requirement: Unknown routes show a localized not-found page
 
-A signed-in visit to a route the app does not have SHALL show the app's own not-found page in the status layout ("Status pages share one layout"): the heading `找不到页面`, the sentence `链接可能有误，或页面已被移除。` and a link named 返回导图列表 targeting `/`. The framework's default English not-found page SHALL NOT be shown. A signed-out visit to such a route is redirected to sign-in as `account-auth` "Sign-in is required except on public surfaces" defines.
+A visit to a route the app does not have SHALL show the app's own not-found page in the status layout ("Status pages share one layout"): the heading `找不到页面`, the sentence `链接可能有误，或页面已被移除。` and a link named 返回导图列表 targeting `/`. The framework's default English not-found page SHALL NOT be shown. The page is the same for every visitor: it shows no session menu and reads no session.
+
+Who reaches the page follows `account-auth` "Sign-in is required except on public surfaces":
+
+- A signed-in visitor reaches it on every unknown route.
+- A signed-out visit to an unknown route on a protected path never reaches it: the visit is redirected to sign-in.
+- An unknown path that the sign-in redirect does not cover answers 404 without a redirect; a child path of the public `/native-auth/` namespace is one (`account-auth`). A signed-out visit to such a path, for example `/native-auth/login/child`, SHALL show the not-found page with the 404 status. Following 返回导图列表 from there leads to `/`, which redirects a signed-out visitor to `/login?next=%2F`.
 
 #### Scenario: Signed-in visit to an unknown route
 
@@ -22,6 +28,16 @@ A signed-in visit to a route the app does not have SHALL show the app's own not-
 
 - **WHEN** a signed-out visitor opens `/no-such-page`
 - **THEN** they are redirected to `/login?next=%2Fno-such-page`
+
+#### Scenario: Signed-out visit to an unknown public path
+
+- **WHEN** a signed-out visitor opens `/native-auth/login/child`
+- **THEN** the response has status 404 and is not a redirect, and the page shows `找不到页面`, `链接可能有误，或页面已被移除。` and a link named 返回导图列表 to `/`, with no session menu and no English not-found text
+
+#### Scenario: The link takes a signed-out visitor to sign-in
+
+- **WHEN** a signed-out visitor follows 返回导图列表 on the not-found page of `/native-auth/login/child`
+- **THEN** they land on `/login?next=%2F`
 
 ### Requirement: Status pages share one layout
 
@@ -120,7 +136,9 @@ Each page SHALL set its browser tab title:
 
 The editor's tab title SHALL follow the map title: when the map is renamed, the tab title SHALL change with it.
 
-The not-found page, a status page ("Status pages share one layout") and a loading state SHALL keep the title `MindSprout`.
+`/` and `/admin` SHALL keep their titles in every state: `/` while its list loads and while it shows `无法读取导图列表`, and `/admin` while its list loads, while it shows `无权访问` and while it shows `无法读取用户列表`.
+
+The title SHALL be `MindSprout` on the not-found page, for every visitor, and on `/maps/<id>` until a map is open: while the map loads and on each map status page (`找不到这张导图`, `无法打开这张导图`, `此导图由更新版本创建`).
 
 #### Scenario: Fixed titles
 
@@ -142,10 +160,20 @@ The not-found page, a status page ("Status pages share one layout") and a loadin
 - **WHEN** a user renames a map to `我的计划` in the library and opens it
 - **THEN** the tab title is `我的计划 · MindSprout`
 
-#### Scenario: Status, not-found and loading states
+#### Scenario: Not-found page and the editor route without a map
 
-- **WHEN** a signed-in user opens `/no-such-page`, opens `/maps/does-not-exist`, and opens a map that has not arrived yet
+- **WHEN** a signed-in user opens `/no-such-page`, opens `/maps/does-not-exist`, and opens a map that has not arrived yet, and a signed-out visitor opens `/native-auth/login/child`
 - **THEN** the tab title is `MindSprout` each time
+
+#### Scenario: The library keeps its title in every state
+
+- **WHEN** a signed-in user opens `/` while the map list has not arrived yet, and another time while the list cannot be read and `无法读取导图列表` is shown
+- **THEN** the tab title is `导图列表 · MindSprout` each time
+
+#### Scenario: The admin page keeps its title in every state
+
+- **WHEN** `/admin` is opened by a signed-in user who is not the administrator, and by the administrator while the account list has not arrived yet and while it cannot be read
+- **THEN** the tab title is `管理后台 · MindSprout` each time
 
 ### Requirement: Signed-in visitor on a public form
 

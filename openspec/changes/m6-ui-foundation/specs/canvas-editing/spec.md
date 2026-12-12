@@ -137,9 +137,10 @@ The six colour choices SHALL display 红 / 橙 / 黄 / 绿 / 蓝 / 紫 as their 
 
 **Submenus.** 设置颜色 and `AI 生长` each open a submenu.
 
-- A submenu SHALL open as a popup of its own beside its parent item. Opening it SHALL NOT move or resize the items of the parent menu, which stays open.
+- A submenu SHALL open as a popup of its own. Opening it SHALL NOT move or resize the items of the parent menu, which stays open.
 - Each of the two parent items SHALL be marked with an arrow. The arrow SHALL NOT be part of the item's accessible name.
-- The menu and its submenus SHALL stay inside the viewport.
+- **In a viewport at least 640 px wide and 480 px high**, a submenu SHALL open beside its parent item, and the menu and its submenus SHALL lie fully inside the viewport.
+- **In a smaller viewport**, the menu and an open submenu SHALL each stay inside the viewport, and every item of each SHALL be reachable: a popup taller than the viewport scrolls within itself. A submenu MAY cover part of its parent menu instead of opening beside its parent item.
 
 **Keyboard and focus.**
 
@@ -200,7 +201,7 @@ Keyboard and pointer behaviour not listed here is the menu component's own and i
 
 #### Scenario: Submenu opens beside its parent item
 
-- **WHEN** the user right-clicks a tree node and opens the `AI 生长` submenu
+- **WHEN** in a viewport 1280 px wide and 720 px high the user right-clicks a tree node and opens the `AI 生长` submenu
 - **THEN** 展开, 换个角度, 精简 and 举例 appear in a popup of their own beside the `AI 生长` item, and the ten items of the parent menu keep their size and place
 
 #### Scenario: Submenu parents carry an arrow
@@ -210,8 +211,13 @@ Keyboard and pointer behaviour not listed here is the menu component's own and i
 
 #### Scenario: Menu and submenu stay inside the viewport
 
-- **WHEN** the user opens the menu on a node near the bottom-right corner of the viewport and then opens its `AI 生长` submenu
-- **THEN** the menu with all ten items and the submenu both lie fully inside the viewport
+- **WHEN** in a viewport 640 px wide and 480 px high the user opens the menu on a node near the bottom-right corner of the viewport and then opens its `AI 生长` submenu
+- **THEN** the menu with all ten items and the submenu both lie fully inside the viewport, and the submenu is beside the `AI 生长` item
+
+#### Scenario: Menu in a phone-sized viewport
+
+- **WHEN** in a viewport 390 px wide and 844 px high the user opens the menu on a node near the right edge of the viewport and then opens the 设置颜色 submenu
+- **THEN** the menu and the submenu each lie inside the viewport, each of the ten items and of the seven colour choices can be reached, and choosing 蓝 gives the node the `blue` token
 
 #### Scenario: Focus enters the menu
 
@@ -297,7 +303,7 @@ Keyboard and pointer behaviour not listed here is the menu component's own and i
 
 In a viewport 640 px wide or wider, selecting a single node SHALL show a side panel with a plain multi-line text area for its note. The panel SHALL be docked and non-modal: the canvas and the rest of the editor stay operable while it is shown. In a viewport narrower than 640 px, selecting a node SHALL show neither the side panel nor a drawer; the note's text area is in the note drawer, which opens as `responsive-viewing` "The note drawer opens only on request" defines.
 
-At every width, leaving the field SHALL commit one update (an emptied note dispatches `note: null`); a node with a non-empty note SHALL show an indicator on the canvas. Markdown SHALL NOT be rendered.
+At every width, leaving the field SHALL commit one update (an emptied note dispatches `note: null`); a node with a non-empty note SHALL show an indicator on the canvas. Markdown SHALL NOT be rendered. Closing the note drawer counts as leaving the field (`responsive-viewing` "Chat and note are modal full-width drawers, one at a time").
 
 #### Scenario: Add a note
 

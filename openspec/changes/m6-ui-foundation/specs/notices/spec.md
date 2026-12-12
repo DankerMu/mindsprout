@@ -11,10 +11,10 @@ The editor SHALL show at most one notice at a time; a newly raised notice SHALL 
 | level     | notices                                                                                                                                                               |
 | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `error`   | every failure notice: the failure notices of `topic-generation`, `node-grow` and `text-import`, and a chat failure whenever `chat-panel` shows it as an editor notice |
-| `warning` | the session-expiry notice `登录已过期，请在新标签页重新登录后继续编辑` (`account-auth`)                                                                               |
+| `warning` | the session-expiry notice `登录已过期，请在新标签页重新登录后继续编辑` (`account-auth`); a refused action: `主根不能删除` (`canvas-editing` "Delete selection")       |
 | `info`    | `精简完成：没有可精简的内容` (`node-grow`)                                                                                                                            |
 
-The notice SHALL expose its level as the attribute `data-level` and SHALL take its colours from the shared tokens (`ui-foundation`).
+The notice SHALL expose its level as the attribute `data-level` and SHALL take its colours from the shared tokens of `ui-foundation` "Semantic colour tokens serve both themes": an `error` notice from the destructive token, a `warning` notice from the warning token, and an `info` notice from the info token, in the light and in the dark theme.
 
 This capability covers the editor's notice only. A message that another page or panel shows in place keeps its place and its presentation.
 
@@ -27,6 +27,16 @@ This capability covers the editor's notice only. A message that another page or 
 
 - **WHEN** a save is refused because the session has ended
 - **THEN** the notice `登录已过期，请在新标签页重新登录后继续编辑` is shown with `data-level="warning"`
+
+#### Scenario: A refused delete is a warning
+
+- **WHEN** the primary root is selected and the user presses Delete
+- **THEN** the notice `主根不能删除` is shown with `data-level="warning"`
+
+#### Scenario: Each level uses its token in both themes
+
+- **WHEN** an `error`, a `warning` and an `info` notice are each shown in the light theme and in the dark theme
+- **THEN** the notice's colours are that theme's values of the destructive, the warning and the info token respectively
 
 #### Scenario: An empty condense is information
 

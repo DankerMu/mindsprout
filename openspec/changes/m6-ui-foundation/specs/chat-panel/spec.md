@@ -7,7 +7,12 @@ The editor header SHALL have a 对话 toggle button. Pressing it SHALL open the 
 The panel SHALL have a header that shows the title 对话 and a close button whose accessible name is 关闭对话. Pressing the close button SHALL close the panel as pressing 对话 does while the panel is open, and SHALL move keyboard focus to the canvas. Nothing else changes, so a running chat session continues ("Closing the panel leaves the chat session running").
 
 - **640 px and above.** The panel SHALL be docked to the right of the canvas. While it is open the canvas SHALL narrow to make room for it, and the note card SHALL keep its position inside the canvas.
-- **Below 640 px.** The panel SHALL be a modal full-width drawer over the canvas, and the canvas SHALL keep its width. Opening it SHALL close the note drawer (`responsive-viewing` "Chat and note are modal full-width drawers, one at a time"). The 对话 control is offered where `responsive-viewing` puts it.
+- **Below 640 px.** The panel SHALL be a full-width drawer, and the canvas SHALL keep its width. `responsive-viewing` "Chat and note are modal full-width drawers, one at a time" defines the drawer and is binding here:
+  - it is modal over the canvas area only, so the header row with its Stop control and the editor notice stay operable while it is open;
+  - opening it SHALL close the note drawer;
+  - it closes by 关闭对话, by Escape pressed inside it, by a press on the canvas area outside it, when the note drawer is opened, and when 对话 is chosen again; after the first three, keyboard focus is on the canvas.
+
+  The 对话 control is offered where `responsive-viewing` puts it.
 
 #### Scenario: Closed by default
 
@@ -47,12 +52,22 @@ The panel SHALL have a header that shows the title 对话 and a close button who
 #### Scenario: Drawer below 640 px
 
 - **WHEN** the viewport is 390 px wide and the user opens the panel
-- **THEN** the panel is a modal drawer that spans the viewport's width over the canvas, the canvas keeps its width, and the panel's close button closes it
+- **THEN** the panel is a drawer that spans the viewport's width over the canvas area, the header row stays visible, the canvas keeps its width, and the panel's close button closes it and leaves keyboard focus on the canvas
+
+#### Scenario: Escape and a press outside close the drawer
+
+- **WHEN** the viewport is 390 px wide, the chat drawer is open, and the user presses Escape with focus inside it or, another time, presses the canvas area outside it
+- **THEN** the drawer is closed each time, the 对话 control is not pressed, and the canvas has keyboard focus
 
 #### Scenario: Opening the drawer closes the note drawer
 
-- **WHEN** the viewport is 390 px wide, the note drawer is open and the chat panel is opened
+- **WHEN** the viewport is 390 px wide, the note drawer is open and the user chooses 对话 in the header's overflow menu
 - **THEN** the chat drawer is shown and the note drawer is closed
+
+#### Scenario: Header Stop with the drawer open
+
+- **WHEN** the viewport is 390 px wide, the chat drawer is open and a chat session runs
+- **THEN** the header row shows its Stop control beside the open drawer, and activating it stops the session as "Stop and leaving keep the applied edits" defines
 
 ### Requirement: Chat notices use fixed texts
 
@@ -161,6 +176,40 @@ The following server answers have their own handling. In each of them the map SH
 
 - **WHEN** the user sends a message, closes the panel at once, and the chat request then answers 503 `ai-unavailable`
 - **THEN** `对话失败：AI 未配置` is shown as an editor notice
+
+### Requirement: 清空对话 clears the map's history after confirmation
+
+The panel SHALL have a 清空对话 button. Pressing it SHALL open the shared confirmation dialog (`ui-foundation` "The shared confirmation dialog behaves the same everywhere") before anything is sent. The dialog SHALL ask `确定清空这张导图的全部对话记录吗？` and offer the buttons 清空 and 取消. Confirming with 清空 SHALL send one clear request for the map's history (`chat-history`), with the Session binding and `Content-Type: application/json` as map delete requests carry them, and, on success, empty the panel's list. Cancelling, by 取消 or by Escape, SHALL close the dialog, send nothing, change nothing and return keyboard focus to 清空对话. Clearing SHALL change neither the map nor the undo history. When clearing fails, the panel SHALL show `清空失败，请稍后重试` and keep its list; a 401 SHALL show the session-expiry notice instead.
+
+#### Scenario: Clear after confirmation
+
+- **WHEN** the panel lists two turns and the user presses 清空对话 and confirms with 清空
+- **THEN** one clear request is sent, the list is empty, and reloading and reopening the panel lists nothing
+
+#### Scenario: Cancel clearing
+
+- **WHEN** the user presses 清空对话 and chooses 取消
+- **THEN** no clear request is sent, the list is unchanged, and keyboard focus is on 清空对话
+
+#### Scenario: Clearing fails
+
+- **WHEN** the clear request fails with a network error
+- **THEN** the panel shows `清空失败，请稍后重试` and still lists every turn
+
+#### Scenario: Clear leaves the map alone
+
+- **WHEN** a chat turn added a node and the user then clears the history
+- **THEN** the node remains and one undo still removes it
+
+#### Scenario: The confirmation is the shared dialog
+
+- **WHEN** the panel lists two turns and the user presses 清空对话
+- **THEN** the shared confirmation dialog opens with `确定清空这张导图的全部对话记录吗？` and the buttons 清空 and 取消, the editor outside it is not operable, and no clear request has been sent
+
+#### Scenario: Escape cancels clearing
+
+- **WHEN** the confirmation is open and the user presses Escape
+- **THEN** the dialog closes, no clear request is sent, the list is unchanged, and keyboard focus is on 清空对话
 
 ### Requirement: The panel shows when AI is unavailable
 

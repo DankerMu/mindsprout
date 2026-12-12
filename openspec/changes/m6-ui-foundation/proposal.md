@@ -53,7 +53,12 @@ The owner decided:
   - The provider settings form is one field per row with each error beside its field; 清除配置 asks for confirmation; the Ollama hint is rewritten for an intranet deployment.
   - The admin password reset uses the shared confirmation dialog.
   - Library rows label the time as 更新于. 新建导图 opens the newest untouched empty map instead of creating another.
-- **Documentation.** TECH §2 (style row, component flavour), README Known Limitations, and three decision records: Tailwind + shadcn adoption with the cutover exception, full-site dark mode, and replacing the hand-written components.
+- **Documentation.** Three decision records: Tailwind + shadcn adoption with the cutover exception, full-site dark mode, and replacing the hand-written components. Each statement this change makes false is edited by the task that makes it false:
+  - TECH §2 (style row, component flavour) and TECH §7 (`app/globals.css`, `components/ui/`);
+  - the `AGENTS.md` Naming rule (vendored file names) and its "Code Canonicality → Enforcement" table (the CSS Module ban);
+  - `docs/engineering/typescript-rules.md` ("mixing CSS systems" is suspended during the migration);
+  - `constraints.yaml` and the enforcement index (the CSS Module ban);
+  - README Known Limitations.
 
 ## Capabilities
 
@@ -61,7 +66,7 @@ The owner decided:
 
 - `ui-foundation`: the shared visual layer: vendored shadcn components, semantic colour tokens, and the rule that no CSS Module remains.
 - `theme`: light and dark appearance, the system default, the three-state switch and its persistence.
-- `editor-chrome`: the editor header: title truncation, the fixed AI status, the theme switch and the retry offer after a failed generation.
+- `editor-chrome`: the editor header: the order of its controls, title truncation, the fixed AI status and the retry offer after a failed generation.
 - `notices`: how editor notices are presented, levelled and dismissed.
 - `page-states`: not-found, status and loading pages, browser tab titles, and the signed-in line on the public forms.
 - `responsive-viewing`: what every page guarantees at phone width.
@@ -70,7 +75,7 @@ The owner decided:
 
 - `canvas-editing`: the context menu's presentation, keyboard and focus behaviour, disabled-item reasons, the note panel's container, the collapse badge control, root emphasis and edge focus.
 - `canvas-layout`: nodes have a maximum width and wrap; layout uses the wrapped size.
-- `chat-panel`: the panel header and close control, and where chat failures are shown.
+- `chat-panel`: the panel header and close control, the drawer below 640 px, the 清空对话 confirmation in the shared dialog, and where chat failures are shown.
 - `text-import`: the import dialog's title, focus and dismissal behaviour.
 - `map-persistence`: the save status, the retry control and the leave warning.
 - `map-library`: the row time label and the reuse of an untouched empty map.
@@ -84,5 +89,5 @@ The owner decided:
 - **Code:** every file under `src/components/` and the page files under `src/app/` change appearance; `src/components/ui/` is new; the nine `*.module.css` files are deleted by the end. `src/contexts/map/application/` gains the save-status state, the empty-map reuse rule and the wrapped-node size input to layout. No file under `src/contexts/account/`, `src/contexts/ai/`, `src/app/api/`, `src/app/server/`, `db/migrations/` or `src/proxy.ts` changes.
 - **APIs:** none. `schemas/openapi.yaml` is unchanged.
 - **Tests:** every e2e spec that addresses a control by role and name keeps passing or is revised with its spec delta; `e2e/context-menu.spec.ts` and `e2e/context-menu-focus.spec.ts` are rewritten for the new menu.
-- **Gates:** vendored shadcn files live under `src/` and get no exemption: test pairing, 90% per-file coverage, knip and jscpd apply to them.
+- **Gates:** vendored shadcn files live under `src/` and get no exemption: test pairing, 90% per-file coverage, knip and jscpd apply to them. The naming guard gains one rule, the CSS Module ban; it is declared in `constraints.yaml` and enforced by `.git-hooks/check-naming.sh`, both Critical Paths.
 - **Later changes:** `m6-export-and-history` builds the export menu, version panel, empty states and password form on these components. `m6-intranet-release` adds the regression checklist that walks the finished UI.

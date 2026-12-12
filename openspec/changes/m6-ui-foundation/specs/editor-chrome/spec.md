@@ -70,7 +70,15 @@ A `生成中断：` notice is the one `topic-generation` raises when a Generate 
 - dismiss the notice;
 - send no request. The user submits the form to try again.
 
-The action SHALL leave the notice as soon as another undo step is added or an AI session starts.
+The action SHALL be on the notice only while that generation's undo step is the newest step of the undo history and has not been undone. It SHALL leave the notice as soon as:
+
+- another undo step is added;
+- that step is undone by any other means, Cmd/Ctrl+Z or the 撤销 control;
+- an AI session starts.
+
+Once it has left, the action SHALL NOT return, also when the step is redone. The notice itself stays as `notices` defines.
+
+After 撤销并重试 the undone generation is an ordinary redo entry. Redoing it SHALL restore the generated tree and SHALL leave the map title as it is, because the title is map metadata outside the undo history (`topic-generation` "Nothing changes before the first op").
 
 No other notice SHALL carry the action:
 
@@ -97,6 +105,21 @@ No other notice SHALL carry the action:
 
 - **WHEN** the notice `生成中断：AI 服务出错，请稍后重试` is shown with 撤销并重试 and the user adds a child node
 - **THEN** the notice no longer carries 撤销并重试
+
+#### Scenario: A manual undo removes the action
+
+- **WHEN** the notice `生成中断：AI 服务出错，请稍后重试` is shown with 撤销并重试 and the user presses Cmd/Ctrl+Z
+- **THEN** the generation's step is undone, the notice is still shown, and it no longer carries 撤销并重试
+
+#### Scenario: Redo after a manual undo does not bring the action back
+
+- **WHEN** the user has undone the failed generation with Cmd/Ctrl+Z and then presses Cmd/Ctrl+Shift+Z
+- **THEN** the generated tree is shown again and no notice carries 撤销并重试
+
+#### Scenario: Redo after 撤销并重试
+
+- **WHEN** the user generated `学习 TypeScript` on a map titled `新导图`, the stream ended with `provider-error` after two ops, the user activated 撤销并重试 and then presses Cmd/Ctrl+Shift+Z
+- **THEN** the generated tree is shown again, the map title is still `新导图`, and no notice carries 撤销并重试
 
 #### Scenario: A new AI session removes the action
 

@@ -14,6 +14,8 @@ The node context menu item 导入文本… SHALL act on the right-clicked node, 
 - an AI session (Generate, Grow, Import or Chat) is running;
 - an earlier AI request in this editor visit answered `ai-unavailable`.
 
+The session case is a state of the menu registry only. No user can see it, because the node menu does not open while an AI session runs (`canvas-editing` "Context menu"): a right-click on a node then opens no menu.
+
 In the dialog, 导入 SHALL be disabled while the text is blank after trimming. Pressing 导入 SHALL close the dialog and start one import session with scope `node` on the right-clicked node. 取消 SHALL close the dialog without sending a request or changing the map. Escape SHALL close the dialog as 取消 does. The dialog SHALL have no close control other than 取消 and Escape. A press outside the dialog SHALL NOT close it and SHALL NOT change the typed text. On every close, by 导入, 取消 or Escape, keyboard focus SHALL return to the canvas.
 
 #### Scenario: Menu item on one node
@@ -29,7 +31,12 @@ In the dialog, 导入 SHALL be disabled while the text is blank after trimming. 
 #### Scenario: Menu item during a session
 
 - **WHEN** a Generate, Grow, Import or Chat session runs and the user right-clicks a node
-- **THEN** 导入文本… is disabled
+- **THEN** no node menu opens, so 导入文本… cannot be chosen
+
+#### Scenario: The registry disables the item during a session
+
+- **WHEN** the menu registry computes the items for a node while a Generate, Grow, Import or Chat session runs
+- **THEN** it reports 导入文本… as disabled, with no reason
 
 #### Scenario: Blank text in the dialog
 
