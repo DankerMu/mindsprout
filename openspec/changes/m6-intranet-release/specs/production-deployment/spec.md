@@ -300,7 +300,7 @@ When a migration fails, the deployment SHALL stop: the new `app` SHALL NOT start
 
 ### Requirement: Destructive database operations are not deployment steps
 
-No `deploy:*` command SHALL restore a dump, drop or truncate a database object, or roll a migration back. The runbook SHALL describe the restore. Who may order one of these operations is `deployment-authorisation` "A destructive database operation in production needs the owner's order for that operation".
+No `deploy:*` command SHALL restore a dump, drop or truncate a database object, or roll a migration back. The runbook SHALL describe the restore as a procedure the owner carries out by hand. That no agent runs one of these operations, whatever the order, is `deployment-authorisation` "Destructive database operations stay forbidden to agents".
 
 #### Scenario: No script restores, drops, truncates or rolls back
 
@@ -878,7 +878,7 @@ The limits `AGENTS.md` must stay within, and the owner's acceptance of each edit
 - the first deployment, step by step, including which platform AI keys to set for an intranet model and the owner registering the account named by `ADMIN_USERNAME`;
 - an upgrade;
 - going back to the previous image;
-- restoring a dump, which is owner-ordered, described with native commands because no script performs it;
+- restoring a dump, which the owner carries out by hand, described with native commands because no script performs it;
 - trusting Caddy's root certificate on a client, starting from `pnpm deploy:ca`;
 - that DMXAPI is not a production provider ("The production platform AI is an intranet endpoint");
 - how the owner keeps a copy of `PROVIDER_KEY_ENCRYPTION_SECRET` outside the server, by reading the file there by hand, because stored user keys are unreadable without it;
@@ -908,7 +908,7 @@ Every `pnpm` command the runbook names SHALL be a `package.json` script. The dep
 #### Scenario: The restore is native commands
 
 - **WHEN** the runbook's section on restoring a dump is read
-- **THEN** it gives the restore as native commands, `pg_restore` among them, names no `pnpm` script that performs it, and says that the owner orders it
+- **THEN** it gives the restore as native commands, `pg_restore` among them, names no `pnpm` script that performs it, and addresses the owner, who carries it out by hand
 
 #### Scenario: Trusting the certificate starts from deploy:ca
 

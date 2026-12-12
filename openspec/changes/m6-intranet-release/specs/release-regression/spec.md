@@ -255,7 +255,7 @@ After the first deployment an agent SHALL walk the smoke subset, and no other it
 
 The Epic SHALL list the result of every smoke item and the output of the chain check.
 
-A failed item SHALL become one GitHub issue and SHALL be reported to the owner. The deployment SHALL stay up unless the owner orders otherwise.
+A failed item SHALL become one GitHub issue and SHALL be reported to the owner. The deployment SHALL stay up: the agent stops nothing. Stopping it is the owner's decision and the owner's own action from the runbook.
 
 #### Scenario: Only the smoke subset is walked
 

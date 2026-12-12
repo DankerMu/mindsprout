@@ -50,32 +50,41 @@ An order SHALL cover one deployment. A later deployment SHALL need a new order.
 - **WHEN** the repository is searched for `non-local environment; deploy to production` after task 1.3
 - **THEN** nothing is found
 
-### Requirement: A destructive database operation in production needs the owner's order for that operation
+### Requirement: Destructive database operations stay forbidden to agents
 
-An agent SHALL NOT run a destructive database operation in production unless the owner orders that operation in the session. The destructive operations are: drop, truncate, restoring a dump, and rolling a migration back. An order to deploy SHALL NOT count as an order for any of them.
+An agent SHALL NOT run a destructive database operation in a non-local environment. The destructive operations are: drop, truncate, restoring a dump, rolling a migration back, and editing production data by hand. No order SHALL change that: neither an order to deploy nor an order that names the operation lets an agent run one.
 
-The rule on destructive database operations SHALL gain the words `unless the owner orders that operation in the session` in both places that state it:
+This change SHALL NOT edit the two statements of that rule. After every task of this change each SHALL read as it reads today:
 
-- `AGENTS.md` `### What agents may not do`, the clause that today reads `run destructive database operations against any non-local environment`. It SHALL name all four operations.
-- `CONTEXT.md` `## Forbidden Logic & Irreversible Operations`, the row that today reads `No destructive database operation against any non-local environment`.
+- `AGENTS.md` `### What agents may not do`: the clause `run destructive database operations against any non-local environment`. Task 1.3 edits the clause `deploy to production` of the same sentence and leaves this one as it is.
+- `CONTEXT.md` `## Forbidden Logic & Irreversible Operations`: the row whose rule is `No destructive database operation against any non-local environment`, whose scope is `` `drop`, `truncate`, migration rollback `` and whose reason is `user data is irreversible`.
 
-No other row of that table SHALL contradict this rule.
+The rule on deployment that task 1.3 adds ("An agent deploys to production only on the owner's order and only by the runbook and the scripts") SHALL NOT weaken either statement. No sentence that task 1.3 adds to `AGENTS.md`, `CONTEXT.md`, `constraints.yaml`, `docs/engineering/agent-operating-rules.md` or `docs/engineering/enforcement-index.md` SHALL let an agent run a destructive database operation in production, and the steps that rule allows within a deployment SHALL name none.
 
-#### Scenario: The rules file names the four operations and the order
+No `deploy:*` command performs such an operation: that is `production-deployment` "Destructive database operations are not deployment steps". The runbook SHALL present the restore of a dump as a procedure the owner carries out by hand (`production-deployment` "The runbook is the one home for how to deploy") and SHALL name no step of it for an agent.
 
-- **WHEN** `AGENTS.md` is read after task 1.3
-- **THEN** `### What agents may not do` forbids destructive database operations against a non-local environment unless the owner orders that operation in the session, and names drop, truncate, restore and migration rollback
+#### Scenario: The rules file's clause reads as before
 
-#### Scenario: The invariant row gains the same words
+- **WHEN** `### What agents may not do` in `AGENTS.md` is read after task 1.3
+- **THEN** it holds the clause `run destructive database operations against any non-local environment`, word for word
+- **AND** nothing is appended to the clause: it carries no condition and no exception, and it names no order
+
+#### Scenario: The invariant row reads as before
 
 - **WHEN** `## Forbidden Logic & Irreversible Operations` in `CONTEXT.md` is read after task 1.3
-- **THEN** the row on destructive database operations holds `unless the owner orders that operation in the session`
-- **AND** no other row forbids, without that exception, a database operation that this requirement allows on the owner's order
+- **THEN** one row has the rule `No destructive database operation against any non-local environment`, the scope `` `drop`, `truncate`, migration rollback `` and the reason `user data is irreversible`
+- **AND** the three cells hold the words they held before this change; only the padding of the table may differ
 
-#### Scenario: A deployment order is not a restore order
+#### Scenario: The deployment rule adds no exception
+
+- **WHEN** the sentences that task 1.3 added to `AGENTS.md`, `CONTEXT.md`, `constraints.yaml`, `docs/engineering/agent-operating-rules.md` and `docs/engineering/enforcement-index.md` are read
+- **THEN** none lets an agent drop, truncate, restore a dump, roll a migration back or edit production data by hand in production, with or without an order
+- **AND** the steps `AGENTS.md` names for an agent within a deployment hold none of those operations
+
+#### Scenario: The restore is the owner's, by hand
 
 - **WHEN** the runbook's section on restoring a dump (`production-deployment` "The runbook is the one home for how to deploy") is read
-- **THEN** it says that an agent runs the restore only when the owner orders exactly that in the session, or links the place in `AGENTS.md` that says so
+- **THEN** it addresses the owner, who carries the restore out by hand, and names no step for an agent
 
 ### Requirement: The production secrets file is written only through `pnpm deploy:secrets` and never read by an agent
 
