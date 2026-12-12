@@ -41,9 +41,14 @@ M5 left the product feature-complete for editing and AI, with these gaps (verifi
 
 ### D1. Export lives in the export context and runs in the browser
 
-- `src/contexts/export/domain/` holds pure functions over the context's own read model, a tree of `{ title, note, color, children }` per root. `src/contexts/export/acl/map.ts` is the only file that imports the map context: it turns a `MindMap` into that read model and re-exports the forest layout function. `.dependency-cruiser.cjs` already admits exactly this door.
+- `src/contexts/export/domain/` holds pure functions over the context's own read model, a tree of `{ id, title, note, color, children }` per root. `id` is the map's node id as a plain string: the key that ties a size and a position to a node. The read model carries neither `collapsed` nor a position.
+- `src/contexts/export/acl/map.ts` is the only file that imports the map context; `.dependency-cruiser.cjs` already admits exactly this door. It offers three things:
+  - the conversion of a `MindMap` into the read model;
+  - the expanded layout: given the map and a size per node id, it calls `layoutForest` with those sizes and with every node treated as expanded, and returns an export-owned layout, positions and sizes keyed by node id. Floating roots keep their stored positions because `layoutForest` reads them from the map. The map is not changed;
+  - the node geometry constants of `map/application/layout` (maximum width, horizontal padding, minimum width and height), re-exported so their values keep one home (UI-D8).
+- The ACL does not re-export `layoutForest`. That function takes a `MindMap`, keys by `NodeId` and skips the children of a collapsed node, so the read model cannot feed it, and `domain-is-pure` forbids the domain from importing `acl/` in any case.
 - The editor passes its in-memory map, saved or not. No API route, no server code.
-- A browser adapter in `src/components/` owns what a pure function cannot: text measurement, reading the palette, rasterising, and the download (a `Blob` and an `<a download>`).
+- A browser adapter in `src/components/` owns what a pure function cannot: text measurement, reading the palette, rasterising, and the download (a `Blob` and an `<a download>`). It is also the one place that composes an image export: read model (ACL), node sizes (domain), expanded layout (ACL), SVG (domain). The domain receives the geometry values, the measure, the palette and the layout as arguments.
 - Alternative rejected: `html-to-image` (TECH §2). Its SVG is the page's HTML inside `<foreignObject>`, which image editors and other mind-map tools do not read.
 
 ### D2. Markdown and OPML
@@ -56,8 +61,13 @@ Both carry every node, collapsed or not, in tree order: the primary tree first, 
 - Every other node is a `- <title>` list item, indented two spaces per level below its root's children. A note is the item's continuation paragraph: a blank line, the note's lines indented to the item's content column, a blank line.
 - A blank line separates a root's heading, its note, its list and the next root. Where two blank lines would meet, one is written; the file ends with one newline and no blank line.
 - The map title is not written; a root's title is its heading.
-- Titles and note lines are escaped so they read as text: a backslash before each of ``\ ` * _ [ ] < > # &``, and before a leading `-`, `+` or the `.` or `)` that follows leading digits. A line break inside a title becomes a space.
-- An empty title yields `#` or `-` alone, with no trailing space. An empty note is not written. In a note, CR LF and CR become LF, and a blank line stays a blank line inside the item.
+- A line break inside a title becomes a space.
+- Titles and note lines are escaped so they read as text. One rule for every title and every note line, with no exception: leading spaces and tabs are not written; then a backslash goes before each of ``\ ` * _ [ ] < > # & ~ = $ % | ^ :``, before the `.` of every `www.` in any letter case, and before a leading `-`, `+` or the `.` or `)` that follows leading digits.
+  - Why the longer list: `~~~` opens a code fence, `===` under a line makes a heading, `|` makes a table, four leading spaces make a code block, and Obsidian reads `==`, `$`, `%%` and a trailing `^id` as its own syntax. Backslash escapes of ASCII punctuation are CommonMark; that Obsidian honours them for its own syntax is part of the owner's check (D16).
+  - Why `:` and `www.`: a web address is escaped like any other text, and GitHub Flavored Markdown links a bare `https://…` or `www.…` from the raw line. An address escaped only inside (`https://a.com/?x\=1`) is still linked, with the backslashes in its text and its target. A backslash before the `:` or the `.` removes what starts the link, so the address shows as typed and is no link. A mail address (`name@host`, with a `mailto:` or `xmpp:` right before it) needs nothing more: no escape stops its link in cmark-gfm, and its text shows as typed, as a link or as text.
+  - Alternative rejected: write an address unescaped. Under CommonMark alone, which the product's own renderer is, the address is no link, and its `*`, `_`, `[` and `` ` `` can start syntax. It also needs an address grammar that agrees with every renderer's.
+  - Alternative rejected: keep the short list and publish the rest as a limitation. A note that holds `~~~` would then turn the rest of the file into code.
+- An empty title yields `#` or `-` alone, with no trailing space; a title of only spaces and tabs is empty. An empty note is not written, and a note of only blank lines is empty. In a note, CR LF and CR become LF, and a blank line stays a blank line inside the item.
 
 **OPML.**
 
@@ -70,15 +80,16 @@ Both carry every node, collapsed or not, in tree order: the primary tree first, 
 ### D3. Image geometry
 
 - The image shows the primary tree and every floating root with every node expanded, whatever the collapse state, zoom or pan.
-- **Titles wrap.** The export measures text itself: the adapter gives the serialiser a `measure(text, bold)` function backed by a canvas 2D context set to the export font. A title wraps at 256 px of text width (the 280 px box of UI-D8 less the 12 px padding on each side), between words where there are spaces and between characters otherwise; a word wider than the line is broken. A line break inside a title counts as a space, and spaces at a wrap point are dropped. An empty title has a box of the minimum size and a `<text>` with no line. The export's line breaks are its own and need not equal the browser's on the canvas.
-- **Sizes.** A node box is its widest line plus 24 px wide and 20 px per line plus 12 px high, at least 48 × 32 px.
-- **Positions.** The forest layout function the canvas uses, called with these sizes and with no node collapsed. Floating roots keep their stored positions, so with everything expanded a floating tree can overlap another tree, as it can on the canvas.
+- **Titles wrap.** The export measures text itself: the adapter gives the serialiser a `measure(text, bold)` function backed by a canvas 2D context set to the export font. A title wraps at the wrap width: the layout module's maximum node width less its horizontal padding, both read through the ACL (D1). The export states neither value itself; today they are 280 px (UI-D8) and 24 px, so the wrap width is 256 px, and the spec's scenarios use that value. A title wraps between words where there are spaces and between characters otherwise; a word wider than the line is broken. A line break inside a title counts as a space, and spaces at a wrap point are dropped. An empty title has a box of the minimum size and a `<text>` with no line. The export's line breaks are its own and need not equal the browser's on the canvas.
+- **Sizes.** A node box is its widest line plus the horizontal padding wide and 20 px per line plus 12 px high, at least the minimum width and height. Padding and minimums are the layout module's constants, read through the ACL: 24 px and 48 × 32 px today. The 20 px line height and the 12 px are the export's own.
+- **Positions.** The ACL's expanded layout (D1): the forest layout function the canvas uses, called with these sizes and with every node treated as expanded. Floating roots keep their stored positions, so with everything expanded a floating tree can overlap another tree, as it can on the canvas.
 - **Font.** `14px system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif`; roots at weight 600, as UI-D8 draws them heavier. The SVG names the same family.
 - The image is the bounding box of all nodes plus 24 px on each side.
 
 ### D4. SVG
 
 - Elements: one white `<rect>` as background, one cubic Bézier `<path>` per edge from the parent's right middle to the child's left middle, and per node a `<rect rx="6">` and a `<text>` with one `<tspan>` per line. No `<foreignObject>`, no script, no external reference, no CSS variable.
+- **Edge curve.** From (sx, sy) to (tx, ty) the control points are (mx, sy) and (mx, ty) with `mx = (sx + tx) / 2`. The canvas draws React Flow's default edge between a right and a left handle; for a target to the right of its source that edge puts both control points at half the horizontal distance, and the left-to-right layout never puts a child left of its parent. React Flow's other branch, for a target left of its source, is therefore not reproduced.
 - A node's fill is its colour mark's light value, or `--export-background` without one. Border, edge and text colours are fixed.
 - **Palette.** `src/app/globals.css` gains export palette variables, hex values defined once on `:root` and overridden by no theme: `--export-background`, `--export-foreground`, `--export-border`, `--export-edge` and `--export-node-<colour>` for the six colours. The light theme's six node tokens refer to the `--export-node-*` variables, so each colour has one home. The adapter reads the variables from the document and hands the serialiser a palette; the serialiser writes them as hex. No colour literal enters a `.ts` or `.tsx` file other than a test, which keeps `ui-foundation` "Semantic colour tokens serve both themes" true.
 - The notes, the note indicator, the collapse control and the selection are not drawn.
@@ -88,7 +99,9 @@ Both carry every node, collapsed or not, in tree order: the primary tree first, 
 ### D5. PNG
 
 - The adapter loads the SVG as an image and draws it on a canvas at scale 2.
-- The scale drops below 2 when needed so that neither side exceeds 16 384 px: `scale = min(2, 16384 / width, 16384 / height)`. The bitmap's sides are the image's sides times the scale, rounded down, at least 1.
+- The scale drops below 2 when needed so that neither side exceeds 16 384 px and the bitmap holds at most 16 777 216 pixels: `scale = min(2, 16384 / width, 16384 / height, sqrt(16777216 / (width × height)))`. The bitmap's sides are the image's sides times the scale, rounded down, at least 1.
+- The side bound is the canvas limit of desktop browsers. The area bound is the one iOS Safari enforces (4 096 × 4 096): export is supported at phone width (D6), and a larger canvas yields no usable bitmap there. The area bound applies on every browser: one pure formula, the same PNG for the same map everywhere, and no user-agent test.
+- Alternative rejected: try scale 2 and halve it until a bitmap appears. A canvas over the limit does not fail in one detectable way on every browser, so the retry cannot be relied on, and it cannot be tested without the device.
 - If the browser still yields no bitmap, the export fails with the notice of D6.
 
 ### D6. The 导出 menu
@@ -115,23 +128,28 @@ Both carry every node, collapsed or not, in tree order: the primary tree first, 
 
 ### D8. Version routes and the 版本历史 dialog
 
-**Routes.** Both check the session first (401 `unauthenticated`), then for the POST the JSON content type (415), then ownership of the map (404 `not-found`). A store failure answers 500 `internal`.
+**Routes.** Both check the session first (401 `unauthenticated`), then for the POST the JSON content type (415), then ownership of the map (404 `not-found`). The POST then checks the map's stored schema version (409) and, last, the version id (404). A store failure answers 500 `internal`.
 
 - `GET /api/maps/{id}/versions` → 200 `{ "versions": [{ "id": "<decimal string>", "createdAt": "<ISO>", "nodeCount": <integer> }] }`, newest first, at most 20.
-- `POST /api/maps/{id}/versions/{versionId}/restore` with body `{}` → 200 with the body of `GET /api/maps/{id}`. The body is not inspected. A `versionId` that is not a decimal string, is out of range, or names no version of that map, answers 404 `not-found`. A map whose stored schema version is not 1 answers what `GET /api/maps/{id}` answers for it. In one transaction it locks the map row, stores the current `roots` as a version whatever the 10-minute rule says and whether or not they equal the chosen version, replaces the map's `roots` with the version's, sets the map's `updatedAt` to the server's time, and applies the retention. The version being restored is read before the retention runs.
-- Both are added to `schemas/openapi.yaml`, its snapshot, `smoke/api.hurl` and the key-route inventory of `constraints.yaml`.
+- `POST /api/maps/{id}/versions/{versionId}/restore` with body `{}` → 200 with the body of `GET /api/maps/{id}`. The body is not inspected. A map whose stored schema version is not 1 answers what `GET /api/maps/{id}` answers for it, 409 `unsupported-schema-version` with `found`; this is checked after the map is found and before the version id is looked at, so such a map answers 409 whatever the version id. A `versionId` that is not a decimal string, is out of range, or names no version of that map, answers 404 `not-found`. In one transaction it locks the map row, stores the current `roots` as a version whatever the 10-minute rule says and whether or not they equal the chosen version, replaces the map's `roots` with the version's, sets the map's `updatedAt` to the server's time, and applies the retention. The version being restored is read before the retention runs.
+- Both are added to `schemas/openapi.yaml`, its snapshot, `smoke/api.hurl` and the key-route inventory of `constraints.yaml`. The restore's 409 uses the `UnsupportedSchemaVersion` schema that `GET /api/maps/{id}` already publishes.
 - The browser sends the restore through the same in-session operation queue and account binding as the map repository's requests.
 
 **Dialog.**
 
-- A button 版本 in the header slot, after 导出. It opens a modal dialog titled 版本历史, built on the shared dialog and closed the ways that dialog closes. 版本 is disabled while any AI session runs, at every width.
+- A button 版本 in the header slot, after 导出. It opens a modal dialog titled 版本历史, built on the shared dialog and closed the ways that dialog closes, except while a restore is in flight (below). 版本 is disabled while any AI session runs, at every width.
 - The dialog reads the list each time it opens. While reading it shows the shared loading presentation with `正在读取版本…`. A failed read, a 401 included, shows `读取版本失败` and a 重试 button.
 - Each row: `<time> · <n> 个节点` and a 恢复 button whose accessible name is `恢复 <time> 的版本`. The time uses `formatTimestamp`.
 - No versions: `还没有历史版本。保存修改后，系统大约每 10 分钟留一个版本，最多保留 20 个。`
 - 恢复 opens the shared confirmation: `恢复到 <time> 的版本吗？当前内容会先存为一个版本。` with 恢复 and 取消.
 - **Restore sequence.** On 恢复 the editor first flushes a pending save and waits for it. If that save fails, nothing is restored and the save failure shows as usual; the dialog stays open, except that a save answered 401 closes it like a restore answered 401. Then it posts the restore. On success the editor replaces its document with the answer, clears the undo and redo history and the selection, shows the save status 已保存 without sending a save, closes the dialog and raises the `info` notice `已恢复到 <time> 的版本`. The map link, the title and the chat history are unchanged.
+- **Restore in flight.** From the confirmation until the restore settles (the flush failed, or the restore was answered or failed), the dialog shows `正在恢复…`, every 恢复 is disabled and the dialog cannot be closed: its close control is disabled, and Escape and a press outside do nothing. The dialog is modal, so 导出, 版本, 对话, tree edits and every AI entry are out of reach for that time; the store ignores a second restore. Once it settles the outcome is the one this section gives: closed after a 200 or a 401, open and usable again after any other failure.
+  - Why hold the dialog: a restore answered after the dialog closed would replace the document under an edit or an AI session the user had started meanwhile.
+  - Alternative rejected: let the dialog close and drop the late answer. The server has restored by then, so the editor would keep showing the old content and its next save would overwrite the restored map.
 - A failed restore changes nothing in the editor, keeps the dialog open and shows `恢复失败，请重试` as an alert above the list, until the next 恢复 or the dialog closes. A 401 closes the dialog and shows the session-expiry notice of `account-auth` instead, so its 重新登录 link can be reached.
 - Restore sets `updatedAt` on the server; it is the one write that does not go through the editor's save.
+- **Restore is a document replacement, not a tree edit.** On the server it replaces the stored document, as a save does; in the editor it replaces the open document the way opening a map does, outside the reducer and the undo history. It therefore applies no TreeOp, and decision 0003 (tree state changes only through TreeOps) is not amended: that rule governs edits to an open document. The editor uses the store's existing document-load path, with one difference: the chat state of the open map is kept.
+- `CONTEXT.md` Core Invariants name restore beside opening a map: the sentence on tree state says a restore replaces the document without a TreeOp, and the sentence on map metadata says `updatedAt` is also set by the server on a restore.
 
 ### D9. Chat history pages
 
@@ -192,9 +210,9 @@ Both carry every node, collapsed or not, in tree order: the primary tree first, 
 Four decision records, proposed by the first task and implemented by the last:
 
 1. **Export.** The four formats, the content rules of D2–D5, the hand-written SVG, and the amendment to TECH §2 (`html-to-image` is not used). Confirms decision 0004's default for floating roots.
-2. **Version history.** D7 and D8.
-3. **Accounts before the release.** Self-service password change, the 6-character rule, `ADMIN_USERNAME` (amends decision 0023's first-admin rule), and three items closed as not built: OAuth and email login (revive when users ask for third-party login or manual recovery becomes a burden), a registration switch (revive on abuse), concurrent-edit protection (revive on the first report of overwritten edits).
-4. **Chat history paging and AI signals.** D9 (closes the item decision 0055 deferred) and D11.
+2. **Version history.** D7 and D8, including that a restore is a document replacement outside the TreeOp stream and stamps `updatedAt` on the server (decision 0003 is cited, not amended).
+3. **Accounts before the release.** Self-service password change, the 6-character rule, `ADMIN_USERNAME` (amends decision 0023's first-admin rule), and three items closed as not built: OAuth and email login (revive when users ask for third-party login or manual recovery becomes a burden), a registration switch (revive on abuse), concurrent-edit protection (revive on the first report of overwritten edits). It also records the reassessment decision 0023 asked for: an administrator who forgets the password still has no recovery inside the product and the README keeps that limitation; revive when an administrator is locked out.
+4. **Chat history paging and AI signals.** D9 and D11. Decision 0055 deferred three things in one item, and the record closes each: paging is built; a retention cap on chat history is not built (revive when a map's history is slow to load or the table's size becomes a burden); locking for chat from two tabs is not built and falls under concurrent-edit protection in record 3 (revive on the first reported conflict).
 
 ### D13. Shortcuts
 
@@ -221,25 +239,28 @@ Four decision records, proposed by the first task and implemented by the last:
 
 ### D15. Ownership
 
-| Concern                                             | Home                                                                |
-| --------------------------------------------------- | ------------------------------------------------------------------- |
-| Serialisers, wrapping, file names                   | `src/contexts/export/domain/`                                       |
-| Map → export read model, layout re-export           | `src/contexts/export/acl/map.ts`                                    |
-| Measurement, palette read, rasterising, download    | `src/components/` (the export adapter)                              |
-| Version table, snapshot, retention, paged chat read | `db/migrations/`, `src/contexts/account/infrastructure/`            |
-| Password change, admin rule                         | `src/contexts/account/application/` and its ports                   |
-| Version and chat-page ports, editor state           | `src/contexts/map/domain/` (ports), `…/application/editor-store/`   |
-| Truncation flag                                     | `src/contexts/ai/domain/` assemblers; the route writes it to `done` |
-| Routes                                              | `src/app/api/**`, `schemas/openapi.yaml`, `smoke/api.hurl`          |
-| Shortcut hints                                      | `src/contexts/map/application/menu/menu.ts`                         |
+| Concern                                                                     | Home                                                                                            |
+| --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Serialisers, wrapping, node sizes, file names, PNG scale                    | `src/contexts/export/domain/`                                                                   |
+| Map → export read model, expanded layout, re-exported node geometry         | `src/contexts/export/acl/map.ts`                                                                |
+| Node geometry values (maximum width, padding, minimums)                     | `src/contexts/map/application/layout`, their one home                                           |
+| Measurement, palette read, rasterising, download, composing an image export | `src/components/` (the export adapter)                                                          |
+| Version table, snapshot, retention, paged chat read                         | `db/migrations/`, `src/contexts/account/infrastructure/`                                        |
+| Password change, admin rule                                                 | `src/contexts/account/application/` and its ports                                               |
+| Version and chat-page ports, editor state                                   | `src/contexts/map/domain/` (ports), `…/application/editor-store/`                               |
+| Truncation flag                                                             | `src/contexts/ai/application/` assemblers, where they live today; the route writes it to `done` |
+| Routes                                                                      | `src/app/api/**`, `schemas/openapi.yaml`, `smoke/api.hurl`                                      |
+| Shortcut hints                                                              | `src/contexts/map/application/menu/menu.ts`                                                     |
 
 ### D15a. Existing statements this change makes false
 
-- `map-library` "Published canvas limitations": README no longer lists "no export" and "no password change". Modified by this change.
+- `map-library` "Published canvas limitations": README no longer lists "no export" and "no password change", and the entry "no AI", false since M3, becomes "AI is optional". Modified by this change.
+- `account-auth` "First account becomes the single admin": its name and both its scenarios state the old rule, and a modified requirement cannot drop a scenario. This change removes the requirement and adds "The administrator is the account named by ADMIN_USERNAME" in its place.
 - `map-persistence` "Saves stamp updatedAt": restore stamps it on the server. Modified by this change.
 - `chat-history` "History clear route": one scenario pins the read answer after a clear, which gains `hasMore`. Modified by this change.
 - The session-lock requirements of `topic-generation`, `node-grow`, `text-import` and `chat-panel` say shortcuts do nothing during a session; they mean tree-editing shortcuts. All four are modified by this change to say so.
 - Lines a delta cannot change are edited by the closing task after the archive: the Purpose line of `account-auth` (first account is admin), and the sentence "There is no other way to change a password" in `account-admin` "Admin password reset", which `m6-ui-foundation` modifies.
+- Statements in PRD, TECH, `CONTEXT.md`, `AGENTS.md`, `docs/engineering/database.md` and the README that a task makes false are edited by that task, and its verify clause names the line (`tasks.md`). The closing task edits only the milestone wording: PRD §8, and TECH §2 and §9.
 
 ### D16. Tests
 
@@ -248,14 +269,15 @@ Four decision records, proposed by the first task and implemented by the last:
 - **Integration, real Postgres:** the migration (schema, policy, grants, cascade), the snapshot rule with a controlled clock, retention, restore, the paged read, the password change and its session deletion, the admin rule.
 - **Contract and smoke:** every new or changed route in the OpenAPI snapshot and `smoke/api.hurl`.
 - **e2e, mock provider:** each export downloads a file whose content passes a structural check (PNG signature and size; SVG without `foreignObject` and with one text per node; Markdown and OPML against the map); a version appears after a save and restores; 加载更早; password change ends another session; the truncation notice; `AI 未配置` before any AI request; the three shortcuts.
-- **Owner, once:** the Markdown file opened in Obsidian and the OPML file imported into XMind, recorded in the Epic before the change archives.
+- **Owner, once:** the Markdown file opened in Obsidian and the OPML file imported into XMind, for a map whose titles and notes hold the characters and line shapes D2 escapes, a web address and a mail address among them, recorded in the Epic before the change archives.
 
 ## Sketch seams under test
 
-- `toMarkdown(tree)`, `toOpml(tree, title)`, `toSvg(tree, layout, measure, palette)`: pure, in `export/domain/`.
-- `wrapTitle(text, measure, maxWidth)` and `exportFileName(title, ext)`: pure.
+- `toMarkdown(tree)`, `toOpml(tree, title)`, `toSvg(tree, layout, measure, palette)`: pure, in `export/domain/`. `layout` is the export-owned layout the ACL returns: positions and sizes keyed by node id.
+- `wrapTitle(text, measure, maxWidth)`, the node sizes of a tree for a `measure` and the geometry values, and `exportFileName(title, ext)`: pure.
 - `pngScale(width, height)`: pure.
-- `export/acl/map.ts`: `MindMap` in, export read model out.
+- `export/acl/map.ts`: `MindMap` in, export read model out; `MindMap` and a size per node id in, expanded layout out; the geometry constants.
+- The export adapter composes an image export: read model, sizes, layout, SVG.
 - `MapRepository.put` (snapshot and retention inside the transaction), a versions port with `list(mapId)` and `restore(mapId, versionId)`.
 - `ChatHistory.list(mapId, before?)` returning entries and `hasMore`.
 - `changePassword(user, session, input, ports)` and a repository method that swaps the hash and deletes the other sessions.
@@ -266,13 +288,15 @@ Four decision records, proposed by the first task and implemented by the last:
 
 ## Not yet specified
 
-- The exact Bézier control points of an edge in the SVG. The task that writes the serialiser fixes them against the canvas's default edge and pins them by snapshot.
-- Whether the Markdown file imports cleanly into Obsidian and the OPML into XMind as written. The owner's check decides; a fix found there amends D2 before the change archives.
+- Whether the Markdown file imports cleanly into Obsidian and the OPML into XMind as written, and whether Obsidian shows the backslash-escaped `==`, `$`, `%%` and `^`, and an escaped web address, as text without a backslash. The owner's check decides; a fix found there amends D2 before the change archives.
 
 ## Risks / Trade-offs
 
 - **Export line breaks differ from the canvas.** A title can wrap at another character in the image than on screen. → Accepted; the image is a document, not a screenshot.
 - **SVG fonts.** See D4. → Stated in README; PNG is the faithful format.
+- **PNG size on desktop.** The area bound caps every PNG at 16 777 216 pixels, so a map larger than 2 048 × 2 048 px exports below scale 2 on a desktop browser that could draw more. → Accepted for one formula and one result on every device; the SVG has no such bound.
+- **Escaped Markdown source.** The raw `.md` shows a backslash before many punctuation characters. → Accepted; the file is written to be rendered, and a rendered view shows the text as typed.
+- **Addresses in Markdown are text.** A web address in a title or a note is not a link in the rendered file. → Accepted; it shows as typed and can be copied. Writing links is for when a user asks.
 - **A version of an almost empty map.** The first changed save after creation stores the empty map as a version. → Accepted; it costs one of 20 slots and ages out.
 - **Save cost.** `put` gains a row lock, a `jsonb` comparison and at most one insert and one delete. → One round trip more inside a transaction that already exists; the 10-minute rule bounds the writes.
 - **Version size.** A version is up to the map's size (1 MiB), 20 per map. → Bounded by retention; no quota in v1.
@@ -287,7 +311,7 @@ Four decision records, proposed by the first task and implemented by the last:
 2. Groups are independent of each other except where "Ordering" in `tasks.md` says otherwise; each task depends on the `m6-ui-foundation` issue that rebuilds the surface it touches.
 3. Migration `0007` is forward-only and additive; rollback is dropping the table, which loses only versions.
 4. The owner's interop check precedes the last task.
-5. The last task implements the records, edits the docs and archives the change, after `m6-ui-foundation` has archived.
+5. The last task implements the records, edits the milestone wording, checks the docs the earlier tasks edited and archives the change, after `m6-ui-foundation` has archived.
 
 ## Open Questions
 

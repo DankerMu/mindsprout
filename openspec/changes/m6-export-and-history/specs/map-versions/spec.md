@@ -243,13 +243,12 @@ A failure of the store SHALL answer 500 `{ "error": "internal" }` (`api-failure-
 1. no valid session, or a present Session binding header that differs from the session's exact username, including an empty one (`account-auth`) → 401 `unauthenticated`;
 2. a content type other than `application/json` → 415 (`account-auth` "Mutating API requests are JSON");
 3. no map `{id}` of the signed-in user → 404 `{ "error": "not-found" }`, also when another user has a map with that id;
-4. a `versionId` that is not a decimal string, that is a decimal string beyond the range of version ids, or that names no version of that map → 404 `{ "error": "not-found" }`. A version of another map, of the same user or of another, names no version of that map.
+4. a map whose stored schema version is not 1 → the answer `GET /api/maps/{id}` gives for that map: 409 `{ "error": "unsupported-schema-version", "found": <n> }` (`cloud-map-storage` "Map API contract"). Versions exist for schema version 1 only;
+5. a `versionId` that is not a decimal string, that is a decimal string beyond the range of version ids, or that names no version of that map → 404 `{ "error": "not-found" }`. A version of another map, of the same user or of another, names no version of that map.
 
 No failing check SHALL change the map or any version. Otherwise the route SHALL restore the version ("A restore replaces the map's roots in one transaction") and answer 200 with the body `GET /api/maps/{id}` answers for the map after the restore (`cloud-map-storage` "Map API contract").
 
 The route SHALL NOT inspect the request body: with the JSON content type, a body other than `{}` restores as `{}` does, and nothing in a body changes what is restored.
-
-Versions exist for schema version 1 only: for a map whose stored schema version is not 1, the route SHALL answer what `GET /api/maps/{id}` answers for that map and SHALL restore nothing.
 
 A failure of the store SHALL answer 500 `{ "error": "internal" }` (`api-failure-diagnostics` "API route failures log a safe, allow-listed cause").
 
@@ -298,6 +297,11 @@ A failure of the store SHALL answer 500 `{ "error": "internal" }` (`api-failure-
 
 - **WHEN** the user's store holds a map row with schema version 2 that has a version, and the user posts a restore of that version
 - **THEN** the response is the one `GET /api/maps/{id}` gives for that map, 409 `unsupported-schema-version` with `found` 2, and the row and its versions are unchanged
+
+#### Scenario: Schema version checked before the version id
+
+- **WHEN** the user's store holds a map row with schema version 2, and the user posts a restore for it with the `versionId` `abc`, and again with a decimal `versionId` that names none of its versions
+- **THEN** each response is 409 `unsupported-schema-version` with `found` 2, not 404
 
 #### Scenario: Restore signed out
 
@@ -374,12 +378,17 @@ The restore SHALL be atomic: when any step fails, the route SHALL answer the 500
 
 ### Requirement: Version routes published contract matches
 
-`schemas/openapi.yaml` SHALL describe `GET /api/maps/{id}/versions` and `POST /api/maps/{id}/versions/{versionId}/restore` with the 200 `versions` body and its version shape, the 200 map envelope of the restore, the 401 and 404 `not-found` answers of both routes, and the 415 answer of the `POST`. The published OpenAPI snapshot SHALL match the document. `smoke/api.hurl` SHALL exercise both routes on the smoke user's own map: the 200 list and the 200 restore, sent as `application/json`. The key-route inventory of `constraints.yaml` (`verification.key_api_routes`) SHALL list both routes as covered by smoke.
+`schemas/openapi.yaml` SHALL describe `GET /api/maps/{id}/versions` and `POST /api/maps/{id}/versions/{versionId}/restore` with the 200 `versions` body and its version shape, the 200 map envelope of the restore, the 401 and 404 `not-found` answers of both routes, and the 409 `unsupported-schema-version` answer and the 415 answer of the `POST`. The 409 SHALL use the `UnsupportedSchemaVersion` schema that `GET /api/maps/{id}` already uses. The published OpenAPI snapshot SHALL match the document. `smoke/api.hurl` SHALL exercise both routes on the smoke user's own map: the 200 list and the 200 restore, sent as `application/json`. The key-route inventory of `constraints.yaml` (`verification.key_api_routes`) SHALL list both routes as covered by smoke.
 
 #### Scenario: Version contract snapshot
 
 - **WHEN** the contract tests run
 - **THEN** the published OpenAPI snapshot includes both version routes with every listed response, and matches the document
+
+#### Scenario: The restore's 409 is published
+
+- **WHEN** the restore route's responses in `schemas/openapi.yaml` are inspected
+- **THEN** they include 409 with the `UnsupportedSchemaVersion` schema, the one the 409 of `GET /api/maps/{id}` refers to
 
 #### Scenario: Version smoke
 
@@ -424,7 +433,7 @@ Activating 版本, at either width, SHALL open the 版本历史 dialog ("The 版
 
 ### Requirement: The 版本历史 dialog lists the map's versions
 
-The dialog SHALL be modal, SHALL be titled 版本历史 and SHALL be built on the shared dialog (`ui-foundation` "Shared controls come from one vendored component set"). It SHALL close the ways the shared dialog closes: this capability adds no way to close it besides the close after a successful restore ("Restoring replaces the editor's document") and the close after a restore answered 401 ("A failed restore changes nothing in the editor"), and removes none. It SHALL read the map's versions ("Version list route") each time it opens and SHALL NOT show a list kept from an earlier opening.
+The dialog SHALL be modal, SHALL be titled 版本历史 and SHALL be built on the shared dialog (`ui-foundation` "Shared controls come from one vendored component set"). It SHALL close the ways the shared dialog closes: this capability adds no way to close it besides the close after a successful restore and after a flushed save answered 401 ("Restoring replaces the editor's document") and the close after a restore answered 401 ("A failed restore changes nothing in the editor"). It removes none, except that the dialog cannot be closed while a restore is in flight ("A restore in flight holds the dialog"). It SHALL read the map's versions ("Version list route") each time it opens and SHALL NOT show a list kept from an earlier opening.
 
 - **Reading.** While the read is pending, the dialog SHALL show the shared loading presentation (`page-states` "Pending content uses one loading presentation") with the text `正在读取版本…`.
 - **Failed read.** A read that fails, by a missing response or by any answer other than 200, a 401 included, SHALL show `读取版本失败` and a 重试 button. 重试 SHALL read the list again. A failed read SHALL raise no editor notice; a 401 SHALL NOT show the session-expiry notice.
@@ -564,6 +573,56 @@ The map's link, its title and its chat history SHALL be unchanged by a restore.
 
 - **WHEN** the user restores a version and reloads the page
 - **THEN** the canvas shows the restored content
+
+### Requirement: A restore in flight holds the dialog
+
+A restore SHALL be in flight from the moment the user confirms 恢复 until it settles. It settles when the flushed save fails, or when the restore request is answered or fails without a response ("Restoring replaces the editor's document", "A failed restore changes nothing in the editor"). The time the restore request waits in the session queue is part of the flight.
+
+While a restore is in flight:
+
+- the 版本历史 dialog SHALL show `正在恢复…` above its list, with `role="status"`;
+- every 恢复 button of the dialog SHALL be disabled, so no second restore can be confirmed;
+- the dialog SHALL NOT close: its close control SHALL be disabled, and Escape and a press outside the dialog SHALL do nothing;
+- the dialog stays modal ("The 版本历史 dialog lists the map's versions"), so nothing outside it can be operated: not 导出, not 版本, not 对话, no tree edit and no control or shortcut that starts an AI session;
+- the editor SHALL send no second restore request: a restore invoked while one is in flight SHALL be ignored.
+
+When the restore settles, `正在恢复…` SHALL go and the outcome SHALL be the one its requirement defines: after a 200 and after a 401 the dialog closes; after any other failure the dialog stays open, its 恢复 buttons are enabled and it can be closed again.
+
+#### Scenario: Escape during a held restore
+
+- **WHEN** the user confirms 恢复, the restore request is held before it is answered, and the user presses Escape, activates the dialog's close control and presses outside the dialog
+- **THEN** the dialog is still open and shows `正在恢复…`, and its close control is disabled
+- **AND** once the request answers 200 the canvas shows the version's content and the dialog is closed
+
+#### Scenario: A second 恢复 during a held restore
+
+- **WHEN** the dialog lists two versions, the user confirms 恢复 on the first, and the restore request is held before it is answered
+- **THEN** the 恢复 buttons of both rows are disabled, and exactly one restore request was sent
+
+#### Scenario: Held behind a pending save
+
+- **WHEN** the user confirms 恢复 with an unsaved edit and the flushed save is held before it settles
+- **THEN** the dialog shows `正在恢复…`, every 恢复 is disabled, the dialog cannot be closed, and no restore request has been sent yet
+
+#### Scenario: An AI entry during a held restore
+
+- **WHEN** a node was selected before the dialog opened, a restore is held before it is answered, and the user presses Ctrl/Cmd+Enter and Ctrl/Cmd+/ and tries to activate 导出, 版本 and 对话
+- **THEN** no AI request is sent, no AI session starts, nothing is exported, the chat panel does not open or close, and the map is unchanged
+
+#### Scenario: A failed restore releases the dialog
+
+- **WHEN** a restore is in flight and the restore request answers 500
+- **THEN** `正在恢复…` is no longer shown, `恢复失败，请重试` is shown, the 恢复 buttons are enabled, and Escape closes the dialog
+
+#### Scenario: A failed flush releases the dialog
+
+- **WHEN** the user confirms 恢复 with an unsaved edit and the flushed save fails
+- **THEN** `正在恢复…` is no longer shown, the 恢复 buttons are enabled and the dialog can be closed
+
+#### Scenario: The store ignores a second restore
+
+- **WHEN** the editor's restore is invoked a second time while the first is in flight
+- **THEN** the second invocation sends no request and changes nothing, and the first settles as it would alone
 
 ### Requirement: A failed restore changes nothing in the editor
 

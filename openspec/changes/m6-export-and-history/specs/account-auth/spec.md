@@ -21,76 +21,7 @@ The sign-in form SHALL NOT check the password's length before sending and SHALL 
 - **WHEN** `POST /api/auth/login` receives a password of 1 character and of 256 characters for an account that has that password, and an empty password and one of 257 characters
 - **THEN** the first two sign in, and the last two answer 400 `invalid-input` and create no session
 
-## MODIFIED Requirements
-
-### Requirement: Open registration with a username and password
-
-Anyone SHALL be able to register with a username and a password. A username SHALL be 1–64 characters and a password 6–256 UTF-16 code units, with no other format or strength rule. `POST /api/auth/register` SHALL answer 400 `{ "error": "invalid-input" }` for a password shorter than 6, as for every other value outside these bounds. Usernames SHALL be stored and compared exactly as entered: no trimming, case folding or normalisation. A taken username SHALL be refused. A successful registration SHALL sign the new user in. Only a password hash SHALL ever be stored; the password SHALL never be stored, logged or returned.
-
-The registration form SHALL have a 确认密码 field besides 用户名 and 密码; the sign-in form SHALL NOT. Before sending, the hydrated registration form SHALL run two checks in this order, and the first that fails SHALL show its message and send no request:
-
-1. 密码 is shorter than 6 UTF-16 code units: `密码至少 6 位` beside 密码.
-2. 确认密码 differs from 密码: `两次输入的密码不一致` beside 确认密码.
-
-At most one of the two messages SHALL show, and each submission SHALL run the checks again. The confirmation SHALL NOT be sent: the request body carries the username and the password only.
-
-#### Scenario: Register and land signed in
-
-- **WHEN** a visitor registers as `alice` on `/register` with `secret` in both 密码 and 确认密码
-- **THEN** they are taken to `/` signed in as `alice`, and the header shows `alice`
-
-#### Scenario: Taken username
-
-- **WHEN** `alice` exists and a visitor registers as `alice`
-- **THEN** registration is refused with "用户名已被占用" and no account is created
-
-#### Scenario: Usernames are exact
-
-- **WHEN** `alice` exists and a visitor registers as `Alice`
-- **THEN** a separate account `Alice` is created
-
-#### Scenario: Out-of-bounds input
-
-- **WHEN** `POST /api/auth/register` receives an empty username, a 65-character username, an empty password, a 5-character password or a 257-character password
-- **THEN** it answers 400 `invalid-input` and no account is created
-
-#### Scenario: Password is never stored in plaintext
-
-- **WHEN** an account is registered with password `secret-pw`
-- **THEN** the stored credential is a salted hash that does not contain `secret-pw`, and verifying `secret-pw` against it succeeds while verifying `secret-px` fails
-
-#### Scenario: Passwords at the bound
-
-- **WHEN** `POST /api/auth/register` receives a password of 6 characters, one of 256 characters, and `😀😀😀` (6 UTF-16 code units), each with a new username
-- **THEN** each account is created
-
-#### Scenario: Short password is refused in the form
-
-- **WHEN** a visitor enters `alice`, `12345` in 密码 and `12345` in 确认密码 on `/register` and submits
-- **THEN** `密码至少 6 位` is shown beside 密码, no request is sent and no account is created
-
-#### Scenario: Mismatched confirmation
-
-- **WHEN** a visitor enters `alice`, `secret1` in 密码 and `secret2` in 确认密码 on `/register` and submits
-- **THEN** `两次输入的密码不一致` is shown beside 确认密码, no request is sent and no account is created
-
-#### Scenario: Short password is reported before a mismatch
-
-- **WHEN** a visitor enters `12345` in 密码 and `54321` in 确认密码 and submits, then changes 密码 to `secret1`, leaves 确认密码 and submits again
-- **THEN** the first submission shows only `密码至少 6 位`, beside 密码
-- **AND** the second shows only `两次输入的密码不一致`, beside 确认密码, and neither sends a request
-
-#### Scenario: Confirmation is not sent
-
-- **WHEN** a visitor registers with matching 密码 and 确认密码
-- **THEN** the body of the request to `POST /api/auth/register` has the members `username` and `password` and no other
-
-#### Scenario: Sign-in form has no confirmation
-
-- **WHEN** a visitor opens `/login`
-- **THEN** the form shows 用户名 and 密码 and no 确认密码 field
-
-### Requirement: First account becomes the single admin
+### Requirement: The administrator is the account named by ADMIN_USERNAME
 
 The administrator SHALL be the account named by the environment key `ADMIN_USERNAME`. Being the first account to register SHALL NOT make an account the administrator.
 
@@ -104,12 +35,12 @@ The administrator SHALL be the account named by the environment key `ADMIN_USERN
 - The Playwright verification server SHALL set `ADMIN_USERNAME` to `e2e-admin`, the administrator its setup registers. `e2e/global-setup.ts` SHALL keep asserting that the first account it registers is the administrator, and SHALL fail the run otherwise.
 - The smoke run SHALL need no `ADMIN_USERNAME` and SHALL assert that no account it registers is the administrator.
 
-#### Scenario: First registrant is admin
+#### Scenario: The named account registers first
 
 - **WHEN** `ADMIN_USERNAME` is `owner`, and the first account on an empty database registers as `owner`, followed by a second account
 - **THEN** the first is the administrator and the second is not
 
-#### Scenario: Racing first registrations
+#### Scenario: The named account races another registration
 
 - **WHEN** `ADMIN_USERNAME` is `owner`, and registrations as `owner` and as `alice` run concurrently against an empty database
 - **THEN** both accounts exist and exactly one of them, `owner`, is the administrator
@@ -183,3 +114,80 @@ The administrator SHALL be the account named by the environment key `ADMIN_USERN
 
 - **WHEN** `.env.example` and `docs/engineering/database.md` are read
 - **THEN** `.env.example` names `ADMIN_USERNAME` and says what it does, and `database.md` gives the promotion statement and says to run it as the migration role
+
+## MODIFIED Requirements
+
+### Requirement: Open registration with a username and password
+
+Anyone SHALL be able to register with a username and a password. A username SHALL be 1–64 characters and a password 6–256 UTF-16 code units, with no other format or strength rule. `POST /api/auth/register` SHALL answer 400 `{ "error": "invalid-input" }` for a password shorter than 6, as for every other value outside these bounds. Usernames SHALL be stored and compared exactly as entered: no trimming, case folding or normalisation. A taken username SHALL be refused. A successful registration SHALL sign the new user in. Only a password hash SHALL ever be stored; the password SHALL never be stored, logged or returned.
+
+The registration form SHALL have a 确认密码 field besides 用户名 and 密码; the sign-in form SHALL NOT. Before sending, the hydrated registration form SHALL run two checks in this order, and the first that fails SHALL show its message and send no request:
+
+1. 密码 is shorter than 6 UTF-16 code units: `密码至少 6 位` beside 密码.
+2. 确认密码 differs from 密码: `两次输入的密码不一致` beside 确认密码.
+
+At most one of the two messages SHALL show, and each submission SHALL run the checks again. The confirmation SHALL NOT be sent: the request body carries the username and the password only.
+
+#### Scenario: Register and land signed in
+
+- **WHEN** a visitor registers as `alice` on `/register` with `secret` in both 密码 and 确认密码
+- **THEN** they are taken to `/` signed in as `alice`, and the header shows `alice`
+
+#### Scenario: Taken username
+
+- **WHEN** `alice` exists and a visitor registers as `alice`
+- **THEN** registration is refused with "用户名已被占用" and no account is created
+
+#### Scenario: Usernames are exact
+
+- **WHEN** `alice` exists and a visitor registers as `Alice`
+- **THEN** a separate account `Alice` is created
+
+#### Scenario: Out-of-bounds input
+
+- **WHEN** `POST /api/auth/register` receives an empty username, a 65-character username, an empty password, a 5-character password or a 257-character password
+- **THEN** it answers 400 `invalid-input` and no account is created
+
+#### Scenario: Password is never stored in plaintext
+
+- **WHEN** an account is registered with password `secret-pw`
+- **THEN** the stored credential is a salted hash that does not contain `secret-pw`, and verifying `secret-pw` against it succeeds while verifying `secret-px` fails
+
+#### Scenario: Passwords at the bound
+
+- **WHEN** `POST /api/auth/register` receives a password of 6 characters, one of 256 characters, and `😀😀😀` (6 UTF-16 code units), each with a new username
+- **THEN** each account is created
+
+#### Scenario: Short password is refused in the form
+
+- **WHEN** a visitor enters `alice`, `12345` in 密码 and `12345` in 确认密码 on `/register` and submits
+- **THEN** `密码至少 6 位` is shown beside 密码, no request is sent and no account is created
+
+#### Scenario: Mismatched confirmation
+
+- **WHEN** a visitor enters `alice`, `secret1` in 密码 and `secret2` in 确认密码 on `/register` and submits
+- **THEN** `两次输入的密码不一致` is shown beside 确认密码, no request is sent and no account is created
+
+#### Scenario: Short password is reported before a mismatch
+
+- **WHEN** a visitor enters `12345` in 密码 and `54321` in 确认密码 and submits, then changes 密码 to `secret1`, leaves 确认密码 and submits again
+- **THEN** the first submission shows only `密码至少 6 位`, beside 密码
+- **AND** the second shows only `两次输入的密码不一致`, beside 确认密码, and neither sends a request
+
+#### Scenario: Confirmation is not sent
+
+- **WHEN** a visitor registers with matching 密码 and 确认密码
+- **THEN** the body of the request to `POST /api/auth/register` has the members `username` and `password` and no other
+
+#### Scenario: Sign-in form has no confirmation
+
+- **WHEN** a visitor opens `/login`
+- **THEN** the form shows 用户名 and 密码 and no 确认密码 field
+
+## REMOVED Requirements
+
+### Requirement: First account becomes the single admin
+
+**Reason**: Being the first account to register no longer makes an account the administrator. On a public deployment the first registrant can be anyone, so the rule is replaced, not adjusted: its name and its two scenarios, "First registrant is admin" and "Racing first registrations", state what is no longer true.
+
+**Migration**: "The administrator is the account named by ADMIN_USERNAME" replaces it. An administrator already in the database stays the administrator. A deployment that relied on the first registrant sets `ADMIN_USERNAME` before the named account registers, or promotes a registered account with the SQL statement `docs/engineering/database.md` gives. The single-administrator guarantee, the registration advisory lock and the index `users_single_admin` carry over unchanged.

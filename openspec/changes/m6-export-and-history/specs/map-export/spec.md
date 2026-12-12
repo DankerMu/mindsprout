@@ -242,11 +242,17 @@ The Markdown file SHALL have this shape:
 - **Roots.** Each root, the primary root and every floating root, is one line `# <title>` with the root node's title. The map title is not written. A root's note follows as a paragraph, one line of the file per line of the note.
 - **Other nodes.** Every other node is a list item `- <title>`. The children of a root are not indented; each level below them is indented two more spaces.
 - **Notes of list items.** A list item's note is the item's continuation paragraph: a blank line, then the note's lines indented to the column where the item's title starts, then a blank line. The item's children follow after it.
-- **Lines of a note.** An empty note is not written: its node is written as a node without a note. In a note, a CR LF pair and a lone CR each become one LF. A blank line of a note stays a blank line and is written as an empty line; the note's lines after it keep their indentation, so in a list item they stay inside the item.
+- **Lines of a note.** An empty note is not written: its node is written as a node without a note. In a note, a CR LF pair and a lone CR each become one LF. A blank line of a note stays a blank line and is written as an empty line; the note's lines after it are indented as the lines before it, so in a list item they stay inside the item. A note line of only spaces and tabs is a blank line, and a note whose every line is blank is an empty note.
 - **Blank lines.** One blank line separates a root's heading, its note, its list and the next root. Where two blank lines would meet, one is written; at the end of the file none is written, so the file ends as "Text formats carry every node in tree order" requires.
-- **Escaping.** Titles and note lines SHALL read as plain text: a backslash is written before each of the characters ``\ ` * _ [ ] < > # &``, before a `-` or `+` that starts the title or the note line, and before the `.` or `)` that follows the digits a title or note line starts with.
 - **Line break in a title.** A line break inside a title becomes one space.
-- **Empty title.** A root with an empty title is the line `#` alone, and any other node with an empty title is `-` alone after its indentation. Neither line has a trailing space.
+- **Escaping.** Titles and note lines SHALL read as plain text: under CommonMark and GitHub Flavored Markdown no title and no note line SHALL be read as a block construct (a heading, a list item, a quote, a code block, a table, a rule, HTML) or carry an inline mark (emphasis, strikethrough, code, a link, an image, an entity, HTML), and no backslash the rule writes SHALL show. The one link allowed is that of a mail address, as **Addresses** defines it. One rule is applied to every title, after its line breaks became spaces, and to every line of a note, in these steps. The rule has no exception: a web or mail address is escaped like any other text.
+  1. the spaces and tabs the title or the note line starts with are not written, so no line is indented code;
+  2. a backslash is written before each of the characters ``\ ` * _ [ ] < > # & ~ = $ % | ^ :``, wherever it stands;
+  3. a backslash is written before the `.` of every `www.`, in any letter case and wherever it stands;
+  4. a backslash is written before a `-` or `+` that then starts the title or the note line, and before the `.` or `)` that follows the digits it then starts with.
+- **Addresses.** The `:` of step 2 and the `.` of step 3 are there for web addresses. GitHub Flavored Markdown makes a link of a bare `https://…` or `www.…`, and that link takes the backslashes of step 2 into its text and its target: `https://a.com/?x\=1` shows the backslash and links to another address. With the `:` and the `.` escaped, the address is no link and shows as typed. A mail address, text of the shape `name@host` together with a `mailto:` or `xmpp:` right before it, is the one text that may still be a link: no backslash keeps GitHub Flavored Markdown from linking `me@example.com`. It is written by the same rule and shows as typed, as a link or as text.
+- **Obsidian.** The characters `=`, `$`, `%` and `^` of step 2 are there for the syntax Obsidian adds (`==高亮==`, `$公式$`, `%%注释%%`, a trailing `^块标记`). That Obsidian shows the escaped text as written is confirmed by the owner's interop check before the change archives, not by an automated test. The same check covers how Obsidian shows a web address and a mail address.
+- **Empty title.** A root with an empty title is the line `#` alone, and any other node with an empty title is `-` alone after its indentation. Neither line has a trailing space. A title of only spaces and tabs is an empty title.
 
 #### Scenario: The reading-plan map
 
@@ -337,7 +343,7 @@ The Markdown file SHALL have this shape:
 #### Scenario: Characters escaped anywhere in a title
 
 - **WHEN** nodes titled `a*b_c`, `[链接](x)`, `<b>粗体</b>`, `# 标题`, `` `代码` ``, `C:\目录` and `研发 & 测试` are exported as `Markdown`
-- **THEN** their titles are written as `a\*b\_c`, `\[链接\](x)`, `\<b\>粗体\</b\>`, `\# 标题`, `` \`代码\` ``, `C:\\目录` and `研发 \& 测试`
+- **THEN** their titles are written as `a\*b\_c`, `\[链接\](x)`, `\<b\>粗体\</b\>`, `\# 标题`, `` \`代码\` ``, `C\:\\目录` and `研发 \& 测试`
 
 #### Scenario: An entity is not read as one
 
@@ -358,6 +364,82 @@ The Markdown file SHALL have this shape:
 
 - **WHEN** a list item's note has the lines `# 不是标题` and `- 不是列表`
 - **THEN** the note is written as the lines `\# 不是标题` and `\- 不是列表`, each indented to the item's title column
+
+#### Scenario: Extension syntax is escaped
+
+- **WHEN** nodes titled `~~删除~~`, `==高亮==`, `$5 到 $10`, `%%隐藏%%`, `a | b` and `见 ^abc` are exported as `Markdown`
+- **THEN** their titles are written as `\~\~删除\~\~`, `\=\=高亮\=\=`, `\$5 到 \$10`, `\%\%隐藏\%\%`, `a \| b` and `见 \^abc`
+
+#### Scenario: A web address is escaped like any text
+
+- **WHEN** nodes titled `https://www.example.com/a_b?x=1&y=%20`, `见 (www.example.com)` and `WWW.EXAMPLE.COM` are exported as `Markdown`
+- **THEN** their titles are written as `https\://www\.example.com/a\_b?x\=1\&y\=\%20`, `见 (www\.example.com)` and `WWW\.EXAMPLE.COM`
+
+#### Scenario: A web address in a note line
+
+- **WHEN** a list item's note has the line `参考 https://a.com/?x=1`
+- **THEN** the note is written as the line `参考 https\://a.com/?x\=1`, indented to the item's title column
+
+#### Scenario: A mail address is escaped like any text
+
+- **WHEN** nodes titled `me@example.com` and `a_b@example.com` are exported as `Markdown`
+- **THEN** their titles are written as `me@example.com` and `a\_b@example.com`
+
+#### Scenario: A tilde fence in a note opens no code block
+
+- **WHEN** a map whose primary root `想法` has the note lines `~~~` and `不是代码` and one child `甲` is exported as `Markdown`
+- **THEN** the file is exactly these lines, and a CommonMark parser reads `甲` as a list item, not as code:
+
+  ```text
+  # 想法
+
+  \~\~\~
+  不是代码
+
+  - 甲
+  ```
+
+#### Scenario: A line of equals signs makes no heading
+
+- **WHEN** a map whose only node is the primary root `想法`, whose note is the lines `不是标题` and `===`, is exported as `Markdown`
+- **THEN** the file is exactly these lines, and a CommonMark parser reads the note as one paragraph, not as a heading:
+
+  ```text
+  # 想法
+
+  不是标题
+  \=\=\=
+  ```
+
+#### Scenario: A table row in a note makes no table
+
+- **WHEN** a list item's note has the lines `a | b` and `--- | ---`
+- **THEN** the note is written as the lines `a \| b` and `\--- \| ---`, each indented to the item's title column: the second run of dashes does not start the line and is written as it is, and the escaped `|` leaves no table
+
+#### Scenario: Leading whitespace in a note line makes no code block
+
+- **WHEN** a map whose primary root `项目` has one child `设计`, whose note is the lines `第一段`, an empty line and `缩进的一行` preceded by four spaces, is exported as `Markdown`
+- **THEN** the file is exactly these lines, the last note line indented to the item's title column and no further:
+
+  ```text
+  # 项目
+
+  - 设计
+
+    第一段
+
+    缩进的一行
+  ```
+
+#### Scenario: Leading whitespace in a title is not written
+
+- **WHEN** nodes whose titles are `x` preceded by five spaces, `y` preceded by a tab, `- z` preceded by two spaces, and three spaces alone are exported as `Markdown`
+- **THEN** their titles are written as `x`, `y` and `\- z`, and the fourth node is written as a node with an empty title
+
+#### Scenario: A note of blank lines is an empty note
+
+- **WHEN** a node's note is two lines that hold only spaces and tabs
+- **THEN** the node is written as a node without a note
 
 #### Scenario: Line break in a title
 
@@ -541,11 +623,13 @@ The PNG is rasterised from the SVG ("The PNG is rasterised from the SVG at scale
 - **WHEN** a map is exported as `SVG 图片` in the light theme and again in the dark theme
 - **THEN** the two files have the same bytes
 
-### Requirement: Image titles wrap at 256 px
+### Requirement: Image titles wrap at the canvas's node width limit
 
 The export SHALL measure text itself, with a canvas 2D context set to the export font `14px system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif`. The title of a root, the primary root or a floating root, SHALL be measured and drawn at weight 600.
 
-A title SHALL be laid out in lines of at most 256 px of text width:
+A title SHALL be laid out in lines of at most the wrap width. The wrap width SHALL be the maximum node width less the horizontal padding of a node box. Both are constants of the canvas's layout module, `src/contexts/map/application/layout`, the ones `canvas-layout` "Nodes have a maximum width and wrap their titles" lays the canvas out with. The export SHALL read them through its ACL ("The export context reaches the map context only through its ACL") and SHALL NOT state their values a second time. With today's values, 280 px and 24 px, the wrap width is 256 px, and the scenarios below use it.
+
+Within the wrap width:
 
 - a title that fits stays on one line;
 - a longer title breaks between words where it has spaces, and between characters where it has none;
@@ -555,6 +639,11 @@ A title SHALL be laid out in lines of at most 256 px of text width:
 - an empty title has a box of the minimum size ("Image node sizes, positions and bounds") and no line: its `<text>` is written without a `<tspan>` ("The SVG is written from a fixed set of elements").
 
 The export's line breaks are its own; they need not equal the line breaks of the same node on the canvas (`canvas-layout` "Nodes have a maximum width and wrap their titles").
+
+#### Scenario: The wrap width follows the layout constants
+
+- **WHEN** the title wrapping is called with the layout module's maximum node width and horizontal padding as the ACL hands them over, 280 px and 24 px today
+- **THEN** the wrap width is 256 px, and the files under `src/contexts/export/` and the export adapter, tests aside, hold neither `280` nor `256` as a width of their own
 
 #### Scenario: Short title
 
@@ -598,9 +687,9 @@ The export's line breaks are its own; they need not equal the line breaks of the
 
 ### Requirement: Image node sizes, positions and bounds
 
-In an image, a node's box SHALL be as wide as its widest line plus 24 px and as high as 20 px per line plus 12 px, and never smaller than 48 px wide and 32 px high.
+In an image, a node's box SHALL be as wide as its widest line plus the horizontal padding and as high as 20 px per line plus 12 px, and never smaller than the minimum width and the minimum height. The horizontal padding, the minimum width and the minimum height SHALL be the layout module's constants, read through the ACL as the maximum node width is; today they are 24 px, 48 px and 32 px, and the scenarios below use those values. The 20 px line height and the 12 px added to the height are the export's own.
 
-Node positions SHALL come from the forest layout function the canvas uses (`canvas-layout` "Primary tree is laid out left-to-right automatically" and "Floating subtrees are laid out from their own position"), called with these sizes and with no node collapsed. A floating root SHALL keep its stored position. With every node expanded a floating tree can therefore overlap another tree, as it can on the canvas; the export SHALL NOT move a tree to avoid that.
+Node positions SHALL come from the forest layout function the canvas uses (`canvas-layout` "Primary tree is laid out left-to-right automatically" and "Floating subtrees are laid out from their own position"). The ACL SHALL run it ("The export context reaches the map context only through its ACL"): given the map and these sizes keyed by node id, it lays the map out with those sizes and with every node treated as expanded, whatever its `collapsed` value, and returns the position of every node of the map keyed by the same node id. A floating root SHALL keep its stored position, which the layout function reads from the map. With every node expanded a floating tree can therefore overlap another tree, as it can on the canvas; the export SHALL NOT move a tree to avoid that.
 
 The image SHALL be the bounding box of all node boxes plus 24 px on each side.
 
@@ -618,6 +707,11 @@ The image SHALL be the bounding box of all node boxes plus 24 px on each side.
 
 - **WHEN** a node's title is empty, and another node's title is one line that measures 10 px
 - **THEN** each box is 48 px wide and 32 px high
+
+#### Scenario: A collapsed node's descendants are positioned
+
+- **WHEN** the ACL lays out a map whose node `文学` is collapsed and has four descendants
+- **THEN** the layout holds a position for `文学` and for each of the four, each under its node id, and the map handed in still has `文学` collapsed
 
 #### Scenario: Image of a single node
 
@@ -649,9 +743,9 @@ The image SHALL be the bounding box of all node boxes plus 24 px on each side.
 The SVG SHALL be written by the export's own serialiser as well-formed XML. It SHALL draw the map with these elements and no other drawing element:
 
 - one `<rect>` as the background, covering the image, filled with the background colour;
-- one `<path>` per edge: one cubic Bézier curve from the middle of the parent box's right side to the middle of the child box's left side, in the edge colour;
+- one `<path>` per edge, in the edge colour: one cubic Bézier curve from the middle of the parent box's right side, (sx, sy), to the middle of the child box's left side, (tx, ty). Its two control points SHALL be (mx, sy) and (mx, ty) with `mx = (sx + tx) / 2`. This is the curve of the canvas's default edge whenever the child lies to the right of its parent, which the left-to-right layout always gives;
 - per node one `<rect rx="6">`, filled with the value of `--export-node-<colour>` for the node's colour or, for a node without a colour, with the value of `--export-background`, and outlined in the border colour;
-- per node one `<text>` in the foreground colour, with one `<tspan>` per line of the title. Every node has exactly one `<text>`, a node with an empty title included: its `<text>` holds no `<tspan>`. The text names the font family of "Image titles wrap at 256 px", and a root's text has weight 600.
+- per node one `<text>` in the foreground colour, with one `<tspan>` per line of the title. Every node has exactly one `<text>`, a node with an empty title included: its `<text>` holds no `<tspan>`. The text names the font family of "Image titles wrap at the canvas's node width limit", and a root's text has weight 600.
 
 The colours are those of "Image colours come from the export palette", each written as a hex value: the background is `--export-background`, the border `--export-border`, the edge `--export-edge` and the text `--export-foreground`. They are the same for every node; only the fill follows the node's colour.
 
@@ -679,7 +773,12 @@ The package `html-to-image` SHALL NOT be a dependency.
 #### Scenario: Edge end points
 
 - **WHEN** a parent's box is at left 24, top 24 and is 124 × 32 px, and its child's box is at left 208, top 24 and is 124 × 32 px
-- **THEN** the edge's path starts at (148, 40), ends at (208, 40), and is one cubic Bézier curve
+- **THEN** the edge's path starts at (148, 40), ends at (208, 40), and is one cubic Bézier curve whose two control points are both (178, 40)
+
+#### Scenario: Edge control points
+
+- **WHEN** a parent's box is at left 24, top 24 and is 124 × 32 px, and its child's box is at left 208, top 100 and is 124 × 32 px
+- **THEN** the edge's path starts at (148, 40), ends at (208, 116), and its control points are (178, 40) and then (178, 116)
 
 #### Scenario: Node fills
 
@@ -766,9 +865,9 @@ The README's `## Known Limitations` SHALL state that an exported SVG is drawn wi
 
 The PNG SHALL be made in the browser by loading the export's SVG as an image and drawing it on a canvas at a scale. With `width` and `height` the SVG's size in px, the scale SHALL be
 
-`scale = min(2, 16384 / width, 16384 / height)`
+`scale = min(2, 16384 / width, 16384 / height, sqrt(16777216 / (width × height)))`
 
-so the scale is 2 unless a side of the bitmap would then exceed 16 384 px. Each side of the bitmap SHALL be the SVG's side times the scale, rounded down, and at least 1 px. If the browser still yields no bitmap, the export SHALL fail as "A failed export raises a notice and a successful one shows nothing" defines.
+so the scale is 2 unless the bitmap would then have a side above 16 384 px or more than 16 777 216 pixels. The first bound is the largest canvas side of desktop browsers; the second is the canvas area iOS Safari allows, 4 096 × 4 096, which applies on every browser so that one map gives one PNG size wherever it is exported. Each side of the bitmap SHALL be the SVG's side times the scale, rounded down, and at least 1 px. If the browser still yields no bitmap, the export SHALL fail as "A failed export raises a notice and a successful one shows nothing" defines.
 
 #### Scenario: Ordinary map
 
@@ -777,18 +876,28 @@ so the scale is 2 unless a side of the bitmap would then exceed 16 384 px. Each 
 
 #### Scenario: Largest image at scale 2
 
+- **WHEN** the SVG is 2 048 × 2 048 px
+- **THEN** the scale is 2 and the PNG is 4 096 × 4 096 px, exactly 16 777 216 pixels
+
+#### Scenario: The area bound lowers the scale
+
+- **WHEN** the SVG is 3 000 × 1 500 px
+- **THEN** the scale is the square root of 16777216 / 4500000, about 1.9309, and the PNG is 5 792 × 2 896 px, which is 16 773 632 pixels and not the 18 000 000 of scale 2
+
+#### Scenario: Large square map
+
 - **WHEN** the SVG is 8 192 × 8 192 px
-- **THEN** the scale is 2 and the PNG is 16 384 × 16 384 px
+- **THEN** the scale is 0.5 and the PNG is 4 096 × 4 096 px
 
 #### Scenario: Wide map
 
 - **WHEN** the SVG is 10 000 × 3 000 px
-- **THEN** the scale is 1.6384 and the PNG is 16 384 × 4 915 px, the height 4 915.2 px rounded down
+- **THEN** the scale is the square root of 16777216 / 30000000, about 0.7478, and the PNG is 7 478 × 2 243 px
 
 #### Scenario: Very wide map
 
 - **WHEN** the SVG is 20 000 × 1 000 px
-- **THEN** the scale is 0.8192 and the PNG is 16 384 × 819 px, the height 819.2 px rounded down
+- **THEN** the side bound is the smaller one: the scale is 0.8192 and the PNG is 16 384 × 819 px, the height 819.2 px rounded down
 
 #### Scenario: Very tall map
 
@@ -798,7 +907,7 @@ so the scale is 2 unless a side of the bitmap would then exceed 16 384 px. Each 
 #### Scenario: Huge map
 
 - **WHEN** the SVG is 30 000 × 30 000 px
-- **THEN** the scale is 16384 / 30000, about 0.5461, and the PNG is 16 384 × 16 384 px
+- **THEN** the scale is 4096 / 30000, about 0.1365, and the PNG is 4 096 × 4 096 px
 
 #### Scenario: Sides are rounded down
 
@@ -809,6 +918,11 @@ so the scale is 2 unless a side of the bitmap would then exceed 16 384 px. Each 
 
 - **WHEN** the scale and the bitmap sides are computed for a size of 100 000 × 4 px
 - **THEN** the scale is 0.16384 and the bitmap is 16 384 × 1 px, the height 0.65536 px raised to 1
+
+#### Scenario: No bitmap exceeds either bound
+
+- **WHEN** the bitmap sides are computed for each size of the scenarios above
+- **THEN** no side is above 16 384 px and no bitmap holds more than 16 777 216 pixels
 
 #### Scenario: The file is a PNG
 
@@ -822,12 +936,16 @@ so the scale is 2 unless a side of the bitmap would then exceed 16 384 px. Each 
 
 ### Requirement: The export context reaches the map context only through its ACL
 
-`src/contexts/export/acl/map.ts` SHALL be the only file of the export context that imports the map context; its paired test is not counted. It SHALL turn a `MindMap` into the export context's own read model, per root a tree of nodes with `title`, `note`, `color` and `children`, and SHALL re-export the forest layout function. `pnpm boundaries` SHALL fail with `no-cross-context-export` when a file of the export context outside `acl/` imports another context.
+`src/contexts/export/acl/map.ts` SHALL be the only file of the export context that imports the map context; its paired test is not counted. `pnpm boundaries` SHALL fail with `no-cross-context-export` when a file of the export context outside `acl/` imports another context. The ACL SHALL offer these three things:
+
+- **The read model.** It SHALL turn a `MindMap` into the export context's own read model: per root a tree of nodes with `id`, `title`, `note`, `color` and `children`. `id` is the node's id in the map, carried as a plain string; it is the key by which a size and a position refer to a node of the read model. The read model SHALL carry neither `collapsed` nor a position.
+- **The expanded layout.** It SHALL lay a `MindMap` out for an image: given the map and a size per node id, it calls the map context's forest layout function with those sizes and with every node treated as expanded, and returns an export-owned layout, the position and the size of every node keyed by node id. It SHALL NOT change the map it is given. It SHALL NOT re-export the forest layout function itself: that function takes a `MindMap` and skips the children of a collapsed node, so no file outside the ACL calls it.
+- **The node geometry.** It SHALL re-export the layout module's constants the image needs: the maximum node width, the horizontal padding, the minimum width and the minimum height. Their values SHALL have one home, the layout module.
 
 The work is divided as follows:
 
-- `src/contexts/export/domain/` holds the serialisers, the title wrapping, the file-name rule and the PNG scale rule as pure functions over the read model. They SHALL run without a DOM: the text measure and the palette are handed to them.
-- The export adapter under `src/components/` holds what needs the browser: measuring text, reading the palette, rasterising, and the download.
+- `src/contexts/export/domain/` holds the serialisers, the title wrapping, the node sizes, the image bounds, the file-name rule and the PNG scale rule as pure functions over the read model and the export-owned layout. They SHALL run without a DOM and SHALL import nothing from `acl/`: the text measure, the palette, the geometry values and the layout are handed to them.
+- The export adapter under `src/components/` holds what needs the browser: measuring text, reading the palette, rasterising, and the download. It is also the one place that composes an image export, in this order: the read model from the ACL, the node sizes from the domain, the expanded layout from the ACL, the SVG from the domain.
 - No server code takes part ("Export runs in the browser from the editor's map").
 
 #### Scenario: A serialiser imports the map context
@@ -842,8 +960,24 @@ The work is divided as follows:
 
 #### Scenario: Map to read model
 
-- **WHEN** the ACL is given a map whose primary root has the text `想法`, the note `备注`, the colour `red`, `collapsed: true` and one child `甲`
-- **THEN** the read model's first root has the title `想法`, the note `备注`, the colour `red` and one child titled `甲`
+- **WHEN** the ACL is given a map whose primary root has the id `r1`, the text `想法`, the note `备注`, the colour `red`, `collapsed: true` and one child with the id `c1` and the text `甲`, and one floating root with the id `f1` stored at (300, 200)
+- **THEN** the read model's first root has the id `r1`, the title `想法`, the note `备注`, the colour `red` and one child with the id `c1` titled `甲`, and its second root has the id `f1`
+- **AND** no node of the read model has a `collapsed` or a `position` member
+
+#### Scenario: Expanded layout keyed by node id
+
+- **WHEN** the ACL lays out that map with a size for each of `r1`, `c1` and `f1`
+- **THEN** the layout holds a position and the given size for each of the three ids, `c1` included although `r1` is collapsed, the position of `f1` is (300, 200), and the map handed in is unchanged
+
+#### Scenario: The layout function is not re-exported
+
+- **WHEN** the exports of `src/contexts/export/acl/map.ts` are inspected
+- **THEN** they include the read-model conversion, the expanded layout and the node geometry constants, and the map context's forest layout function is not among them
+
+#### Scenario: The domain does not import the ACL
+
+- **WHEN** the files under `src/contexts/export/domain/` other than tests are searched for imports from `src/contexts/export/acl/`
+- **THEN** none is found, and `pnpm boundaries` passes
 
 #### Scenario: Serialisers run without a DOM
 
