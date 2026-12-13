@@ -68,7 +68,9 @@ async function expectBeside(page: Page, input: Locator, text: string) {
   await expect(input.locator('xpath=..').getByRole('alert')).toHaveText(text);
   const id = await alert.getAttribute('id');
   expect(id).toBeTruthy();
-  await expect(input).toHaveAttribute('aria-describedby', new RegExp(`(^| )${String(id)}$`));
+  await expect
+    .poll(async () => (await input.getAttribute('aria-describedby'))?.split(' ').at(-1))
+    .toBe(id);
 }
 
 async function openSettings(page: Page) {
