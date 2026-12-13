@@ -31,16 +31,17 @@ Two repository rules stand in the way of a gradual migration. `AGENTS.md` Code C
   - Rollback during the exception is `git revert` of a surface's pull request, which restores its module.
 - **Rule edits that follow, and the task that makes each.** Each edit lands with the task that makes the old text false:
 
-  | Document                                                              | Edit                                                                                      | Task                    |
-  | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ----------------------- |
-  | `docs/TECH.md` §2, style row                                          | Tailwind CSS + shadcn/ui, the flavour rule, a link to this record                         | 1.1                     |
-  | `docs/engineering/typescript-rules.md`, "mixing CSS systems"          | a note that this record's cutover exception suspends the rule, with a link to this record | added 2.1, removed 11.1 |
-  | `docs/TECH.md` §7, directory tree                                     | `app/globals.css`; `components/ui/`                                                       | 2.1; 2.2                |
-  | `AGENTS.md` Naming                                                    | vendored files under `src/components/ui/` keep their generated names, with a link here    | 2.2                     |
-  | `constraints.yaml` `code_canonicality` + `.git-hooks/check-naming.sh` | the CSS Module ban under `src/`, read by the guard from `constraints.yaml`                | 11.1                    |
-  | `AGENTS.md` Code Canonicality → Enforcement                           | a row for the CSS Module ban                                                              | 11.1                    |
-  | `docs/engineering/enforcement-index.md`, naming guard row             | the CSS Module ban                                                                        | 11.1                    |
-  | `docs/TECH.md` §2, style row                                          | the flavour `components.json` records                                                     | 11.2                    |
+  | Document                                                              | Edit                                                                                                                                                                | Task                    |
+  | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+  | `docs/TECH.md` §2, style row                                          | Tailwind CSS + shadcn/ui, the flavour rule, a link to this record                                                                                                   | 1.1                     |
+  | `docs/engineering/typescript-rules.md`, "mixing CSS systems"          | a note that this record's cutover exception suspends the rule, with a link to this record                                                                           | added 2.1, removed 11.1 |
+  | `docs/TECH.md` §7, directory tree                                     | `app/globals.css`; `components/ui/`                                                                                                                                 | 2.1; 2.2                |
+  | `knip.json` `project`                                                 | adds `src/**/*.css` so knip follows the stylesheet's `@import "tailwindcss"` and does not report `tailwindcss` as unused; this widens the check and exempts nothing | 2.1                     |
+  | `AGENTS.md` Naming                                                    | vendored files under `src/components/ui/` keep their generated names, with a link here                                                                              | 2.2                     |
+  | `constraints.yaml` `code_canonicality` + `.git-hooks/check-naming.sh` | the CSS Module ban under `src/`, read by the guard from `constraints.yaml`                                                                                          | 11.1                    |
+  | `AGENTS.md` Code Canonicality → Enforcement                           | a row for the CSS Module ban                                                                                                                                        | 11.1                    |
+  | `docs/engineering/enforcement-index.md`, naming guard row             | the CSS Module ban                                                                                                                                                  | 11.1                    |
+  | `docs/TECH.md` §2, style row                                          | the flavour `components.json` records                                                                                                                               | 11.2                    |
 
   The two `AGENTS.md` edits are proposals the owner accepts before their pull request merges, as `AGENTS.md` requires.
 
@@ -56,6 +57,7 @@ Two repository rules stand in the way of a gradual migration. `AGENTS.md` Code C
 ## Consequences
 
 - New dependencies: `tailwindcss`, `@tailwindcss/postcss`, `postcss`, the runtime packages of the chosen flavour, `class-variance-authority`, a class-merge helper, `lucide-react` and `tw-animate-css`. Each passes `pnpm licenses:check` in the task that adds it.
+- `knip.json` `project` includes `src/**/*.css`, so knip follows the stylesheet's `@import "tailwindcss"` and does not report `tailwindcss` as unused. This widens the check and exempts nothing.
 - Tailwind's base reset reaches unmigrated screens from task 2.1: their controls lose browser-default chrome until their own task lands. Behaviour and e2e stay green through the exception.
 - A vendored control keeps the behaviour an earlier decision pins, for example the native field values of [decision 0032](../../implemented/bug-fix/0032-native-credential-input-ownership.md) on the sign-in and registration forms.
 - No active decision record is superseded. The supersession search for this change found no record about styling, CSS Modules, themes or component libraries.

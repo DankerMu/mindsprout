@@ -35,6 +35,7 @@ Relocated intact from `AGENTS.md ## Stack & Versions`, which links here.
 - Effects: `react-hooks/exhaustive-deps` is an error. Do not pre-emptively memoize; measure first.
 - Data fetching: Server Components or Route Handlers; no `fetch` in `useEffect` for anything non-trivial.
 - Forbidden: `<a href>` for internal links (use `<Link>`); inline `style` for static styles; mixing CSS systems.
+  - The cutover exception of [decision 0062](../../decisions/proposed/architecture/0062-adopt-tailwind-css-and-shadcn-ui.md) suspends "mixing CSS systems" until task 11.1: CSS Modules and Tailwind CSS coexist, never on one surface.
 
 ## Universal stack rules
 

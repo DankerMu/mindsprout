@@ -87,7 +87,7 @@ Minimal mergeable slice: atomic - one task; the three records cite each other an
 
 ## 2. Foundation
 
-- [ ] 2.1 Install Tailwind CSS and add the global stylesheet with the tokens (design D1, D3).
+- [x] 2.1 Install Tailwind CSS and add the global stylesheet with the tokens (design D1, D3).
   - `tailwindcss`, `@tailwindcss/postcss` and `postcss`; a PostCSS config; `src/app/globals.css` imported by the root layout.
   - Tokens as CSS variables for the light theme and for `.dark`: background, foreground, muted, border, ring, primary, destructive, info, warning, and the six node colours with a foreground each.
   - No surface is restyled. Unmigrated screens lose browser-default chrome through the base reset (design D4).
