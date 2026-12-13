@@ -59,13 +59,15 @@ describe('createEditorStore: initial state and load', () => {
       canRedo: false,
       groupOpen: false,
       notice: null,
+      noticeLevel: null,
+      noticeAction: null,
       ...EMPTY_SELECTION,
     });
   });
 
   it('load sets the map with an empty history and no notice', () => {
     const store = createEditorStore();
-    store.getState().showNotice('保存失败');
+    store.getState().showNotice('保存失败', 'error');
     const map = sampleMap();
     store.getState().load(map);
     expect(mapOfStore(store)).toBe(map);
@@ -75,6 +77,8 @@ describe('createEditorStore: initial state and load', () => {
       canRedo: false,
       groupOpen: false,
       notice: null,
+      noticeLevel: null,
+      noticeAction: null,
       ...EMPTY_SELECTION,
     });
   });
@@ -122,7 +126,7 @@ describe('createEditorStore: dispatch', () => {
 
   it('an ungrouped rejection reaches the caller as the TreeOpError and changes nothing', () => {
     const setup = intact();
-    setup.store.getState().showNotice('保存失败');
+    setup.store.getState().showNotice('保存失败', 'error');
     const error = expectUnchanged(setup.store, (state) => {
       state.dispatch(DELETE_PRIMARY);
     });
@@ -326,7 +330,7 @@ describe('createEditorStore: rename', () => {
 describe('createEditorStore: notice', () => {
   it('sets and clears notices without a map', () => {
     const store = createEditorStore();
-    store.getState().showNotice('主根不能删除');
+    store.getState().showNotice('主根不能删除', 'warning');
     expect(store.getState().notice).toBe('主根不能删除');
     store.getState().clearNotice();
     expect(store.getState().notice).toBeNull();
@@ -379,7 +383,7 @@ describe('createEditorStore: state objects are replaced, never mutated', () => {
         state.load(sampleMap());
       },
       (state) => {
-        state.showNotice('保存失败');
+        state.showNotice('保存失败', 'error');
       },
       (state) => {
         state.dispatch(RENAME_A);

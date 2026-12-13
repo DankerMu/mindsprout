@@ -214,7 +214,7 @@ Minimal mergeable slice: 5.1 - the restyle merges alone; 5.2 adds the reuse rule
 
 ## 6. Editor chrome
 
-- [ ] 6.1 Give the store's notice a level and an optional action (design D11).
+- [x] 6.1 Give the store's notice a level and an optional action (design D11).
   - The store's notice gains a level set where it is raised: failures `error`, session expiry and `主根不能删除` `warning`, `精简完成：没有可精简的内容` `info`. The save-failure notice still exists until 6.3 removes it; here it is `error`.
   - A notice may carry one action as data. The session-expiry notice carries 重新登录; no other notice carries one yet.
   - No view changes. The in-flow notice and the separate 重新登录 link render as they do today, from the new shape.

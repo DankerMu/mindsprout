@@ -28,7 +28,7 @@ describe('delete selection', () => {
     const store = loaded(MAP);
     store.getState().setSelection(['fb', 'b', 'ab', 'f', 'a']);
     store.getState().openMenu('ab');
-    store.getState().showNotice('保存失败');
+    store.getState().showNotice('保存失败', 'error');
     const before = store.getState();
     deepFreeze(before);
     store.getState().deleteSelection();
@@ -90,7 +90,7 @@ describe('delete selection', () => {
       const renamed = store.getState().map;
       store.getState().undo();
       store.getState().setSelection(ids);
-      store.getState().showNotice('保存失败');
+      store.getState().showNotice('保存失败', 'error');
       const before = store.getState();
       store.getState().deleteSelection();
       expect(store.getState().map).toBe(before.map);
@@ -134,7 +134,7 @@ describe('delete selection', () => {
     (mode) => {
       const store = loaded(MAP);
       store.getState().setSelection(['r', 'a']);
-      store.getState().showNotice('保存失败');
+      store.getState().showNotice('保存失败', 'error');
       if (mode === 'rename') store.getState().startEdit('a');
       else store.getState().createNode('r');
       const error = expectUnchanged(store, (state) => {
@@ -154,7 +154,7 @@ describe('delete selection', () => {
     store.getState().dispatch({ op: 'update_node', id: 'r', text: '外层改名' });
     const outerMap = store.getState().map;
     store.getState().setSelection(['r', 'a']);
-    store.getState().showNotice('保存失败');
+    store.getState().showNotice('保存失败', 'error');
     expectHistoryError(
       expectUnchanged(store, (state) => {
         state.deleteSelection();

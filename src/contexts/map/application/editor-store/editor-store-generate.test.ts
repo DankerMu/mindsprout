@@ -591,12 +591,16 @@ describe('stale generation notice', () => {
 
   it('keeps a save notice at start', async () => {
     const g = setup();
-    g.store.getState().showNotice('保存失败');
+    g.store.getState().showNotice('保存失败', 'error');
     const { done, run } = start(g);
     expect(g.store.getState().notice).toBe('保存失败');
     run.finish();
     await done;
-    expect(g.store.getState().notice).toBe('保存失败');
+    expect(g.store.getState()).toMatchObject({
+      notice: '保存失败',
+      noticeLevel: 'error',
+      noticeAction: null,
+    });
   });
 
   it('clears a SESSION_EXPIRED equal to the one a generation set, even when set again later', async () => {
@@ -605,7 +609,7 @@ describe('stale generation notice', () => {
     first.run.fail(new GenerateError('unauthenticated'));
     await first.done;
     g.store.getState().clearNotice();
-    g.store.getState().showNotice(SESSION_EXPIRED);
+    g.store.getState().showNotice(SESSION_EXPIRED, 'warning', { kind: 'relogin' });
     const second = start(g);
     expect(g.store.getState().notice).toBeNull();
     second.run.finish();
@@ -731,7 +735,7 @@ describe('lock (spec "Tree editing is locked while generating")', () => {
     state().openMenu('p1');
     expect(state().menuTargetId).toBe('p1');
     state().closeMenu();
-    state().showNotice('提示');
+    state().showNotice('提示', 'info');
     state().clearNotice();
     state().rename('新名字');
     expect(currentMap(g.store).title).toBe('新名字');

@@ -175,7 +175,7 @@ describe('EditorView', () => {
     expect(screen.getByRole('alert').textContent).toContain('保存失败');
     expect(nodeWrapper('a').textContent).toBe('未丢失的文字');
     act(() => {
-      store?.getState().showNotice('主根不能删除');
+      store?.getState().showNotice('主根不能删除', 'warning');
     });
     expect(screen.getByRole('alert').textContent).toContain('主根不能删除');
     expect(screen.queryByText('保存失败')).toBeNull();
