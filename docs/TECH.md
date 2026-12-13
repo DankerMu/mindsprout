@@ -279,7 +279,7 @@ src/
     login/  register/           登录与注册页面
     admin/                      管理员用户列表与密码重置页面
     maps/[id]/                  编辑器路由、导图加载与状态展示
-    providers/                  会话级 MapRepository 绑定
+    providers/                  会话级 MapRepository 绑定与主题 provider（next-themes）
     server/                     账号、会话、Postgres 与 AI 服务组合
     api/auth/                   register、login、logout、session
     api/ai/generate/            主题生成（SSE 流式 TreeOp）
