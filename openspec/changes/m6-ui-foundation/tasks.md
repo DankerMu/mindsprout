@@ -236,7 +236,7 @@ Minimal mergeable slice: 5.1 - the restyle merges alone; 5.2 adds the reuse rule
     - 重试 recovers once writes succeed, without another edit;
     - a write answered 401 shows 保存失败 with 重试 beside the session-expiry notice.
   - Verify (e2e): evidence of the three statuses in both themes.
-- [ ] 6.4 Lay out the editor header (design D9).
+- [x] 6.4 Lay out the editor header (design D9).
   - Order: back link, title, the save-status place, AI status, the header slot, 对话, session menu. The save-status place is reserved and empty until 6.3 fills it. The title is one line with an ellipsis and its full text as accessible name.
   - The AI status slot has a reserved width, shows `AI 正在生成…` with the existing 停止生成 control while any AI session runs, and is empty otherwise.
   - `EditorView.module.css` is deleted.
