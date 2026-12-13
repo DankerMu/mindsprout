@@ -93,7 +93,7 @@ export function expectStep(
 
 // Every data field of the state (actions are functions and cannot be cloned).
 export function dataOf(state: EditorState) {
-  const { map, canUndo, canRedo, groupOpen, notice } = state;
+  const { map, canUndo, canRedo, groupOpen, notice, noticeLevel, noticeAction } = state;
   const { selectedIds, primaryId, editing, menuTargetId } = state;
   return structuredClone({
     map,
@@ -101,6 +101,8 @@ export function dataOf(state: EditorState) {
     canRedo,
     groupOpen,
     notice,
+    noticeLevel,
+    noticeAction,
     selectedIds,
     primaryId,
     editing,

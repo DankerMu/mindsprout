@@ -224,7 +224,7 @@ describe('autosave writes only edits (spec "Opening a map is not an edit")', () 
     [
       'showNotice',
       (state) => {
-        state.showNotice('提示');
+        state.showNotice('提示', 'info');
       },
     ],
     [
@@ -484,7 +484,7 @@ describe('autosave failures (spec "Save failures are visible")', () => {
   it('preserves a notice unrelated to saving after a successful put', async () => {
     const { store, repository } = saving();
     const notice = '无法导出导图';
-    store.getState().showNotice(notice);
+    store.getState().showNotice(notice, 'error');
     store.getState().dispatch(RENAME_A);
     await store.getState().flush();
 

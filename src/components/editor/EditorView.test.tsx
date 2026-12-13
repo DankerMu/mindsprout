@@ -93,6 +93,8 @@ describe('EditorView', () => {
     const relogin = screen.getByRole('link', { name: '重新登录' });
     expect(relogin.getAttribute('href')).toBe('/login?next=%2F');
     expect(relogin.getAttribute('target')).toBe('_blank');
+    fireEvent.click(screen.getByRole('button', { name: '关闭提示' }));
+    expect(screen.queryByRole('link', { name: '重新登录' })).toBeNull();
   });
 
   it.each([
@@ -175,7 +177,7 @@ describe('EditorView', () => {
     expect(screen.getByRole('alert').textContent).toContain('保存失败');
     expect(nodeWrapper('a').textContent).toBe('未丢失的文字');
     act(() => {
-      store?.getState().showNotice('主根不能删除');
+      store?.getState().showNotice('主根不能删除', 'warning');
     });
     expect(screen.getByRole('alert').textContent).toContain('主根不能删除');
     expect(screen.queryByText('保存失败')).toBeNull();

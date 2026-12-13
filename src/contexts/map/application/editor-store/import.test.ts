@@ -553,7 +553,7 @@ describe('import endings', () => {
 
   it('Stop after the first op keeps a save notice', async () => {
     const importing = setup(nodeMap());
-    importing.store.getState().showNotice(SAVE_FAILED);
+    importing.store.getState().showNotice(SAVE_FAILED, 'error');
     const { done, run } = start(importing, 'node', 'r');
     await run.push(addPoints('r'));
     importing.store.getState().stopGeneration();

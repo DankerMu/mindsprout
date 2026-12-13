@@ -1,9 +1,6 @@
 import Link from 'next/link';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import {
-  SESSION_EXPIRED,
-  type EditorState,
-} from '../../contexts/map/application/editor-store/editor-store';
+import type { EditorState } from '../../contexts/map/application/editor-store/editor-store';
 import { findNode, visibleIds } from '../../contexts/map/application/editor-store/selection';
 import { MindMapCanvas } from '../canvas/MindMapCanvas';
 import { NotePanel } from '../canvas/NotePanel';
@@ -152,7 +149,7 @@ export function EditorView({ header }: { header?: ReactNode }) {
           selection.clearNotice();
         }}
       />
-      {selection.notice === SESSION_EXPIRED && (
+      {selection.noticeAction?.kind === 'relogin' && (
         <a href="/login?next=%2F" target="_blank" rel="noopener noreferrer">
           重新登录
         </a>

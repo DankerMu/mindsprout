@@ -3,7 +3,7 @@ import { StorageUnauthorizedError } from '../../domain/errors';
 import type { MindMap } from '../../domain/types';
 import type { ChatPanelEntry, ChatPending } from './chat';
 import { CHAT_CLEAR_FAILED, CHAT_LOAD_FAILED } from './chat-notice';
-import { SESSION_EXPIRED } from './generation-notice';
+import { SESSION_EXPIRED_NOTICE, type NoticeSlice } from './notice';
 
 type ChatHistoryStatus = 'idle' | 'loading' | 'loaded' | 'failed';
 
@@ -28,9 +28,8 @@ interface StoredChatView extends StoredChatSlice {
   readonly chatPending: ChatPending | null;
 }
 
-interface StoredChatFlags extends Partial<StoredChatSlice> {
+interface StoredChatFlags extends Partial<StoredChatSlice>, Partial<NoticeSlice> {
   readonly chatEntries?: readonly ChatPanelEntry[];
-  readonly notice?: string | null;
 }
 
 interface StoredChatHost {
@@ -79,7 +78,7 @@ export function createStoredChat(host: StoredChatHost) {
     if (current !== token) return;
     host.set(
       error instanceof StorageUnauthorizedError
-        ? { chatHistoryStatus: 'idle', chatHistoryNotice: null, notice: SESSION_EXPIRED }
+        ? { chatHistoryStatus: 'idle', chatHistoryNotice: null, ...SESSION_EXPIRED_NOTICE }
         : { chatHistoryStatus: 'failed', chatHistoryNotice: CHAT_LOAD_FAILED },
     );
   };
@@ -97,7 +96,7 @@ export function createStoredChat(host: StoredChatHost) {
     if (current !== token) return;
     host.set(
       error instanceof StorageUnauthorizedError
-        ? { chatClearing: false, notice: SESSION_EXPIRED }
+        ? { chatClearing: false, ...SESSION_EXPIRED_NOTICE }
         : { chatClearing: false, chatHistoryNotice: CHAT_CLEAR_FAILED },
     );
   };

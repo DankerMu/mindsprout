@@ -1,4 +1,4 @@
-import { GenerateError, TreeOpError } from '../../domain/errors';
+import { GenerateError, TreeOpError, type GenerateErrorCode } from '../../domain/errors';
 import type {
   AiSource,
   AiSourceEvent,
@@ -15,12 +15,12 @@ import { chatNotice } from './chat-notice';
 import { generationNotice } from './generation-notice';
 import { growNotice } from './grow-notice';
 import { importNotice } from './import-notice';
+import { NO_NOTICE, raisedNotice, SESSION_EXPIRED_NOTICE, type NoticeSlice } from './notice';
 import { findNode } from './selection';
 
-export interface AiSessionFlags extends ChatFlags {
+export interface AiSessionFlags extends ChatFlags, Partial<NoticeSlice> {
   readonly generating?: boolean;
   readonly aiUnavailable?: boolean;
-  readonly notice?: string | null;
 }
 
 interface AiSessionHost {
@@ -87,6 +87,13 @@ type AiSession = GenerationSession | GrowSession | ImportSession | ChatSession;
 
 const STOPPED: ChatOutcome = { status: 'stopped', changes: null };
 const FAILED: ChatOutcome = { status: 'failed', changes: null };
+
+// A failure notice is an error; session expiry is a warning with 重新登录 (design D11). A code the
+// mode has no notice for (Generate's too-large) clears the notice.
+function failedNotice(code: GenerateErrorCode, text: string | null): NoticeSlice {
+  if (text === null) return NO_NOTICE;
+  return code === 'unauthenticated' ? SESSION_EXPIRED_NOTICE : raisedNotice(text, 'error');
+}
 
 function openStream(active: AiSession, source: AiSource): AsyncIterable<AiSourceEvent> {
   switch (active.mode) {
@@ -165,12 +172,16 @@ export function createAiSession(host: AiSessionHost) {
     if (renamed !== null && host.requireMap(active.mode).title === renamed.to) {
       host.rename(renamed.from);
     }
-    const notice =
+    const text =
       active.mode === 'chat'
         ? chatNotice('invalid-output', false)
         : active.failureNotice('invalid-output', 0);
-    aiNoticeShown = notice;
-    host.setFlags({ generating: false, notice, ...settle(active, STOPPED) });
+    aiNoticeShown = text;
+    host.setFlags({
+      generating: false,
+      ...failedNotice('invalid-output', text),
+      ...settle(active, STOPPED),
+    });
   };
 
   // Replaces the default title (metadata, not an undo step) and records it for rejectSession.
@@ -230,16 +241,13 @@ export function createAiSession(host: AiSessionHost) {
       endSession(active, { aiUnavailable: true, ...active.unavailableFlags }, FAILED);
       return;
     }
-    endSession(
-      active,
-      { notice: active.failureNotice(error.code, active.opsApplied, error.source) },
-      FAILED,
-    );
+    const text = active.failureNotice(error.code, active.opsApplied, error.source);
+    endSession(active, failedNotice(error.code, text), FAILED);
   };
 
   const completionFlags = (active: AiSession): AiSessionFlags => {
     if (active.mode === 'grow' && active.opsApplied === 0 && active.emptyNotice !== null) {
-      return { notice: active.emptyNotice };
+      return raisedNotice(active.emptyNotice, 'info');
     }
     return {};
   };
@@ -289,10 +297,11 @@ export function createAiSession(host: AiSessionHost) {
   ): Promise<void> => {
     host.getHistory().beginGroup(active.mode);
     session = active;
-    const notice = host.currentNotice();
+    // A notice no AI session raised is left as it is, level and action included.
+    const shown = host.currentNotice();
     host.commit(map, {
       generating: true,
-      notice: notice === aiNoticeShown ? null : notice,
+      ...(shown === aiNoticeShown ? NO_NOTICE : {}),
       ...flags,
     });
     return runSession(active, source);
@@ -327,7 +336,7 @@ export function createAiSession(host: AiSessionHost) {
           mode: 'grow',
           controller: new AbortController(),
           failureNotice: growNotice,
-          unavailableFlags: { notice: growNotice('ai-unavailable', 0) },
+          unavailableFlags: raisedNotice(growNotice('ai-unavailable', 0), 'error'),
           input,
           ...behavior,
           opsApplied: 0,
@@ -349,7 +358,7 @@ export function createAiSession(host: AiSessionHost) {
           mode: 'import',
           controller: new AbortController(),
           failureNotice: importNotice,
-          unavailableFlags: { notice: importNotice('ai-unavailable', 0) },
+          unavailableFlags: raisedNotice(importNotice('ai-unavailable', 0), 'error'),
           input,
           expandTarget,
           opsApplied: 0,
@@ -365,7 +374,7 @@ export function createAiSession(host: AiSessionHost) {
         controller: new AbortController(),
         failureNotice: (code, _opsApplied, errorSource) =>
           chatNotice(code, active.arrived, errorSource),
-        unavailableFlags: { notice: chatNotice('ai-unavailable', false) },
+        unavailableFlags: raisedNotice(chatNotice('ai-unavailable', false), 'error'),
         input,
         opsApplied: 0,
         renamed: null,

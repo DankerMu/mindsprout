@@ -18,6 +18,8 @@ import { createChat, settleChat, type ChatPanelEntry, type ChatPending } from '.
 import { SESSION_EXPIRED } from './generation-notice';
 import { createGrow } from './grow';
 import { createImport } from './import';
+import { NO_NOTICE, raisedNotice, SESSION_EXPIRED_NOTICE } from './notice';
+import type { NoticeAction, NoticeLevel, NoticeSlice } from './notice';
 import { createStoredChat, STORED_CHAT_RESET, type StoredChatSlice } from './stored-chat';
 import {
   findNode,
@@ -73,12 +75,11 @@ export class EditorStoreError extends Error {
   }
 }
 
-export interface EditorState extends SelectionSlice, StoredChatSlice {
+export interface EditorState extends SelectionSlice, StoredChatSlice, NoticeSlice {
   readonly map: MindMap | null;
   readonly canUndo: boolean;
   readonly canRedo: boolean;
   readonly groupOpen: boolean;
-  readonly notice: string | null;
   readonly generating: boolean;
   // Set by an ai-unavailable generation; kept for the store's lifetime (one store per editor visit).
   readonly aiUnavailable: boolean;
@@ -96,7 +97,8 @@ export interface EditorState extends SelectionSlice, StoredChatSlice {
   cancelGroup(): void;
   runGrouped(label: string, fn: () => void): void;
   rename(title: string): void;
-  showNotice(message: string): void;
+  // No default level: every raise site names its own (design D11).
+  showNotice(message: string, level: NoticeLevel, action?: NoticeAction): void;
   clearNotice(): void;
   select(id: NodeId): void;
   toggleSelect(id: NodeId): void;
@@ -154,14 +156,14 @@ function attachAutosave(
     repository,
     now,
     onUnauthorized: () => {
-      if (api.getState().notice !== SESSION_EXPIRED) api.setState({ notice: SESSION_EXPIRED });
+      if (api.getState().notice !== SESSION_EXPIRED) api.setState(SESSION_EXPIRED_NOTICE);
     },
     onFailed: () => {
-      if (api.getState().notice !== SAVE_FAILED) api.setState({ notice: SAVE_FAILED });
+      if (api.getState().notice !== SAVE_FAILED) api.setState(raisedNotice(SAVE_FAILED, 'error'));
     },
     onSaved: () => {
       const { notice } = api.getState();
-      if (notice === SESSION_EXPIRED || notice === SAVE_FAILED) api.setState({ notice: null });
+      if (notice === SESSION_EXPIRED || notice === SAVE_FAILED) api.setState(NO_NOTICE);
     },
   });
   api.subscribe(({ map, groupOpen }) => {
@@ -407,7 +409,7 @@ export function createEditorStore(
       canUndo: false,
       canRedo: false,
       groupOpen: false,
-      notice: null,
+      ...NO_NOTICE,
       generating: false,
       aiUnavailable: false,
       chatOpen: false,
@@ -432,7 +434,7 @@ export function createEditorStore(
           canUndo: history.canUndo,
           canRedo: history.canRedo,
           groupOpen: history.groupOpen,
-          notice: null,
+          ...NO_NOTICE,
           generating: false,
           chatEntries: [],
           chatPending: null,
@@ -506,12 +508,12 @@ export function createEditorStore(
         set({ map: renameMetadata(map, title, now().toISOString()) });
       },
 
-      showNotice(message) {
-        set({ notice: message });
+      showNotice(message, level, action) {
+        set(raisedNotice(message, level, action));
       },
 
       clearNotice() {
-        set({ notice: null });
+        set(NO_NOTICE);
       },
 
       // Click: the node becomes the whole selection and the primary.
@@ -582,7 +584,7 @@ export function createEditorStore(
             for (const id of targets) store.dispatch({ op: 'delete_node', id });
           });
         }
-        if (rootSelected) store.showNotice('主根不能删除');
+        if (rootSelected) store.showNotice('主根不能删除', 'warning');
       },
 
       // Tab / Enter / 添加子节点 (design D3): open the creation group, expand a collapsed parent
