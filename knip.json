@@ -16,7 +16,13 @@
     ".dependency-cruiser.cjs",
     "commitlint.config.cjs"
   ],
-  "project": ["src/**/*.{ts,tsx}", "tests/**/*.ts", "e2e/**/*.ts", "scripts/**/*.mjs"],
+  "project": [
+    "src/**/*.{ts,tsx}",
+    "src/**/*.css",
+    "tests/**/*.ts",
+    "e2e/**/*.ts",
+    "scripts/**/*.mjs"
+  ],
   "ignore": [
     ".next/**",
     ".next-e2e/**",

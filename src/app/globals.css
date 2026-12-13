@@ -1,0 +1,94 @@
+@import 'tailwindcss';
+
+/* The theme follows the `dark` class on an ancestor, not the media query (design D5). */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Semantic colour tokens (design D3). Every token has one light value here and one dark value in
+ * `.dark`; components take colours from these tokens only. The node names match the colours a
+ * stored map holds. */
+:root {
+  --background: #ffffff;
+  --foreground: #1f2328;
+  --muted: #f6f8fa;
+  --muted-foreground: #59636e;
+  --border: #d1d9e0;
+  --ring: #0969da;
+  --primary: #0969da;
+  --primary-foreground: #ffffff;
+  --destructive: #cf222e;
+  --info: #0969da;
+  --warning: #9a6700;
+  --node-red: #ffdad6;
+  --node-red-foreground: #1f2328;
+  --node-orange: #ffdfb5;
+  --node-orange-foreground: #1f2328;
+  --node-yellow: #fff0ad;
+  --node-yellow-foreground: #1f2328;
+  --node-green: #c9eed3;
+  --node-green-foreground: #1f2328;
+  --node-blue: #cce5ff;
+  --node-blue-foreground: #1f2328;
+  --node-purple: #e7d7ff;
+  --node-purple-foreground: #1f2328;
+}
+
+.dark {
+  --background: #0d1117;
+  --foreground: #f0f6fc;
+  --muted: #151b23;
+  --muted-foreground: #9198a1;
+  --border: #3d444d;
+  --ring: #4493f8;
+  --primary: #1f6feb;
+  --primary-foreground: #ffffff;
+  --destructive: #f85149;
+  --info: #4493f8;
+  --warning: #d29922;
+  --node-red: #652b32;
+  --node-red-foreground: #f0f3f6;
+  --node-orange: #653e20;
+  --node-orange-foreground: #f0f3f6;
+  --node-yellow: #5b501f;
+  --node-yellow-foreground: #f0f3f6;
+  --node-green: #244d36;
+  --node-green-foreground: #f0f3f6;
+  --node-blue: #254669;
+  --node-blue-foreground: #f0f3f6;
+  --node-purple: #493562;
+  --node-purple-foreground: #f0f3f6;
+}
+
+/* Utilities such as `bg-background` and `text-node-red-foreground` resolve to the tokens above. */
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-ring: var(--ring);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-destructive: var(--destructive);
+  --color-info: var(--info);
+  --color-warning: var(--warning);
+  --color-node-red: var(--node-red);
+  --color-node-red-foreground: var(--node-red-foreground);
+  --color-node-orange: var(--node-orange);
+  --color-node-orange-foreground: var(--node-orange-foreground);
+  --color-node-yellow: var(--node-yellow);
+  --color-node-yellow-foreground: var(--node-yellow-foreground);
+  --color-node-green: var(--node-green);
+  --color-node-green-foreground: var(--node-green-foreground);
+  --color-node-blue: var(--node-blue);
+  --color-node-blue-foreground: var(--node-blue-foreground);
+  --color-node-purple: var(--node-purple);
+  --color-node-purple-foreground: var(--node-purple-foreground);
+}
+
+/* In the base layer, so the unlayered CSS Modules of unmigrated surfaces keep precedence (design D4). */
+@layer base {
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+  }
+}

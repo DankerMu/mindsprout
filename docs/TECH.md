@@ -274,6 +274,7 @@ SSE 事件只有 `op`、`text`、`done` 与 `error` 四种。`text` 仅地图对
 ```
 src/
   app/                          Next.js 路由与服务端组合根
+    globals.css                 Tailwind CSS 入口与语义颜色 token
     page.tsx                    导图库首页
     login/  register/           登录与注册页面
     admin/                      管理员用户列表与密码重置页面
