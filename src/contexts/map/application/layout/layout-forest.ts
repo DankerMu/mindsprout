@@ -47,8 +47,8 @@ export const DEFAULT_GAP = 32;
 export const NODE_MAX_WIDTH = 280;
 
 const ESTIMATE_HEIGHT = 32;
-// Each wrapped line adds the node title's rendered line height, today line-height: 20px at
-// src/components/canvas/MindNodeView.module.css:24; 7.2 must keep the rendered line height at 20 px.
+// Each wrapped line adds the node title's rendered line height: `leading-5` (20 px) in
+// src/components/canvas/MindNodeView.tsx.
 const ESTIMATE_LINE_HEIGHT = 20;
 const ESTIMATE_MIN_WIDTH = 48;
 const ESTIMATE_PADDING = 24;
@@ -64,6 +64,16 @@ const WIDE_RANGES: readonly (readonly [number, number])[] = [
   [0xf900, 0xfaff],
   [0xff00, 0xffef],
 ];
+
+// The title renders under `white-space: normal`, which collapses a run of exactly these four
+// characters into one space and drops it at the start of a line. Never \s or trim(): they also
+// match U+00A0, U+3000 and U+FEFF, which keep their width.
+const COLLAPSIBLE_RUN = /[ \t\n\r]+/g;
+const LEADING_COLLAPSIBLE = /^[ \t\n\r]+/;
+
+function collapseWhiteSpace(text: string): string {
+  return text.replace(LEADING_COLLAPSIBLE, '').replace(COLLAPSIBLE_RUN, ' ');
+}
 
 function isWide(char: string): boolean {
   const codePoint = char.codePointAt(0) ?? 0;
@@ -132,7 +142,7 @@ function place(lines: Lines, run: readonly string[]): void {
 // trailing space, so a one-line title is as wide as before wrapping existed.
 export function estimateNodeSize(text: string): NodeSize {
   const lines: Lines = { count: 1, widest: 0, full: 0, visible: 0 };
-  for (const segment of segmentsOf(text)) {
+  for (const segment of segmentsOf(collapseWhiteSpace(text))) {
     if (widthsOf(segment).visible <= ESTIMATE_LINE_WIDTH) {
       place(lines, segment);
       continue;

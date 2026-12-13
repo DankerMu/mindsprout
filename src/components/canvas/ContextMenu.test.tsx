@@ -101,6 +101,39 @@ it('names each color in Chinese and keeps its swatch decorative', () => {
   expect(clear.childElementCount).toBe(0);
 });
 
+it('gives each swatch the colour classes of a node in that colour', () => {
+  const palette = [
+    ['红', 'red'],
+    ['橙', 'orange'],
+    ['黄', 'yellow'],
+    ['绿', 'green'],
+    ['蓝', 'blue'],
+    ['紫', 'purple'],
+  ] as const;
+  setup(
+    mapOf(
+      node(
+        'r',
+        palette.map(([, color]) => node(color, [], { color })),
+      ),
+    ),
+  );
+  open('r');
+  fireEvent.click(item('设置颜色'));
+  const colors = within(screen.getByRole('menu', { name: '设置颜色' }));
+  const colourClasses = (element: Element | null) =>
+    [...(element?.classList ?? [])].filter((name) => /^(bg|text)-node-|^mind-node--/.test(name));
+  for (const [label, color] of palette) {
+    const swatch = colors.getByRole('menuitem', { name: label }).querySelector('[aria-hidden]');
+    expect(colourClasses(swatch)).toStrictEqual([
+      `mind-node--color-${color}`,
+      `bg-node-${color}`,
+      `text-node-${color}-foreground`,
+    ]);
+    expect(colourClasses(swatch)).toStrictEqual(colourClasses(mindNodeElement(color)));
+  }
+});
+
 it('shows the Grow child shortcut without adding it to the accessible name', () => {
   setup();
   open('a');

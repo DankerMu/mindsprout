@@ -16,6 +16,8 @@ interface MindNodeData extends Record<string, unknown> {
   hasNote: boolean;
   // Every descendant in the map when the node is collapsed, else 0.
   hiddenCount: number;
+  // The primary root (roots[0]) or a floating root; derived from the map, never stored.
+  isRoot: boolean;
 }
 
 export type MindFlowNode = Node<MindNodeData, 'mindNode'>;
@@ -24,13 +26,14 @@ function countDescendants(current: MindNode): number {
   return current.children.reduce((sum, child) => sum + 1 + countDescendants(child), 0);
 }
 
-function dataOf(current: MindNode): MindNodeData {
+function dataOf(current: MindNode, isRoot: boolean): MindNodeData {
   return {
     text: current.text,
     color: current.color ?? null,
     hasNote: current.note !== undefined && current.note !== '',
     // Counted from the map: the layout drops a collapsed node's descendants.
     hiddenCount: current.collapsed === true ? countDescendants(current) : 0,
+    isRoot,
   };
 }
 
@@ -45,12 +48,13 @@ function flowNodeOf(
   current: MindNode,
   position: MindFlowNode['position'],
   size: NodeSize | undefined,
+  isRoot: boolean,
 ): MindFlowNode {
   const flowNode: MindFlowNode = {
     id: current.id,
     type: 'mindNode',
     position,
-    data: dataOf(current),
+    data: dataOf(current, isRoot),
   };
   // React Flow copies `measured` from each new node object and drops a node's handle bounds when
   // it is absent, so a rebuilt node without it is hidden and re-measured: a blink on every layout
@@ -73,10 +77,11 @@ export function toFlowElements(
   measured: ReadonlyMap<NodeId, NodeSize>,
 ): { nodes: MindFlowNode[]; edges: Edge[] } {
   const nodes: MindFlowNode[] = [];
+  const roots = new Set(map.roots);
   for (const current of preorder(map.roots)) {
     const position = layout.positions.get(current.id);
     if (position !== undefined) {
-      nodes.push(flowNodeOf(current, position, measured.get(current.id)));
+      nodes.push(flowNodeOf(current, position, measured.get(current.id), roots.has(current)));
     }
   }
   const edges = layout.edges.map(({ source, target }) => ({ id: target, source, target }));

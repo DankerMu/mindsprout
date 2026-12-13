@@ -6,7 +6,7 @@ import type { EditorState } from '../../contexts/map/application/editor-store/ed
 import { visibleIds } from '../../contexts/map/application/editor-store/selection';
 import { nodeMenu, type MenuContext } from '../../contexts/map/application/menu/menu';
 import type { MindMap, NodeId, Position } from '../../contexts/map/domain/types';
-import styles from './MindNodeView.module.css';
+import { NODE_COLOR_CLASSES } from './MindNodeView';
 import { isCompositionKey } from './selection-input';
 
 export interface CanvasMenu {
@@ -303,11 +303,7 @@ function ContextMenu({
                   {child.colorToken !== undefined && (
                     <span
                       aria-hidden="true"
-                      className={[
-                        styles.node,
-                        styles.swatch,
-                        `mind-node--color-${child.colorToken}`,
-                      ].join(' ')}
+                      className={`mind-node--color-${child.colorToken} ${NODE_COLOR_CLASSES[child.colorToken]} me-2 inline-block size-3 align-middle`}
                     />
                   )}
                   {child.label}

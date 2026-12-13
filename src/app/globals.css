@@ -85,6 +85,21 @@
   --color-node-purple-foreground: var(--node-purple-foreground);
 }
 
+/* Tailwind 4 ships no fade: the node's `motion-safe:animate-node-enter` (design D8, D10). */
+@theme {
+  --animate-node-enter: node-enter 200ms ease-out;
+
+  @keyframes node-enter {
+    from {
+      opacity: 0;
+    }
+
+    to {
+      opacity: 1;
+    }
+  }
+}
+
 /* In the base layer, so the unlayered CSS Modules of unmigrated surfaces keep precedence (design D4). */
 @layer base {
   body {

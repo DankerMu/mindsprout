@@ -1,8 +1,8 @@
 import { Handle, Position, type NodeProps } from '@xyflow/react';
 import { createContext, memo, useCallback, useContext, useState, type AnimationEvent } from 'react';
+import { NODE_MAX_WIDTH } from '../../contexts/map/application/layout/layout-forest';
 import type { ColorToken, NodeId } from '../../contexts/map/domain/types';
 import type { MindFlowNode } from './flow-elements';
-import styles from './MindNodeView.module.css';
 import { InlineTitleInput, TitleEditingContext } from './InlineTitleInput';
 
 // The custom React Flow node; collapse and note indicators are display only.
@@ -16,12 +16,46 @@ export interface NodeMeasurer {
 // null outside MindMapCanvas: the node then renders without being measured.
 export const NodeMeasurerContext = createContext<NodeMeasurer | null>(null);
 
+// The background and text classes of each node colour; the old context menu's swatches read the
+// same strings. Whole literals, so Tailwind finds every class in the source.
+export const NODE_COLOR_CLASSES: Record<ColorToken, string> = {
+  red: 'bg-node-red text-node-red-foreground',
+  orange: 'bg-node-orange text-node-orange-foreground',
+  yellow: 'bg-node-yellow text-node-yellow-foreground',
+  green: 'bg-node-green text-node-green-foreground',
+  blue: 'bg-node-blue text-node-blue-foreground',
+  purple: 'bg-node-purple text-node-purple-foreground',
+};
+
+// Sized like estimateNodeSize (layout-forest.ts): 12 px horizontal padding, 32 px for one line and
+// 20 px (`leading-5`) per extra line, at most NODE_MAX_WIDTH wide. The outline is an inset ring, so
+// it adds no width; indicators sit inside the box so they are measured with it.
+const NODE_BOX =
+  'box-border flex w-max min-h-8 items-center gap-1.5 rounded-md px-3 py-1.5 text-sm leading-5';
+const INDICATOR = 'flex-none text-xs text-muted-foreground';
+// Hidden but laid out: React Flow places edge ends from each handle's getBoundingClientRect, which
+// display: none would zero. React Flow's stylesheet is unlayered and beats any layered utility, so
+// these are important.
+const HANDLE = 'opacity-0! pointer-events-none!';
+
+interface NodeLook {
+  color: ColorToken | null;
+  selected: boolean;
+  isRoot: boolean;
+  entering: boolean;
+}
+
 // "mind-node" and "mind-node--color-<token>" are literal contract classes (read by 9.2 and the e2e
-// walk); a CSS Module class would be hashed, so the Module only adds its own scoped class.
-function classNameOf(color: ColorToken | null, entering: boolean): string {
-  const names = ['mind-node', styles.node];
-  if (entering) names.push(styles.enter);
-  if (color !== null) names.push(`mind-node--color-${color}`);
+// walk). Exactly one background and one outline class, so no two utilities compete. A selected
+// node without a colour gets an opaque background: floating trees may overlap it.
+function classNameOf({ color, selected, isRoot, entering }: NodeLook): string {
+  const names = ['mind-node', NODE_BOX];
+  if (color !== null) names.push(`mind-node--color-${color}`, NODE_COLOR_CLASSES[color]);
+  else names.push(selected ? 'bg-muted text-foreground' : 'bg-background text-foreground');
+  names.push(selected ? 'inset-ring-2 inset-ring-ring' : 'inset-ring inset-ring-border');
+  if (isRoot) names.push('font-semibold');
+  // A newly rendered node fades in (design D10); reduced motion never gets the animation.
+  if (entering) names.push('motion-safe:animate-node-enter');
   return names.join(' ');
 }
 
@@ -51,15 +85,11 @@ function MindNodeBody({ id, data, selected, width, height }: NodeProps<MindFlowN
   };
   return (
     <>
-      <Handle
-        type="target"
-        position={Position.Left}
-        isConnectable={false}
-        className={styles.handle}
-      />
+      <Handle type="target" position={Position.Left} isConnectable={false} className={HANDLE} />
       <div
         ref={measuredBox}
-        className={classNameOf(data.color, entering)}
+        className={classNameOf({ color: data.color, selected, isRoot: data.isRoot, entering })}
+        style={{ maxWidth: NODE_MAX_WIDTH }}
         onAnimationEnd={entered}
         role="button"
         aria-pressed={selected}
@@ -72,29 +102,24 @@ function MindNodeBody({ id, data, selected, width, height }: NodeProps<MindFlowN
             measured={Boolean(width && height)}
           />
         ) : (
-          <span>{data.text}</span>
+          <span className="min-w-0 whitespace-normal wrap-anywhere">{data.text}</span>
         )}
         {data.hiddenCount > 0 && (
           <span
             role="img"
             aria-label={`已折叠 ${String(data.hiddenCount)} 个节点`}
-            className={styles.indicator}
+            className={INDICATOR}
           >
             {data.hiddenCount}
           </span>
         )}
         {data.hasNote && (
-          <span role="img" aria-label="有备注" className={styles.indicator}>
+          <span role="img" aria-label="有备注" className={INDICATOR}>
             ✎
           </span>
         )}
       </div>
-      <Handle
-        type="source"
-        position={Position.Right}
-        isConnectable={false}
-        className={styles.handle}
-      />
+      <Handle type="source" position={Position.Right} isConnectable={false} className={HANDLE} />
     </>
   );
 }

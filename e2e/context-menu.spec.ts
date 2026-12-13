@@ -583,6 +583,8 @@ test.describe('node context menu', () => {
     const plainObservations = [];
     for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme });
+      // The theme class lands in next-themes' media listener, a frame after emulateMedia.
+      await expect.poll(() => page.locator('html').getAttribute('class')).toContain(scheme);
       const plain = nodeAt(page, 'r').locator('.mind-node');
       await expect(plain).toHaveAttribute('aria-pressed', 'false');
       const plainUnselected = await nodeStyle(page, 'r');

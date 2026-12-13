@@ -57,3 +57,30 @@ describe('globals.css semantic colour tokens', () => {
     expect([...themes.dark.keys()].sort()).toEqual([...themes.light.keys()].sort());
   });
 });
+
+// Tailwind 4 ships no fade keyframes; the node's `motion-safe:animate-node-enter` (design D8)
+// resolves to these.
+describe('globals.css node enter animation', () => {
+  it('defines a node-enter fade from opacity 0 to 1', () => {
+    const frames: Record<string, string> = {};
+    stylesheet.walkAtRules('keyframes', (rule) => {
+      if (rule.params !== 'node-enter') return;
+      rule.walkRules((frame) => {
+        frame.walkDecls('opacity', (decl) => {
+          frames[frame.selector] = decl.value;
+        });
+      });
+    });
+    expect(frames).toStrictEqual({ from: '0', to: '1' });
+  });
+
+  it('declares --animate-node-enter as a 200 ms ease-out run of it in a theme block', () => {
+    const values: string[] = [];
+    stylesheet.walkAtRules('theme', (rule) => {
+      rule.walkDecls('--animate-node-enter', (decl) => {
+        values.push(decl.value);
+      });
+    });
+    expect(values).toStrictEqual(['node-enter 200ms ease-out']);
+  });
+});

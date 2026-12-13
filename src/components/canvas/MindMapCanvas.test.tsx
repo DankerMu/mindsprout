@@ -27,6 +27,7 @@ import {
 import type { MindMap } from '../../contexts/map/domain/types';
 import { EditorSession, selectMap } from '../editor/EditorSession';
 import { EditorView } from '../editor/EditorView';
+import { ThemeProvider } from 'next-themes';
 import { MindMapCanvas } from './MindMapCanvas';
 
 // Seam: MindMapCanvas through Testing Library in jsdom (design "Fixture — issue #15"). React Flow
@@ -510,5 +511,63 @@ describe('MindMapCanvas view', () => {
     render(<MindMapCanvas map={rootWithChild()} />);
 
     expect(screen.getByRole('button', { name: '适应画布' })).toHaveProperty('disabled', false);
+  });
+});
+
+// Design D5: the canvas passes next-themes' resolved theme to React Flow's colour mode, which
+// React Flow shows as a `dark` or `light` class on its container.
+describe('MindMapCanvas colour mode', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    localStorage.clear();
+    document.documentElement.removeAttribute('class');
+    document.documentElement.removeAttribute('style');
+  });
+
+  const modeClasses = () =>
+    ['dark', 'light'].filter((name) =>
+      document.querySelector('.react-flow')?.classList.contains(name),
+    );
+
+  it.each(['dark', 'light'] as const)('follows a resolved %s theme', (theme) => {
+    // The opposite system setting proves the resolved theme wins over React Flow's own detection.
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: theme === 'light',
+      media: query,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    render(
+      <ThemeProvider attribute="class" defaultTheme={theme} scriptProps={{ type: 'text/plain' }}>
+        <MindMapCanvas map={rootWithChild()} />
+      </ThemeProvider>,
+    );
+
+    expect(modeClasses()).toStrictEqual([theme]);
+  });
+
+  // node-drag.test.tsx "layout motion around a drag gesture" pins the motion class beside it.
+  it('paints the canvas with the background token', () => {
+    render(<MindMapCanvas map={rootWithChild()} />);
+
+    expect(
+      document
+        .querySelector('.react-flow')
+        ?.classList.contains('[--xy-background-color:var(--background)]'),
+    ).toBe(true);
+  });
+
+  it('follows the system while the theme is unresolved', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(prefers-color-scheme: dark)',
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    render(<MindMapCanvas map={rootWithChild()} />);
+
+    expect(modeClasses()).toStrictEqual(['dark']);
   });
 });
