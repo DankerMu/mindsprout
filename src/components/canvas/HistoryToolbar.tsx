@@ -1,10 +1,11 @@
 import { useRef } from 'react';
+import { Button } from '@/components/ui/button';
 import type { CanvasHistory } from './selection-input';
 
 function HistoryButton({ controls, action }: { controls: CanvasHistory; action: 'undo' | 'redo' }) {
   const startedEditing = useRef(false);
   return (
-    <button
+    <Button
       type="button"
       disabled={controls.generating || !(action === 'undo' ? controls.canUndo : controls.canRedo)}
       onPointerDown={() => {
@@ -22,7 +23,7 @@ function HistoryButton({ controls, action }: { controls: CanvasHistory; action: 
       }}
     >
       {action === 'undo' ? '撤销' : '重做'}
-    </button>
+    </Button>
   );
 }
 

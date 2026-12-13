@@ -21,6 +21,7 @@ import {
   type NodeSize,
 } from '../../contexts/map/application/layout/layout-forest';
 import type { MindMap, NodeId, Position } from '../../contexts/map/domain/types';
+import { Button } from '@/components/ui/button';
 import { toFlowElements, type MindFlowNode } from './flow-elements';
 import { MindNodeView, NodeMeasurerContext, type NodeMeasurer } from './MindNodeView';
 import { mergeNodeSizes, type NodeMeasurement } from './node-sizes';
@@ -204,7 +205,7 @@ function ViewportControls({
   }, [editId, flow, width, height, layout, measurer]);
 
   return (
-    <button
+    <Button
       type="button"
       disabled={bounds === undefined}
       onClick={() => {
@@ -212,7 +213,7 @@ function ViewportControls({
       }}
     >
       适应画布
-    </button>
+    </Button>
   );
 }
 
@@ -356,7 +357,7 @@ function CanvasView({ map, selection, titleEditing, history, deletion, drag, men
             panOnDrag={PAN_BUTTONS}
             zoomOnDoubleClick={titleEditing === undefined}
           >
-            <Panel position="top-right">
+            <Panel position="top-right" className="flex gap-1">
               {history !== undefined && <HistoryToolbar controls={history} />}
               <ViewportControls
                 nodes={nodes}
