@@ -298,6 +298,18 @@ it('Temporary password is shown once; pending and open dialogs block every row',
   expect(document.body.innerHTML.includes('another-test-secret')).toBe(false);
 });
 
+it('builds the reset buttons and the temporary-password controls from the shared layer', async () => {
+  const { fetch, bob, buttons } = await setupReset();
+  expect(buttons.map((button) => button.dataset.slot)).toEqual(['button', 'button']);
+  fetch.mockResolvedValueOnce(Response.json({ temporaryPassword: 'test-only-secret' }));
+  fireEvent.click(bob);
+  const dialog = await screen.findByRole('dialog', { name: '临时密码' });
+  const input = within(dialog).getByRole('textbox', { name: '临时密码' });
+  expect(input.dataset.slot).toBe('input');
+  expect(input.closest('label')?.dataset.slot).toBe('label');
+  expect(within(dialog).getByRole('button', { name: '关闭' }).dataset.slot).toBe('button');
+});
+
 it('reset401 clears accounts and secret and uses the exact admin document redirect', async () => {
   const { fetch, assign, bob } = await setupReset();
   fetch.mockResolvedValueOnce(Response.json({ temporaryPassword: 'test-only-secret' }));
