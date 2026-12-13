@@ -129,3 +129,34 @@ it('closes on the confirming button and confirms once per opening', async () => 
   await expectClosed();
   expect(onConfirm).toHaveBeenCalledTimes(3);
 });
+
+it('keeps the confirming button disabled while asked and confirms nothing', async () => {
+  const onConfirm = vi.fn();
+  const view = (confirmDisabled: boolean) => (
+    <ConfirmDialog
+      triggerLabel="清除配置"
+      disabled={false}
+      question={QUESTION}
+      confirmLabel="清除"
+      confirmDisabled={confirmDisabled}
+      onConfirm={onConfirm}
+    />
+  );
+  const { rerender } = render(view(true));
+  const user = userEvent.setup();
+  await user.click(opener());
+  const confirm = within(dialog()).getByRole<HTMLButtonElement>('button', { name: '清除' });
+  expect(confirm.disabled).toBe(true);
+  expect(within(dialog()).getByRole<HTMLButtonElement>('button', { name: '取消' }).disabled).toBe(
+    false,
+  );
+  await user.click(confirm);
+  expect(dialog()).toBeTruthy();
+  expect(onConfirm).not.toHaveBeenCalled();
+
+  rerender(view(false));
+  expect(confirm.disabled).toBe(false);
+  await user.click(confirm);
+  await expectClosed();
+  expect(onConfirm).toHaveBeenCalledOnce();
+});

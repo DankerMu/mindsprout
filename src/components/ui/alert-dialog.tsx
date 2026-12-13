@@ -13,6 +13,9 @@ interface ConfirmDialogProps {
   disabled: boolean;
   question: string;
   confirmLabel: string;
+  /** Disables the confirming button while the dialog is open, for an action that becomes busy
+   * after the opening (清空对话 while a session starts); 取消 and Escape still close it. */
+  confirmDisabled?: boolean;
   onConfirm: () => void;
 }
 
@@ -23,6 +26,7 @@ function ConfirmDialog({
   disabled,
   question,
   confirmLabel,
+  confirmDisabled = false,
   onConfirm,
 }: ConfirmDialogProps) {
   const confirmed = useRef(false);
@@ -64,6 +68,7 @@ function ConfirmDialog({
             <AlertDialogPrimitive.Close
               data-slot="alert-dialog-action"
               render={<Button variant="default" />}
+              disabled={confirmDisabled}
               onClick={() => {
                 if (confirmed.current) return;
                 confirmed.current = true;
