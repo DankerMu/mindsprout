@@ -18,6 +18,21 @@ describe('Button', () => {
     );
   });
 
+  it('renders the default variant filled with the primary token for a form submit', () => {
+    render(
+      <Button variant="default" type="submit">
+        登录
+      </Button>,
+    );
+    const button = screen.getByRole<HTMLButtonElement>('button', { name: '登录' });
+    expect(button.type).toBe('submit');
+    const classes = button.className.split(' ');
+    expect(classes).toEqual(
+      expect.arrayContaining(['bg-primary', 'text-primary-foreground', 'hover:bg-primary/80']),
+    );
+    expect(classes).not.toContain('bg-background');
+  });
+
   it('lets a caller class win over a conflicting variant class', () => {
     render(<Button className="h-10">适应画布</Button>);
     const classes = screen.getByRole('button', { name: '适应画布' }).className.split(' ');
