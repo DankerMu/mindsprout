@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { chmodSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { errors, expect, test, type Page, type Request } from '@playwright/test';
+import { readyOrNotice } from './support/notice-probe';
 
 // Module evaluation precedes every fixture and request, including the automatic session fixture used
 // by other e2e specs. Collection ignores this file outside E2E_AI_LIVE=user.
@@ -65,10 +66,9 @@ async function register(page: Page): Promise<void> {
 
 // This timeout only bounds a stalled runner; the recorded durations have no acceptance threshold.
 async function timed(page: Page, label: string, start: number, ready: string): Promise<void> {
-  const noticed = `document.querySelector('[role="alert"] > button[aria-label="关闭提示"]')`;
   const timeout = Math.max(1, RUNNER_WAIT_MS - (Date.now() - start));
   try {
-    await page.waitForFunction(`(${ready}) || ${noticed} !== null`, undefined, {
+    await page.waitForFunction(readyOrNotice(ready), undefined, {
       polling: 'raf',
       timeout,
     });

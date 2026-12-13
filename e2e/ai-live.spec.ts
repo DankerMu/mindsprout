@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs';
 import type { ChatEntry } from '../src/contexts/map/domain/chat-history';
 import { item, openFitted } from './support/context-menu';
 import { collectExpectedResponses } from './support/expected-responses';
+import { readyOrNotice } from './support/notice-probe';
 import { test } from './support/session';
 
 // The live acceptance run (decision 0039 as amended by 0049 and 0057): only `pnpm e2e:live`
@@ -69,11 +70,10 @@ async function timed(
   ready: string,
   budgetMs: number,
 ): Promise<number> {
-  const noticed = `document.querySelector('[role="alert"] > button[aria-label="关闭提示"]')`;
   // Never 0: Playwright reads a zero timeout as no timeout.
   const timeout = Math.max(1, budgetMs - (Date.now() - start));
   try {
-    await page.waitForFunction(`(${ready}) || ${noticed} !== null`, undefined, {
+    await page.waitForFunction(readyOrNotice(ready), undefined, {
       polling: 'raf',
       timeout,
     });
