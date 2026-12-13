@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { collectExpectedResponses } from './support/expected-responses';
+import { seedTheme } from './support/theme';
 
 // Task 4.1 evidence (fixture #669 Revision 1): the sign-in and registration forms on the shared
 // input, label and button, and the native-notice state the native fallback redirects to, each in
@@ -15,12 +16,6 @@ const ROUTES = [
   { name: 'register', path: '/register', action: '注册', native: false },
   { name: 'login-native', path: '/login?native=1', action: '登录', native: true },
 ] as const;
-
-async function seedTheme(page: Page, theme: (typeof THEMES)[number]) {
-  await page.addInitScript((value) => {
-    localStorage.setItem('theme', value);
-  }, theme);
-}
 
 for (const theme of THEMES) {
   for (const route of ROUTES) {

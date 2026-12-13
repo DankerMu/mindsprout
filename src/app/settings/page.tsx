@@ -1,14 +1,15 @@
-import Link from 'next/link';
 import { ProviderSettingsForm } from '../../components/account/ProviderSettingsForm';
 import { SessionMenu } from '../../components/account/SessionMenu';
-import styles from '../../components/list-page.module.css';
+import { LibraryLink } from '../../components/StatusLayout';
 
 export default function SettingsPage() {
   return (
-    <main className={styles.page} data-testid="settings-ready">
-      <h1>模型设置</h1>
-      <Link href="/">返回导图列表</Link>
-      <SessionMenu />
+    <main data-testid="settings-ready" className="mx-auto flex max-w-xl flex-col gap-6 px-4 py-8">
+      <h1 className="text-xl font-semibold text-foreground">模型设置</h1>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <LibraryLink />
+        <SessionMenu />
+      </div>
       <ProviderSettingsForm />
     </main>
   );

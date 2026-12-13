@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import { expect, type Page } from '@playwright/test';
 import { collectExpectedResponses } from './support/expected-responses';
+import { seedTheme } from './support/theme';
 import { test } from './support/session';
 
 // Spec page-states "Status pages share one layout" (design D12): the unknown-map row on
@@ -13,12 +14,6 @@ fs.mkdirSync(EVIDENCE, { recursive: true });
 const BACK = '返回导图列表';
 const USERS_PATH = '/api/admin/users';
 const THEMES = ['light', 'dark'] as const;
-
-async function seedTheme(page: Page, theme: (typeof THEMES)[number]) {
-  await page.addInitScript((value) => {
-    localStorage.setItem('theme', value);
-  }, theme);
-}
 
 // The heading text lives in exactly one element, and the page has one link to the library.
 async function expectStatusLayout(page: Page, heading: string, sentence: string) {

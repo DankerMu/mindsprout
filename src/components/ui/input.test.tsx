@@ -1,5 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { failOnConsoleNoise } from '../../../tests/support/canvas';
@@ -30,6 +31,34 @@ describe('Input', () => {
     expect(input.className.split(' ')).toEqual(
       expect.arrayContaining(['h-8', 'w-full', 'border-border', 'focus-visible:ring-ring/50']),
     );
+  });
+
+  it('dims and blocks the pointer while disabled', () => {
+    render(<Input aria-label="Base URL" disabled />);
+    const input = screen.getByLabelText<HTMLInputElement>('Base URL');
+    expect(input.disabled).toBe(true);
+    expect(input.className.split(' ')).toEqual(
+      expect.arrayContaining(['disabled:pointer-events-none', 'disabled:opacity-50']),
+    );
+  });
+
+  it('follows the value its caller controls', async () => {
+    const user = userEvent.setup();
+    function Controlled() {
+      const [value, setValue] = useState('');
+      return (
+        <Input
+          aria-label="模型"
+          value={value}
+          onChange={(event) => {
+            setValue(event.currentTarget.value.toUpperCase());
+          }}
+        />
+      );
+    }
+    render(<Controlled />);
+    await user.type(screen.getByLabelText('模型'), 'gpt');
+    expect(screen.getByLabelText<HTMLInputElement>('模型').value).toBe('GPT');
   });
 
   it('lets a caller class win over a conflicting class', () => {
