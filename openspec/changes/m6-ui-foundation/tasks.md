@@ -121,7 +121,7 @@ Minimal mergeable slice: 2.1 - the stylesheet and tokens are green alone with th
   - One vendored loading component (spinner with text) used by the route-level loading files and by the in-page pending states that render bare text today (`正在打开…`, `正在加载导图…`, `正在读取用户列表`). The texts are unchanged.
   - Verify (unit, jsdom): the component's text and status role; each in-page pending state renders it.
   - Verify (e2e): `pnpm verify-ui "map-library"` and `pnpm verify-ui "map-editor"` pass.
-- [ ] 3.2 Add the status layout and the not-found page (design D12).
+- [x] 3.2 Add the status layout and the not-found page (design D12).
   - One status layout: a heading, one sentence and one action, with the rows of the design D12 table. The map status pages (找不到这张导图, 无法打开这张导图, 此导图由更新版本创建), the admin page's 无权访问 and the editor route's error file use it with the link 返回导图列表. `无法读取用户列表` stays as it is.
   - An app-level not-found page: 找不到页面, its sentence and the link. It is the same for every visitor and shows no session menu. A signed-out visit to an unknown route on a protected path still follows the `account-auth` redirect; a signed-out visit to `/native-auth/login/child` gets the page with status 404.
   - Verify (unit, jsdom): each of the five rows this task owns, with its heading, sentence and action.
