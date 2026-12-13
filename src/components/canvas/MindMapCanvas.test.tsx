@@ -28,6 +28,7 @@ import type { MindMap } from '../../contexts/map/domain/types';
 import { EditorSession, selectMap } from '../editor/EditorSession';
 import { EditorView } from '../editor/EditorView';
 import { ThemeProvider } from 'next-themes';
+import motion from './canvas-motion.module.css';
 import { MindMapCanvas } from './MindMapCanvas';
 
 // Seam: MindMapCanvas through Testing Library in jsdom (design "Fixture — issue #15"). React Flow
@@ -548,15 +549,14 @@ describe('MindMapCanvas colour mode', () => {
     expect(modeClasses()).toStrictEqual([theme]);
   });
 
-  // node-drag.test.tsx "layout motion around a drag gesture" pins the motion class beside it.
-  it('paints the canvas with the background token', () => {
+  // The token classes are merged with the drag view's motion class; neither may drop the other.
+  it('paints the canvas and its edges with tokens and keeps the motion class', () => {
     render(<MindMapCanvas map={rootWithChild()} />);
 
-    expect(
-      document
-        .querySelector('.react-flow')
-        ?.classList.contains('[--xy-background-color:var(--background)]'),
-    ).toBe(true);
+    const classes = document.querySelector('.react-flow')?.classList;
+    expect(classes?.contains('[--xy-background-color:var(--background)]')).toBe(true);
+    expect(classes?.contains('[--xy-edge-stroke:var(--muted-foreground)]')).toBe(true);
+    expect(classes?.contains(String(motion.motion))).toBe(true);
   });
 
   it('follows the system while the theme is unresolved', () => {

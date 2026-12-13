@@ -57,6 +57,10 @@ const MAX_ZOOM = 2;
 const FIT_PADDING = 0.1;
 const EDIT_PADDING = 16;
 const CANVAS_BACKGROUND = '[--xy-background-color:var(--background)]';
+// React Flow's dark edge stroke (#3e3e3e) all but vanishes on the dark background. Only the plain
+// stroke is set: edges are never selected (elementsSelectable is false, edges carry no `selected`)
+// and no connection line is drawn (nodesConnectable is false, every handle is unconnectable).
+const CANVAS_EDGES = '[--xy-edge-stroke:var(--muted-foreground)]';
 
 type NodeSizes = ReadonlyMap<NodeId, NodeSize>;
 
@@ -332,8 +336,8 @@ function CanvasView({ map, selection, titleEditing, history, deletion, drag, men
           <ReactFlow
             {...dragView}
             colorMode={colorMode}
-            // The canvas paints the page token; React Flow's dark mode would paint its own #141414.
-            className={cn(CANVAS_BACKGROUND, dragView.className)}
+            // The canvas paints the page tokens; React Flow's dark mode would paint its own #141414.
+            className={cn(CANVAS_BACKGROUND, CANVAS_EDGES, dragView.className)}
             onMoveStart={onMoveStart}
             edges={edges}
             nodeTypes={NODE_TYPES}

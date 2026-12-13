@@ -86,6 +86,31 @@ async function backgroundOf(page: Page, selector: string): Promise<string> {
     .evaluate((element) => getComputedStyle(element).backgroundColor);
 }
 
+// A token as the browser resolves it in the current theme (a colour property, so rgb()).
+async function tokenColor(page: Page, token: string): Promise<string> {
+  return page.evaluate((name) => {
+    const probe = document.createElement('div');
+    probe.style.color = `var(${name})`;
+    document.body.append(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  }, token);
+}
+
+// The value globals.css declares for a token under the theme's own selector, as rgb(). The probe
+// resolves through the same cascade as the node, so only this anchor tells a class-driven token
+// from a media-driven one.
+function declaredColor(theme: 'light' | 'dark', token: string): string {
+  const css = fs.readFileSync('src/app/globals.css', 'utf8');
+  const selector = theme === 'dark' ? '\\.dark' : ':root';
+  const block = new RegExp(`(?:^|\\n)${selector} \\{([^}]*)\\}`).exec(css)?.[1] ?? '';
+  const hex = new RegExp(`\\s--${token}:\\s*#([0-9a-f]{6});`).exec(block)?.[1];
+  if (hex === undefined) throw new Error(`no ${theme} value for --${token}`);
+  const channels = [0, 2, 4].map((at) => parseInt(hex.slice(at, at + 2), 16));
+  return `rgb(${channels.join(', ')})`;
+}
+
 async function openMap(page: Page) {
   await seedRecords(page, [envelopeOf(MAP)]);
   await page.goto(`/maps/${MAP.id}`);
@@ -223,9 +248,47 @@ test.describe('root emphasis', () => {
 for (const theme of ['light', 'dark'] as const) {
   test.describe(`${theme} theme`, () => {
     test.beforeEach(async ({ page }) => {
+      // The system prefers the other theme, so only the stored theme's class can explain a colour.
+      await page.emulateMedia({ colorScheme: theme === 'dark' ? 'light' : 'dark' });
       await seedTheme(page, theme);
       await openMap(page);
       await expect.poll(() => page.locator('html').getAttribute('class')).toBe(theme);
+      expect(await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(
+        theme === 'light',
+      );
+    });
+
+    test(`nodes and edges take the ${theme} class's tokens, not the system's (${theme})`, async ({
+      page,
+    }) => {
+      const colorsOf = (id: string) =>
+        boxAt(page, id).evaluate((element) => {
+          const style = getComputedStyle(element);
+          return { background: style.backgroundColor, color: style.color };
+        });
+      const expected = async (background: string, color: string) => {
+        const resolved = {
+          background: await tokenColor(page, `--${background}`),
+          color: await tokenColor(page, `--${color}`),
+        };
+        expect(resolved).toStrictEqual({
+          background: declaredColor(theme, background),
+          color: declaredColor(theme, color),
+        });
+        return resolved;
+      };
+      expect(await colorsOf('red')).toStrictEqual(
+        await expected('node-red', 'node-red-foreground'),
+      );
+      expect(await colorsOf('b')).toStrictEqual(await expected('background', 'foreground'));
+
+      const edges = page.locator('.react-flow__edge-path');
+      await expect(edges.first()).toBeVisible();
+      const stroke = await tokenColor(page, '--muted-foreground');
+      expect(stroke).toBe(declaredColor(theme, 'muted-foreground'));
+      for (const edge of await edges.all()) await expect(edge).toHaveCSS('stroke', stroke);
+      // React Flow's own dark edge stroke, about 1.8:1 on the dark background.
+      if (theme === 'dark') await expect(edges.first()).not.toHaveCSS('stroke', 'rgb(62, 62, 62)');
     });
 
     test(`each swatch equals its node's colour, and the canvas follows the theme (${theme})`, async ({
@@ -272,14 +335,7 @@ for (const theme of ['light', 'dark'] as const) {
       const band = page.locator('[role="region"] > [aria-hidden="true"]');
       await expect(band).toBeVisible();
       // The primary token as the browser resolves it in this theme.
-      const primary = await page.evaluate(() => {
-        const probe = document.createElement('div');
-        probe.style.color = 'var(--primary)';
-        document.body.append(probe);
-        const color = getComputedStyle(probe).color;
-        probe.remove();
-        return color;
-      });
+      const primary = await tokenColor(page, '--primary');
       await expect(band).toHaveCSS('border-top-color', primary);
       await page.screenshot({ path: `${EVIDENCE}/685-rubber-band-${theme}.png` });
       await page.mouse.up();
