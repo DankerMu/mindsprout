@@ -123,7 +123,7 @@ async function rejectGetWith(error: Error): Promise<ScriptedGetRepository> {
 }
 
 describe('MapEditor', () => {
-  it('places the supplied header after the map title', async () => {
+  it('places the supplied header last in the editor header', async () => {
     const repository = new InMemoryMapRepository();
     await repository.put(SEEDED);
     render(
@@ -132,7 +132,7 @@ describe('MapEditor', () => {
       </MapRepositoryProvider>,
     );
     const title = await screen.findByTestId('editor-title');
-    expect(title.nextElementSibling?.textContent).toBe('会话内容');
+    expect(title.parentElement?.lastElementChild?.textContent).toBe('会话内容');
     expect(title.parentElement?.tagName).toBe('HEADER');
   });
 

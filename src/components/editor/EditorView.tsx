@@ -5,9 +5,11 @@ import { findNode, visibleIds } from '../../contexts/map/application/editor-stor
 import { MindMapCanvas } from '../canvas/MindMapCanvas';
 import { NotePanel } from '../canvas/NotePanel';
 import { NoticeToast } from '../NoticeToast';
+import { textLinkClassName } from '../text-link';
+import { Button } from '../ui/button';
+import { cn } from '../ui/utils';
 import { ChatPanel } from './ChatPanel';
 import { selectMap, useEditorStore, useEditorStoreApi } from './EditorSession';
-import styles from './EditorView.module.css';
 import { ImportDialog } from './ImportDialog';
 import { TopicForm } from './TopicForm';
 
@@ -36,6 +38,18 @@ function canImport(state: EditorState, request: ImportRequest): boolean {
 // flow between the header and the canvas; Stop shows for the whole generation, including after
 // the form is gone ("Issue #310 Fixture Triage"). The body is a row: the canvas area, which keeps
 // the note card, then the chat panel while it is open (design D12).
+// The header (design D9, task 6.4) holds, in order: the back link, the title, the save-status place
+// (empty until 6.3 fills it), the AI status place, 对话, then the `header` prop, which is the
+// session menu's place. The slot other capabilities fill sits between the AI status and 对话; it
+// has no content yet, so no element is rendered for it until its first control lands. The title
+// alone takes the free width, keeps at least 5rem and truncates; the other items never wrap or
+// shrink, and the AI status place keeps its size whether or not a session runs, so nothing else in
+// the header moves when one starts or ends. When the row has no room for the header prop (the
+// session menu, whose own layout is task 4.2) it moves to a second row instead of pushing the
+// header past the window or squeezing the title away; at 1280 px everything is one row.
+// The editor is fixed at inset 0 so the body's default margin cannot push the 100dvh column past
+// the window; the body row takes the rest, and min-height: 0 keeps React Flow's container from
+// reaching 0 (error004).
 export function EditorView({ header }: { header?: ReactNode }) {
   const selection = useEditorStore((state) => state);
   const map = selectMap(selection);
@@ -104,15 +118,38 @@ export function EditorView({ header }: { header?: ReactNode }) {
     },
   };
   return (
-    <div data-testid="map-editor-ready" className={styles.editor}>
-      <header className={styles.header}>
-        <Link href="/">返回导图列表</Link>
-        <h1 data-testid="editor-title" className={styles.title}>
+    <div data-testid="map-editor-ready" className="fixed inset-0 flex h-dvh flex-col">
+      <header className="flex flex-none flex-wrap items-center gap-x-3 border-b border-border px-4 py-2">
+        <Link href="/" className={cn(textLinkClassName, 'shrink-0 text-sm whitespace-nowrap')}>
+          返回导图列表
+        </Link>
+        <h1
+          data-testid="editor-title"
+          title={map.title}
+          className="min-w-20 flex-1 truncate text-lg font-semibold"
+        >
           {map.title}
         </h1>
-        {header}
-        <button
-          type="button"
+        <div data-testid="save-status" />
+        <div
+          data-testid="ai-status"
+          className="flex h-8 w-48 shrink-0 items-center justify-end gap-2 text-sm whitespace-nowrap"
+        >
+          {selection.generating && (
+            <>
+              <span className="text-muted-foreground">AI 正在生成…</span>
+              <Button
+                onClick={() => {
+                  focusCanvas();
+                  store.getState().stopGeneration();
+                }}
+              >
+                停止生成
+              </Button>
+            </>
+          )}
+        </div>
+        <Button
           aria-pressed={selection.chatOpen}
           onClick={() => {
             const current = store.getState();
@@ -120,18 +157,8 @@ export function EditorView({ header }: { header?: ReactNode }) {
           }}
         >
           对话
-        </button>
-        {selection.generating && (
-          <button
-            type="button"
-            onClick={() => {
-              focusCanvas();
-              store.getState().stopGeneration();
-            }}
-          >
-            停止生成
-          </button>
-        )}
+        </Button>
+        {header}
       </header>
       <TopicForm />
       {importRequest !== null && (
@@ -154,8 +181,8 @@ export function EditorView({ header }: { header?: ReactNode }) {
           重新登录
         </a>
       )}
-      <div className={styles.body}>
-        <div ref={canvasArea} className={styles.canvas}>
+      <div className="flex min-h-0 flex-1">
+        <div ref={canvasArea} className="relative min-h-0 min-w-0 flex-1">
           <MindMapCanvas
             map={map}
             selection={selection}
