@@ -9,9 +9,11 @@ import {
   useKeyPress,
   useReactFlow,
   useStore,
+  type ColorMode,
   type NodeTypes,
   type ReactFlowInstance,
 } from '@xyflow/react';
+import { useTheme } from 'next-themes';
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import {
   contentBounds,
@@ -22,6 +24,7 @@ import {
 } from '../../contexts/map/application/layout/layout-forest';
 import type { MindMap, NodeId, Position } from '../../contexts/map/domain/types';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/components/ui/utils';
 import { toFlowElements, type MindFlowNode } from './flow-elements';
 import { MindNodeView, NodeMeasurerContext, type NodeMeasurer } from './MindNodeView';
 import { mergeNodeSizes, type NodeMeasurement } from './node-sizes';
@@ -53,6 +56,11 @@ const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 2;
 const FIT_PADDING = 0.1;
 const EDIT_PADDING = 16;
+const CANVAS_BACKGROUND = '[--xy-background-color:var(--background)]';
+// React Flow's dark edge stroke (#3e3e3e) all but vanishes on the dark background. Only the plain
+// stroke is set: edges are never selected (elementsSelectable is false, edges carry no `selected`)
+// and no connection line is drawn (nodesConnectable is false, every handle is unconnectable).
+const CANVAS_EDGES = '[--xy-edge-stroke:var(--muted-foreground)]';
 
 type NodeSizes = ReadonlyMap<NodeId, NodeSize>;
 
@@ -234,6 +242,12 @@ function useFocusAfterGeneration(generating: boolean): RefObject<HTMLDivElement 
   return region;
 }
 
+// next-themes resolves the theme on the client only; until then React Flow follows the system.
+function colorModeOf(resolvedTheme: string | undefined): ColorMode {
+  if (resolvedTheme === 'dark' || resolvedTheme === 'light') return resolvedTheme;
+  return 'system';
+}
+
 interface CanvasProps {
   map: MindMap;
   selection?: CanvasSelection | undefined;
@@ -245,6 +259,7 @@ interface CanvasProps {
 }
 
 function CanvasView({ map, selection, titleEditing, history, deletion, drag, menu }: CanvasProps) {
+  const colorMode = colorModeOf(useTheme().resolvedTheme);
   const composing = useRef(false);
   const region = useFocusAfterGeneration(selection?.generating === true);
   const initialFitPendingRef = useRef(true);
@@ -320,6 +335,9 @@ function CanvasView({ map, selection, titleEditing, history, deletion, drag, men
         >
           <ReactFlow
             {...dragView}
+            colorMode={colorMode}
+            // The canvas paints the page tokens; React Flow's dark mode would paint its own #141414.
+            className={cn(CANVAS_BACKGROUND, CANVAS_EDGES, dragView.className)}
             onMoveStart={onMoveStart}
             edges={edges}
             nodeTypes={NODE_TYPES}
@@ -372,13 +390,8 @@ function CanvasView({ map, selection, titleEditing, history, deletion, drag, men
           {rectangle !== null && (
             <div
               aria-hidden="true"
-              style={{
-                ...rectangle,
-                position: 'absolute',
-                pointerEvents: 'none',
-                border: '1px solid #0969da',
-                background: '#0969da22',
-              }}
+              className="border border-primary bg-primary/15"
+              style={{ ...rectangle, position: 'absolute', pointerEvents: 'none' }}
             />
           )}
         </div>

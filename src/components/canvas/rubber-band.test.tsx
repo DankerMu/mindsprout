@@ -127,6 +127,28 @@ describe('canvas rubber band', () => {
     },
   );
 
+  // SA-1: the band takes its border and fill from the primary token, never an inline colour.
+  it('draws the band with the primary token classes and only geometry inline', () => {
+    const { region, pane } = setup();
+    const a = renderedPosition('a');
+    pointerDown(pane, { button: 0, pointerId: 1, clientX: a.x - 5, clientY: a.y - 5 });
+    fireEvent.pointerMove(region, { pointerId: 1, clientX: a.x + 60, clientY: a.y + 40 });
+    const band = region.querySelector<HTMLElement>(':scope > [aria-hidden="true"]');
+
+    expect(
+      ['border', 'border-primary', 'bg-primary/15'].filter((name) =>
+        band?.classList.contains(name),
+      ),
+    ).toHaveLength(3);
+    expect(band?.style.border).toBe('');
+    expect(band?.style.borderColor).toBe('');
+    expect(band?.style.background).toBe('');
+    expect(band?.style.backgroundColor).toBe('');
+    expect(band?.style.position).toBe('absolute');
+    expect(band?.style.pointerEvents).toBe('none');
+    expect(band?.style.width).not.toBe('');
+  });
+
   it('ignores another pointer while the originating mouse owns the band', () => {
     const { store, region, pane } = setup();
     fireEvent.click(nodeWrapper('f'));

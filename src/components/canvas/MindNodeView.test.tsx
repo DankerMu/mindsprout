@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ReactFlow, type NodeTypes } from '@xyflow/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -17,7 +17,6 @@ import { EditorView } from '../editor/EditorView';
 import type { MindFlowNode } from './flow-elements';
 import { MindMapCanvas } from './MindMapCanvas';
 import { MindNodeView } from './MindNodeView';
-import styles from './MindNodeView.module.css';
 
 // Seam: MindNodeView as rendered by MindMapCanvas (design "Fixture — issue #15"). Unmeasured
 // React Flow node wrappers are visibility: hidden, so node content is queried by label or text.
@@ -100,7 +99,8 @@ describe('MindNodeView', () => {
 
   it('fades a node in once, so a node reinserted by a DOM reorder does not fade again', () => {
     render(<MindMapCanvas map={mapOf(node('r', [], { text: '中心主题' }))} />);
-    const entering = () => mindNodeElement('r').classList.contains(String(styles.enter));
+    const entering = () =>
+      mindNodeElement('r').classList.contains('motion-safe:animate-node-enter');
 
     expect(entering()).toBe(true);
     fireEvent.animationEnd(screen.getByText('中心主题'));
@@ -120,6 +120,31 @@ describe('MindNodeView', () => {
     expect(source?.classList.contains('react-flow__handle-right')).toBe(true);
     expect(target?.classList.contains('connectable')).toBe(false);
     expect(source?.classList.contains('connectable')).toBe(false);
+    // React Flow's stylesheet is unlayered, so only important utilities beat its handle rules.
+    for (const handle of [target, source]) {
+      expect(handle?.classList.contains('opacity-0!')).toBe(true);
+      expect(handle?.classList.contains('pointer-events-none!')).toBe(true);
+    }
+  });
+
+  it('emphasises the primary root and a floating root, and no descendant', () => {
+    render(
+      <MindMapCanvas
+        map={mapOf(node('r', [node('a')]), node('f', [node('fc')], { position: { x: 400, y: 0 } }))}
+      />,
+    );
+
+    const weights = ['r', 'a', 'f', 'fc'].map((id) => [
+      id,
+      mindNodeElement(id).classList.contains('font-semibold'),
+    ]);
+
+    expect(weights).toStrictEqual([
+      ['r', true],
+      ['a', false],
+      ['f', true],
+      ['fc', false],
+    ]);
   });
 
   it('focuses the new title after measurement makes its initially hidden wrapper visible', () => {
@@ -177,7 +202,7 @@ const STANDALONE_NODES: MindFlowNode[] = [
     id: 'solo',
     type: 'mindNode',
     position: { x: 0, y: 0 },
-    data: { text: '独立节点', color: null, hasNote: false, hiddenCount: 0 },
+    data: { text: '独立节点', color: null, hasNote: false, hiddenCount: 0, isRoot: false },
   },
 ];
 
@@ -190,5 +215,128 @@ describe('MindNodeView outside MindMapCanvas', () => {
     expect(element.textContent).toContain('独立节点');
     expect(observers().length).toBeGreaterThan(0);
     for (const instance of observers()) expect(instance.everObserved.has(element)).toBe(false);
+  });
+});
+
+// Design D3 and D8: the node takes every colour from a token and follows the theme class.
+type NodeData = MindFlowNode['data'];
+function renderNode(data: Partial<NodeData>, selected = false): HTMLElement {
+  const nodes: MindFlowNode[] = [
+    {
+      id: 'n',
+      type: 'mindNode',
+      position: { x: 0, y: 0 },
+      selected,
+      data: { text: '节点', color: null, hasNote: false, hiddenCount: 0, isRoot: false, ...data },
+    },
+  ];
+  render(<ReactFlow nodes={nodes} nodeTypes={STANDALONE_TYPES} />);
+  return mindNodeElement('n');
+}
+
+const has = (element: Element, names: readonly string[]) =>
+  names.filter((name) => element.classList.contains(name));
+
+const BACKGROUNDS = ['bg-background', 'bg-muted'];
+const OUTLINES = ['inset-ring', 'inset-ring-border', 'inset-ring-2', 'inset-ring-ring'];
+
+describe('MindNodeView token classes', () => {
+  it.each([
+    ['red', 'bg-node-red', 'text-node-red-foreground'],
+    ['orange', 'bg-node-orange', 'text-node-orange-foreground'],
+    ['yellow', 'bg-node-yellow', 'text-node-yellow-foreground'],
+    ['green', 'bg-node-green', 'text-node-green-foreground'],
+    ['blue', 'bg-node-blue', 'text-node-blue-foreground'],
+    ['purple', 'bg-node-purple', 'text-node-purple-foreground'],
+  ] as const)('colours a %s node from its node tokens', (color, background, foreground) => {
+    const element = renderNode({ color });
+
+    expect(has(element, ['mind-node', `mind-node--color-${color}`])).toHaveLength(2);
+    expect(has(element, [background, foreground])).toStrictEqual([background, foreground]);
+    expect(has(element, [...BACKGROUNDS, 'text-foreground'])).toStrictEqual([]);
+    expect(has(element, OUTLINES)).toStrictEqual(['inset-ring', 'inset-ring-border']);
+  });
+
+  it.each([
+    ['red', 'bg-node-red'],
+    ['purple', 'bg-node-purple'],
+  ] as const)('keeps a selected %s node on its colour with a 2 px ring', (color, background) => {
+    const element = renderNode({ color }, true);
+
+    expect(element.getAttribute('aria-pressed')).toBe('true');
+    expect(has(element, [background, ...BACKGROUNDS])).toStrictEqual([background]);
+    expect(has(element, OUTLINES)).toStrictEqual(['inset-ring-2', 'inset-ring-ring']);
+  });
+
+  it('gives a node without a colour the background and foreground tokens and a 1 px border', () => {
+    const element = renderNode({});
+
+    expect([...element.classList].filter((name) => name.startsWith('mind-node'))).toStrictEqual([
+      'mind-node',
+    ]);
+    expect(has(element, [...BACKGROUNDS, 'text-foreground'])).toStrictEqual([
+      'bg-background',
+      'text-foreground',
+    ]);
+    expect(has(element, OUTLINES)).toStrictEqual(['inset-ring', 'inset-ring-border']);
+  });
+
+  it('gives a selected node without a colour the opaque muted background and a 2 px ring', () => {
+    const element = renderNode({}, true);
+
+    expect(has(element, [...BACKGROUNDS, 'text-foreground'])).toStrictEqual([
+      'bg-muted',
+      'text-foreground',
+    ]);
+    expect(has(element, OUTLINES)).toStrictEqual(['inset-ring-2', 'inset-ring-ring']);
+  });
+
+  it('renders a root heavier than a non-root, coloured or not', () => {
+    expect(renderNode({ isRoot: true }).classList.contains('font-semibold')).toBe(true);
+    cleanup();
+    expect(renderNode({ isRoot: true, color: 'blue' }).classList.contains('font-semibold')).toBe(
+      true,
+    );
+    cleanup();
+    expect(renderNode({ isRoot: false }).classList.contains('font-semibold')).toBe(false);
+  });
+
+  it('caps the box at 280 px and sizes it to its content with one 20 px line per row', () => {
+    const element = renderNode({ text: '想法' });
+
+    expect(element.style.maxWidth).toBe('280px');
+    expect(
+      has(element, ['box-border', 'flex', 'w-max', 'min-h-8', 'px-3', 'py-1.5', 'leading-5']),
+    ).toHaveLength(7);
+  });
+
+  it('wraps the title at spaces and anywhere inside a word, and clips nothing', () => {
+    renderNode({ text: '想法' });
+    const title = screen.getByText('想法');
+
+    expect(has(title, ['whitespace-normal', 'wrap-anywhere', 'min-w-0'])).toHaveLength(3);
+    for (const element of [title, mindNodeElement('n')])
+      expect(has(element, ['overflow-hidden', 'truncate', 'whitespace-nowrap'])).toStrictEqual([]);
+  });
+
+  it('keeps both indicators inside the box, unshrinkable and muted', () => {
+    const element = renderNode({ hasNote: true, hiddenCount: 3 });
+
+    for (const indicator of [
+      screen.getByLabelText('有备注'),
+      screen.getByLabelText('已折叠 3 个节点'),
+    ]) {
+      expect(element.contains(indicator)).toBe(true);
+      expect(indicator.getAttribute('role')).toBe('img');
+      expect(has(indicator, ['flex-none', 'text-muted-foreground'])).toHaveLength(2);
+    }
+  });
+
+  it('fades in only under motion-safe', () => {
+    const element = renderNode({});
+
+    expect([...element.classList].filter((name) => name.includes('animate'))).toStrictEqual([
+      'motion-safe:animate-node-enter',
+    ]);
   });
 });

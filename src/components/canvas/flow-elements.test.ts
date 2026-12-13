@@ -88,7 +88,26 @@ describe('toFlowElements', () => {
       color: null,
       hasNote: false,
       hiddenCount: 0,
+      isRoot: false,
     });
+  });
+
+  // Delta canvas-editing "Both kinds of root stand out": roots[0] is the primary root.
+  it('marks the primary root and every floating root as roots, and no descendant', () => {
+    const map = mapOf(
+      node('r', [node('a', [node('aa')])]),
+      node('f', [node('fc')], { position: { x: 300, y: 0 } }),
+      node('g', [], { position: { x: 0, y: 300 } }),
+    );
+
+    expect(elementsOf(map).nodes.map(({ id, data }) => [id, data.isRoot])).toStrictEqual([
+      ['r', true],
+      ['a', false],
+      ['aa', false],
+      ['f', true],
+      ['fc', false],
+      ['g', true],
+    ]);
   });
 
   it('sets hasNote only for a non-empty note', () => {
