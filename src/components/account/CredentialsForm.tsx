@@ -9,6 +9,7 @@ import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import { useSessionNavigation } from './session-navigation';
+import { SignedInNotice } from './SignedInNotice';
 
 const ERROR_MESSAGES: Record<number, string> = {
   400: '请输入用户名和密码',
@@ -69,6 +70,7 @@ export function CredentialsForm({
   return (
     <main data-testid={`${mode}-ready`} className="mx-auto flex max-w-sm flex-col gap-6 px-4 py-16">
       <h1 className="text-xl font-semibold text-foreground">{label}</h1>
+      <SignedInNotice />
       <form
         ref={form}
         aria-label={label}

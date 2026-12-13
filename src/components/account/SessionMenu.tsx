@@ -4,21 +4,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { useSessionNavigation } from './session-navigation';
+import { loadSession, type SessionInfo } from './session-read';
 import styles from './SessionMenu.module.css';
-
-interface SessionInfo {
-  username: string;
-  isAdmin: boolean;
-}
-
-async function loadSession(): Promise<SessionInfo | undefined> {
-  try {
-    const response = await fetch('/api/auth/session');
-    return response.ok ? ((await response.json()) as SessionInfo) : undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 export function SessionMenu() {
   const router = useRouter();
