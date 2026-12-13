@@ -40,14 +40,7 @@ AI 驱动的思维导图生成器 — 输入一句话，让想法自动生长成
 
 ## Stack & Versions
 
-| Layer              | Choice                                             | Version                          | Why                                  |
-| ------------------ | -------------------------------------------------- | -------------------------------- | ------------------------------------ |
-| Language / runtime | TypeScript / Node                                  | 5.9 / 22.23.4 (`.tool-versions`) | strict flag set in `tsconfig.json`   |
-| Framework / canvas | Next.js (App Router) + React; React Flow + Zustand | 16 / 19                          | one repo, one deploy; `docs/TECH.md` |
-| Persistence        | Postgres (RLS), SQL migrations, own auth (0023)    | Postgres 16                      | row-level isolation per user         |
-| Tests              | Vitest, Playwright (e2e), Stryker (weekly)         |                                  |                                      |
-| Lint               | ESLint 9 flat config, Prettier, dependency-cruiser |                                  |                                      |
-| Package manager    | pnpm                                               | 10.28.0 (`packageManager`)       |                                      |
+The stack table (layer, choice, version, why): [typescript-rules.md](docs/engineering/typescript-rules.md#stack--versions).
 
 ### Dependency policy
 
@@ -97,20 +90,22 @@ Boundaries enforced by `dependency-cruiser` (`.dependency-cruiser.cjs`, `pnpm bo
 
 ### Daily commands
 
-| Task                                                                                                                                                                                                                                    | Command                                                                            |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| Start dev server (foreground)                                                                                                                                                                                                           | `pnpm dev`                                                                         |
-| Migrate as owner / bootstrap dev login                                                                                                                                                                                                  | `pnpm db:migrate` / `pnpm db:setup`                                                |
-| Run all checks / changed-scope checks                                                                                                                                                                                                   | `pnpm check` / `pnpm check:fast`                                                   |
-| Unit (per-file coverage) / integration (real Postgres) / contract                                                                                                                                                                       | `pnpm test:unit` / `pnpm test:integration` / `pnpm test:contract`                  |
-| Format / lint / typecheck / boundaries                                                                                                                                                                                                  | `pnpm fmt` (`pnpm fmt:check`) / `pnpm lint` / `pnpm typecheck` / `pnpm boundaries` |
-| Anti-drift / docs gate / decisions gate                                                                                                                                                                                                 | `pnpm anti-drift` / `pnpm docs:check` / `pnpm decisions:check`                     |
-| License audit / contract tests                                                                                                                                                                                                          | `pnpm licenses:check` / `pnpm test:licenses`                                       |
-| Dependency patch / native lockfile regressions                                                                                                                                                                                          | `pnpm test:stryker-patch` / `pnpm test:native-lockfile`                            |
-| Build / change inventory                                                                                                                                                                                                                | `pnpm build` / `pnpm change-scope <base-ref>`                                      |
-| Live AI acceptance (owner key, local only; platform = one test + one generation + one 展开 + one import + one chat turn; user = one test + one connection probe + one generation, normal single pre-first-op retry only; decision 0039) | `pnpm e2e:live` / `pnpm e2e:live:user`                                             |
+| Task                                                                   | Command                                                                            |
+| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Start dev server (foreground)                                          | `pnpm dev`                                                                         |
+| Migrate as owner / bootstrap dev login                                 | `pnpm db:migrate` / `pnpm db:setup`                                                |
+| Run all checks / changed-scope checks                                  | `pnpm check` / `pnpm check:fast`                                                   |
+| Unit (per-file coverage) / integration (real Postgres) / contract      | `pnpm test:unit` / `pnpm test:integration` / `pnpm test:contract`                  |
+| Format / lint / typecheck / boundaries                                 | `pnpm fmt` (`pnpm fmt:check`) / `pnpm lint` / `pnpm typecheck` / `pnpm boundaries` |
+| Anti-drift / docs gate / decisions gate                                | `pnpm anti-drift` / `pnpm docs:check` / `pnpm decisions:check`                     |
+| License audit / contract tests                                         | `pnpm licenses:check` / `pnpm test:licenses`                                       |
+| Dependency patch / native lockfile regressions                         | `pnpm test:stryker-patch` / `pnpm test:native-lockfile`                            |
+| Build / change inventory                                               | `pnpm build` / `pnpm change-scope <base-ref>`                                      |
+| Live AI acceptance (owner key, local only, 0039; [run sizes][live-ai]) | `pnpm e2e:live` / `pnpm e2e:live:user`                                             |
 
 All commands route through `package.json` scripts. Do not invent ad-hoc commands; if a workflow is missing, add it to the scripts and to this table.
+
+[live-ai]: docs/engineering/agent-operating-rules.md#live-ai-acceptance
 
 ### Environment
 
@@ -119,15 +114,15 @@ All commands route through `package.json` scripts. Do not invent ad-hoc commands
 
 ## Verification Matrix
 
-| Surface                       | Verify with                                            | Command                 | Evidence required                                                                                                                                                        |
-| ----------------------------- | ------------------------------------------------------ | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Liveness / health             | Health endpoint probe (`/api/healthz`)                 | `pnpm dev:status`       | HTTP 200 + `$.status == "ok"`                                                                                                                                            |
-| API endpoint                  | Smoke test via hurl (`smoke/*.hurl`)                   | `pnpm smoke`            | HTTP status + response body                                                                                                                                              |
-| Web page / UI                 | Playwright walk of key routes (`e2e/smoke.spec.ts`)    | `pnpm e2e`              | Screenshot in `.run/ui-evidence/` + zero console errors                                                                                                                  |
-| License audit                 | Native installed inventory + CLI contracts             | `pnpm anti-drift`       | Contracts pass + version summary + platform recorded                                                                                                                     |
-| DB migration                  | Real Postgres schema, RLS, grants, migration atomicity | `pnpm test:integration` | Schema + RLS + grants + atomicity pass                                                                                                                                   |
-| Live AI acceptance (platform) | Opt-in live spec, owner key, local only (0039)         | `pnpm e2e:live`         | Platform: one test + one generation + one 展开 + one import + one chat turn; platform records first-node + completion + 展开 + import + chat timings in PR or Epic       |
-| Live AI acceptance (user)     | Opt-in live spec, owner key, local only (0039)         | `pnpm e2e:live:user`    | user = one test + one connection probe + one generation, normal single pre-first-op retry only; user records first-node + completion timings only in PR or Epic; no Grow |
+| Surface                       | Verify with                                            | Command                 | Evidence required                                       |
+| ----------------------------- | ------------------------------------------------------ | ----------------------- | ------------------------------------------------------- |
+| Liveness / health             | Health endpoint probe (`/api/healthz`)                 | `pnpm dev:status`       | HTTP 200 + `$.status == "ok"`                           |
+| API endpoint                  | Smoke test via hurl (`smoke/*.hurl`)                   | `pnpm smoke`            | HTTP status + response body                             |
+| Web page / UI                 | Playwright walk of key routes (`e2e/smoke.spec.ts`)    | `pnpm e2e`              | Screenshot in `.run/ui-evidence/` + zero console errors |
+| License audit                 | Native installed inventory + CLI contracts             | `pnpm anti-drift`       | Contracts pass + version summary + platform recorded    |
+| DB migration                  | Real Postgres schema, RLS, grants, migration atomicity | `pnpm test:integration` | Schema + RLS + grants + atomicity pass                  |
+| Live AI acceptance (platform) | Opt-in live spec, owner key, local only (0039)         | `pnpm e2e:live`         | [Run size + timings][live-ai] in PR or Epic             |
+| Live AI acceptance (user)     | Opt-in live spec, owner key, local only (0039)         | `pnpm e2e:live:user`    | [Run size + timings][live-ai] in PR or Epic; no Grow    |
 
 - Key routes: `constraints.yaml` `verification.key_api_routes` / `key_ui_paths`; `/` and `/maps/[id]` have e2e coverage. Add `pending` routes to `smoke/api.hurl` and `e2e/smoke.spec.ts` when they land.
 - Every command above resolves to a `package.json` script and is mirrored in `constraints.yaml` `verification`. A surface with no verification command is review-only, and the PR must say so.
@@ -194,11 +189,7 @@ Max 10 entries, dated, pruned at milestones. An undated note is unverifiable —
 
 ## Code Review Self-Check
 
-- Can explain "why this approach" vs the nearest obvious alternative; matched existing patterns unless there is a stated reason to diverge; addressed the bug/feature at the correct layer, not by silencing a symptom.
-- Ran the checks selected per `### Scoped verification` and they pass on this branch (full `pnpm check` only when the change is repo-wide or CI needs diagnosing).
-- Added/updated tests first and verified they fail before the fix and pass after; shipped the decision record if the change is non-trivial; updated docs only where they materially help.
-- No canonicality violations (`_v2` files, duplicated logic, dead exports, scratch dirs); no hidden dependencies (implicit global state, undocumented environment-only behavior).
-- Diff focused (≤400 lines, no drive-by refactors); PR description states intent, approach, test plan, risk, and what was not tested.
+Before every PR, run the checklist in [agent-operating-rules.md](docs/engineering/agent-operating-rules.md#code-review-self-check): why this approach, scoped checks green, tests red first, no canonicality violations, a focused diff.
 
 ## Architecture Discipline
 
@@ -219,13 +210,15 @@ Full clauses (layering table, aggregates, repositories, domain events, cadence, 
 Touching a listed path requires full `risk-adaptive-cross-review` (reviewer + verifier subagents, every diff line) plus the owner's functional acceptance.
 Everywhere else gray-box review (contracts + runtime evidence) is sufficient. The owner does not read diffs (decision 0001).
 
-| Path                                                               | Risk class                   | Requirement                                                                                                                                          |
-| ------------------------------------------------------------------ | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/contexts/account/`, `db/migrations/`                          | auth, data loss, key leakage | full cross-review + integration evidence against a real DB                                                                                           |
-| `src/contexts/ai/infrastructure/providers/`                        | billing, key handling        | full cross-review + mock tests; paid keys only via `pnpm e2e:live` or `pnpm e2e:live:user`, at the run sizes in Important Development Notes 5 (0039) |
-| `src/app/api/`, `src/app/server/`                                  | public API, shared auth      | full cross-review + `schemas/openapi.yaml` update + smoke entry                                                                                      |
-| `src/proxy.ts`                                                     | auth, open redirects         | full cross-review + `pnpm test:guardrails` evidence                                                                                                  |
-| `.github/workflows/`, `.husky/`, `.git-hooks/`, `constraints.yaml` | gate integrity               | full cross-review + `pnpm test:guardrails` evidence                                                                                                  |
+| Path                                                               | Risk class                   | Requirement                                                     |
+| ------------------------------------------------------------------ | ---------------------------- | --------------------------------------------------------------- |
+| `src/contexts/account/`, `db/migrations/`                          | auth, data loss, key leakage | full cross-review + integration evidence against a real DB      |
+| `src/contexts/ai/infrastructure/providers/`                        | billing, key handling        | full cross-review + mock tests; paid keys: see below            |
+| `src/app/api/`, `src/app/server/`                                  | public API, shared auth      | full cross-review + `schemas/openapi.yaml` update + smoke entry |
+| `src/proxy.ts`                                                     | auth, open redirects         | full cross-review + `pnpm test:guardrails` evidence             |
+| `.github/workflows/`, `.husky/`, `.git-hooks/`, `constraints.yaml` | gate integrity               | full cross-review + `pnpm test:guardrails` evidence             |
+
+Providers path: paid keys only via `pnpm e2e:live` or `pnpm e2e:live:user`, at the run sizes in Important Development Notes 5 (0039).
 
 ## Observability
 
@@ -276,7 +269,7 @@ Everywhere else gray-box review (contracts + runtime evidence) is sufficient. Th
 ### Protocols kept in full elsewhere
 
 - Binding protocols in `docs/engineering/agent-operating-rules.md`: debugging CI failures (layer classification, reproduce-locally rule), environment tiers (local full / staging via CI / prod none), concurrency (separate worktrees, rebase, lockfile merges).
-- Same file: generated artifacts (lockfile pairs with manifest; snapshots reviewed hunk by hunk, CI never writes them), incident-to-constraint ratchet (>30 min lesson → dated note; third same-class incident → a check).
+- Same file: generated artifacts and the incident-to-constraint ratchet.
 - Secrets: never read, cat, or print `.env*` files; `.env.example` is the only secrets-adjacent file agents open; reference secrets by variable name only. Deny list in `.claude/settings.json`.
 
 ## Enforcement Index
@@ -289,6 +282,4 @@ The rule table (rule, where it lives, where it is checked, level), the applied b
 
 ### Known blind spots (handed to review)
 
-- Coverage gate: proves lines ran, not that assertions are meaningful — the reviewer agent checks test strength; Stryker reports survivors weekly.
-- Docs gate: verifies file existence and section presence, not content accuracy. Contract snapshot: catches drift in `schemas/openapi.yaml` only — a route never registered there is invisible; `## Where new behavior goes` makes registration part of adding a route.
-- Secret regex guard: catches known credential shapes only; gitleaks in CI is the broader net, and neither sees a secret pasted into a decision record's prose. A declared blind spot is a review obligation; an undeclared one is a hole nobody owns.
+Coverage gate, docs gate, contract snapshot and secret regex guard each have a declared blind spot, a review obligation: [enforcement-index.md](docs/engineering/enforcement-index.md#known-blind-spots-handed-to-review).
