@@ -713,3 +713,65 @@ describe('粘贴文本 mode', () => {
     expect(importButton().disabled).toBe(false);
   });
 });
+
+// Task 6.6 (fixture #682): the form is built on the shared input, text area and button. The
+// native elements, their rules and the bar layout stay; only the styling system changes.
+describe('the shared controls', () => {
+  const BAR = ['flex', 'flex-none', 'items-center', 'gap-2', 'border-b', 'border-border'];
+
+  function classesOf(element: Element): string[] {
+    return element.className.split(' ');
+  }
+
+  function radios(): HTMLInputElement[] {
+    return within(screen.getByRole('radiogroup', { name: '输入方式' })).getAllByRole('radio');
+  }
+
+  it('builds the topic mode on the shared input and a filled submit button', () => {
+    editor();
+    fireEvent.change(topicInput(), { target: { value: '学习 TypeScript' } });
+
+    expect(classesOf(topicForm())).toEqual(expect.arrayContaining(BAR));
+    expect(topicInput().tagName).toBe('INPUT');
+    expect(topicInput().dataset.slot).toBe('input');
+    expect(classesOf(topicInput())).toEqual(
+      expect.arrayContaining(['flex-1', 'min-w-0', 'max-w-[480px]']),
+    );
+    expect(generateButton().tagName).toBe('BUTTON');
+    expect(generateButton().dataset.slot).toBe('button');
+    expect(classesOf(generateButton())).toEqual(expect.arrayContaining(['bg-primary']));
+    expect(generateButton().hasAttribute('aria-disabled')).toBe(false);
+    expect(radios().map((radio) => radio.type)).toStrictEqual(['radio', 'radio']);
+    for (const radio of radios()) expect(classesOf(radio)).toContain('accent-primary');
+  });
+
+  it('builds the 粘贴文本 mode on the shared text area: three rows, resizable in height only', () => {
+    editor();
+    fireEvent.click(
+      within(screen.getByRole('radiogroup')).getByRole('radio', { name: '粘贴文本' }),
+    );
+    const paste = screen.getByRole<HTMLTextAreaElement>('textbox', { name: '粘贴文本' });
+    const submit = screen.getByRole<HTMLButtonElement>('button', { name: '导入' });
+
+    expect(paste.dataset.slot).toBe('textarea');
+    expect(paste.rows).toBe(3);
+    expect(classesOf(paste)).toEqual(
+      expect.arrayContaining(['resize-y', 'flex-1', 'min-w-0', 'max-w-[480px]']),
+    );
+    expect(submit.dataset.slot).toBe('button');
+    expect(submit.disabled).toBe(true);
+    expect(submit.hasAttribute('disabled')).toBe(true);
+    expect(submit.hasAttribute('aria-disabled')).toBe(false);
+  });
+
+  it('gives AI 未配置 the same bar as the form', async () => {
+    const lock = editor();
+    await lock.submit('主题');
+
+    lock.source.run(0).fail(new GenerateError('ai-unavailable'));
+    await lock.ended();
+    const notConfigured = screen.getByText('AI 未配置');
+    expect(notConfigured.tagName).toBe('P');
+    expect(classesOf(notConfigured)).toEqual(expect.arrayContaining(BAR));
+  });
+});
