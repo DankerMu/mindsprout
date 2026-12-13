@@ -296,7 +296,7 @@ Minimal mergeable slice: 6.1 - the notice level is store-only and green with the
 
 ## 7. Canvas
 
-- [ ] 7.1 Add the node width limit to the layout inputs (design D8).
+- [x] 7.1 Add the node width limit to the layout inputs (design D8).
   - The 280 px constant lives with the layout code. The size estimate for an unmeasured node wraps at that width.
   - Verify (unit): the estimate for a short title, a title that wraps to two and to five lines, and one unbroken long word; `layoutForest` with wrapped sizes keeps same-depth boxes apart; the determinism test passes.
 - [ ] 7.2 Restyle the node: tokens, wrapping, root emphasis, class-based theme (design D3, D4, D8).

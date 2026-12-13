@@ -43,9 +43,16 @@ export interface ForestLayout {
 // Used when options.gap is absent, not finite or negative; 0 lets boxes touch, never overlap.
 export const DEFAULT_GAP = 32;
 
+// The widest a node box may be, indicators included (design D8). The one source for every reader.
+export const NODE_MAX_WIDTH = 280;
+
 const ESTIMATE_HEIGHT = 32;
+// Each wrapped line adds the node title's rendered line height, today line-height: 20px at
+// src/components/canvas/MindNodeView.module.css:24; 7.2 must keep the rendered line height at 20 px.
+const ESTIMATE_LINE_HEIGHT = 20;
 const ESTIMATE_MIN_WIDTH = 48;
 const ESTIMATE_PADDING = 24;
+const ESTIMATE_LINE_WIDTH = NODE_MAX_WIDTH - ESTIMATE_PADDING;
 const WIDE_CODE_POINT_WIDTH = 14;
 const NARROW_CODE_POINT_WIDTH = 8;
 
@@ -58,18 +65,80 @@ const WIDE_RANGES: readonly (readonly [number, number])[] = [
   [0xff00, 0xffef],
 ];
 
-function codePointWidth(char: string): number {
+function isWide(char: string): boolean {
   const codePoint = char.codePointAt(0) ?? 0;
-  const wide = WIDE_RANGES.some(([low, high]) => codePoint >= low && codePoint <= high);
-  return wide ? WIDE_CODE_POINT_WIDTH : NARROW_CODE_POINT_WIDTH;
+  return WIDE_RANGES.some(([low, high]) => codePoint >= low && codePoint <= high);
 }
 
-// First-paint estimate before a node is measured. Titles are single-line (D9), so no maximum.
+function codePointWidth(char: string): number {
+  return isWide(char) ? WIDE_CODE_POINT_WIDTH : NARROW_CODE_POINT_WIDTH;
+}
+
+// Unbroken runs of code points. A run ends after a space and between two wide code points, where
+// CSS breaks a line; a run keeps its trailing space.
+function segmentsOf(text: string): string[][] {
+  const chars = Array.from(text);
+  const segments: string[][] = [];
+  let current: string[] = [];
+  chars.forEach((char, index) => {
+    current.push(char);
+    const next = chars[index + 1];
+    if (char === ' ' || (next !== undefined && isWide(char) && isWide(next))) {
+      segments.push(current);
+      current = [];
+    }
+  });
+  if (current.length > 0) segments.push(current);
+  return segments;
+}
+
+interface Lines {
+  count: number;
+  // Widest finished line, its hanging trailing space excluded.
+  widest: number;
+  // The current line with and without its hanging trailing space.
+  full: number;
+  visible: number;
+}
+
+function breakLine(lines: Lines): void {
+  lines.widest = Math.max(lines.widest, lines.visible);
+  lines.count += 1;
+  lines.full = 0;
+  lines.visible = 0;
+}
+
+// A run's width with and without its trailing space, which hangs at a line break.
+function widthsOf(run: readonly string[]): { full: number; visible: number } {
+  const full = run.reduce((sum, char) => sum + codePointWidth(char), 0);
+  return { full, visible: run.at(-1) === ' ' ? full - NARROW_CODE_POINT_WIDTH : full };
+}
+
+// Greedy fill: a run goes on the current line when it fits without its trailing space.
+function place(lines: Lines, run: readonly string[]): void {
+  const { full, visible } = widthsOf(run);
+  if (lines.full > 0 && lines.full + visible > ESTIMATE_LINE_WIDTH) breakLine(lines);
+  lines.visible = lines.full + visible;
+  lines.full += full;
+}
+
+// First-paint estimate before a node is measured: the title wraps at NODE_MAX_WIDTH (D8). A run
+// wider than a line starts a fresh line and breaks at any code point. The last line keeps its
+// trailing space, so a one-line title is as wide as before wrapping existed.
 export function estimateNodeSize(text: string): NodeSize {
-  const content = Array.from(text).reduce((sum, char) => sum + codePointWidth(char), 0);
+  const lines: Lines = { count: 1, widest: 0, full: 0, visible: 0 };
+  for (const segment of segmentsOf(text)) {
+    if (widthsOf(segment).visible <= ESTIMATE_LINE_WIDTH) {
+      place(lines, segment);
+      continue;
+    }
+    if (lines.full > 0) breakLine(lines);
+    for (const char of segment) place(lines, [char]);
+  }
+  const widest = Math.max(lines.widest, lines.full);
   return {
-    width: Math.max(ESTIMATE_MIN_WIDTH, ESTIMATE_PADDING + content),
-    height: ESTIMATE_HEIGHT,
+    width: Math.min(NODE_MAX_WIDTH, Math.max(ESTIMATE_MIN_WIDTH, ESTIMATE_PADDING + widest)),
+    height: ESTIMATE_HEIGHT + (lines.count - 1) * ESTIMATE_LINE_HEIGHT,
   };
 }
 

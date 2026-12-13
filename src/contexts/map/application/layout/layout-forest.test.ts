@@ -7,6 +7,7 @@ import {
   estimateNodeSize,
   isValidNodeSize,
   layoutForest,
+  NODE_MAX_WIDTH,
   type ForestLayout,
   type LayoutOptions,
   type NodeSize,
@@ -203,6 +204,20 @@ describe('layoutForest — spec canvas-layout scenarios', () => {
     expect(copied).toStrictEqual(first);
     expect(layout(sampleMap())).toStrictEqual(layout(sampleMap()));
   });
+
+  it('Estimate accounts for the maximum width', () => {
+    const map = mapOf(
+      node('r', [
+        node('long', [], { text: 'abcdefghi '.repeat(12) }),
+        node('short', [], { text: '想法' }),
+      ]),
+    );
+    const { sizes } = layout(map);
+    const long = sizes.get('long');
+
+    expect(long?.width).toBeLessThanOrEqual(280);
+    expect(long?.height).toBeGreaterThan(sizes.get('short')?.height ?? Number.POSITIVE_INFINITY);
+  });
 });
 
 describe('layoutForest — coordinate convention', () => {
@@ -375,6 +390,30 @@ describe('layoutForest — sizes and gap', () => {
       expect(result.positions.get(id)).toStrictEqual({ x, y: (50 - size.height) / 2 });
       x += size.width + DEFAULT_GAP;
     }
+  });
+
+  // Unmeasured wrapped titles: 200 narrow → 280×152 (7 lines), 19 wide → 276×52; the column after
+  // depth 1 starts at 56 ('root') + 32 + 280 + 32.
+  it('keeps same-depth boxes apart and deterministic with unmeasured wrapped titles', () => {
+    const map = mapOf(
+      node(
+        'r',
+        [
+          node('a', [node('a1')], { text: 'x'.repeat(200) }),
+          node('b', [], { text: '思'.repeat(19) }),
+          node('c', [], { text: 'short' }),
+        ],
+        { text: 'root' },
+      ),
+    );
+    const result = layout(map);
+
+    expect(result.sizes.get('a')).toStrictEqual({ width: 280, height: 152 });
+    expect(result.sizes.get('b')).toStrictEqual({ width: 276, height: 52 });
+    expect(boxOf(result, 'a1').x).toBe(400);
+    expectGoverningInvariant(map, result);
+    expect(expectRowGaps(map, result, DEFAULT_GAP)).toBe(2);
+    expect(layout(map)).toStrictEqual(result);
   });
 
   it('falls back to DEFAULT_GAP for a NaN, infinite or negative gap and honours 0', () => {
@@ -614,7 +653,7 @@ describe('isValidNodeSize', () => {
 });
 
 describe('estimateNodeSize', () => {
-  it('gives empty text the minimum width and every title height 32', () => {
+  it('gives empty text the minimum width and a one-line title height 32', () => {
     expect(estimateNodeSize('')).toStrictEqual({ width: 48, height: 32 });
     expect(estimateNodeSize('ab')).toStrictEqual({ width: 48, height: 32 });
     expect(estimateNodeSize('Hello')).toStrictEqual({ width: 64, height: 32 });
@@ -625,9 +664,49 @@ describe('estimateNodeSize', () => {
     expect(estimateNodeSize('abcd')).toStrictEqual({ width: 56, height: 32 });
   });
 
-  it('counts code points, not UTF-16 units, with no maximum', () => {
+  // Delta canvas-layout "Estimate accounts for the maximum width": 32 narrow code points per
+  // 256 px line, so 200 of them take 7 lines.
+  it('counts code points, not UTF-16 units, and caps the width at 280', () => {
     expect(estimateNodeSize('😀😀😀😀').width).toBe(24 + 4 * 8);
-    expect(estimateNodeSize('x'.repeat(200)).width).toBe(24 + 200 * 8);
+    expect(estimateNodeSize('x'.repeat(200))).toStrictEqual({ width: 280, height: 152 });
+  });
+
+  it('exports the 280 px node width limit', () => {
+    expect(NODE_MAX_WIDTH).toBe(280);
+  });
+
+  // Delta canvas-layout "Estimate accounts for the maximum width". Content line 256 px (280 - 24),
+  // narrow 8, wide 14; breaks after a space and between two wide code points; a word wider than
+  // the line starts a fresh line and breaks anywhere; height 32 + 20 per extra line.
+  const words = (count: number): string => Array.from({ length: count }, () => 'mindmap').join(' ');
+  it.each([
+    ['a trailing space at the end of the text, as before', 'idea ', { width: 64, height: 32 }],
+    [
+      'a space past a full line, not a second line',
+      `${'a'.repeat(32)} `,
+      { width: 280, height: 32 },
+    ],
+    ['7-letter words, 4 per line, on 2 lines', words(5), { width: 272, height: 52 }],
+    ['7-letter words, 4 per line, on 5 lines', words(17), { width: 272, height: 112 }],
+    ['19 wide code points, 18 per line', '思'.repeat(19), { width: 276, height: 52 }],
+    ['an unbroken 40-letter word broken anywhere', 'a'.repeat(40), { width: 280, height: 52 }],
+    [
+      'two words wrapped at the space, not anywhere',
+      `${'a'.repeat(20)} ${'b'.repeat(20)}`,
+      { width: 184, height: 52 },
+    ],
+    [
+      'a line filled to 256 without its hanging space',
+      `${'a'.repeat(15)} ${'b'.repeat(16)} c`,
+      { width: 280, height: 52 },
+    ],
+    [
+      'an overlong word after a short one, from a fresh line',
+      `ab ${'c'.repeat(40)}`,
+      { width: 280, height: 72 },
+    ],
+  ])('wraps %s', (_case, text, expected) => {
+    expect(estimateNodeSize(text)).toStrictEqual(expected);
   });
 
   it.each([
