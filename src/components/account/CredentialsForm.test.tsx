@@ -302,3 +302,32 @@ it.each(['login', 'register'] as const)(
     expect(result.current.canRedirectOnExpiry(publicEpoch)).toBe(false);
   },
 );
+
+it.each(['login', 'register'] as const)(
+  'serves the %s form on the shared input, label and button as a working native form',
+  (mode) => {
+    const label = mode === 'login' ? '登录' : '注册';
+    const router = { push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), prefetch: vi.fn() };
+    const container = document.createElement('div');
+    container.innerHTML = renderToString(
+      <AppRouterContext value={{ ...router, back: vi.fn(), forward: vi.fn(), bfcacheId: mode }}>
+        <SessionNavigationScope>
+          <CredentialsForm mode={mode} next={null} />
+        </SessionNavigationScope>
+      </AppRouterContext>,
+    );
+    const form = within(container).getByRole('form', { name: label });
+    const submit = within(form).getByRole('button', { name: label });
+    expect(submit.matches('button[type="submit"][data-slot="button"].bg-primary')).toBe(true);
+    expect(submit.hasAttribute('disabled')).toBe(false);
+    for (const [name, field] of [
+      ['username', '用户名'],
+      ['password', '密码'],
+    ] as const) {
+      const input = within(form).getByLabelText(field, { exact: true });
+      expect(input.matches(`input[name="${name}"][data-slot="input"]`)).toBe(true);
+      expect(input.hasAttribute('value')).toBe(false);
+      expect(input.closest('label')?.dataset.slot).toBe('label');
+    }
+  },
+);

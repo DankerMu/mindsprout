@@ -150,7 +150,7 @@ Minimal mergeable slice: 3.1 - the loading component replaces bare text and is g
 
 ## 4. Account surfaces
 
-- [ ] 4.1 Restyle the sign-in and registration forms on the shared input, label and button.
+- [x] 4.1 Restyle the sign-in and registration forms on the shared input, label and button.
   - Adds the vendored input and label. The forms keep their native form semantics and every `account-auth` behaviour (early input, pre-hydration submission, the links between the two forms).
   - Verify (unit, jsdom): the input and label variants; the form's existing tests pass unchanged.
   - Verify (e2e): `e2e/account-auth.spec.ts` and `e2e/account-auth-native.spec.ts` pass unchanged; evidence in both themes.

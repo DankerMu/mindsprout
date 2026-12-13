@@ -4,6 +4,9 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { safeNextPath } from '../../shared/safe-next-path';
+import { Button } from '../ui/button';
+import { Input } from '../ui/input';
+import { Label } from '../ui/label';
 import { useSessionNavigation } from './session-navigation';
 
 const ERROR_MESSAGES: Record<number, string> = {
@@ -12,6 +15,10 @@ const ERROR_MESSAGES: Record<number, string> = {
   409: '用户名已被占用',
 };
 const REQUEST_FAILED = '请求失败，请重试';
+// A label above its field: the label wraps the input, so the accessible name stays its text.
+const FIELD = 'flex-col items-start';
+const LINK =
+  'rounded-sm font-medium text-foreground underline underline-offset-4 outline-none hover:text-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50';
 
 export function CredentialsForm({
   mode,
@@ -61,40 +68,47 @@ export function CredentialsForm({
   }
 
   return (
-    <main data-testid={`${mode}-ready`}>
-      <h1>{label}</h1>
+    <main data-testid={`${mode}-ready`} className="mx-auto flex max-w-sm flex-col gap-6 px-4 py-16">
+      <h1 className="text-xl font-semibold text-foreground">{label}</h1>
       <form
         ref={form}
         aria-label={label}
         method="post"
         action={`/native-auth/${mode}${query}`}
+        className="flex flex-col gap-4"
         onSubmit={(event) => {
           event.preventDefault();
           const credentials = new FormData(event.currentTarget);
           void submit(credentials);
         }}
       >
-        <label>
+        <Label className={FIELD}>
           用户名
-          <input name="username" autoComplete="username" />
-        </label>
-        <label>
+          <Input name="username" autoComplete="username" />
+        </Label>
+        <Label className={FIELD}>
           密码
-          <input
+          <Input
             name="password"
             type="password"
             autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
           />
-        </label>
-        <button type="submit" disabled={pending}>
+        </Label>
+        <Button type="submit" variant="default" disabled={pending} className="w-full">
           {label}
-        </button>
-        {pending && <p role="status">提交中…</p>}
+        </Button>
+        {pending && (
+          <p role="status" className="text-sm text-muted-foreground">
+            提交中…
+          </p>
+        )}
         <CredentialFeedback native={native} error={error} returnHref={`/${mode}${query}`} />
       </form>
-      <p>
+      <p className="text-sm text-muted-foreground">
         {mode === 'login' ? '还没有账号？' : '已有账号？'}
-        <Link href={`${otherPath}${query}`}>{mode === 'login' ? '注册' : '登录'}</Link>
+        <Link href={`${otherPath}${query}`} className={`ml-1 ${LINK}`}>
+          {mode === 'login' ? '注册' : '登录'}
+        </Link>
       </p>
     </main>
   );
@@ -113,8 +127,14 @@ function CredentialFeedback({
   const message = nativeNotice ? '请启用 JavaScript 或等待页面加载后重试。' : error;
   return message ? (
     <>
-      <p role="alert">{message}</p>
-      {nativeNotice && <Link href={returnHref}>返回表单</Link>}
+      <p role="alert" className="text-sm text-destructive">
+        {message}
+      </p>
+      {nativeNotice && (
+        <Link href={returnHref} className={`self-start text-sm ${LINK}`}>
+          返回表单
+        </Link>
+      )}
     </>
   ) : null;
 }
