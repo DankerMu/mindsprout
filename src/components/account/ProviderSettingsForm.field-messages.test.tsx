@@ -263,6 +263,7 @@ it('clears a field message on 清除配置', async () => {
   expectBeside(CONTEXT, INPUT_ERROR, 'provider-context-tokens-hint');
   fetch.mockResolvedValueOnce(new Response(null, { status: 204 }));
   fireEvent.click(button('清除配置'));
+  fireEvent.click(button('清除'));
   await waitFor(() => {
     expectUnderForm('status', '已清除，将使用平台默认模型');
   });

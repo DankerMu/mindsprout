@@ -182,6 +182,8 @@ async function clearConfiguration(page: Page): Promise<void> {
   const clear = form(page).getByRole('button', { name: '清除配置', exact: true });
   await expect(clear).toBeEnabled();
   await clear.click();
+  // 清除配置 asks through the shared confirmation dialog, portaled outside the form (design D14).
+  await page.getByRole('alertdialog').getByRole('button', { name: '清除', exact: true }).click();
   await expect(form(page).getByRole('status')).toHaveText('已清除，将使用平台默认模型');
   const response = await page.request.get('/api/settings/provider');
   if (response.status() !== 200)

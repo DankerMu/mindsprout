@@ -10,6 +10,7 @@ import {
   SESSION_BINDING_COOKIE,
   SESSION_BINDING_HEADER,
 } from '@/shared/session-binding';
+import { ConfirmDialog } from '../ui/alert-dialog';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
@@ -22,7 +23,9 @@ const UNAVAILABLE_TEXT = '服务器未配置加密密钥，暂时无法使用自
 const KEY_REQUIRED_TEXT = 'Anthropic 原生协议需要填写 API Key';
 const BASE_URL_ERROR_TEXT =
   'Base URL 需为以 http:// 或 https:// 开头的有效地址、不超过 2048 个字符，且不能包含首尾空白、控制字符、query 或 fragment';
-const BASE_URL_HINT = '本地 Ollama：http://localhost:11434/v1，Key 可留空；需要支持工具调用的模型';
+const BASE_URL_HINT =
+  'Ollama：填写部署服务器能访问到的地址（如 http://<主机>:11434/v1），Key 可留空；需要支持工具调用的模型';
+const CLEAR_QUESTION = '确定清除模型配置吗？已保存的 Key 会被删除，之后使用平台默认模型';
 const CONTEXT_TOKENS_HINT = '填写模型的真实上下文上限；留空则按 500000 计算';
 const GENERIC_FAILURE_TEXT = '操作失败，请稍后重试';
 const INPUT_FAILURE_TEXT = '填写的内容不符合要求，请检查后重试';
@@ -553,15 +556,15 @@ export function ProviderSettingsForm() {
         <Button type="submit" variant="default" disabled={fieldsDisabled}>
           保存
         </Button>
-        <Button
-          type="button"
+        <ConfirmDialog
+          triggerLabel="清除配置"
           disabled={locked}
-          onClick={() => {
+          question={CLEAR_QUESTION}
+          confirmLabel="清除"
+          onConfirm={() => {
             void performMutation('clear', clearSettings);
           }}
-        >
-          清除配置
-        </Button>
+        />
       </div>
       {feedback && !feedback.field ? (
         <p

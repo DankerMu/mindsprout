@@ -156,8 +156,10 @@ function mockOutcome(fetch: FetchMock, outcome: Outcome) {
     );
 }
 
+// 清除配置 asks first (spec provider-settings "Settings page"); Clear is confirmed with 清除.
 function trigger(action: Exclude<Action, 'load'>) {
   fireEvent.click(button({ test: '测试连接', save: '保存', clear: '清除配置' }[action]));
+  if (action === 'clear') fireEvent.click(button('清除'));
 }
 
 const BINDING_SCENARIOS = [
@@ -263,7 +265,9 @@ it('shows empty defaults, all labels, the Ollama hint and platform source', asyn
   expect(input('API Key').type).toBe('password');
   expectSource(false);
   expect(
-    screen.getByText('本地 Ollama：http://localhost:11434/v1，Key 可留空；需要支持工具调用的模型'),
+    screen.getByText(
+      'Ollama：填写部署服务器能访问到的地址（如 http://<主机>:11434/v1），Key 可留空；需要支持工具调用的模型',
+    ),
   ).toBeTruthy();
   const context = screen.getByRole<HTMLInputElement>('textbox', {
     name: CONTEXT,
@@ -692,12 +696,13 @@ it('blocks mutations before the initial load finishes', async () => {
 it.each([
   ['test', '测试连接', Response.json({ result: 'ok' }), '连接成功'],
   ['save', '保存', Response.json({ available: true, settings: STORED }), '已保存'],
-  ['clear', '清除配置', new Response(null, { status: 204 }), '已清除，将使用平台默认模型'],
+  ['clear', '清除', new Response(null, { status: 204 }), '已清除，将使用平台默认模型'],
 ] as const)(
   'prevents duplicate %s mutations while pending',
   async (action, name, response, text) => {
     const { fetch } = await ready(action === 'clear' ? STORED : null);
     if (action !== 'clear') edit(EDITED_INPUT);
+    else fireEvent.click(button('清除配置'));
     const pending = heldResult<Response>();
     fetch.mockReturnValueOnce(pending.promise);
     act(() => {
