@@ -12,6 +12,18 @@ import type { MapRepository, MapSummary } from '../../contexts/map/domain/map-re
 import { byRecency } from '../../contexts/map/domain/summary-order';
 import { formatTimestamp } from '../../shared/format-timestamp';
 import { useSessionNavigation } from '../account/session-navigation';
+import { textLinkClassName } from '../text-link';
+import { Button } from '../ui/button';
+import { Input } from '../ui/input';
+import { Label } from '../ui/label';
+import { cn } from '../ui/utils';
+
+// The inline rename form and delete confirmation: a static, in-flow block on its own line inside the
+// row (the UA's absolute dialog position and Canvas colours are reset).
+const INLINE_PANEL =
+  'static m-0 flex max-w-full basis-full flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-border bg-muted p-3 text-foreground';
+const STATUS_LINE = 'basis-full text-sm text-muted-foreground';
+const ALERT_LINE = 'basis-full text-sm text-destructive';
 
 interface LibraryLifetime {
   cancelled: boolean;
@@ -63,6 +75,7 @@ function RenameForm({
   }, []);
   return (
     <form
+      className={INLINE_PANEL}
       aria-label={`重命名 ${session.title}`}
       onSubmit={(event) => {
         event.preventDefault();
@@ -74,25 +87,34 @@ function RenameForm({
         onCancel();
       }}
     >
-      <label>
+      <Label className="min-w-0 flex-wrap">
         标题
-        <input
+        <Input
           ref={input}
+          className="w-auto bg-background"
           value={title}
           disabled={session.pending}
           onChange={(event) => {
             setTitle(event.target.value);
           }}
         />
-      </label>
-      <button type="submit" disabled={session.pending}>
+      </Label>
+      <Button type="submit" variant="default" disabled={session.pending}>
         保存
-      </button>
-      <button type="button" disabled={session.pending} onClick={onCancel}>
+      </Button>
+      <Button disabled={session.pending} onClick={onCancel}>
         取消
-      </button>
-      {session.pending && <p role="status">正在保存…</p>}
-      {session.error !== null && <p role="alert">{session.error}</p>}
+      </Button>
+      {session.pending && (
+        <p role="status" className={STATUS_LINE}>
+          正在保存…
+        </p>
+      )}
+      {session.error !== null && (
+        <p role="alert" className={ALERT_LINE}>
+          {session.error}
+        </p>
+      )}
     </form>
   );
 }
@@ -113,6 +135,7 @@ function DeleteConfirmation({
   return (
     <dialog
       open
+      className={INLINE_PANEL}
       aria-label={`删除 ${session.title}`}
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return;
@@ -120,15 +143,23 @@ function DeleteConfirmation({
         onCancel();
       }}
     >
-      <p>确定永久删除“{session.title}”吗？</p>
-      <button ref={cancel} type="button" disabled={session.pending} onClick={onCancel}>
+      <p className="basis-full text-sm">确定永久删除“{session.title}”吗？</p>
+      <Button ref={cancel} disabled={session.pending} onClick={onCancel}>
         取消
-      </button>
-      <button type="button" disabled={session.pending} onClick={onConfirm}>
+      </Button>
+      <Button className="text-destructive" disabled={session.pending} onClick={onConfirm}>
         确认删除
-      </button>
-      {session.pending && <p role="status">正在删除…</p>}
-      {session.error !== null && <p role="alert">{session.error}</p>}
+      </Button>
+      {session.pending && (
+        <p role="status" className={STATUS_LINE}>
+          正在删除…
+        </p>
+      )}
+      {session.error !== null && (
+        <p role="alert" className={ALERT_LINE}>
+          {session.error}
+        </p>
+      )}
     </dialog>
   );
 }
@@ -151,16 +182,26 @@ function LibraryRows({
   renderAction: (id: string) => ReactNode;
 }) {
   return (
-    <ul role="list">
+    <ul role="list" className="m-0 w-full list-none p-0">
       {maps.map((summary) => {
         const { id, title, updatedAt } = summary;
         return (
-          <li key={id}>
-            <Link href={`/maps/${encodeURIComponent(id)}`}>{title}</Link>
-            {' — '}
-            <time dateTime={updatedAt}>{formatTimestamp(updatedAt)}</time>
-            <button
-              type="button"
+          <li
+            key={id}
+            className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border py-2"
+          >
+            <Link
+              href={`/maps/${encodeURIComponent(id)}`}
+              className={cn(textLinkClassName, 'min-w-0')}
+            >
+              {title}
+            </Link>
+            {/* Spec map-library "Row time carries its label": the label stays outside <time>. */}
+            <span className="text-sm text-muted-foreground">
+              更新于 <time dateTime={updatedAt}>{formatTimestamp(updatedAt)}</time>
+            </span>
+            <Button
+              className="ml-auto"
               aria-label={`重命名 ${title}`}
               disabled={pending}
               onClick={(event) => {
@@ -168,9 +209,8 @@ function LibraryRows({
               }}
             >
               重命名
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
               aria-label={`删除 ${title}`}
               disabled={pending}
               onClick={(event) => {
@@ -178,7 +218,7 @@ function LibraryRows({
               }}
             >
               删除
-            </button>
+            </Button>
             {renderAction(id)}
           </li>
         );
@@ -335,8 +375,18 @@ export function MapLibrary({
       setDeleting({ ...session, pending: false, error: '保存失败，请重试' });
     }
   }
-  if (loaded?.repository !== repository) return <p role="status">正在加载导图…</p>;
-  if (loaded.status === 'error') return <p role="alert">无法读取导图列表</p>;
+  if (loaded?.repository !== repository)
+    return (
+      <p role="status" className="text-sm text-muted-foreground">
+        正在加载导图…
+      </p>
+    );
+  if (loaded.status === 'error')
+    return (
+      <p role="alert" className="text-sm text-destructive">
+        无法读取导图列表
+      </p>
+    );
   const creationStatus = creation?.lifetime === loaded.lifetime ? creation.status : 'idle';
   const pending = loaded.lifetime.pending;
   const openAction: StartMutation = (action, { id, title }, trigger) => {
@@ -348,19 +398,23 @@ export function MapLibrary({
     setDeleting(action === 'delete' ? session : null);
   };
   return (
-    <section aria-label="导图列表">
-      <button
+    <section aria-label="导图列表" className="flex flex-col items-start gap-4">
+      <Button
         ref={createButton}
-        type="button"
+        variant="default"
         disabled={pending}
         onClick={() => {
           void create();
         }}
       >
         新建导图
-      </button>
-      {creationStatus === 'failed' && <p role="alert">保存失败，请重试</p>}
-      {loaded.maps.length === 0 && <p>还没有导图</p>}
+      </Button>
+      {creationStatus === 'failed' && (
+        <p role="alert" className="text-sm text-destructive">
+          保存失败，请重试
+        </p>
+      )}
+      {loaded.maps.length === 0 && <p className="text-sm text-muted-foreground">还没有导图</p>}
       <LibraryRows
         maps={loaded.maps}
         pending={pending}
