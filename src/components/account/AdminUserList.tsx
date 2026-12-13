@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { formatTimestamp } from '../../shared/format-timestamp';
+import { StatusLayout } from '../StatusLayout';
 import { useSessionNavigation } from './session-navigation';
 
 interface AccountInfo {
@@ -150,7 +151,10 @@ export function AdminUserList() {
 
   if (state.status === 'loading') return <p role="status">正在读取用户列表</p>;
   if (state.status === 'expired') return null;
-  if (state.status === 'forbidden') return <p>无权访问</p>;
+  // Design D12 row 无权访问: level 2 under the page's h1 管理后台, and no action, because the page's
+  // own 返回导图列表 link is the action (spec page-states: not a second link).
+  if (state.status === 'forbidden')
+    return <StatusLayout headingLevel={2} heading="无权访问" sentence="当前账号不是管理员。" />;
   if (state.status === 'error') return <p role="alert">无法读取用户列表</p>;
   return (
     <>
