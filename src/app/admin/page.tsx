@@ -1,6 +1,9 @@
+import type { Metadata } from 'next';
 import { AdminUserList } from '../../components/account/AdminUserList';
 import { SessionMenu } from '../../components/account/SessionMenu';
 import { LibraryLink } from '../../components/StatusLayout';
+
+export const metadata: Metadata = { title: '管理后台' };
 
 export default function AdminPage() {
   return (

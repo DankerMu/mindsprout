@@ -1,5 +1,10 @@
+import type { Metadata } from 'next';
 import { SessionMenu } from '../components/account/SessionMenu';
+import { tabTitle } from '../components/tab-title';
 import { MapLibraryClient } from './MapLibraryClient';
+
+// The root layout's template applies only to child segments, and this page shares its segment.
+export const metadata: Metadata = { title: { absolute: tabTitle('导图列表') } };
 
 export default function HomePage() {
   return (

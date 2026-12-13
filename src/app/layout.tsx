@@ -1,11 +1,14 @@
+import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
+import { APP_NAME, tabTitle } from '../components/tab-title';
 import { MapRepositoryProvider } from './providers/MapRepositoryProvider';
 import { ThemeProvider } from './providers/ThemeProvider';
 import { THEME_NORMALISER_SCRIPT } from './providers/theme-normaliser';
 import './globals.css';
 
-export const metadata = {
-  title: 'MindSprout',
+// Child pages set only their name; a page without one (not-found, /maps/[id]) shows the default.
+export const metadata: Metadata = {
+  title: { default: APP_NAME, template: tabTitle('%s') },
   description: 'AI 驱动的思维导图生成器',
 };
 

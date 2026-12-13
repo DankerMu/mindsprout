@@ -1,4 +1,7 @@
+import type { Metadata } from 'next';
 import { CredentialsForm } from '../../components/account/CredentialsForm';
+
+export const metadata: Metadata = { title: '注册' };
 
 export default async function RegisterPage({
   searchParams,

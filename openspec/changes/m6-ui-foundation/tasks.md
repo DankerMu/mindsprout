@@ -131,7 +131,7 @@ Minimal mergeable slice: 2.1 - the stylesheet and tokens are green alone with th
     - signed out, `/native-auth/login/child` answers 404 with the localized page and no session menu, and its link lands on `/login?next=%2F`;
     - an unknown map id shows the status layout.
   - Verify (e2e): `e2e/account-admin.spec.ts` passes unchanged; evidence in both themes.
-- [ ] 3.3 Set the browser tab titles (design D12).
+- [x] 3.3 Set the browser tab titles (design D12).
   - `登录 · MindSprout`, `注册 · MindSprout`, `导图列表 · MindSprout`, `模型设置 · MindSprout`, `管理后台 · MindSprout`; the editor shows `<map title> · MindSprout` and follows every title change. `/` and `/admin` keep their title in every state; the not-found page and the editor route before a map is loaded show `MindSprout`.
   - Verify (unit, jsdom): the editor title after load, after a rename and after a generation that names the map.
   - Verify (e2e): new scenarios:
