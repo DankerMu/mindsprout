@@ -6,6 +6,7 @@ import { StatusLayout } from '../StatusLayout';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
+import { Spinner } from '../ui/spinner';
 import { useSessionNavigation } from './session-navigation';
 
 interface AccountInfo {
@@ -153,12 +154,7 @@ export function AdminUserList() {
     requestAnimationFrame(() => trigger.current?.focus());
   }
 
-  if (state.status === 'loading')
-    return (
-      <p role="status" className="text-sm text-muted-foreground">
-        正在读取用户列表
-      </p>
-    );
+  if (state.status === 'loading') return <Spinner>正在读取用户列表</Spinner>;
   if (state.status === 'expired') return null;
   // Design D12 row 无权访问: level 2 under the page's h1 管理后台, and no action, because the page's
   // own 返回导图列表 link is the action (spec page-states: not a second link).

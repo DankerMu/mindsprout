@@ -245,6 +245,19 @@ describe('MapLibrary', () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
+  // Spec page-states "Lists loading": a pending list is the shared loading presentation.
+  it('shows the loading presentation while the list is pending', () => {
+    class HeldRepository extends RecordingRepository {
+      override list() {
+        return heldResult<MapSummary[]>().promise;
+      }
+    }
+    render(<MapLibrary repository={new HeldRepository()} navigate={vi.fn()} />);
+    const status = screen.getByRole('status');
+    expect(status.textContent).toBe('正在加载导图…');
+    expect(status.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+  });
+
   it('keeps a pending list distinct from empty and reports a failed read', async () => {
     const pending = heldResult<MapSummary[]>();
     class UnreadableRepository extends RecordingRepository {

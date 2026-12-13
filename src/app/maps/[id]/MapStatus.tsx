@@ -1,9 +1,10 @@
 import { LibraryLink, StatusLayout } from '../../../components/StatusLayout';
+import { Spinner } from '../../../components/ui/spinner';
 
 // The /maps/[id] states other than the editor itself (design "Fixture — issue #16"): specs
 // map-library "Stale link" / "Unreadable map" and map-persistence "Future version". error.tsx
 // reuses the error state for render-time throws. Every state but loading is a row of the status
-// layout (design D12).
+// layout; loading is the shared loading presentation (design D12).
 
 export type MapStatusKind = 'loading' | 'not-found' | 'future-version' | 'error';
 
@@ -17,7 +18,7 @@ export function MapStatus({ kind }: { kind: MapStatusKind }) {
   if (kind === 'loading') {
     return (
       <main>
-        <p>正在打开…</p>
+        <Spinner>正在打开…</Spinner>
       </main>
     );
   }
