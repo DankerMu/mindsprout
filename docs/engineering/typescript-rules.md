@@ -2,6 +2,19 @@
 
 Stack clauses relocated from `AGENTS.md` (which keeps only the hard kernel). Thresholds come from `constraints.yaml`; enforcement lives in `eslint.config.mjs`, `tsconfig.json`, `.dependency-cruiser.cjs`.
 
+## Stack & Versions
+
+Relocated intact from `AGENTS.md ## Stack & Versions`, which links here.
+
+| Layer              | Choice                                             | Version                          | Why                                  |
+| ------------------ | -------------------------------------------------- | -------------------------------- | ------------------------------------ |
+| Language / runtime | TypeScript / Node                                  | 5.9 / 22.23.4 (`.tool-versions`) | strict flag set in `tsconfig.json`   |
+| Framework / canvas | Next.js (App Router) + React; React Flow + Zustand | 16 / 19                          | one repo, one deploy; `docs/TECH.md` |
+| Persistence        | Postgres (RLS), SQL migrations, own auth (0023)    | Postgres 16                      | row-level isolation per user         |
+| Tests              | Vitest, Playwright (e2e), Stryker (weekly)         |                                  |                                      |
+| Lint               | ESLint 9 flat config, Prettier, dependency-cruiser |                                  |                                      |
+| Package manager    | pnpm                                               | 10.28.0 (`packageManager`)       |                                      |
+
 ## TypeScript
 
 - **Toolchain**: TypeScript 5.9, Node 22.23 (`.tool-versions`, `package.json` `engines.node`). Package manager pnpm 10, pinned in `packageManager`; lockfile committed.

@@ -1,6 +1,6 @@
 # Enforcement index — detail
 
-Detail relocated from `AGENTS.md ## Enforcement Index`, which keeps the strictness profile, the `constraints.yaml` rule and the known blind spots, and links here. `## Native-surface local macOS evidence` has no root row; agents reach it through the binding CI protocol in [agent-operating-rules.md](agent-operating-rules.md#debugging-ci-failures) and the PR template's `## Runtime evidence` section.
+Detail relocated from `AGENTS.md ## Enforcement Index`, which keeps the strictness profile and the `constraints.yaml` rule, and links here; `## Known blind spots (handed to review)` was relocated intact from it too. `## Native-surface local macOS evidence` has no root row; agents reach it through the binding CI protocol in [agent-operating-rules.md](agent-operating-rules.md#debugging-ci-failures) and the PR template's `## Runtime evidence` section.
 
 ## Rule table
 
@@ -34,6 +34,12 @@ Detail relocated from `AGENTS.md ## Enforcement Index`, which keeps the strictne
 | Function length (200 lines)                             | `constraints.yaml` (`size_limits.max_function_lines`)                      | reviewer agent                                                     | review-only     |
 | Installed dependency licenses                           | `constraints.yaml` (`dependencies.allowed_licenses`)                       | `pnpm licenses:check` + anti-drift + CI layer4                     | block           |
 | Critical-path cross-review protocol                     | `## Critical Paths` + `risk-adaptive-cross-review` skill                   | reviewer + verifier subagents                                      | review-only     |
+
+## Known blind spots (handed to review)
+
+- Coverage gate: proves lines ran, not that assertions are meaningful — the reviewer agent checks test strength; Stryker reports survivors weekly.
+- Docs gate: verifies file existence and section presence, not content accuracy. Contract snapshot: catches drift in `schemas/openapi.yaml` only — a route never registered there is invisible; `AGENTS.md ## Where new behavior goes` makes registration part of adding a route.
+- Secret regex guard: catches known credential shapes only; gitleaks in CI is the broader net, and neither sees a secret pasted into a decision record's prose. A declared blind spot is a review obligation; an undeclared one is a hole nobody owns.
 
 ## Branch protection (applied)
 

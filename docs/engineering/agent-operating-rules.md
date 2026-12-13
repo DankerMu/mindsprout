@@ -1,6 +1,25 @@
 # Agent operating rules — full protocols
 
-Relocated from `AGENTS.md ## Agent Operating Rules`, which keeps the hard rules and links here. These protocols are binding; `AGENTS.md` is the hot path, this file the procedure.
+Relocated from `AGENTS.md ## Agent Operating Rules`, which keeps the hard rules and links here. These protocols are binding; `AGENTS.md` is the hot path, this file the procedure. `## Live AI acceptance` and `## Code review self-check` were relocated intact from the `AGENTS.md` sections they name, which link here.
+
+## Live AI acceptance
+
+The run sizes of the `AGENTS.md ## Development Workflow` daily commands row, verbatim: Live AI acceptance (owner key, local only; platform = one test + one generation + one 展开 + one import + one chat turn; user = one test + one connection probe + one generation, normal single pre-first-op retry only; decision 0039): `pnpm e2e:live` / `pnpm e2e:live:user`.
+
+The evidence of the two `AGENTS.md ## Verification Matrix` rows, verbatim:
+
+| Surface                       | Command              | Evidence required                                                                                                                                                        |
+| ----------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Live AI acceptance (platform) | `pnpm e2e:live`      | Platform: one test + one generation + one 展开 + one import + one chat turn; platform records first-node + completion + 展开 + import + chat timings in PR or Epic       |
+| Live AI acceptance (user)     | `pnpm e2e:live:user` | user = one test + one connection probe + one generation, normal single pre-first-op retry only; user records first-node + completion timings only in PR or Epic; no Grow |
+
+## Code review self-check
+
+- Can explain "why this approach" vs the nearest obvious alternative; matched existing patterns unless there is a stated reason to diverge; addressed the bug/feature at the correct layer, not by silencing a symptom.
+- Ran the checks selected per `AGENTS.md ### Scoped verification` and they pass on this branch (full `pnpm check` only when the change is repo-wide or CI needs diagnosing).
+- Added/updated tests first and verified they fail before the fix and pass after; shipped the decision record if the change is non-trivial; updated docs only where they materially help.
+- No canonicality violations (`_v2` files, duplicated logic, dead exports, scratch dirs); no hidden dependencies (implicit global state, undocumented environment-only behavior).
+- Diff focused (≤400 lines, no drive-by refactors); PR description states intent, approach, test plan, risk, and what was not tested.
 
 ## Debugging CI failures
 
