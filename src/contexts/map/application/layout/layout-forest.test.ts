@@ -705,6 +705,15 @@ describe('estimateNodeSize', () => {
       `ab ${'c'.repeat(40)}`,
       { width: 280, height: 72 },
     ],
+    ['two spaces past a full line, on 1 line', `${'a'.repeat(32)}  `, { width: 280, height: 32 }],
+    [
+      'words split at a double space',
+      `${'a'.repeat(32)}  ${'b'.repeat(32)}`,
+      { width: 280, height: 52 },
+    ],
+    ['a leading space before a full line', ` ${'a'.repeat(32)}`, { width: 280, height: 32 }],
+    ['a leading space, then an overlong word', ` ${'a'.repeat(40)}`, { width: 280, height: 52 }],
+    ['a word after a double space at 256', `${'a'.repeat(31)}  b`, { width: 272, height: 52 }],
   ])('wraps %s', (_case, text, expected) => {
     expect(estimateNodeSize(text)).toStrictEqual(expected);
   });

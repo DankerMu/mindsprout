@@ -94,9 +94,9 @@ function segmentsOf(text: string): string[][] {
 
 interface Lines {
   count: number;
-  // Widest finished line, its hanging trailing space excluded.
+  // Widest finished line, its hanging trailing spaces excluded.
   widest: number;
-  // The current line with and without its hanging trailing space.
+  // The current line with and without its hanging trailing spaces; visible 0 means empty.
   full: number;
   visible: number;
 }
@@ -114,10 +114,15 @@ function widthsOf(run: readonly string[]): { full: number; visible: number } {
   return { full, visible: run.at(-1) === ' ' ? full - NARROW_CODE_POINT_WIDTH : full };
 }
 
-// Greedy fill: a run goes on the current line when it fits without its trailing space.
+// Greedy fill: a run goes on the current line when it fits without its trailing space. A lone
+// space has no visible width: it only hangs, so it never opens or breaks a line.
 function place(lines: Lines, run: readonly string[]): void {
   const { full, visible } = widthsOf(run);
-  if (lines.full > 0 && lines.full + visible > ESTIMATE_LINE_WIDTH) breakLine(lines);
+  if (visible === 0) {
+    lines.full += full;
+    return;
+  }
+  if (lines.visible > 0 && lines.full + visible > ESTIMATE_LINE_WIDTH) breakLine(lines);
   lines.visible = lines.full + visible;
   lines.full += full;
 }
@@ -132,7 +137,7 @@ export function estimateNodeSize(text: string): NodeSize {
       place(lines, segment);
       continue;
     }
-    if (lines.full > 0) breakLine(lines);
+    if (lines.visible > 0) breakLine(lines);
     for (const char of segment) place(lines, [char]);
   }
   const widest = Math.max(lines.widest, lines.full);
