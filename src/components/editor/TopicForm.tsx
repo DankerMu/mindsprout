@@ -1,8 +1,11 @@
 import { useState } from 'react';
 import { TOPIC_MAX_LENGTH } from '../../contexts/map/application/editor-store/editor-store';
 import type { MindMap } from '../../contexts/map/domain/types';
+import { Button } from '../ui/button';
+import { Input } from '../ui/input';
+import { Label } from '../ui/label';
+import { Textarea } from '../ui/textarea';
 import { selectMap, useEditorStore, useEditorStoreApi } from './EditorSession';
-import styles from './TopicForm.module.css';
 
 // The empty-canvas form ("Issue #310 Fixture Triage", 粘贴文本 mode "Issue #552 Fixture Triage"): a
 // bar in normal flow, rendered only over an empty map (the store's own rule: one root, no
@@ -10,7 +13,9 @@ import styles from './TopicForm.module.css';
 // focused input blocks the canvas shortcuts (selectionBlocked reads document.activeElement). Each
 // mode keeps its own draft, and the mode and drafts survive a failed or undone session (the state
 // lives above the empty check), so the user can retry. While any AI session runs, the inputs are
-// read-only, the radios disabled and no action is offered.
+// read-only, the radios disabled and no action is offered. The bar takes its own height (flex: none),
+// so it shrinks the canvas instead of covering the root node; the 粘贴文本 box resizes only in
+// height so it never pushes 导入 out of the bar.
 
 type Mode = 'topic' | 'paste';
 
@@ -18,6 +23,9 @@ const MODES: readonly { mode: Mode; label: string }[] = [
   { mode: 'topic', label: '主题' },
   { mode: 'paste', label: '粘贴文本' },
 ];
+
+const BAR = 'flex flex-none items-center gap-2 border-b border-border px-4 py-2';
+const TEXT_BOX = 'max-w-[480px] min-w-0 flex-1';
 
 function isEmptyMap(map: MindMap): boolean {
   const [root, ...floating] = map.roots;
@@ -42,11 +50,12 @@ interface ModeSwitchProps {
 
 function ModeSwitch({ mode, disabled, onChange }: ModeSwitchProps) {
   return (
-    <div className={styles.modes} role="radiogroup" aria-label="输入方式">
+    <div className="flex flex-none gap-2" role="radiogroup" aria-label="输入方式">
       {MODES.map((option) => (
-        <label key={option.mode}>
+        <Label key={option.mode} className="whitespace-nowrap">
           <input
             type="radio"
+            className="accent-primary"
             name="topic-form-mode"
             checked={mode === option.mode}
             disabled={disabled}
@@ -55,7 +64,7 @@ function ModeSwitch({ mode, disabled, onChange }: ModeSwitchProps) {
             }}
           />
           {option.label}
-        </label>
+        </Label>
       ))}
     </div>
   );
@@ -70,11 +79,11 @@ export function TopicForm() {
   const [topic, setTopic] = useState('');
   const [paste, setPaste] = useState('');
   if (!empty) return null;
-  if (aiUnavailable) return <p className={styles.bar}>AI 未配置</p>;
+  if (aiUnavailable) return <p className={BAR}>AI 未配置</p>;
   const valid = mode === 'topic' ? isValidTopic(topic) : isValidPaste(paste);
   return (
     <form
-      className={styles.bar}
+      className={BAR}
       aria-label="生成导图"
       onSubmit={(event) => {
         event.preventDefault();
@@ -87,8 +96,8 @@ export function TopicForm() {
     >
       <ModeSwitch mode={mode} disabled={generating} onChange={setMode} />
       {mode === 'topic' ? (
-        <input
-          className={styles.input}
+        <Input
+          className={TEXT_BOX}
           aria-label="主题"
           placeholder="输入一个主题，AI 生成导图骨架"
           value={topic}
@@ -98,8 +107,8 @@ export function TopicForm() {
           }}
         />
       ) : (
-        <textarea
-          className={styles.paste}
+        <Textarea
+          className={`${TEXT_BOX} resize-y`}
           aria-label="粘贴文本"
           placeholder="粘贴一段文章或笔记，AI 提炼成导图"
           rows={3}
@@ -111,9 +120,9 @@ export function TopicForm() {
         />
       )}
       {!generating && (
-        <button type="submit" disabled={!valid}>
+        <Button variant="default" type="submit" disabled={!valid}>
           {mode === 'topic' ? '生成' : '导入'}
-        </button>
+        </Button>
       )}
     </form>
   );

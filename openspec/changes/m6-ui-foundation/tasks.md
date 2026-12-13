@@ -254,7 +254,7 @@ Minimal mergeable slice: 5.1 - the restyle merges alone; 5.2 adds the reuse rule
     - a redo after a manual undo restores the tree and does not bring the action back;
     - a redo after 撤销并重试 restores the tree and keeps the restored title.
   - Verify (e2e): new scenarios: a mock mid-stream failure, then 撤销并重试, then 生成 succeeds; a mock mid-stream failure, then Cmd/Ctrl+Z, after which the notice is still shown without 撤销并重试.
-- [ ] 6.6 Restyle the topic form on the shared input, text area and button.
+- [x] 6.6 Restyle the topic form on the shared input, text area and button.
   - Adds the vendored text area. `TopicForm.module.css` is deleted. Both modes keep their rules.
   - Verify (unit, jsdom): the text area; the form's existing tests pass unchanged.
   - Verify (e2e): `e2e/topic-generation.spec.ts` and `e2e/text-import.spec.ts` pass unchanged; evidence in both themes.
