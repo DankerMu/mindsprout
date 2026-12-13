@@ -73,7 +73,7 @@ Every surface task verifies with unit, e2e and evidence, and reports zero consol
 
 ## 1. Decisions
 
-- [ ] 1.1 Add the proposed decision records (design D17).
+- [x] 1.1 Add the proposed decision records (design D17).
   - Three records in `decisions/proposed/`, each with the next free number, following `.claude/skills/decision-record-lifecycle/SKILL.md` including the supersession search:
     - adopting Tailwind CSS + shadcn/ui: one flavour recorded in `components.json`, vendored files keep the generated names, vendored files get no gate exemption, and the cutover exception for two styling systems with its end (11.1);
     - full-site dark mode with the three-state switch;

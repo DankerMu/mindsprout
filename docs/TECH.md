@@ -22,18 +22,18 @@ Postgres 16（RLS：app.user_id）
 
 ## 2. 技术选型
 
-| 层     | 选型                                                                                         | 理由                                                       |
-| ------ | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| 框架   | Next.js 16 (App Router) + TypeScript                                                         | 全栈一体，Vercel 零配置部署，SSE 流式支持好                |
-| 画布   | React Flow (@xyflow/react) + d3-hierarchy                                                    | 节点是 React 组件，交互全自定义；d3 做树形布局             |
-| 状态   | Zustand；undo/redo 用 reducer 返回的逆操作栈（决策 0004 的 change `m1-canvas` design D3）    | 一条 TreeOp 一步撤销，AI 会话可分组，不存整树快照          |
-| 样式   | Tailwind CSS + shadcn/ui                                                                     | 快速出 UI，组件可控                                        |
-| 数据库 | Postgres 16 + `postgres`（postgres.js）+ 编号 SQL 迁移                                       | 任意 Postgres 可用，RLS 做行级隔离；表少，不引入 ORM       |
-| 认证   | 自建：用户名 + 密码（scrypt，`node:crypto`）+ 服务端会话（HttpOnly cookie）+ Session binding | 零新依赖；延迟写按账号绑定并 fail-closed（决策 0023/0028） |
-| AI     | Vercel AI SDK (`ai`) 做提供方抽象；Claude 走 `@anthropic-ai/sdk` 直连以用全特性              | 一套接口接 Claude、OpenAI、任意 OpenAI 兼容端点和 Ollama   |
-| 导出   | html-to-image (PNG/SVG)，自写 Markdown/OPML 序列化                                           | 树到文本是纯函数，容易测                                   |
-| 部署   | Vercel + 托管 Postgres（M2 只做本地验收，不含部署）                                          | 零运维                                                     |
-| 测试   | Vitest (单元) + Playwright (端到端)                                                          | 树操作和序列化用单元测试覆盖                               |
+| 层     | 选型                                                                                                                                                                               | 理由                                                       |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| 框架   | Next.js 16 (App Router) + TypeScript                                                                                                                                               | 全栈一体，Vercel 零配置部署，SSE 流式支持好                |
+| 画布   | React Flow (@xyflow/react) + d3-hierarchy                                                                                                                                          | 节点是 React 组件，交互全自定义；d3 做树形布局             |
+| 状态   | Zustand；undo/redo 用 reducer 返回的逆操作栈（决策 0004 的 change `m1-canvas` design D3）                                                                                          | 一条 TreeOp 一步撤销，AI 会话可分组，不存整树快照          |
+| 样式   | Tailwind CSS + shadcn/ui；全站只用一种组件 flavour，记录在 `components.json`，不得混用（[决策 0062](../decisions/proposed/architecture/0062-adopt-tailwind-css-and-shadcn-ui.md)） | 快速出 UI，组件可控                                        |
+| 数据库 | Postgres 16 + `postgres`（postgres.js）+ 编号 SQL 迁移                                                                                                                             | 任意 Postgres 可用，RLS 做行级隔离；表少，不引入 ORM       |
+| 认证   | 自建：用户名 + 密码（scrypt，`node:crypto`）+ 服务端会话（HttpOnly cookie）+ Session binding                                                                                       | 零新依赖；延迟写按账号绑定并 fail-closed（决策 0023/0028） |
+| AI     | Vercel AI SDK (`ai`) 做提供方抽象；Claude 走 `@anthropic-ai/sdk` 直连以用全特性                                                                                                    | 一套接口接 Claude、OpenAI、任意 OpenAI 兼容端点和 Ollama   |
+| 导出   | html-to-image (PNG/SVG)，自写 Markdown/OPML 序列化                                                                                                                                 | 树到文本是纯函数，容易测                                   |
+| 部署   | Vercel + 托管 Postgres（M2 只做本地验收，不含部署）                                                                                                                                | 零运维                                                     |
+| 测试   | Vitest (单元) + Playwright (端到端)                                                                                                                                                | 树操作和序列化用单元测试覆盖                               |
 
 ## 3. 数据模型
 
