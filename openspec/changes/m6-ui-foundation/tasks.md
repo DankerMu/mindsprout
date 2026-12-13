@@ -106,7 +106,7 @@ Minimal mergeable slice: atomic - one task; the three records cite each other an
   - Verify (unit, jsdom): every remaining button variant; disabled state; activation by Enter and Space.
   - Verify (e2e): `pnpm verify-ui "undo-redo"` and `pnpm verify-ui "fit to content"`.
   - Verify: `pnpm licenses:check`, `pnpm exec knip` and `pnpm docs:check` pass; the PR names the two edited doc lines.
-- [ ] 2.3 Add the theme provider (design D5).
+- [x] 2.3 Add the theme provider (design D5).
   - `next-themes` with the class strategy, default `system`, system detection on; the root element tolerates the pre-hydration class. No switch yet.
   - An unknown stored value falls back to following the system.
   - Verify (unit, jsdom): system dark sets the dark class; a stored `dark` or `light` wins over the system; an unknown stored value follows the system.
