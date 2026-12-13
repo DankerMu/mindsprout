@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { safeNextPath } from '../../shared/safe-next-path';
+import { textLinkClassName } from '../text-link';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
@@ -17,8 +18,6 @@ const ERROR_MESSAGES: Record<number, string> = {
 const REQUEST_FAILED = '请求失败，请重试';
 // A label above its field: the label wraps the input, so the accessible name stays its text.
 const FIELD = 'flex-col items-start';
-const LINK =
-  'rounded-sm font-medium text-foreground underline underline-offset-4 outline-none hover:text-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50';
 
 export function CredentialsForm({
   mode,
@@ -106,7 +105,7 @@ export function CredentialsForm({
       </form>
       <p className="text-sm text-muted-foreground">
         {mode === 'login' ? '还没有账号？' : '已有账号？'}
-        <Link href={`${otherPath}${query}`} className={`ml-1 ${LINK}`}>
+        <Link href={`${otherPath}${query}`} className={`ml-1 ${textLinkClassName}`}>
           {mode === 'login' ? '注册' : '登录'}
         </Link>
       </p>
@@ -131,7 +130,7 @@ function CredentialFeedback({
         {message}
       </p>
       {nativeNotice && (
-        <Link href={returnHref} className={`self-start text-sm ${LINK}`}>
+        <Link href={returnHref} className={`self-start text-sm ${textLinkClassName}`}>
           返回表单
         </Link>
       )}

@@ -157,7 +157,7 @@ Minimal mergeable slice: 3.1 - the loading component replaces bare text and is g
 - [ ] 4.2 Restyle the session menu.
   - Tailwind and tokens; `SessionMenu.module.css` is deleted. The username, the links and 退出登录 keep their names and behaviour.
   - Verify (e2e): `e2e/session.spec.ts` passes unchanged; evidence in both themes.
-- [ ] 4.3 Lay out the provider settings page: one field per row with field errors (design D14).
+- [x] 4.3 Lay out the provider settings page: one field per row with field errors (design D14).
   - A label above each field. Base URL and 模型 are marked required always, API Key while the protocol is Anthropic native. A message raised before sending appears beside the field named in `provider-settings` "Settings page"; server and connection-test messages stay under the form. One field message shows at a time, in the existing order, and the next submit clears it. The messages are unchanged.
   - The settings page shell moves to the shared layer: `src/app/settings/page.tsx` stops importing `list-page.module.css` and its `<main>` is restyled with Tailwind and tokens.
   - Verify (unit, jsdom): every message at its place; the required marks for both protocols; two invalid fields show only the first message; the next submit clears it; the existing form tests pass.

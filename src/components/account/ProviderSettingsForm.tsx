@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from 'react';
 import {
   isValidProviderBaseUrl,
   parseProviderSettingsInput,
@@ -10,6 +10,9 @@ import {
   SESSION_BINDING_COOKIE,
   SESSION_BINDING_HEADER,
 } from '@/shared/session-binding';
+import { Button } from '../ui/button';
+import { Input } from '../ui/input';
+import { Label } from '../ui/label';
 
 const SETTINGS_URL = '/api/settings/provider';
 const TEST_URL = '/api/settings/provider/test';
@@ -19,6 +22,7 @@ const UNAVAILABLE_TEXT = '服务器未配置加密密钥，暂时无法使用自
 const KEY_REQUIRED_TEXT = 'Anthropic 原生协议需要填写 API Key';
 const BASE_URL_ERROR_TEXT =
   'Base URL 需为以 http:// 或 https:// 开头的有效地址、不超过 2048 个字符，且不能包含首尾空白、控制字符、query 或 fragment';
+const BASE_URL_HINT = '本地 Ollama：http://localhost:11434/v1，Key 可留空；需要支持工具调用的模型';
 const CONTEXT_TOKENS_HINT = '填写模型的真实上下文上限；留空则按 500000 计算';
 const GENERIC_FAILURE_TEXT = '操作失败，请稍后重试';
 const INPUT_FAILURE_TEXT = '填写的内容不符合要求，请检查后重试';
@@ -30,6 +34,15 @@ const FAILURE_TEXTS: Record<number, string> = {
 
 type Protocol = 'openai-compatible' | 'anthropic';
 type Action = 'load' | 'test' | 'save' | 'clear';
+/** The fields a check made before sending can name (spec provider-settings "Settings page"). */
+type CheckedField = 'baseUrl' | 'apiKey' | 'contextTokens';
+
+/** `field` is set only by a check made before sending: its message shows beside that field. */
+interface Feedback {
+  text: string;
+  error: boolean;
+  field?: CheckedField;
+}
 
 interface StoredSettings {
   protocol: Protocol;
@@ -212,13 +225,68 @@ function mutationValidationError(
   action: Exclude<Action, 'load'>,
   values: FormValues,
   stored: StoredSettings | null,
-): string | null {
+): Required<Pick<Feedback, 'text' | 'field'>> | null {
   if (action === 'clear') return null;
-  if (!isValidProviderBaseUrl(values.baseUrl)) return BASE_URL_ERROR_TEXT;
-  if (needsApiKey(values, stored)) return KEY_REQUIRED_TEXT;
+  if (!isValidProviderBaseUrl(values.baseUrl))
+    return { text: BASE_URL_ERROR_TEXT, field: 'baseUrl' };
+  if (needsApiKey(values, stored)) return { text: KEY_REQUIRED_TEXT, field: 'apiKey' };
   const contextTokens = contextTokensValue(values.contextTokens);
-  if (contextTokens !== undefined && !Number.isFinite(contextTokens)) return INPUT_FAILURE_TEXT;
+  if (contextTokens !== undefined && !Number.isFinite(contextTokens))
+    return { text: INPUT_FAILURE_TEXT, field: 'contextTokens' };
   return null;
+}
+
+type ControlProps = Pick<ComponentProps<'input'>, 'id' | 'aria-required' | 'aria-describedby'>;
+
+// One field per row, the label above its input (design D14). The required mark sits beside the
+// label, outside it, so the label text stays the accessible name; the input carries aria-required
+// rather than the native required, so no browser validation pre-empts the form's own messages.
+// The field message is appended to the input's description after the hint.
+function FieldRow({
+  id,
+  label,
+  required = false,
+  hint,
+  message,
+  children,
+}: {
+  id: string;
+  label: string;
+  required?: boolean;
+  hint?: string;
+  message?: string | null;
+  children: (control: ControlProps) => ReactNode;
+}) {
+  const hintId = hint === undefined ? null : `${id}-hint`;
+  const messageId = message ? `${id}-error` : null;
+  const describedBy = [hintId, messageId].filter((value) => value !== null).join(' ');
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center gap-1">
+        <Label htmlFor={id}>{label}</Label>
+        {required ? (
+          <span aria-hidden="true" className="text-sm text-destructive">
+            *
+          </span>
+        ) : null}
+      </div>
+      {children({
+        id,
+        ...(required ? { 'aria-required': true } : {}),
+        ...(describedBy ? { 'aria-describedby': describedBy } : {}),
+      })}
+      {messageId ? (
+        <p id={messageId} role="alert" className="text-sm text-destructive">
+          {message}
+        </p>
+      ) : null}
+      {hintId ? (
+        <p id={hintId} className="text-xs text-muted-foreground">
+          {hint}
+        </p>
+      ) : null}
+    </div>
+  );
 }
 
 export function ProviderSettingsForm() {
@@ -227,7 +295,7 @@ export function ProviderSettingsForm() {
   const [available, setAvailable] = useState(true);
   const [loaded, setLoaded] = useState(false);
   const [pending, setPending] = useState<Action | null>(null);
-  const [feedback, setFeedback] = useState<{ text: string; error: boolean } | null>(null);
+  const [feedback, setFeedback] = useState<Feedback | null>(null);
   const active = useRef(false);
   const mutationLock = useRef(false);
   const loadPromise = useRef<Promise<ViewResult> | null>(null);
@@ -271,7 +339,7 @@ export function ProviderSettingsForm() {
     if (mutationLock.current || !loaded || (!available && action !== 'clear')) return;
     const validationError = mutationValidationError(action, values, stored);
     if (validationError) {
-      setFeedback({ text: validationError, error: true });
+      setFeedback({ ...validationError, error: true });
       return;
     }
 
@@ -357,123 +425,152 @@ export function ProviderSettingsForm() {
   const locked = !loaded || pending !== null;
   const fieldsDisabled = locked || !available;
   const keepPlaceholder = canKeepKey(values, stored) ? KEEP_KEY_PLACEHOLDER : undefined;
+  const fieldMessage = (field: CheckedField) => (feedback?.field === field ? feedback.text : null);
+  const protocolChoice = (protocol: Protocol, label: string) => (
+    <Label className="has-disabled:opacity-50">
+      <input
+        type="radio"
+        name="protocol"
+        value={protocol}
+        className="accent-primary"
+        checked={values.protocol === protocol}
+        disabled={fieldsDisabled}
+        onChange={() => {
+          update('protocol', protocol);
+        }}
+      />
+      {label}
+    </Label>
+  );
 
   return (
     <form
       aria-label="模型设置"
+      className="flex flex-col gap-4"
       onSubmit={(event) => {
         event.preventDefault();
         void performMutation('save', saveSettings);
       }}
     >
-      <p>{stored ? '当前使用：自定义模型' : '当前使用：平台默认模型'}</p>
-      {available ? null : <p role="alert">{UNAVAILABLE_TEXT}</p>}
-      <fieldset>
-        <legend>协议</legend>
-        <label>
-          <input
-            type="radio"
-            name="protocol"
-            value="openai-compatible"
-            checked={values.protocol === 'openai-compatible'}
-            disabled={fieldsDisabled}
-            onChange={() => {
-              update('protocol', 'openai-compatible');
-            }}
-          />
-          OpenAI 兼容
-        </label>
-        <label>
-          <input
-            type="radio"
-            name="protocol"
-            value="anthropic"
-            checked={values.protocol === 'anthropic'}
-            disabled={fieldsDisabled}
-            onChange={() => {
-              update('protocol', 'anthropic');
-            }}
-          />
-          Anthropic 原生
-        </label>
-      </fieldset>
-      <label>
-        Base URL
-        <input
-          name="baseUrl"
-          value={values.baseUrl}
-          disabled={fieldsDisabled}
-          aria-describedby="provider-base-url-hint"
-          onChange={(event) => {
-            update('baseUrl', event.currentTarget.value);
-          }}
-        />
-      </label>
-      <p id="provider-base-url-hint">
-        本地 Ollama：http://localhost:11434/v1，Key 可留空；需要支持工具调用的模型
+      <p className="text-sm text-muted-foreground">
+        {stored ? '当前使用：自定义模型' : '当前使用：平台默认模型'}
       </p>
-      <label>
-        API Key
-        <input
-          name="apiKey"
-          type="password"
-          autoComplete="new-password"
-          value={values.apiKey}
-          placeholder={keepPlaceholder}
-          disabled={fieldsDisabled}
-          onChange={(event) => {
-            update('apiKey', event.currentTarget.value);
-          }}
-        />
-      </label>
-      <label>
-        模型
-        <input
-          name="model"
-          value={values.model}
-          disabled={fieldsDisabled}
-          onChange={(event) => {
-            update('model', event.currentTarget.value);
-          }}
-        />
-      </label>
-      <label>
-        上下文长度（tokens）
-        <input
-          name="contextTokens"
-          type="text"
-          inputMode="numeric"
-          value={values.contextTokens}
-          disabled={fieldsDisabled}
-          aria-describedby="provider-context-tokens-hint"
-          onChange={(event) => {
-            update('contextTokens', event.currentTarget.value);
-          }}
-        />
-      </label>
-      <p id="provider-context-tokens-hint">{CONTEXT_TOKENS_HINT}</p>
-      <button
-        type="button"
-        disabled={fieldsDisabled}
-        onClick={() => {
-          void performMutation('test', testConnection);
-        }}
+      {available ? null : (
+        <p role="alert" className="text-sm text-destructive">
+          {UNAVAILABLE_TEXT}
+        </p>
+      )}
+      <fieldset>
+        <legend className="mb-2 text-sm font-medium">协议</legend>
+        <div className="flex flex-wrap gap-4">
+          {protocolChoice('openai-compatible', 'OpenAI 兼容')}
+          {protocolChoice('anthropic', 'Anthropic 原生')}
+        </div>
+      </fieldset>
+      <FieldRow
+        id="provider-base-url"
+        label="Base URL"
+        required
+        hint={BASE_URL_HINT}
+        message={fieldMessage('baseUrl')}
       >
-        测试连接
-      </button>
-      <button type="submit" disabled={fieldsDisabled}>
-        保存
-      </button>
-      <button
-        type="button"
-        disabled={locked}
-        onClick={() => {
-          void performMutation('clear', clearSettings);
-        }}
+        {(control) => (
+          <Input
+            {...control}
+            name="baseUrl"
+            value={values.baseUrl}
+            disabled={fieldsDisabled}
+            onChange={(event) => {
+              update('baseUrl', event.currentTarget.value);
+            }}
+          />
+        )}
+      </FieldRow>
+      <FieldRow
+        id="provider-api-key"
+        label="API Key"
+        required={values.protocol === 'anthropic'}
+        message={fieldMessage('apiKey')}
       >
-        清除配置
-      </button>
-      {feedback ? <p role={feedback.error ? 'alert' : 'status'}>{feedback.text}</p> : null}
+        {(control) => (
+          <Input
+            {...control}
+            name="apiKey"
+            type="password"
+            autoComplete="new-password"
+            value={values.apiKey}
+            placeholder={keepPlaceholder}
+            disabled={fieldsDisabled}
+            onChange={(event) => {
+              update('apiKey', event.currentTarget.value);
+            }}
+          />
+        )}
+      </FieldRow>
+      <FieldRow id="provider-model" label="模型" required>
+        {(control) => (
+          <Input
+            {...control}
+            name="model"
+            value={values.model}
+            disabled={fieldsDisabled}
+            onChange={(event) => {
+              update('model', event.currentTarget.value);
+            }}
+          />
+        )}
+      </FieldRow>
+      <FieldRow
+        id="provider-context-tokens"
+        label="上下文长度（tokens）"
+        hint={CONTEXT_TOKENS_HINT}
+        message={fieldMessage('contextTokens')}
+      >
+        {(control) => (
+          <Input
+            {...control}
+            name="contextTokens"
+            type="text"
+            inputMode="numeric"
+            value={values.contextTokens}
+            disabled={fieldsDisabled}
+            onChange={(event) => {
+              update('contextTokens', event.currentTarget.value);
+            }}
+          />
+        )}
+      </FieldRow>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          disabled={fieldsDisabled}
+          onClick={() => {
+            void performMutation('test', testConnection);
+          }}
+        >
+          测试连接
+        </Button>
+        <Button type="submit" variant="default" disabled={fieldsDisabled}>
+          保存
+        </Button>
+        <Button
+          type="button"
+          disabled={locked}
+          onClick={() => {
+            void performMutation('clear', clearSettings);
+          }}
+        >
+          清除配置
+        </Button>
+      </div>
+      {feedback && !feedback.field ? (
+        <p
+          role={feedback.error ? 'alert' : 'status'}
+          className={feedback.error ? 'text-sm text-destructive' : 'text-sm text-foreground'}
+        >
+          {feedback.text}
+        </p>
+      ) : null}
     </form>
   );
 }

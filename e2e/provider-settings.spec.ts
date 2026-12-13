@@ -1,7 +1,8 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { collectExpectedResponses } from './support/expected-responses';
 import { test } from './support/session';
+import { seedTheme } from './support/theme';
 
 const EVIDENCE = '.run/ui-evidence';
 mkdirSync(EVIDENCE, { recursive: true });
@@ -13,11 +14,21 @@ const TOPIC = '学习 TypeScript';
 const COMPLETE = 17;
 const FIRST_LEVEL = ['要点 1', '要点 2', '要点 3', '要点 4'];
 const STALE_SESSION_TEST = 'Stale Save is rejected after the browser switches accounts';
+const ANSWER_400_TEST = 'A 400 answer still shows its message under the form';
+const INPUT_ERROR = '填写的内容不符合要求，请检查后重试';
+const CONTEXT = '上下文长度（tokens）';
+const EXPECTED_RESPONSES: Record<string, { url: string; status: number }[]> = {
+  [STALE_SESSION_TEST]: [{ url: '/api/settings/provider', status: 401 }],
+  [ANSWER_400_TEST]: [{ url: '/api/settings/provider', status: 400 }],
+};
 
 const form = (page: Page) => page.getByRole('form', { name: '模型设置', exact: true });
 const nodes = (page: Page) => page.locator('.react-flow__node');
 const node = (page: Page, text: string) =>
   nodes(page).getByRole('button', { name: text, exact: true });
+const textbox = (page: Page, name: string) =>
+  form(page).getByRole('textbox', { name, exact: true });
+const apiKeyInput = (page: Page) => form(page).getByLabel('API Key', { exact: true });
 const stop = (page: Page) => page.getByRole('button', { name: '停止生成', exact: true });
 // Next's route announcer is also an alert; the editor's NoticeToast has a dismiss button.
 const notice = (page: Page) =>
@@ -31,6 +42,43 @@ async function fillSettings(page: Page, apiKey: string, model: string) {
   await baseUrl.fill(BASE_URL);
   await settings.getByLabel('API Key', { exact: true }).fill(apiKey);
   await settings.getByRole('textbox', { name: '模型', exact: true }).fill(model);
+}
+
+// Every PUT or POST to the provider settings API, so a check made before sending can prove
+// that nothing was sent.
+function trackProviderWrites(page: Page): string[] {
+  const providerRequests: string[] = [];
+  page.on('request', (request) => {
+    const method = request.method();
+    const path = new URL(request.url()).pathname;
+    if (
+      (method === 'PUT' || method === 'POST') &&
+      (path === '/api/settings/provider' || path === '/api/settings/provider/test')
+    )
+      providerRequests.push(`${method} ${path}`);
+  });
+  return providerRequests;
+}
+
+// Beside the field: the form's one alert sits in the input's row and its id ends the input's
+// description, after any hint.
+async function expectBeside(page: Page, input: Locator, text: string) {
+  const alert = form(page).getByRole('alert');
+  await expect(alert).toHaveText(text);
+  await expect(input.locator('xpath=..').getByRole('alert')).toHaveText(text);
+  const id = await alert.getAttribute('id');
+  expect(id).toBeTruthy();
+  await expect(input).toHaveAttribute('aria-describedby', new RegExp(`(^| )${String(id)}$`));
+}
+
+async function openSettings(page: Page) {
+  await page.goto('/settings');
+  await expect(page.getByTestId('settings-ready')).toBeVisible();
+  await expect(textbox(page, 'Base URL')).toBeEnabled();
+}
+
+async function save(page: Page) {
+  await form(page).getByRole('button', { name: '保存', exact: true }).click();
 }
 
 async function testConnection(page: Page) {
@@ -62,10 +110,7 @@ async function generateOnEmptyMap(page: Page) {
 test.describe('provider-settings', () => {
   let noise: () => Promise<string[]>;
   test.beforeEach(({ page }, testInfo) => {
-    const collector = collectExpectedResponses(
-      page,
-      testInfo.title === STALE_SESSION_TEST ? [{ url: '/api/settings/provider', status: 401 }] : [],
-    );
+    const collector = collectExpectedResponses(page, EXPECTED_RESPONSES[testInfo.title] ?? []);
     noise = () => collector.noise();
   });
   test.afterEach(async () => {
@@ -141,16 +186,7 @@ test.describe('provider-settings', () => {
     await page.goto('/settings');
     await expect(page.getByTestId('settings-ready')).toBeVisible();
 
-    const providerRequests: string[] = [];
-    page.on('request', (request) => {
-      const method = request.method();
-      const path = new URL(request.url()).pathname;
-      if (
-        (method === 'PUT' || method === 'POST') &&
-        (path === '/api/settings/provider' || path === '/api/settings/provider/test')
-      )
-        providerRequests.push(`${method} ${path}`);
-    });
+    const providerRequests = trackProviderWrites(page);
 
     await fillSettings(page, 'sk-e2e-invalid-base-url', 'invalid-base-url-model');
     const baseUrl = form(page).getByRole('textbox', { name: 'Base URL', exact: true });
@@ -210,5 +246,113 @@ test.describe('provider-settings', () => {
     } finally {
       await accountSwitch.close();
     }
+  });
+  for (const theme of ['light', 'dark'] as const) {
+    test(`Fields, labels and required marks (${theme})`, async ({ page }) => {
+      await seedTheme(page, theme);
+      await openSettings(page);
+      await expect(page.locator('html')).toHaveClass(theme);
+      const fields = [
+        ['Base URL', textbox(page, 'Base URL'), 'true'],
+        ['API Key', apiKeyInput(page), null],
+        ['模型', textbox(page, '模型'), 'true'],
+        [CONTEXT, textbox(page, CONTEXT), null],
+      ] as const;
+      let bottom = 0;
+      for (const [label, input, required] of fields) {
+        const labelBox = await form(page).locator('label', { hasText: label }).boundingBox();
+        const inputBox = await input.boundingBox();
+        expect(labelBox && inputBox && labelBox.y + labelBox.height <= inputBox.y).toBe(true);
+        expect(labelBox && labelBox.y >= bottom).toBe(true);
+        bottom = inputBox ? inputBox.y + inputBox.height : Infinity;
+        const mark = input.locator('xpath=..').getByText('*', { exact: true });
+        if (required) await expect(mark).toBeVisible();
+        else await expect(mark).toHaveCount(0);
+        await (required
+          ? expect(input).toHaveAttribute('aria-required', required)
+          : expect(input).not.toHaveAttribute('aria-required'));
+      }
+      await page.screenshot({ path: `${EVIDENCE}/671-settings-${theme}.png`, fullPage: true });
+    });
+  }
+
+  test('Empty Base URL shows its message beside Base URL', async ({ page }) => {
+    await openSettings(page);
+    const providerRequests = trackProviderWrites(page);
+    await textbox(page, '模型').fill('empty-base-url-model');
+    await save(page);
+
+    await expectBeside(page, textbox(page, 'Base URL'), BASE_URL_ERROR);
+    await expect(form(page).locator(':scope > [role="alert"]')).toHaveCount(0);
+    expect(providerRequests).toEqual([]);
+    await page.screenshot({ path: `${EVIDENCE}/671-settings-field-message.png`, fullPage: true });
+  });
+
+  test('One field message at a time', async ({ page }) => {
+    await openSettings(page);
+    const providerRequests = trackProviderWrites(page);
+    await textbox(page, '模型').fill('one-message-model');
+    await textbox(page, CONTEXT).fill('abc');
+    await save(page);
+    await expectBeside(page, textbox(page, 'Base URL'), BASE_URL_ERROR);
+
+    await textbox(page, 'Base URL').fill(BASE_URL);
+    await save(page);
+    await expect(form(page).getByText(BASE_URL_ERROR)).toHaveCount(0);
+    await expectBeside(page, textbox(page, CONTEXT), INPUT_ERROR);
+    expect(providerRequests).toEqual([]);
+  });
+
+  test('API Key is marked required under Anthropic 原生 only', async ({ page }) => {
+    await openSettings(page);
+    const mark = apiKeyInput(page).locator('xpath=..').getByText('*', { exact: true });
+    await form(page).getByRole('radio', { name: 'Anthropic 原生', exact: true }).check();
+    await expect(apiKeyInput(page)).toHaveAttribute('aria-required', 'true');
+    await expect(mark).toBeVisible();
+    await form(page).getByRole('radio', { name: 'OpenAI 兼容', exact: true }).check();
+    await expect(apiKeyInput(page)).not.toHaveAttribute('aria-required');
+    await expect(mark).toHaveCount(0);
+  });
+
+  test('Anthropic 原生 with a stored key saves with an empty API Key', async ({ page }) => {
+    await openSettings(page);
+    await form(page).getByRole('radio', { name: 'Anthropic 原生', exact: true }).check();
+    await textbox(page, 'Base URL').fill(BASE_URL);
+    await apiKeyInput(page).fill('sk-e2e-anthropic-kept');
+    await textbox(page, '模型').fill('anthropic-kept-model');
+    await saveSettings(page);
+
+    await expect(apiKeyInput(page)).toHaveValue('');
+    await saveSettings(page);
+    await expect(form(page).getByRole('alert')).toHaveCount(0);
+  });
+
+  test(ANSWER_400_TEST, async ({ page }) => {
+    await openSettings(page);
+    await fillSettings(page, 'sk-e2e-answer-400', 'answer-400-model');
+    await textbox(page, CONTEXT).fill('999');
+    const answer = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' &&
+        new URL(response.url()).pathname === '/api/settings/provider',
+    );
+    await save(page);
+    expect((await answer).status()).toBe(400);
+
+    const alert = form(page).locator(':scope > [role="alert"]');
+    await expect(alert).toHaveText(INPUT_ERROR);
+    await expect(form(page).getByRole('alert')).toHaveCount(1);
+    expect(await alert.getAttribute('id')).toBeNull();
+    await expect(textbox(page, 'Base URL')).toHaveAttribute(
+      'aria-describedby',
+      'provider-base-url-hint',
+    );
+    await expect(apiKeyInput(page)).not.toHaveAttribute('aria-describedby');
+    await expect(textbox(page, '模型')).not.toHaveAttribute('aria-describedby');
+    await expect(textbox(page, CONTEXT)).toHaveAttribute(
+      'aria-describedby',
+      'provider-context-tokens-hint',
+    );
+    await expect(textbox(page, CONTEXT)).toHaveValue('999');
   });
 });

@@ -1,5 +1,7 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
+import { textLinkClassName } from './text-link';
+import { cn } from './ui/utils';
 
 // Design D12 and spec page-states "Status pages share one layout": a heading, one sentence and one
 // action. The heading is level 1 where it is the page's only heading (the /maps/[id] states) and
@@ -29,10 +31,7 @@ export function StatusLayout({
 // The 返回导图列表 action: a link to the library, not a button.
 export function LibraryLink() {
   return (
-    <Link
-      href="/"
-      className="rounded-sm text-sm font-medium text-foreground underline underline-offset-4 outline-none hover:text-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
-    >
+    <Link href="/" className={cn(textLinkClassName, 'text-sm')}>
       返回导图列表
     </Link>
   );
