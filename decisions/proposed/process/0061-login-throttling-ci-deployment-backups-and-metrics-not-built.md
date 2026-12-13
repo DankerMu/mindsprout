@@ -24,7 +24,7 @@ These are not built, each with the condition that revives it:
 | Metrics (under the default below)                               | a deployment has a problem its logs cannot explain                                              |
 
 - **Login throttling.** Production's users are colleagues on the intranet. The acceptance server has a public address but is not reachable from the internet while the loopback rule holds ([decision 0059](0059-agent-deployment-authorisation-and-secrets-file.md)): its stack listens on loopback and is reached through an SSH tunnel. Login throttling there rests on that rule.
-- **CI deployment.** Every deployment is manual: built and bundled on the development machine, deployed by the bundle commands. Production has no internet access and no machine with the repository reaches it.
+- **CI deployment.** Every deployment is manual: built and bundled on the development machine, deployed by the bundle commands.
 - **Scheduled or off-site backups.** The only backup is the dump that precedes every deployment that migrates, kept on the server, the newest 5 retained.
 - **Metrics.** The deployment target the downgrade waited for now exists, and under the default below metrics stay not built. Logging (`pino`) and tracing (OpenTelemetry) stay as they are.
 - **Amends decision 0023 for login throttling only**: its deferral "before the first public deployment" is replaced by the revive condition above. Its other deferrals (OAuth, changing a password, the first-admin flow) are not this record's: `m6-export-and-history`'s accounts record closes them.
@@ -32,7 +32,7 @@ These are not built, each with the condition that revives it:
 ## Alternatives considered
 
 - **Login throttling before the first deployment, as decision 0023 defers it:** rejected by the owner (2026-12-11).
-- **A deploy-on-merge pipeline or an image build in CI:** not built; production has no internet access, and the revive condition is above.
+- **A deploy-on-merge pipeline or an image build in CI:** not built; the revive condition is above.
 - **Scheduled or off-site backups:** not built, by the owner's decision.
 - **Metrics now that a deployment target exists:** not built under the default; the revive condition is above.
 
