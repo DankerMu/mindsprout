@@ -94,6 +94,16 @@ it('refuses a regular user without a home link or account data', async () => {
   expect(assign).not.toHaveBeenCalled();
 });
 
+it('shows the refusal in the status layout under the page heading, leaving the link to the page', async () => {
+  const { fetch } = setup();
+  fetch.mockResolvedValue(new Response(null, { status: 403 }));
+  render(<AdminUserList />);
+  expect((await screen.findByRole('heading', { level: 2 })).textContent).toBe('无权访问');
+  expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
+  expect(screen.getByText('当前账号不是管理员。').tagName).toBe('P');
+  expect(screen.queryByRole('link')).toBeNull();
+});
+
 it('redirects a live expired session to the exact admin login target without account data', async () => {
   const { fetch, assign } = setup();
   fetch.mockResolvedValue(Response.json(accounts, { status: 401 }));

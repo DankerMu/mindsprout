@@ -21,6 +21,23 @@ describe('MapStatus', () => {
     expect(link.getAttribute('href')).toBe('/');
   });
 
+  // Design D12 rows: each map status is the status layout with its heading, sentence and link.
+  it.each([
+    ['not-found', '找不到这张导图', '它可能已被删除，或链接有误。'],
+    ['error', '无法打开这张导图', '导图数据无法读取。'],
+    ['future-version', '此导图由更新版本创建', '请刷新页面后重试。'],
+  ] as const)('shows the %s row in the status layout', (kind, heading, sentence) => {
+    render(<MapStatus kind={kind} />);
+
+    expect(screen.getByRole('main')).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(heading);
+    expect(screen.getByText(sentence).tagName).toBe('P');
+    const links = screen.getAllByRole('link');
+    expect(links).toHaveLength(1);
+    expect(links[0]?.textContent).toBe('返回导图列表');
+    expect(links[0]?.getAttribute('href')).toBe('/');
+  });
+
   it('shows the loading message without a link', () => {
     render(<MapStatus kind="loading" />);
 
