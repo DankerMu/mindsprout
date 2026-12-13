@@ -352,7 +352,7 @@ Minimal mergeable slice: 7.1 - the constant and the estimate are pure and green 
   - Adds the vendored dialog. Modal, titled `导入到「<target title>」`. Escape and 取消 close it; a press outside does not. Focus returns to the canvas on every close. `ImportDialog.module.css` is deleted.
   - Verify (unit, jsdom): the dialog's focus trap and Escape; the title for a target, for an empty title (`导入到「未命名节点」`) and for a long title (truncated, whole accessible name); no close control besides 取消; an outside press keeps the dialog and its text; the existing focus tests pass.
   - Verify (e2e): `e2e/text-import.spec.ts` passes with the dialog locator revised; evidence in both themes.
-- [ ] 8.2 Give the chat panel a header and the shared confirmation (design D7, D14).
+- [x] 8.2 Give the chat panel a header and the shared confirmation (design D7, D14).
   - A header with the title 对话 and a close button named 关闭对话 that closes the panel as the 对话 toggle does and moves focus to the canvas.
   - 清空对话 opens the shared confirmation dialog with its existing sentence and the buttons 清空 and 取消. 取消 and Escape send nothing and return focus to 清空对话. The inline confirmation region is removed (`chat-panel` "清空对话 clears the map's history after confirmation").
   - `ChatPanel.module.css` is deleted.

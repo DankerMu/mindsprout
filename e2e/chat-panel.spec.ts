@@ -6,6 +6,7 @@ import { nodeAt, redo, undo } from './support/context-menu';
 import { collectExpectedResponses } from './support/expected-responses';
 import { envelopeOf, readRoots, seedRecords } from './support/seed';
 import { test } from './support/session';
+import { seedTheme } from './support/theme';
 
 // The docked chat panel ("#583 triage" Revision 1 item 10) and the mock chat walks ("#584 triage"
 // Revision 1). scripts/e2e-server.mjs forces the mock: 150 ms before each text delta and op, so a
@@ -93,6 +94,14 @@ const turns = (page: Page) =>
 const nodeNamed = (page: Page, text: string) =>
   page.locator('.react-flow__node').getByRole('button', { name: text, exact: true });
 const exactText = (scope: Locator, text: string) => scope.getByText(text, { exact: true });
+const CLEAR_QUESTION = '确定清空这张导图的全部对话记录吗？';
+const clearDialog = (page: Page) =>
+  page.getByRole('alertdialog', { name: CLEAR_QUESTION, exact: true });
+const clearButton = (page: Page) =>
+  panel(page).getByRole('button', { name: '清空对话', exact: true });
+const closeButton = (page: Page) =>
+  panel(page).getByRole('button', { name: '关闭对话', exact: true });
+const headerStop = (page: Page) => page.getByRole('button', { name: '停止生成', exact: true });
 
 // The panel's count line, written from the spec ("Change-count line", "Zero-change line").
 function countLine({ added, updated, deleted, moved }: ChatChanges): string {
@@ -478,10 +487,7 @@ test.describe('chat-panel', () => {
         new URL(response.url()).pathname === `/api/maps/${map.id}/chat` &&
         response.request().method() === 'DELETE',
     );
-    await page
-      .getByRole('dialog', { name: '清空对话' })
-      .getByRole('button', { name: '清空', exact: true })
-      .click();
+    await clearDialog(page).getByRole('button', { name: '清空', exact: true }).click();
     expect((await cleared).status()).toBe(204);
     await expect(turns(page)).toHaveCount(0);
     await expect(nodeNamed(page, NEW_IDEA)).toBeVisible();
@@ -608,4 +614,160 @@ test.describe('chat-panel', () => {
     await expect.poll(() => atEnd(entryList(page))).toBe(true);
     await capture(page, 'scroll-reopened');
   });
+
+  // Task 8.2: the panel header (design D7). Every map here is titled 对话, so the heading is
+  // looked up inside the panel.
+  test('chat-panel header shows 对话 and 关闭对话, which closes it onto the canvas', async ({
+    page,
+  }) => {
+    const map = mapOf('chat-header', [ROOT]);
+    await openEditor(page, map);
+    await openPanel(page, map.id);
+    const heading = panel(page).getByRole('heading', { name: '对话', exact: true, level: 2 });
+    await expect(heading).toBeVisible();
+    await expect(closeButton(page)).toBeVisible();
+    expect((await box(heading)).y).toBeLessThan((await box(entryList(page))).y);
+
+    await closeButton(page).click();
+    await expect(panel(page)).toHaveCount(0);
+    await expect(toggle(page)).toHaveAttribute('aria-pressed', 'false');
+    await expect(canvas(page)).toBeFocused();
+    await toggle(page).click();
+    await expect(panel(page)).toBeVisible();
+    await expect(toggle(page)).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  // The relay holds the turn after its first op, so the session is still running when it closes.
+  test('chat-panel 关闭对话 during a chat session keeps it running with 停止生成', async ({
+    page,
+  }) => {
+    const map = mapOf('chat-close-running', [ROOT]);
+    await page.addInitScript(relayChat);
+    await openEditor(page, map);
+    await openPanel(page, map.id);
+    const applied = firstOp(page);
+    await send(page, 'mock:edit-all');
+    await applied;
+    await expect.poll(() => readRelay(page)).toEqual(['done']);
+
+    await closeButton(page).click();
+    await expect(panel(page)).toHaveCount(0);
+    await expect(canvas(page)).toBeFocused();
+    await expect(headerStop(page)).toBeVisible();
+    await expect(nodeNamed(page, NEW_IDEA)).toBeVisible();
+    expect(await readRelay(page)).toEqual(['done']);
+
+    await toggle(page).click();
+    await expect(exactText(turns(page).last(), REPLY)).toBeVisible();
+    await expect(panel(page).getByRole('button', { name: '停止', exact: true })).toBeVisible();
+    await expect(headerStop(page)).toBeVisible();
+    await headerStop(page).click();
+    await expect(headerStop(page)).toHaveCount(0);
+    await expect(exactText(turns(page).last(), '已停止')).toBeVisible();
+    await expect.poll(() => readRelay(page)).toContain('abort');
+  });
+
+  // Design D14: modal over the whole page, so the outside presses hit the backdrop at the
+  // controls' places; the panel stays open behind it.
+  test('chat-panel 清空对话 confirms through the shared dialog', async ({ page }) => {
+    const map = mapOf('chat-clear-dialog', [ROOT]);
+    const sent: string[] = [];
+    page.on('request', (request) => {
+      const path = new URL(request.url()).pathname;
+      const history = path === `/api/maps/${map.id}/chat` && request.method() === 'DELETE';
+      if (history || path.startsWith('/api/ai/')) sent.push(`${request.method()} ${path}`);
+    });
+    await openEditor(page, map);
+    await openPanel(page, map.id);
+    for (const turn of [0, 1]) {
+      await send(page, 'mock:text-only');
+      await expect(exactText(turns(page).nth(turn), '未改动导图')).toBeVisible();
+    }
+    await messageInput(page).fill('不会发送');
+    const toggleBox = await box(toggle(page));
+    const sendBox = await box(panel(page).getByRole('button', { name: '发送', exact: true }));
+    sent.length = 0;
+
+    await clearButton(page).click();
+    const dialog = clearDialog(page);
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('button')).toHaveText(['取消', '清空']);
+    await expect
+      .poll(() => dialog.evaluate((element) => element.contains(document.activeElement)))
+      .toBe(true);
+    const topmost = await dialog.evaluate((element) => {
+      const { left, top, width, height } = element.getBoundingClientRect();
+      const hit = document.elementFromPoint(left + width / 2, top + height / 2);
+      return hit !== null && element.contains(hit);
+    });
+    expect(topmost).toBe(true);
+    for (const target of [toggleBox, sendBox])
+      await page.mouse.click(target.x + target.width / 2, target.y + target.height / 2);
+    await expect(dialog).toBeVisible();
+    await expect(page.locator('aside[aria-label="对话"]')).toBeVisible();
+    await expect(page.locator('header button[aria-pressed="true"]')).toHaveText('对话');
+    expect(sent).toEqual([]);
+
+    await dialog.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(clearButton(page)).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(clearButton(page)).toBeFocused();
+    await expect(turns(page)).toHaveCount(2);
+    await expect(messageInput(page)).toHaveValue('不会发送');
+    expect(sent).toEqual([]);
+
+    await clearButton(page).click();
+    const cleared = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === `/api/maps/${map.id}/chat` &&
+        response.request().method() === 'DELETE',
+    );
+    await dialog.getByRole('button', { name: '清空', exact: true }).click();
+    expect((await cleared).status()).toBe(204);
+    await expect(dialog).toHaveCount(0);
+    await expect(turns(page)).toHaveCount(0);
+    expect(sent).toEqual([`DELETE /api/maps/${map.id}/chat`]);
+  });
+
+  for (const theme of ['light', 'dark'] as const) {
+    test(`chat-panel header and clear dialog on the tokens (${theme})`, async ({ page }) => {
+      await seedTheme(page, theme);
+      const map = mapOf(`chat-theme-${theme}`, [ROOT]);
+      await openEditor(page, map);
+      await expect(page.locator('html')).toHaveClass(theme);
+      await openPanel(page, map.id);
+      await send(page, 'mock:text-only');
+      await expectTurn(turns(page).first(), 'mock:text-only', TEXT_ONLY_REPLY, '未改动导图');
+      // The tokens resolve through a probe, so both sides share one serialisation.
+      const colours = await panel(page).evaluate((element) => {
+        const probe = document.createElement('div');
+        probe.style.backgroundColor = 'var(--background)';
+        probe.style.color = 'var(--border)';
+        document.body.append(probe);
+        const token = getComputedStyle(probe);
+        const style = getComputedStyle(element);
+        const result = {
+          background: style.backgroundColor === token.backgroundColor,
+          border: style.borderLeftColor === token.color && style.borderLeftWidth === '1px',
+        };
+        probe.remove();
+        return result;
+      });
+      expect(colours).toEqual({ background: true, border: true });
+      await page.screenshot({ path: `${EVIDENCE}/695-chat-panel-${theme}.png`, fullPage: true });
+
+      await clearButton(page).click();
+      await expect(clearDialog(page)).toBeVisible();
+      await page.screenshot({
+        path: `${EVIDENCE}/695-chat-clear-dialog-${theme}.png`,
+        fullPage: true,
+      });
+      await page.keyboard.press('Escape');
+      await expect(clearDialog(page)).toHaveCount(0);
+    });
+  }
 });

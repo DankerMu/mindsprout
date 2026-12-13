@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 import { failOnConsoleNoise, nodeWrapper } from '../../../tests/support/canvas';
@@ -99,8 +99,10 @@ const sendButton = () => inPanel().getByRole<HTMLButtonElement>('button', { name
 const clearButton = () => inPanel().getByRole<HTMLButtonElement>('button', { name: '清空对话' });
 const panelStop = () => inPanel().queryByRole('button', { name: '停止' });
 const headerStop = () => screen.queryByRole('button', { name: '停止生成' });
-const confirmation = () => screen.queryByRole('dialog', { name: '清空对话' });
-const openConfirmation = () => screen.getByRole('dialog', { name: '清空对话' });
+const confirmation = () =>
+  screen.queryByRole('alertdialog', { name: '确定清空这张导图的全部对话记录吗？' });
+const openConfirmation = () =>
+  screen.getByRole('alertdialog', { name: '确定清空这张导图的全部对话记录吗？' });
 // The direct children of the entry list, oldest first; a reply's own lists stay inside its item.
 const items = () => [
   ...inPanel().getByRole('list', { name: '对话记录' }).querySelectorAll<HTMLElement>(':scope > li'),
@@ -389,23 +391,44 @@ describe('清空对话', () => {
     return context;
   }
 
+  // The shared dialog is modal: while it is open the rest of the page is out of the
+  // accessibility tree, and it moves focus in, and back to 清空对话, a tick later.
+  async function ask(): Promise<HTMLElement> {
+    fireEvent.click(clearButton());
+    await waitFor(() => {
+      expect(openConfirmation().contains(document.activeElement)).toBe(true);
+    });
+    return openConfirmation();
+  }
+
+  async function expectClosed(): Promise<void> {
+    await waitFor(() => {
+      expect(confirmation()).toBeNull();
+    });
+  }
+
   it('asks first, and 取消 or Escape changes nothing and returns focus to 清空对话', async () => {
     const { history } = await openTwo();
-    fireEvent.click(clearButton());
-    const dialog = confirmation();
-    if (dialog === null) throw new Error('expected the confirmation');
-    expect(within(dialog).getByText('确定清空这张导图的全部对话记录吗？')).toBeTruthy();
-    expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: '取消' }));
+    const dialog = await ask();
+    expect(
+      within(dialog)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toStrictEqual(['取消', '清空']);
     fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
-    expect(confirmation()).toBeNull();
-    expect(document.activeElement).toBe(clearButton());
+    await expectClosed();
+    await waitFor(() => {
+      expect(document.activeElement).toBe(clearButton());
+    });
 
-    fireEvent.click(clearButton());
+    await ask();
     fireEvent.keyDown(openConfirmation(), { key: 'Enter' });
     expect(confirmation()).not.toBeNull();
-    fireEvent.keyDown(openConfirmation(), { key: 'Escape' });
-    expect(confirmation()).toBeNull();
-    expect(document.activeElement).toBe(clearButton());
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    await expectClosed();
+    await waitFor(() => {
+      expect(document.activeElement).toBe(clearButton());
+    });
     await flush();
     expect(history.clears).toHaveLength(0);
     expect(items()).toHaveLength(2);
@@ -413,9 +436,9 @@ describe('清空对话', () => {
 
   it('clears the history after 清空 and empties the list', async () => {
     const { history } = await openTwo();
-    fireEvent.click(clearButton());
+    await ask();
     fireEvent.click(within(openConfirmation()).getByRole('button', { name: '清空' }));
-    expect(confirmation()).toBeNull();
+    await expectClosed();
     expect(history.clears.map((call) => call.mapId)).toStrictEqual(['m1']);
     expect(clearButton().disabled).toBe(true);
     await during(() => {
@@ -427,8 +450,9 @@ describe('清空对话', () => {
 
   it('keeps every turn and says so when clearing fails', async () => {
     const { history } = await openTwo();
-    fireEvent.click(clearButton());
+    await ask();
     fireEvent.click(within(openConfirmation()).getByRole('button', { name: '清空' }));
+    await expectClosed();
     await during(() => {
       history.clearCall(0).reject(new TypeError('network disconnected'));
     });
@@ -446,12 +470,13 @@ describe('清空对话', () => {
     expect(clearButton().disabled).toBe(false);
   });
 
+  // The editor behind the modal dialog is not operable, so the session starts through the store.
   it('disables 清空 when a session starts while the confirmation is open', async () => {
-    const { history, source } = await openTwo();
-    type('问');
-    fireEvent.click(clearButton());
-    fireEvent.click(sendButton());
-    await flush();
+    const { history, source, state } = await openTwo();
+    await ask();
+    await during(() => {
+      void state().grow('expand', 'a');
+    });
     const confirm = within(openConfirmation()).getByRole<HTMLButtonElement>('button', {
       name: '清空',
     });
@@ -459,7 +484,7 @@ describe('清空对话', () => {
     fireEvent.click(confirm);
     expect(history.clears).toHaveLength(0);
     await during(() => {
-      source.chatRun(0).finish();
+      source.growRun(0).finish();
     });
   });
 });

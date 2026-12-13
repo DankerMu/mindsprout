@@ -1,17 +1,11 @@
-import {
-  memo,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type RefObject,
-  type UIEvent,
-} from 'react';
+import { memo, useLayoutEffect, useRef, type RefObject, type UIEvent } from 'react';
 import type { ChatPanelEntry, ChatPending } from '../../contexts/map/application/editor-store/chat';
 import type { EditorState } from '../../contexts/map/application/editor-store/editor-store';
 import type { ChatChanges, ChatTurnStatus } from '../../contexts/map/domain/chat-history';
 import { Markdown } from '../Markdown';
-import styles from './ChatPanel.module.css';
+import { ConfirmDialog } from '../ui/alert-dialog';
+import { Button } from '../ui/button';
+import { Textarea } from '../ui/textarea';
 import { useEditorStore, useEditorStoreApi } from './EditorSession';
 
 // The docked chat panel (design D12, "#583 triage" Revision 1). Every piece of its state lives in
@@ -20,6 +14,8 @@ import { useEditorStore, useEditorStoreApi } from './EditorSession';
 // open while the button is enabled; 清空 is disabled under exactly clearChat's busy refusals. The
 // no-source refusals of sendChat and clearChat are invisible to these predicates and cannot happen
 // in the app: the session wires both the AI source and the chat history for every editor.
+// Tailwind on the tokens (design D3, D7); the header row is a div, as the editor's header is the
+// page's one banner.
 
 const STATUS_LABELS: Record<ChatTurnStatus, string | null> = {
   completed: null,
@@ -50,25 +46,29 @@ function clearBusy(state: EditorState): boolean {
 function Exchange({ message, reply }: { message: string; reply: string }) {
   return (
     <>
-      <p className={styles.message}>{message}</p>
-      <div className={styles.reply}>
+      <p className="mb-1 font-semibold whitespace-pre-wrap wrap-anywhere">{message}</p>
+      <div className="wrap-anywhere">
         <Markdown text={reply} />
       </div>
     </>
   );
 }
 
+const TURN = 'border-b border-border py-2';
+const NOTE_LINE = 'mt-1 text-xs text-muted-foreground';
+
 // A turn settled in this visit without the changes event carries no counts and shows no line.
 // Memoised: a stored entry keeps its identity across draft and pending updates, so a keystroke or a
 // streamed delta re-parses only the pending reply, not every stored one.
 const Entry = memo(function Entry({ entry }: { entry: ChatPanelEntry }) {
-  if (entry.kind === 'summary') return <li className={styles.divider}>以上对话已总结</li>;
+  if (entry.kind === 'summary')
+    return <li className="my-2 text-center text-xs text-muted-foreground">以上对话已总结</li>;
   const label = STATUS_LABELS[entry.status];
   return (
-    <li className={styles.turn}>
+    <li className={TURN}>
       <Exchange message={entry.userText} reply={entry.assistantText} />
-      {label !== null && <p className={styles.status}>{label}</p>}
-      {entry.changes !== null && <p className={styles.changes}>{countLine(entry.changes)}</p>}
+      {label !== null && <p className={NOTE_LINE}>{label}</p>}
+      {entry.changes !== null && <p className={NOTE_LINE}>{countLine(entry.changes)}</p>}
     </li>
   );
 });
@@ -122,55 +122,21 @@ function EntryList({
 }) {
   const { list, onScroll } = useFollowNewest(status, entries, pending);
   return (
-    <ol ref={list} className={styles.list} aria-label="对话记录" onScroll={onScroll}>
+    <ol
+      ref={list}
+      className="min-h-0 flex-1 list-none overflow-auto px-3 py-2"
+      aria-label="对话记录"
+      onScroll={onScroll}
+    >
       {entries.map((entry) => (
         <Entry key={entry.id} entry={entry} />
       ))}
       {pending !== null && (
-        <li className={styles.turn}>
+        <li className={TURN}>
           <Exchange message={pending.message} reply={pending.reply} />
         </li>
       )}
     </ol>
-  );
-}
-
-// 取消 and Escape hand focus back to 清空对话; 清空 leaves it, as 清空对话 is disabled while clearing.
-function ClearConfirmation({ onCancel, onClose }: { onCancel: () => void; onClose: () => void }) {
-  const store = useEditorStoreApi();
-  const busy = useEditorStore(clearBusy);
-  const cancel = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    cancel.current?.focus();
-  }, []);
-  return (
-    <dialog
-      open
-      aria-label="清空对话"
-      className={styles.confirmation}
-      onKeyDown={(event) => {
-        if (event.key !== 'Escape') return;
-        event.preventDefault();
-        onCancel();
-      }}
-    >
-      <p>确定清空这张导图的全部对话记录吗？</p>
-      <div className={styles.actions}>
-        <button ref={cancel} type="button" onClick={onCancel}>
-          取消
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => {
-            onClose();
-            void store.getState().clearChat();
-          }}
-        >
-          清空
-        </button>
-      </div>
-    </dialog>
   );
 }
 
@@ -210,17 +176,18 @@ function Composer() {
   const input = useFocusAfterChat(generating, pending);
   return (
     <form
-      className={styles.composer}
+      className="flex-none border-t border-border px-3 pt-2 pb-3"
       onSubmit={(event) => {
         event.preventDefault();
         const current = store.getState();
         if (canSend(current)) void current.sendChat();
       }}
     >
-      {aiUnavailable && <p className={styles.unavailable}>AI 未配置</p>}
-      <textarea
+      {aiUnavailable && <p className="mb-1 text-sm">AI 未配置</p>}
+      {/* Not resizable: a taller input would take its height from the list in the panel. */}
+      <Textarea
         ref={input}
-        className={styles.input}
+        className="resize-none"
         aria-label="对话消息"
         placeholder="和 AI 讨论这张导图，或让它修改选中的节点"
         rows={3}
@@ -230,66 +197,72 @@ function Composer() {
           store.getState().setChatDraft(event.target.value);
         }}
       />
-      <div className={styles.actions}>
+      <div className="mt-2 flex justify-end gap-2">
         {pending && (
-          <button
-            type="button"
+          <Button
             onClick={() => {
               store.getState().stopGeneration();
             }}
           >
             停止
-          </button>
+          </Button>
         )}
-        <button type="submit" disabled={generating || aiUnavailable || draft.trim() === ''}>
+        <Button
+          type="submit"
+          variant="default"
+          disabled={generating || aiUnavailable || draft.trim() === ''}
+        >
           发送
-        </button>
+        </Button>
       </div>
     </form>
   );
 }
 
+// The shared confirmation (design D14): 取消 and Escape return focus to 清空对话; 清空 stays
+// disabled under the same busy refusals if a session starts while the dialog is open.
 function ClearControl() {
+  const store = useEditorStoreApi();
   const busy = useEditorStore(clearBusy);
-  const [confirming, setConfirming] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
   return (
-    <div className={styles.clear}>
-      <button
-        ref={trigger}
-        type="button"
+    <div className="flex-none px-3 py-1">
+      <ConfirmDialog
+        triggerLabel="清空对话"
         disabled={busy}
-        onClick={() => {
-          setConfirming(true);
+        question="确定清空这张导图的全部对话记录吗？"
+        confirmLabel="清空"
+        confirmDisabled={busy}
+        onConfirm={() => {
+          void store.getState().clearChat();
         }}
-      >
-        清空对话
-      </button>
-      {confirming && (
-        <ClearConfirmation
-          onCancel={() => {
-            setConfirming(false);
-            trigger.current?.focus();
-          }}
-          onClose={() => {
-            setConfirming(false);
-          }}
-        />
-      )}
+      />
     </div>
   );
 }
 
-export function ChatPanel() {
+// Docked to the right of the canvas area in the editor's body row. The width is capped at half
+// the row so a narrow window never squeezes the canvas to 0 width (React Flow error004). A column:
+// the list takes the remaining height and scrolls, so a long streaming reply never pushes the
+// composer out of the panel. 关闭对话 closes it as the 对话 toggle does (`onClose`).
+export function ChatPanel({ onClose }: { onClose: () => void }) {
   const entries = useEditorStore((state) => state.chatEntries);
   const pending = useEditorStore((state) => state.chatPending);
   const notice = useEditorStore((state) => state.chatHistoryNotice);
   const status = useEditorStore((state) => state.chatHistoryStatus);
   return (
-    <aside className={styles.panel} aria-label="对话">
+    <aside
+      className="box-border flex min-h-0 w-[min(360px,50%)] flex-none flex-col border-l border-border bg-background"
+      aria-label="对话"
+    >
+      <div className="flex flex-none items-center justify-between border-b border-border px-3 py-2">
+        <h2 className="text-base font-semibold">对话</h2>
+        <Button aria-label="关闭对话" onClick={onClose}>
+          关闭
+        </Button>
+      </div>
       <EntryList status={status} entries={entries} pending={pending} />
       {notice !== null && (
-        <p role="alert" className={styles.notice}>
+        <p role="alert" className="px-3 py-1 text-sm text-destructive">
           {notice}
         </p>
       )}

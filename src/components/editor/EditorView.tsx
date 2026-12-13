@@ -92,8 +92,9 @@ export function EditorView({ header }: { header?: ReactNode }) {
       current.commitTitle(text);
     } else current.cancelEdit();
   }
-  // Every close of the import dialog, submitted or not, and the header Stop hand focus to the
-  // canvas, so the session's end leaves it there and Cmd/Ctrl+Z reaches the history keys.
+  // Every close of the import dialog, submitted or not, the header Stop and the chat panel's
+  // 关闭对话 hand focus to the canvas, so the session's end leaves it there and Cmd/Ctrl+Z
+  // reaches the history keys.
   function focusCanvas(): void {
     canvasArea.current?.querySelector<HTMLElement>('[role="region"]')?.focus();
   }
@@ -240,7 +241,14 @@ export function EditorView({ header }: { header?: ReactNode }) {
             />
           )}
         </div>
-        {selection.chatOpen && <ChatPanel />}
+        {selection.chatOpen && (
+          <ChatPanel
+            onClose={() => {
+              store.getState().setChatOpen(false);
+              focusCanvas();
+            }}
+          />
+        )}
       </div>
     </div>
   );
