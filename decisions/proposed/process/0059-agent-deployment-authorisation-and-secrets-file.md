@@ -46,7 +46,7 @@ The rules let an agent do nothing on a server: "deploy to production" is under "
 ## Alternatives considered
 
 - **Keep the old rule (no agent on any server):** rejected by the owner; agents deploy.
-- **An order for each deployment to the acceptance server:** replaced by the owner's standing authorisation of 2026-12-12 for the duration of M6.
+- **An order for each deployment to the acceptance server:** replaced by the owner's standing authorisation of 2026-12-12, until its end (the default below).
 - **An exception for migrations in the destructive-operations rule, or an edit of its two statements:** rejected; the rule stays as written, and a committed migration is defined as a forward migration instead.
 - **`set` creating the file for `init` to complete:** rejected; it gives a file that exists without its generated keys.
 - **`set` reading a variable under the key's bare name:** rejected; `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `AI_PROVIDER` and the like are read by an agent's own tools and the repository's local commands, and exporting them for a deployment would repoint those.
