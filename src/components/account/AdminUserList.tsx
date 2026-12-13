@@ -3,6 +3,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { formatTimestamp } from '../../shared/format-timestamp';
 import { StatusLayout } from '../StatusLayout';
+import { Button } from '../ui/button';
+import { Input } from '../ui/input';
+import { Label } from '../ui/label';
 import { useSessionNavigation } from './session-navigation';
 
 interface AccountInfo {
@@ -33,8 +36,10 @@ function TemporaryPassword({ password, onClose }: { password: string; onClose: (
     input.current?.focus();
   }, []);
   return (
+    // A static, in-flow block (not a modal): the UA's absolute position and Canvas colours are reset.
     <dialog
       open
+      className="static m-0 flex max-w-full flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-border bg-muted p-3 text-foreground"
       aria-label="临时密码"
       aria-describedby="temporary-password-guidance"
       onKeyDown={(event) => {
@@ -43,13 +48,14 @@ function TemporaryPassword({ password, onClose }: { password: string; onClose: (
         onClose();
       }}
     >
-      <p id="temporary-password-guidance">
+      <p id="temporary-password-guidance" className="basis-full text-sm">
         临时密码仅显示一次，请选中并复制保存；关闭后将不再显示。
       </p>
-      <label>
+      <Label className="min-w-0 flex-wrap">
         临时密码
-        <input
+        <Input
           ref={input}
+          className="w-auto bg-background font-mono"
           readOnly
           autoComplete="off"
           value={password}
@@ -63,10 +69,8 @@ function TemporaryPassword({ password, onClose }: { password: string; onClose: (
             event.preventDefault();
           }}
         />
-      </label>
-      <button type="button" onClick={onClose}>
-        关闭
-      </button>
+      </Label>
+      <Button onClick={onClose}>关闭</Button>
     </dialog>
   );
 }
@@ -149,22 +153,43 @@ export function AdminUserList() {
     requestAnimationFrame(() => trigger.current?.focus());
   }
 
-  if (state.status === 'loading') return <p role="status">正在读取用户列表</p>;
+  if (state.status === 'loading')
+    return (
+      <p role="status" className="text-sm text-muted-foreground">
+        正在读取用户列表
+      </p>
+    );
   if (state.status === 'expired') return null;
   // Design D12 row 无权访问: level 2 under the page's h1 管理后台, and no action, because the page's
   // own 返回导图列表 link is the action (spec page-states: not a second link).
   if (state.status === 'forbidden')
     return <StatusLayout headingLevel={2} heading="无权访问" sentence="当前账号不是管理员。" />;
-  if (state.status === 'error') return <p role="alert">无法读取用户列表</p>;
+  if (state.status === 'error')
+    return (
+      <p role="alert" className="text-sm text-destructive">
+        无法读取用户列表
+      </p>
+    );
   return (
     <>
-      <ul role="list" aria-label="用户列表">
+      {/* Rows stay flat: the username span is each row's first child and the only one. */}
+      <ul role="list" aria-label="用户列表" className="m-0 list-none border-t border-border p-0">
         {state.accounts.map(({ id, username, createdAt, isAdmin }) => (
-          <li key={id}>
-            <span>{username}</span> <time dateTime={createdAt}>{formatTimestamp(createdAt)}</time>{' '}
-            {isAdmin && <span>管理员</span>}
-            <button
-              type="button"
+          <li
+            key={id}
+            className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border py-2"
+          >
+            <span className="min-w-0 font-medium text-foreground">{username}</span>{' '}
+            <time dateTime={createdAt} className="text-sm text-muted-foreground">
+              {formatTimestamp(createdAt)}
+            </time>{' '}
+            {isAdmin && (
+              <span className="rounded-md border border-border px-1.5 text-xs text-muted-foreground">
+                管理员
+              </span>
+            )}
+            <Button
+              className="ml-auto"
               aria-label={`重置密码 ${username}`}
               disabled={reset.status === 'pending' || reset.status === 'secret'}
               onClick={(event) => {
@@ -172,12 +197,20 @@ export function AdminUserList() {
               }}
             >
               重置密码
-            </button>
+            </Button>
           </li>
         ))}
       </ul>
-      {reset.status === 'pending' && <p role="status">正在重置密码</p>}
-      {reset.status === 'error' && <p role="alert">无法重置密码，请重试</p>}
+      {reset.status === 'pending' && (
+        <p role="status" className="text-sm text-muted-foreground">
+          正在重置密码
+        </p>
+      )}
+      {reset.status === 'error' && (
+        <p role="alert" className="text-sm text-destructive">
+          无法重置密码，请重试
+        </p>
+      )}
       {reset.status === 'secret' && (
         <TemporaryPassword password={reset.temporaryPassword} onClose={closePassword} />
       )}

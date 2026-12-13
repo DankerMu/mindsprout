@@ -1,14 +1,18 @@
-import Link from 'next/link';
 import { AdminUserList } from '../../components/account/AdminUserList';
 import { SessionMenu } from '../../components/account/SessionMenu';
-import styles from '../../components/list-page.module.css';
+import { LibraryLink } from '../../components/StatusLayout';
 
 export default function AdminPage() {
   return (
-    <main className={styles.page} data-testid="admin-ready">
-      <h1>管理后台</h1>
-      <Link href="/">返回导图列表</Link>
-      <SessionMenu />
+    <main
+      data-testid="admin-ready"
+      className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-6 wrap-anywhere"
+    >
+      <h1 className="text-xl font-semibold text-foreground">管理后台</h1>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <LibraryLink />
+        <SessionMenu />
+      </div>
       <AdminUserList />
     </main>
   );
