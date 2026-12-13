@@ -103,9 +103,15 @@ async function tokenColor(page: Page, token: string): Promise<string> {
 // from a media-driven one.
 function declaredColor(theme: 'light' | 'dark', token: string): string {
   const css = fs.readFileSync('src/app/globals.css', 'utf8');
-  const selector = theme === 'dark' ? '\\.dark' : ':root';
-  const block = new RegExp(`(?:^|\\n)${selector} \\{([^}]*)\\}`).exec(css)?.[1] ?? '';
-  const hex = new RegExp(`\\s--${token}:\\s*#([0-9a-f]{6});`).exec(block)?.[1];
+  const selector = theme === 'dark' ? /(?:^|\n)\.dark \{([^}]*)\}/ : /(?:^|\n):root \{([^}]*)\}/;
+  const block = selector.exec(css)?.[1] ?? '';
+  const declared = new Map(
+    Array.from(block.matchAll(/\s--([a-z0-9-]+):\s*#([0-9a-f]{6});/g), ([, name, value]) => [
+      name,
+      value,
+    ]),
+  );
+  const hex = declared.get(token);
   if (hex === undefined) throw new Error(`no ${theme} value for --${token}`);
   const channels = [0, 2, 4].map((at) => parseInt(hex.slice(at, at + 2), 16));
   return `rgb(${channels.join(', ')})`;
