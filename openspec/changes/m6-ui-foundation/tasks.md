@@ -167,7 +167,7 @@ Minimal mergeable slice: 3.1 - the loading component replaces bare text and is g
     - API Key is marked required under `Anthropic 原生` and not under `OpenAI 兼容`;
     - a 400 answer still shows its message under the form.
   - Verify (e2e): `pnpm verify-ui "provider-settings"` passes; `src/app/settings/page.tsx` imports no CSS Module; evidence of the whole page in both themes.
-- [ ] 4.4 Confirm 清除配置 through the shared confirmation dialog and rewrite the Ollama hint (design D14).
+- [x] 4.4 Confirm 清除配置 through the shared confirmation dialog and rewrite the Ollama hint (design D14).
   - Adds the vendored confirmation dialog with the behaviour of `ui-foundation` "The shared confirmation dialog behaves the same everywhere": modal, focus inside, 取消 and Escape cancel and return focus to the opener, a press outside keeps it open, the confirming button acts once.
   - 清除配置 opens it with the sentence of design D14 and the buttons 清除 and 取消; 取消 changes nothing; 清除 clears as today.
   - The hint reads `Ollama：填写部署服务器能访问到的地址（如 http://<主机>:11434/v1），Key 可留空；需要支持工具调用的模型`.

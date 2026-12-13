@@ -44,15 +44,15 @@ async function fillSettings(page: Page, apiKey: string, model: string) {
   await settings.getByRole('textbox', { name: '模型', exact: true }).fill(model);
 }
 
-// Every PUT or POST to the provider settings API, so a check made before sending can prove
-// that nothing was sent.
+// Every PUT, POST or DELETE to the provider settings API, so a check made before sending can
+// prove that nothing was sent.
 function trackProviderWrites(page: Page): string[] {
   const providerRequests: string[] = [];
   page.on('request', (request) => {
     const method = request.method();
     const path = new URL(request.url()).pathname;
     if (
-      (method === 'PUT' || method === 'POST') &&
+      (method === 'PUT' || method === 'POST' || method === 'DELETE') &&
       (path === '/api/settings/provider' || path === '/api/settings/provider/test')
     )
       providerRequests.push(`${method} ${path}`);
@@ -71,6 +71,32 @@ async function expectBeside(page: Page, input: Locator, text: string) {
   await expect
     .poll(async () => (await input.getAttribute('aria-describedby'))?.split(' ').at(-1))
     .toBe(id);
+}
+
+const CLEAR_QUESTION = '确定清除模型配置吗？已保存的 Key 会被删除，之后使用平台默认模型';
+const clearButton = (page: Page) =>
+  form(page).getByRole('button', { name: '清除配置', exact: true });
+// The confirmation is portaled outside the form (design D14).
+const confirmation = (page: Page) =>
+  page.getByRole('alertdialog', { name: CLEAR_QUESTION, exact: true });
+
+async function openConfirmation(page: Page) {
+  await clearButton(page).click();
+  await expect(confirmation(page)).toBeVisible();
+}
+
+async function confirmClear(page: Page) {
+  await openConfirmation(page);
+  await confirmation(page).getByRole('button', { name: '清除', exact: true }).click();
+  await expect(confirmation(page)).toHaveCount(0);
+}
+
+// A stored configuration, then the tracker, so only what the confirmation sends is counted.
+async function storedConfiguration(page: Page) {
+  await openSettings(page);
+  await fillSettings(page, 'sk-e2e-clear-confirmation', 'clear-confirmation-model');
+  await saveSettings(page);
+  return trackProviderWrites(page);
 }
 
 async function openSettings(page: Page) {
@@ -136,7 +162,7 @@ test.describe('provider-settings', () => {
     await page.goto('/settings');
     await expect(page.getByTestId('settings-ready')).toBeVisible();
     await expect(page.getByText('当前使用：自定义模型', { exact: true })).toBeVisible();
-    await form(page).getByRole('button', { name: '清除配置', exact: true }).click();
+    await confirmClear(page);
     await expect(form(page).getByRole('status')).toHaveText('已清除，将使用平台默认模型');
     await expect(page.getByText('当前使用：平台默认模型', { exact: true })).toBeVisible();
 
@@ -362,5 +388,37 @@ test.describe('provider-settings', () => {
       'provider-context-tokens-hint',
     );
     await expect(textbox(page, CONTEXT)).toHaveValue('999');
+  });
+  for (const theme of ['light', 'dark'] as const) {
+    test(`清除配置 then 取消 sends nothing (${theme})`, async ({ page }) => {
+      await seedTheme(page, theme);
+      const providerRequests = await storedConfiguration(page);
+      await openConfirmation(page);
+      await expect(page.locator('html')).toHaveClass(theme);
+      await page.screenshot({ path: `${EVIDENCE}/672-clear-dialog-${theme}.png`, fullPage: true });
+      await confirmation(page).getByRole('button', { name: '取消', exact: true }).click();
+      await expect(confirmation(page)).toHaveCount(0);
+      await expect(page.getByText('当前使用：自定义模型', { exact: true })).toBeVisible();
+      await expect(textbox(page, '模型')).toHaveValue('clear-confirmation-model');
+      expect(providerRequests).toEqual([]);
+    });
+  }
+
+  test('清除配置 then Escape sends nothing and returns focus to 清除配置', async ({ page }) => {
+    const providerRequests = await storedConfiguration(page);
+    await openConfirmation(page);
+    await page.keyboard.press('Escape');
+    await expect(confirmation(page)).toHaveCount(0);
+    await expect(clearButton(page)).toBeFocused();
+    await expect(page.getByText('当前使用：自定义模型', { exact: true })).toBeVisible();
+    expect(providerRequests).toEqual([]);
+  });
+
+  test('清除配置 then 清除 sends one Clear request', async ({ page }) => {
+    const providerRequests = await storedConfiguration(page);
+    await confirmClear(page);
+    await expect(form(page).getByRole('status')).toHaveText('已清除，将使用平台默认模型');
+    await expect(page.getByText('当前使用：平台默认模型', { exact: true })).toBeVisible();
+    expect(providerRequests).toEqual(['DELETE /api/settings/provider']);
   });
 });
