@@ -82,4 +82,12 @@ describe('MapLibraryClient composition', () => {
     expect(router.push).toHaveBeenCalledWith(`/maps/${summary?.id ?? ''}`);
     expect((await repository.get(summary?.id ?? ''))?.title).toBe('新导图');
   });
+
+  // Spec page-states "Lists loading": the opening state is the shared loading presentation.
+  it('shows the loading presentation while the repository opens', () => {
+    renderHome(() => heldResult<MapRepository>().promise);
+    const status = screen.getByRole('status');
+    expect(status.textContent).toBe('正在加载导图…');
+    expect(status.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+  });
 });

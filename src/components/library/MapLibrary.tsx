@@ -16,6 +16,7 @@ import { textLinkClassName } from '../text-link';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
+import { Spinner } from '../ui/spinner';
 import { cn } from '../ui/utils';
 
 // The inline rename form and delete confirmation: a static, in-flow block on its own line inside the
@@ -375,12 +376,7 @@ export function MapLibrary({
       setDeleting({ ...session, pending: false, error: '保存失败，请重试' });
     }
   }
-  if (loaded?.repository !== repository)
-    return (
-      <p role="status" className="text-sm text-muted-foreground">
-        正在加载导图…
-      </p>
-    );
+  if (loaded?.repository !== repository) return <Spinner>正在加载导图…</Spinner>;
   if (loaded.status === 'error')
     return (
       <p role="alert" className="text-sm text-destructive">

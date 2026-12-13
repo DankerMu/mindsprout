@@ -44,4 +44,14 @@ describe('MapStatus', () => {
     expect(screen.getByText('正在打开…')).toBeTruthy();
     expect(screen.queryByRole('link')).toBeNull();
   });
+
+  // Spec page-states "Map opening": the loading state is the shared loading presentation.
+  it('shows the loading state as the loading presentation inside main', () => {
+    render(<MapStatus kind="loading" />);
+
+    const status = screen.getByRole('status');
+    expect(screen.getByRole('main').contains(status)).toBe(true);
+    expect(status.textContent).toBe('正在打开…');
+    expect(status.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+  });
 });

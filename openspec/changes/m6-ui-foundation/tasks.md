@@ -117,7 +117,7 @@ Minimal mergeable slice: 2.1 - the stylesheet and tokens are green alone with th
 
 ## 3. Page states
 
-- [ ] 3.1 Add the loading presentation and the route-level loading files (design D12).
+- [x] 3.1 Add the loading presentation and the route-level loading files (design D12).
   - One vendored loading component (spinner with text) used by the route-level loading files and by the in-page pending states that render bare text today (`正在打开…`, `正在加载导图…`, `正在读取用户列表`). The texts are unchanged.
   - Verify (unit, jsdom): the component's text and status role; each in-page pending state renders it.
   - Verify (e2e): `pnpm verify-ui "map-library"` and `pnpm verify-ui "map-editor"` pass.

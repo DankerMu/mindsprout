@@ -385,3 +385,12 @@ it.each(['401', 'network', 'JSON'])(
     expect(screen.queryByRole('dialog')).toBeNull();
   },
 );
+
+// Spec page-states "Lists loading": the pending admin list is the shared loading presentation.
+it('shows the loading presentation while the list is pending', () => {
+  setup().fetch.mockReturnValue(heldResult<Response>().promise);
+  render(<AdminUserList />);
+  const status = screen.getByRole('status');
+  expect(status.textContent).toBe('正在读取用户列表');
+  expect(status.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+});
