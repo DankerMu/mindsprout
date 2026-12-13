@@ -71,6 +71,44 @@ describe('MapLibrary', () => {
     expect(screen.queryByText('还没有导图')).toBeNull();
   });
 
+  // Spec map-library "Row time carries its label": 更新于 outside the time element, which keeps
+  // only the formatted time as text and the raw updatedAt as its dateTime.
+  it('labels each row time 更新于 and keeps the time element machine-readable', async () => {
+    const repository = memoryLibrary();
+    await repository.put(stored('a', 'A', EARLY));
+    render(<MapLibrary repository={repository} navigate={vi.fn()} />);
+
+    const [row] = await screen.findAllByRole('listitem');
+    if (row === undefined) throw new Error('missing row');
+    expect(within(row).getByText('更新于')).toBeTruthy();
+    expect(row.textContent).toContain('更新于 2026年11月5日 10:00');
+    const time = row.querySelector('time');
+    expect(time?.textContent).toBe('2026年11月5日 10:00');
+    expect(time?.dateTime).toBe(EARLY);
+    expect(within(row).getByRole('link').textContent).toBe('A');
+  });
+
+  it('builds the library controls from the shared layer', async () => {
+    const repository = memoryLibrary();
+    await repository.put(stored('a', 'A', EARLY));
+    render(<MapLibrary repository={repository} navigate={vi.fn()} />);
+
+    const row = (await screen.findAllByRole('listitem'))[0];
+    if (row === undefined) throw new Error('missing row');
+    const slots = (elements: HTMLElement[]) => elements.map((element) => element.dataset.slot);
+    expect(slots(screen.getAllByRole('button'))).toEqual(['button', 'button', 'button']);
+    fireEvent.click(within(row).getByRole('button', { name: '重命名 A' }));
+    const form = within(screen.getByRole('form', { name: '重命名 A' }));
+    const input = form.getByRole('textbox', { name: '标题' });
+    expect(input.dataset.slot).toBe('input');
+    expect(input.closest('label')?.dataset.slot).toBe('label');
+    expect(slots(form.getAllByRole('button'))).toEqual(['button', 'button']);
+    fireEvent.click(form.getByRole('button', { name: '取消' }));
+    fireEvent.click(within(row).getByRole('button', { name: '删除 A' }));
+    const dialog = within(screen.getByRole('dialog', { name: '删除 A' }));
+    expect(slots(dialog.getAllByRole('button'))).toEqual(['button', 'button']);
+  });
+
   it('preserves raw timestamp order and row actions alongside an unparseable timestamp', async () => {
     const repository = memoryLibrary();
     const unparseable = '2026-not-a-timestamp';

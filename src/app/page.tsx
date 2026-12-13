@@ -1,12 +1,16 @@
 import { SessionMenu } from '../components/account/SessionMenu';
-import styles from '../components/list-page.module.css';
 import { MapLibraryClient } from './MapLibraryClient';
 
 export default function HomePage() {
   return (
-    <main className={styles.page} data-testid="app-ready">
-      <h1>MindSprout</h1>
-      <SessionMenu />
+    <main
+      data-testid="app-ready"
+      className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-6 wrap-anywhere"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h1 className="text-xl font-semibold text-foreground">MindSprout</h1>
+        <SessionMenu />
+      </div>
       <MapLibraryClient />
     </main>
   );
