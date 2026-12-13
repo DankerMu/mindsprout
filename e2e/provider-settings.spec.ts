@@ -323,7 +323,13 @@ test.describe('provider-settings', () => {
     await saveSettings(page);
 
     await expect(apiKeyInput(page)).toHaveValue('');
+    const secondSave = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' &&
+        new URL(response.url()).pathname === '/api/settings/provider',
+    );
     await saveSettings(page);
+    expect((await secondSave).status()).toBe(200);
     await expect(form(page).getByRole('alert')).toHaveCount(0);
   });
 

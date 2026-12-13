@@ -108,6 +108,9 @@ describe('required marks', () => {
       expect(element.textContent).toBe(label);
       expect(element.compareDocumentPosition(input(label))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     }
+    anthropic();
+    expect(input('API Key').hasAttribute('required')).toBe(false);
+    expect(input('API Key').getAttribute('aria-required')).toBe('true');
   });
 });
 
