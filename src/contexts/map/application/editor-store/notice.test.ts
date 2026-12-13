@@ -210,6 +210,10 @@ describe('clearing and replacing a notice leaves no stale level or action', () =
     expect(noticeOf(h)).toStrictEqual(without('生长失败：网络连接失败，请检查网络后重试', 'error'));
     h.store.getState().clearNotice();
     expect(noticeOf(h)).toStrictEqual(NONE);
+    await saveRejected(h, UNAUTHORIZED);
+    expect(noticeOf(h)).toStrictEqual(EXPIRED);
+    h.store.getState().clearNotice();
+    expect(noticeOf(h)).toStrictEqual(NONE);
   });
 
   it('a successful save, the next session and load each clear the session-expiry notice', async () => {

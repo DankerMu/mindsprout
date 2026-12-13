@@ -93,6 +93,8 @@ describe('EditorView', () => {
     const relogin = screen.getByRole('link', { name: '重新登录' });
     expect(relogin.getAttribute('href')).toBe('/login?next=%2F');
     expect(relogin.getAttribute('target')).toBe('_blank');
+    fireEvent.click(screen.getByRole('button', { name: '关闭提示' }));
+    expect(screen.queryByRole('link', { name: '重新登录' })).toBeNull();
   });
 
   it.each([
