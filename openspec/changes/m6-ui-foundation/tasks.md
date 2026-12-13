@@ -97,7 +97,7 @@ Minimal mergeable slice: atomic - one task; the three records cite each other an
   - Verify (unit): a test reads `globals.css` and finds a light and a dark value for every token of the list above, info and warning included.
   - Verify (e2e): the complete `pnpm e2e` passes unchanged; `pnpm build` passes; `pnpm dev` hot-reloads a stylesheet edit.
   - Verify: `pnpm licenses:check`, `pnpm exec knip` and `pnpm docs:check` pass; the PR names the two edited doc lines; evidence shows the library page with the token background in both themes.
-- [ ] 2.2 Initialise shadcn/ui and add the button with its first consumer (design D1, D2).
+- [x] 2.2 Initialise shadcn/ui and add the button with its first consumer (design D1, D2).
   - `components.json` with the CLI's default flavour; the class-merge helper beside the components; the vendored button trimmed to the variants used.
   - First consumer: every control of the canvas's top-right panel, which is 撤销, 重做 and 适应画布. Their names and disabled rules are unchanged.
   - Docs, both made stale by this task:

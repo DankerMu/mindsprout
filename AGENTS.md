@@ -153,6 +153,7 @@ Max 10 entries, dated, pruned at milestones. An undated note is unverifiable —
 ### Naming
 
 - Files: kebab-case for modules, `PascalCase.tsx` for components. Identifiers: camelCase / PascalCase / UPPER_CASE (`@typescript-eslint/naming-convention`). Forbidden suffixes: see Code Canonicality.
+- Vendored files under `src/components/ui/` keep the names the generator gives them ([0062](decisions/proposed/architecture/0062-adopt-tailwind-css-and-shadcn-ui.md)).
 - Tests: `*.test.ts(x)` beside the source file; integration under `tests/integration/`, contract under `tests/contract/`, e2e under `e2e/`.
 
 ### Debt markers and deviations

@@ -293,6 +293,7 @@ src/
     canvas/                     React Flow 画布、节点、菜单与备注面板
     editor/                     编辑器视图、编辑会话与卸载保存监听
     library/                    导图库列表与新建、重命名、删除交互
+    ui/                         shadcn/ui 生成的共享控件与类名合并助手
   contexts/
     map/
       domain/                   导图模型、TreeOp、MapRepository 端口与错误
