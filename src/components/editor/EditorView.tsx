@@ -5,6 +5,7 @@ import { findNode, visibleIds } from '../../contexts/map/application/editor-stor
 import { MindMapCanvas } from '../canvas/MindMapCanvas';
 import { NotePanel } from '../canvas/NotePanel';
 import { NoticeToast } from '../NoticeToast';
+import { tabTitle } from '../tab-title';
 import { textLinkClassName } from '../text-link';
 import { Button } from '../ui/button';
 import { cn } from '../ui/utils';
@@ -47,6 +48,9 @@ function canImport(state: EditorState, request: ImportRequest): boolean {
 // the header moves when one starts or ends. When the row has no room for the header prop (the
 // session menu, whose own layout is task 4.2) it moves to a second row instead of pushing the
 // header past the window or squeezing the title away; at 1280 px everything is one row.
+// The tab title (design D12) follows the live map title. React hoists the <title> into <head> in
+// front of the route's own title and removes it on unmount, so the route's title returns; its one
+// string child keeps it a single text node.
 // The editor is fixed at inset 0 so the body's default margin cannot push the 100dvh column past
 // the window; the body row takes the rest, and min-height: 0 keeps React Flow's container from
 // reaching 0 (error004).
@@ -120,6 +124,7 @@ export function EditorView({ header }: { header?: ReactNode }) {
   };
   return (
     <div data-testid="map-editor-ready" className="fixed inset-0 flex h-dvh flex-col">
+      <title>{tabTitle(map.title)}</title>
       <header className="flex flex-none flex-wrap items-center gap-x-3 border-b border-border px-4 py-2">
         <Link href="/" className={cn(textLinkClassName, 'shrink-0 text-sm whitespace-nowrap')}>
           返回导图列表

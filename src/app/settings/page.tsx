@@ -1,6 +1,9 @@
+import type { Metadata } from 'next';
 import { ProviderSettingsForm } from '../../components/account/ProviderSettingsForm';
 import { SessionMenu } from '../../components/account/SessionMenu';
 import { LibraryLink } from '../../components/StatusLayout';
+
+export const metadata: Metadata = { title: '模型设置' };
 
 export default function SettingsPage() {
   return (
