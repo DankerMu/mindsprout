@@ -250,7 +250,7 @@ Minimal mergeable slice: 5.1 - the restyle merges alone; 5.2 adds the reuse rule
     - the action is present only on a `生成中断：` notice; a rolled-back generation has none;
     - it restores the empty map and the earlier title, fills the topic, removes the notice and sends nothing;
     - a title the generation did not replace stays;
-    - a new undo step, a manual undo and a started session each remove the action and leave the notice;
+    - a new undo step and a manual undo each remove the action and leave the notice; a started session removes the action, and its start clears this AI-raised notice as `notices` lets the raising capability do;
     - a redo after a manual undo restores the tree and does not bring the action back;
     - a redo after 撤销并重试 restores the tree and keeps the restored title.
   - Verify (e2e): new scenarios: a mock mid-stream failure, then 撤销并重试, then 生成 succeeds; a mock mid-stream failure, then Cmd/Ctrl+Z, after which the notice is still shown without 撤销并重试.
