@@ -186,6 +186,60 @@ test.describe('map-library', () => {
     expect(noise).toEqual([]);
   });
 
+  // The chat history has no write route: the mock's text-only chat stores a turn when its stream
+  // ends (src/app/api/ai/chat/route.ts) and never writes the map.
+  test('A conversation does not make a map touched', async ({ page }) => {
+    const noise = watchConsole(page);
+    const talked = {
+      id: 'talked',
+      title: '新导图',
+      createdAt: EARLY,
+      updatedAt: EARLY,
+      roots: [{ id: 'talked-root', text: '新导图', children: [] }],
+    };
+    const record = envelopeOf(talked).value;
+    await seedRecords(page, [envelopeOf(talked)]);
+    const { id, title, roots } = talked;
+    for (let turn = 0; turn < 2; turn += 1) {
+      const data = { mapId: id, message: 'mock:text-only', title, roots, selectedIds: [] };
+      expect((await page.request.post('/api/ai/chat', { data })).status()).toBe(200);
+    }
+    const storedKinds = async () => {
+      const response = await page.request.get('/api/maps/talked/chat');
+      const { entries } = (await response.json()) as { entries: { kind: string }[] };
+      return entries.map((entry) => entry.kind);
+    };
+    await expect.poll(storedKinds).toEqual(['turn', 'turn']);
+    expect(await readRecord(page, 'talked')).toStrictEqual(record);
+
+    await page.goto('/');
+    const links = page.getByRole('listitem').getByRole('link');
+    await expect(links).toHaveText(['新导图']);
+    await page.getByRole('button', { name: '新建导图' }).click();
+    await expect(page).toHaveURL('/maps/talked');
+    await expect(page.getByTestId('map-editor-ready')).toBeVisible();
+    await expect(page.locator('.react-flow__node')).toHaveText(['新导图']);
+    await page.getByRole('button', { name: '对话', exact: true }).click();
+    const turns = page
+      .getByRole('complementary', { name: '对话', exact: true })
+      .getByRole('list', { name: '对话记录', exact: true })
+      .getByRole('listitem');
+    await expect(turns).toHaveCount(2);
+    for (const item of await turns.all()) {
+      await expect(item.getByText('mock:text-only', { exact: true })).toBeVisible();
+      await expect(item.getByText('这是一条只用文字的回答。', { exact: true })).toBeVisible();
+      await expect(item.getByText('未改动导图', { exact: true })).toBeVisible();
+    }
+    expect(await readRecord(page, 'talked')).toStrictEqual(record);
+
+    await page.goBack();
+    await expect(links).toHaveText(['新导图']);
+    await expect(links).toHaveAttribute('href', '/maps/talked');
+    expect(await readRecord(page, 'talked')).toStrictEqual(record);
+    expect(await storedKinds()).toEqual(['turn', 'turn']);
+    expect(noise).toEqual([]);
+  });
+
   test('Ordering', async ({ page }) => {
     const noise = watchConsole(page);
     const a = {
