@@ -154,7 +154,7 @@ Minimal mergeable slice: 3.1 - the loading component replaces bare text and is g
   - Adds the vendored input and label. The forms keep their native form semantics and every `account-auth` behaviour (early input, pre-hydration submission, the links between the two forms).
   - Verify (unit, jsdom): the input and label variants; the form's existing tests pass unchanged.
   - Verify (e2e): `e2e/account-auth.spec.ts` and `e2e/account-auth-native.spec.ts` pass unchanged; evidence in both themes.
-- [ ] 4.2 Restyle the session menu.
+- [x] 4.2 Restyle the session menu.
   - Tailwind and tokens; `SessionMenu.module.css` is deleted. The username, the links and 退出登录 keep their names and behaviour.
   - Verify (e2e): `e2e/session.spec.ts` passes unchanged; evidence in both themes.
 - [x] 4.3 Lay out the provider settings page: one field per row with field errors (design D14).
