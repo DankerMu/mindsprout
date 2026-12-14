@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { deleteMap } from '../../contexts/map/application/delete-map';
 import { renameMap } from '../../contexts/map/application/rename-map';
+import { isUntouchedMap, NEW_MAP_TITLE } from '../../contexts/map/application/untouched-map';
 import {
   StorageUnauthorizedError,
   UnsupportedSchemaVersionError,
@@ -10,6 +11,7 @@ import {
 import { createMindMap } from '../../contexts/map/domain/create-mind-map';
 import type { MapRepository, MapSummary } from '../../contexts/map/domain/map-repository';
 import { byRecency } from '../../contexts/map/domain/summary-order';
+import type { MindMap } from '../../contexts/map/domain/types';
 import { formatTimestamp } from '../../shared/format-timestamp';
 import { useSessionNavigation } from '../account/session-navigation';
 import { textLinkClassName } from '../text-link';
@@ -33,6 +35,27 @@ interface LibraryLifetime {
 
 function isCancelled(lifetime: LibraryLifetime): boolean {
   return lifetime.cancelled;
+}
+
+// Design D14 "Empty-map reuse": reads the candidates one at a time, in list order (newest first),
+// and resolves to the id of the first untouched one. A failed read (a reject, or a map gone since
+// the list) or an ended library stops the reads and resolves to undefined.
+async function newestUntouched(
+  repository: MapRepository,
+  candidates: MapSummary[],
+  lifetime: LibraryLifetime,
+): Promise<string | undefined> {
+  for (const { id } of candidates) {
+    let stored: MindMap | undefined;
+    try {
+      stored = await repository.get(id);
+    } catch {
+      return undefined;
+    }
+    if (isCancelled(lifetime) || stored === undefined) return undefined;
+    if (isUntouchedMap(stored)) return id;
+  }
+  return undefined;
 }
 
 type LibraryState = { repository: MapRepository } & (
@@ -277,18 +300,28 @@ export function MapLibrary({
       lifetime.cancelled = true;
     };
   }, [repository, captureEpoch, canRedirectOnExpiry]);
-  async function create() {
+  async function create(listed: MapSummary[]) {
     const lifetime = activeLifetime.current;
     if (lifetime === null || isCancelled(lifetime) || lifetime.pending) return;
     lifetime.pending = true;
     setCreation({ lifetime, status: 'pending' });
     setRenaming(null);
     setDeleting(null);
+    const candidates = listed.filter(({ title }) => title === NEW_MAP_TITLE);
+    // No await without candidates: the create below starts within the click, as before.
+    if (candidates.length > 0) {
+      const reusable = await newestUntouched(repository, candidates, lifetime);
+      if (isCancelled(lifetime)) return;
+      if (reusable !== undefined) {
+        navigate(`/maps/${encodeURIComponent(reusable)}`);
+        return;
+      }
+    }
     const map = createMindMap({
       id: nanoid(),
       rootId: nanoid(),
-      title: '新导图',
-      rootText: '新导图',
+      title: NEW_MAP_TITLE,
+      rootText: NEW_MAP_TITLE,
     });
     try {
       await repository.put(map);
@@ -400,7 +433,7 @@ export function MapLibrary({
         variant="default"
         disabled={pending}
         onClick={() => {
-          void create();
+          void create(loaded.maps);
         }}
       >
         新建导图
