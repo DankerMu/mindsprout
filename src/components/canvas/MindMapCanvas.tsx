@@ -375,6 +375,7 @@ function CanvasView({ map, selection, titleEditing, history, deletion, drag, men
             panOnDrag={PAN_BUTTONS}
             zoomOnDoubleClick={titleEditing === undefined}
           >
+            {/* NoticeOverlay reserves 224 px for this toolbar; the notice-overlay e2e guards it. */}
             <Panel position="top-right" className="flex gap-1">
               {history !== undefined && <HistoryToolbar controls={history} />}
               <ViewportControls

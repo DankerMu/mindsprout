@@ -258,7 +258,7 @@ Minimal mergeable slice: 5.1 - the restyle merges alone; 5.2 adds the reuse rule
   - Adds the vendored text area. `TopicForm.module.css` is deleted. Both modes keep their rules.
   - Verify (unit, jsdom): the text area; the form's existing tests pass unchanged.
   - Verify (e2e): `e2e/topic-generation.spec.ts` and `e2e/text-import.spec.ts` pass unchanged; evidence in both themes.
-- [ ] 6.7 Render the notice as an overlay (design D11).
+- [x] 6.7 Render the notice as an overlay (design D11).
   - Adds the vendored alert. The overlay is fixed at the top of the editor, takes no layout space, exposes the level as `data-level`, takes its colours from the level's token (`error` destructive, `warning` warning, `info` info), keeps `role="alert"` and the 关闭提示 control, and has no timer.
   - It renders the notice's action, so the 重新登录 link moves into the notice. The in-flow notice component is deleted.
   - Revise the notice probe inside `timed()` in `e2e/ai-live.spec.ts` and `e2e/ai-live-user-provider.spec.ts`; a notice still fails the run at once.
