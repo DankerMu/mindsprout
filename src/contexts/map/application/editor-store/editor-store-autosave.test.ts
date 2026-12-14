@@ -31,7 +31,6 @@ import { AUTOSAVE_DELAY_MS, createEditorStore, type EditorState } from './editor
 
 // sampleMap(): r ─ p ─ (a, b)          f1 @ (10, 20) ─ fc        updatedAt UPDATED_AT (T0)
 const START = '2026-11-06T08:00:00.000Z';
-const SAVE_FAILED = '保存失败';
 const SESSION_EXPIRED = '登录已过期，请在新标签页重新登录后继续编辑';
 
 // A second map with its own id, for load-while-pending cases.
@@ -394,17 +393,18 @@ describe('autosave failures (spec "Save failures are visible")', () => {
   it.each([
     ['an Error', new Error('disk I/O')],
     ['a DOMException', new DOMException('quota', 'QuotaExceededError')],
-  ])('%s from put shows "保存失败" and keeps the edit', async (_, error) => {
+  ])('%s from put shows failed, raises no notice and keeps the edit', async (_, error) => {
     const { store, repository } = saving();
     repository.rejectNext(error);
     store.getState().dispatch(RENAME_A);
     await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
 
-    expect(store.getState().notice).toBe(SAVE_FAILED);
+    expect(store.getState().notice).toBeNull();
+    expect(store.getState().saveState).toBe('failed');
     expect(currentMap(store)).toStrictEqual(applied(sampleMap(), [RENAME_A]));
   });
 
-  it('retries a failed write on flush, publishes the notice once, and flush never rejects', async () => {
+  it('retries a failed write on flush, raises no notice, and flush never rejects', async () => {
     const { store, repository } = saving();
     let noticeChanges = 0;
     store.subscribe((state, previous) => {
@@ -418,8 +418,9 @@ describe('autosave failures (spec "Save failures are visible")', () => {
     await expect(store.getState().flush()).resolves.toBeUndefined();
     expect(repository.puts).toHaveLength(2);
     expect(putAt(repository, 1).roots).toStrictEqual(putAt(repository, 0).roots);
-    expect(store.getState().notice).toBe(SAVE_FAILED);
-    expect(noticeChanges).toBe(1);
+    expect(store.getState().notice).toBeNull();
+    expect(store.getState().saveState).toBe('failed');
+    expect(noticeChanges).toBe(0);
   });
 
   it('retries a failed write with the next change', async () => {
@@ -452,7 +453,8 @@ describe('autosave failures (spec "Save failures are visible")', () => {
     expect(store.getState().notice).toBeNull();
     second.reject(new Error('dropped connection'));
     await settle();
-    expect(store.getState().notice).toBe(SAVE_FAILED);
+    expect(store.getState().notice).toBeNull();
+    expect(store.getState().saveState).toBe('failed');
   });
 
   it('keeps a newer session failure visible after an older save succeeds', async () => {
@@ -493,7 +495,27 @@ describe('autosave failures (spec "Save failures are visible")', () => {
     expect(store.getState().notice).toBe(notice);
   });
 
-  it('a failed write of the previous map shows "保存失败" after load and is not retried', async () => {
+  it('a current success clears the session-expiry notice and no notice with another text', async () => {
+    const { store, repository } = saving();
+    repository.rejectNext(new StorageUnauthorizedError());
+    store.getState().dispatch(RENAME_A);
+    await store.getState().flush();
+    expect(store.getState().notice).toBe(SESSION_EXPIRED);
+
+    await store.getState().retrySave();
+    expect(store.getState().notice).toBeNull();
+    expect(store.getState().saveState).toBe('saved');
+
+    // The old save-failure text, raised as an ordinary notice, is no longer the save's to clear.
+    store.getState().showNotice('保存失败', 'error');
+    store.getState().dispatch(ADD_C);
+    await store.getState().flush();
+    expect(repository.puts).toHaveLength(3);
+    expect(store.getState().saveState).toBe('saved');
+    expect(store.getState().notice).toBe('保存失败');
+  });
+
+  it('a failed write of the previous map raises no notice after load and is not retried', async () => {
     const { store, repository } = saving();
     const held = repository.holdNext();
     store.getState().dispatch(RENAME_A);
@@ -502,7 +524,9 @@ describe('autosave failures (spec "Save failures are visible")', () => {
     held.reject(new Error('dropped connection'));
     await settle();
 
-    expect(store.getState().notice).toBe(SAVE_FAILED);
+    expect(store.getState().notice).toBeNull();
+    // A detached write never changes the loaded map's save state (save-state.ts).
+    expect(store.getState().saveState).toBe('saved');
     await store.getState().flush();
     vi.advanceTimersByTime(10_000);
     expect(repository.puts).toHaveLength(1);
@@ -518,19 +542,25 @@ describe('HTTP save failure recovery', () => {
   }
 
   it.each([
-    { status: 401, notice: SESSION_EXPIRED },
-    { status: 500, notice: SAVE_FAILED },
-  ])('clears the notice after recovering from HTTP $status', async ({ status, notice }) => {
+    { failure: 'HTTP 401', status: 401, notice: SESSION_EXPIRED },
+    { failure: 'HTTP 500', status: 500, notice: null },
+    { failure: 'a network failure', status: null, notice: null },
+  ])('shows failed, then recovers from $failure; only 401 notifies', async ({ status, notice }) => {
     const { server, store } = httpSaving();
     store.getState().dispatch({ op: 'update_node', id: 'a', text: '保留的修改' });
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      server.respondNext(() => new Response(null, { status }));
+      server.respondNext(() => {
+        if (status === null) throw new TypeError('network disconnected');
+        return new Response(null, { status });
+      });
       await store.getState().flush();
       expect(store.getState().notice).toBe(notice);
+      expect(store.getState().saveState).toBe('failed');
     }
     expect(server.requests).toHaveLength(2);
     await store.getState().flush();
     expect(store.getState().notice).toBeNull();
+    expect(store.getState().saveState).toBe('saved');
     expect(server.requests).toHaveLength(3);
     const body = server.requests[2]?.init?.body;
     if (typeof body !== 'string') throw new Error('Expected a JSON request body');

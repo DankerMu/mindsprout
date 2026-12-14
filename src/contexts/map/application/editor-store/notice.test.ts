@@ -89,7 +89,7 @@ async function failWith(h: Harness, mode: Mode, error: unknown): Promise<void> {
   await done;
 }
 
-// A rejected save of a fresh change: 401 raises the session-expiry notice, anything else 保存失败.
+// A rejected save of a fresh change: 401 raises the session-expiry notice, anything else none.
 async function saveRejected({ store, repository }: Harness, error: Error): Promise<void> {
   repository.rejectNext(error);
   store.getState().dispatch({ op: 'update_node', id: 'r', color: 'blue' });
@@ -142,7 +142,7 @@ describe('raise sites set the level of design D11', () => {
   ];
   const ROWS: [string, Act, unknown][] = [
     ['autosave refused with 401', (h) => saveRejected(h, UNAUTHORIZED), EXPIRED],
-    ['autosave failed', (h) => saveRejected(h, new Error('500')), without('保存失败', 'error')],
+    ['autosave failed raises no notice', (h) => saveRejected(h, new Error('500')), NONE],
     [
       'deleting the primary root',
       ({ store }) => {

@@ -19,6 +19,7 @@ fs.mkdirSync(EVIDENCE, { recursive: true });
 
 const NOT_FOUND = '找不到这张导图';
 const BACK = '返回导图列表';
+const SESSION_EXPIRED = '登录已过期，请在新标签页重新登录后继续编辑';
 const CREATED_AT = '2026-11-05T09:00:00.000Z';
 const UPDATED_AT = '2026-11-05T10:00:00.000Z';
 
@@ -177,6 +178,65 @@ async function wheelUntilStable(page: Page, deltaY: number): Promise<number> {
     previous = current;
   }
   throw new Error(`the scale never settled (last ${String(previous)})`);
+}
+
+// Task 6.3 (design D10): the map's PUTs pass through this control. A write is counted when it
+// reaches the route; `hold` keeps it there, `status` answers it instead of the server.
+interface WriteControl {
+  writes: number;
+  status: number | null;
+  hold: Promise<void> | null;
+}
+
+async function controlWrites(page: Page, id: string): Promise<WriteControl> {
+  const control: WriteControl = { writes: 0, status: null, hold: null };
+  await page.route(`**/api/maps/${id}`, async (route) => {
+    if (route.request().method() !== 'PUT') {
+      await route.continue();
+      return;
+    }
+    control.writes += 1;
+    if (control.hold !== null) await control.hold;
+    if (control.status === null) await route.continue();
+    else await route.fulfill({ status: control.status, body: '' });
+  });
+  return control;
+}
+
+const saveStatus = (page: Page) => page.getByTestId('save-status');
+const retryButton = (page: Page) =>
+  saveStatus(page).getByRole('button', { name: '重试', exact: true });
+
+async function renameRoot(page: Page, text: string): Promise<void> {
+  await nodeAt(page, 'root').dblclick();
+  const input = page.getByRole('textbox', { name: '节点标题' });
+  await input.fill(text);
+  await input.press('Enter');
+}
+
+async function expectStatus(page: Page, label: string, retry: boolean): Promise<void> {
+  await expect(saveStatus(page).getByText(label, { exact: true })).toBeVisible();
+  await expect(retryButton(page)).toHaveCount(retry ? 1 : 0);
+}
+
+// The status box never changes size and its content always fits (editor-header.spec compares it).
+async function statusBox(page: Page): Promise<Box> {
+  const fits = await saveStatus(page).evaluate((box) => box.scrollWidth <= box.clientWidth);
+  expect(fits).toBe(true);
+  const box = await saveStatus(page).boundingBox();
+  if (box === null) throw new Error('the save status has no box');
+  return box;
+}
+
+// Evidence of one status in both themes; the theme follows the emulated system scheme.
+async function captureStatus(page: Page, status: string): Promise<void> {
+  for (const theme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: theme });
+    await expect(page.locator('html')).toHaveClass(theme);
+    await capture(page, `679-status-${status}-${theme}`);
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(page.locator('html')).toHaveClass('light');
 }
 
 test.describe('map editor route /maps/[id]', () => {
@@ -374,5 +434,112 @@ test.describe('map editor route /maps/[id]', () => {
     await expect(page.locator('.react-flow__node.selected')).toHaveCount(0);
     await capture(page, 'map-editor-space-drag-pan');
     expect(log.noise).toStrictEqual([]);
+  });
+  test('save status: an edit shows 保存中… while its write is held, then 已保存', async ({
+    page,
+  }) => {
+    const expected = collectExpectedResponses(page, []);
+    await seedRecords(page, [envelopeOf(SEEDED)]);
+    const control = await controlWrites(page, SEEDED.id);
+    let release!: () => void;
+    control.hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.goto(`/maps/${SEEDED.id}`);
+    await expectEditorReady(page, '标题A');
+    await expectStatus(page, '已保存', false);
+    const saved = await statusBox(page);
+
+    await renameRoot(page, '保存中的改名');
+    await expectStatus(page, '保存中…', false);
+    await expect.poll(() => control.writes).toBe(1);
+    await expectStatus(page, '保存中…', false);
+    expect(await statusBox(page)).toStrictEqual(saved);
+    await captureStatus(page, 'saving');
+
+    release();
+    await expectStatus(page, '已保存', false);
+    expect(await statusBox(page)).toStrictEqual(saved);
+    expect(await readRecord(page, SEEDED.id)).toMatchObject({
+      map: { roots: [{ id: 'root', text: '保存中的改名' }, { id: 'float' }] },
+    });
+    await captureStatus(page, 'saved');
+    expect(control.writes).toBe(1);
+    expect(await expected.noise()).toStrictEqual([]);
+  });
+
+  test('save status: a failing write shows 保存失败 with 重试 and no notice', async ({ page }) => {
+    const path = `/api/maps/${SEEDED.id}`;
+    const expected = collectExpectedResponses(page, [{ url: path, status: 500 }]);
+    await seedRecords(page, [envelopeOf(SEEDED)]);
+    const control = await controlWrites(page, SEEDED.id);
+    control.status = 500;
+    await page.goto(`/maps/${SEEDED.id}`);
+    await expectEditorReady(page, '标题A');
+    const saved = await statusBox(page);
+
+    await renameRoot(page, '未保存的改名');
+    await expectStatus(page, '保存失败', true);
+    await expect(page.getByTestId('map-editor-ready').getByRole('alert')).toHaveCount(0);
+    await expect(nodeAt(page, 'root')).toHaveText('未保存的改名');
+    expect(await statusBox(page)).toStrictEqual(saved);
+    expect(control.writes).toBe(1);
+    await captureStatus(page, 'failed');
+    expect(await readRecord(page, SEEDED.id)).toStrictEqual(envelopeOf(SEEDED).value);
+    expect(await expected.noise()).toStrictEqual([]);
+  });
+
+  test('save status: 重试 writes the pending edit once without another edit', async ({ page }) => {
+    const path = `/api/maps/${SEEDED.id}`;
+    const expected = collectExpectedResponses(page, [{ url: path, status: 500 }]);
+    await seedRecords(page, [envelopeOf(SEEDED)]);
+    const control = await controlWrites(page, SEEDED.id);
+    control.status = 500;
+    await page.goto(`/maps/${SEEDED.id}`);
+    await expectEditorReady(page, '标题A');
+    await renameRoot(page, '重试后保存');
+    await expectStatus(page, '保存失败', true);
+    expect(control.writes).toBe(1);
+
+    control.status = null;
+    await retryButton(page).click();
+    await expectStatus(page, '已保存', false);
+    expect(control.writes).toBe(2);
+    expect(await readRecord(page, SEEDED.id)).toMatchObject({
+      map: { roots: [{ id: 'root', text: '重试后保存' }, { id: 'float' }] },
+    });
+    // Past the 500 ms save delay: the recovery started no further write.
+    await page.waitForTimeout(1000);
+    expect(control.writes).toBe(2);
+    expect(await expected.noise()).toStrictEqual([]);
+  });
+
+  test('save status: a write answered 401 shows 保存失败 beside the session notice until 重试', async ({
+    page,
+  }) => {
+    const path = `/api/maps/${SEEDED.id}`;
+    const expected = collectExpectedResponses(page, [{ url: path, status: 401 }]);
+    await seedRecords(page, [envelopeOf(SEEDED)]);
+    const control = await controlWrites(page, SEEDED.id);
+    control.status = 401;
+    await page.goto(`/maps/${SEEDED.id}`);
+    await expectEditorReady(page, '标题A');
+    await renameRoot(page, '过期时的改名');
+    await expectStatus(page, '保存失败', true);
+    const editor = page.getByTestId('map-editor-ready');
+    await expect(editor.getByRole('alert')).toContainText(SESSION_EXPIRED);
+    await expect(editor.getByRole('link', { name: '重新登录', exact: true })).toBeVisible();
+    await capture(page, '679-status-failed-session-expired');
+
+    control.status = null;
+    await retryButton(page).click();
+    await expectStatus(page, '已保存', false);
+    await expect(editor.getByText(SESSION_EXPIRED)).toHaveCount(0);
+    await expect(editor.getByRole('link', { name: '重新登录', exact: true })).toHaveCount(0);
+    expect(control.writes).toBe(2);
+    expect(await readRecord(page, SEEDED.id)).toMatchObject({
+      map: { roots: [{ id: 'root', text: '过期时的改名' }, { id: 'float' }] },
+    });
+    expect(await expected.noise()).toStrictEqual([]);
   });
 });

@@ -16,16 +16,15 @@ function version(text: string): MindMap {
 
 function setup() {
   const repository = new RecordingRepository();
-  const onFailed = vi.fn<() => void>();
+  const onUnauthorized = vi.fn<() => void>();
   const onSaved = vi.fn<() => void>();
   const autosave = createAutosave({
     repository,
     now: () => new Date(),
-    onUnauthorized: vi.fn(),
-    onFailed,
+    onUnauthorized,
     onSaved,
   });
-  return { repository, onFailed, onSaved, autosave };
+  return { repository, onUnauthorized, onSaved, autosave };
 }
 
 beforeEach(() => {
@@ -78,13 +77,22 @@ describe('createAutosave', () => {
     expect(repository.puts).toHaveLength(1);
   });
 
-  it('reports a generic rejection as failed', async () => {
-    const { repository, onFailed, autosave } = setup();
+  it('keeps a generic rejection failed and pending, reported as neither unauthorized nor saved', async () => {
+    const { repository, onUnauthorized, onSaved, autosave } = setup();
     autosave.rebase(version('0'));
     repository.rejectNext(new Error('disk I/O'));
-    autosave.observe(version('2'));
+    const edited = version('2');
+    autosave.observe(edited);
     await autosave.flush();
-    expect(onFailed).toHaveBeenCalledTimes(1);
+    expect(onUnauthorized).not.toHaveBeenCalled();
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(autosave.stateOf(edited)).toBe('failed');
+
+    await autosave.flush();
+    expect(repository.puts).toStrictEqual([
+      { ...edited, updatedAt: START },
+      { ...edited, updatedAt: START },
+    ]);
   });
 
   it('reports success only after a real write resolves', async () => {

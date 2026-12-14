@@ -14,8 +14,6 @@ interface AutosaveOptions {
   readonly repository: MapRepository;
   readonly now: () => Date;
   readonly onUnauthorized: () => void;
-  // A put rejected with anything else (quota, a dropped connection, ...).
-  readonly onFailed: () => void;
   // A put resolved while its map was still stable.
   readonly onSaved: () => void;
   // A write started or settled, so the save state may have changed (design D10).
@@ -34,7 +32,7 @@ export interface Autosave {
 }
 
 export function createAutosave(options: AutosaveOptions): Autosave {
-  const { repository, now, onUnauthorized, onFailed, onSaved, onProgress } = options;
+  const { repository, now, onUnauthorized, onSaved, onProgress } = options;
   const tracker = createSaveTracker();
   // Pending = the stable map is not the map the last write started with (identity, never deep
   // equality: only a new map object is a change).
@@ -49,8 +47,8 @@ export function createAutosave(options: AutosaveOptions): Autosave {
 
   const failed = (sent: MindMap, seq: number, error: unknown): void => {
     if (tracker.failed(seq) || (stable === sent && !tracker.isStored(sent))) written = null;
+    // Any other rejection (quota, a dropped connection, ...) only changes the save state.
     if (error instanceof StorageUnauthorizedError) onUnauthorized();
-    else onFailed();
   };
 
   const succeeded = (sent: MindMap, seq: number): void => {

@@ -225,7 +225,7 @@ Minimal mergeable slice: 5.1 - the restyle merges alone; 5.2 adds the reuse rule
   - `saved`, `saving` (the editor's map differs from the last stored one and no failure is current: a waiting edit, a write in flight, an open undo group, an AI session) and `failed`; a retry action that writes the pending map now.
   - Nothing a user sees changes. The save-failure notice keeps being raised: it is the only failure signal until 6.3 shows the status. A save refused for an expired session is `failed` and the session-expiry notice still shows.
   - Verify (unit, fake repository): every transition, including a failure followed by a newer successful save, a retry that fails again, and the rule of `map-persistence` "Save failures are visible" for which save clears a failure; a failed write still raises the save-failure notice.
-- [ ] 6.3 Show the save status with 重试 in the header (design D10).
+- [x] 6.3 Show the save status with 重试 in the header (design D10).
   - 已保存, 保存中… or 保存失败 with 重试, in the save-status place 6.4 reserved.
   - This pull request also stops raising the save-failure notice, so a failed save always has exactly one visible signal. A save refused for an expired session shows 保存失败 with 重试 beside the session-expiry notice.
   - Verify (unit, fake repository): a failed write raises no notice; a write refused for an expired session still raises the session-expiry notice.

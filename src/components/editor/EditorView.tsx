@@ -12,6 +12,7 @@ import { cn } from '../ui/utils';
 import { ChatPanel } from './ChatPanel';
 import { selectMap, useEditorStore, useEditorStoreApi } from './EditorSession';
 import { ImportDialog } from './ImportDialog';
+import { SaveStatus } from './SaveStatus';
 import { TopicForm } from './TopicForm';
 
 interface ImportRequest {
@@ -39,15 +40,16 @@ function canImport(state: EditorState, request: ImportRequest): boolean {
 // flow between the header and the canvas; Stop shows for the whole generation, including after
 // the form is gone ("Issue #310 Fixture Triage"). The body is a row: the canvas area, which keeps
 // the note card, then the chat panel while it is open (design D12).
-// The header (design D9, task 6.4) holds, in order: the back link, the title, the save-status place
-// (empty until 6.3 fills it), the AI status place, 对话, then the `header` prop, which is the
+// The header (design D9, task 6.4) holds, in order: the back link, the title, the save status
+// (SaveStatus, task 6.3), the AI status place, 对话, then the `header` prop, which is the
 // session menu's place. The slot other capabilities fill sits between the AI status and 对话; it
 // has no content yet, so no element is rendered for it until its first control lands. The title
 // alone takes the free width, keeps at least 5rem and truncates; the other items never wrap or
-// shrink, and the AI status place keeps its size whether or not a session runs, so nothing else in
-// the header moves when one starts or ends. When the row has no room for the header prop (the
-// session menu, whose own layout is task 4.2) it moves to a second row instead of pushing the
-// header past the window or squeezing the title away; at 1280 px everything is one row.
+// shrink, and the save status and the AI status place keep their size in every state, so nothing
+// else in the header moves when a save or a session starts or ends. When the row has no room for
+// the header prop (the session menu, whose own layout is task 4.2) it moves to a second row
+// instead of pushing the header past the window or squeezing the title away; at 1280 px
+// everything is one row.
 // The tab title (design D12) follows the live map title. React hoists the <title> into <head> in
 // front of the route's own title and removes it on unmount, so the route's title returns; its one
 // string child keeps it a single text node.
@@ -136,7 +138,12 @@ export function EditorView({ header }: { header?: ReactNode }) {
         >
           {map.title}
         </h1>
-        <div data-testid="save-status" />
+        <SaveStatus
+          state={selection.saveState}
+          onRetry={() => {
+            void store.getState().retrySave();
+          }}
+        />
         <div
           data-testid="ai-status"
           className="flex h-8 w-48 shrink-0 items-center justify-end gap-2 text-sm whitespace-nowrap"
