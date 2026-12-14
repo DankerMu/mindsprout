@@ -185,7 +185,7 @@ export function EditorView({ header }: { header?: ReactNode }) {
         />
       )}
       <div className="flex min-h-0 flex-1">
-        <div ref={canvasArea} className="relative min-h-0 min-w-0 flex-1">
+        <div ref={canvasArea} className="@container relative min-h-0 min-w-0 flex-1">
           <NoticeOverlay
             notice={selection.notice}
             level={selection.noticeLevel}

@@ -26,28 +26,30 @@ const notePanel = (page: Page) => page.getByRole('complementary', { name: '备�
 const boxes = (locators: readonly Locator[]) =>
   Promise.all(locators.map((locator) => locator.boundingBox()));
 
-// The alert's box against the canvas toolbar and the note panel, read in one frame: no overlap,
-// and a hit test at the centre of the note field and of each toolbar button lands in the field or
-// the toolbar, not the notice (a disabled button takes no pointer events, so its hit is the toolbar).
-// Where the canvas column is too narrow for the note panel beside the alert, only the toolbar is
-// asserted and the note panel's overlap is recorded as an annotation.
+// The alert against the canvas toolbar and the note panel, read in one frame. Its text keeps a
+// readable width, every control stays inside its box and it stays short, so overflow can never
+// pass for clearance; neither the alert nor any of its parts overlaps the toolbar, and a hit test
+// at the centre of the note field and of each toolbar button lands in the field or the toolbar,
+// not the notice (a disabled button takes no pointer events, so its hit is the toolbar). Where the
+// canvas column is too narrow for the note panel beside the alert, only the toolbar is asserted
+// and the note panel's overlap is recorded as an annotation.
 async function expectBesideControls(page: Page, notePanelClear: boolean): Promise<void> {
   const facts = await page.evaluate(() => {
     const alert = document.querySelector('[role="alert"][data-level]');
+    const text = alert?.querySelector('[data-slot="alert-description"]');
     const panel = document.querySelector('aside[aria-label="备注"]');
     const field = panel?.querySelector('textarea');
     const toolbar = [...document.querySelectorAll('.react-flow__panel.top.right button')];
-    if (!alert || !panel || !field) throw new Error('the alert or the note panel is missing');
+    if (!alert || !text || !panel || !field)
+      throw new Error('the alert or the note panel is missing');
     const box = alert.getBoundingClientRect();
-    const overlaps = (element: Element) => {
-      const rect = element.getBoundingClientRect();
-      return (
-        rect.left < box.right &&
-        box.left < rect.right &&
-        rect.top < box.bottom &&
-        box.top < rect.bottom
-      );
-    };
+    const parts = [alert, ...alert.querySelectorAll('*')].map((part) =>
+      part.getBoundingClientRect(),
+    );
+    const meets = (a: DOMRect, b: DOMRect) =>
+      a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    const overlaps = (element: Element) =>
+      parts.some((part) => meets(part, element.getBoundingClientRect()));
     const reached = (element: Element) => {
       const rect = element.getBoundingClientRect();
       const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
@@ -55,11 +57,25 @@ async function expectBesideControls(page: Page, notePanelClear: boolean): Promis
     };
     return {
       toolbarButtons: toolbar.length,
+      alert: {
+        textWidth: text.getBoundingClientRect().width,
+        height: box.height,
+        partsInside: parts.every(
+          (part) =>
+            part.left >= box.left &&
+            part.right <= box.right &&
+            part.top >= box.top &&
+            part.bottom <= box.bottom,
+        ),
+      },
       toolbar: { overlaps: toolbar.some(overlaps), reached: toolbar.every(reached) },
       notePanel: { overlaps: overlaps(panel), reached: reached(field) },
     };
   });
   expect(facts.toolbarButtons).toBeGreaterThanOrEqual(3);
+  expect(facts.alert.textWidth).toBeGreaterThanOrEqual(160);
+  expect(facts.alert.height).toBeLessThan(120);
+  expect(facts.alert.partsInside).toBe(true);
   expect(facts.toolbar).toStrictEqual({ overlaps: false, reached: true });
   if (notePanelClear) expect(facts.notePanel).toStrictEqual({ overlaps: false, reached: true });
   else
@@ -69,12 +85,14 @@ async function expectBesideControls(page: Page, notePanelClear: boolean): Promis
 }
 
 // Canvas column widths: 920, 664 and 800 px with the panels the notice must stay clear of; at
-// 768 px with the chat open the column is 408 px and only the toolbar is required to stay clear.
+// 768 and 640 px with the chat open the column is 408 and 320 px, where the notice drops below
+// the toolbar row and only the toolbar is required to stay clear.
 const LAYOUTS = [
   { width: 1280, height: 800, chat: true, notePanelClear: true },
   { width: 1024, height: 768, chat: true, notePanelClear: true },
   { width: 800, height: 800, chat: false, notePanelClear: true },
   { width: 768, height: 800, chat: true, notePanelClear: false },
+  { width: 640, height: 800, chat: true, notePanelClear: false },
 ] as const;
 
 test.describe('notice-overlay', () => {

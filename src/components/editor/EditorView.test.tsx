@@ -124,6 +124,8 @@ describe('EditorView', () => {
     const canvasArea = wrapper?.parentElement;
     expect(wrapper?.classList.contains('absolute')).toBe(true);
     expect(canvasArea?.classList.contains('relative')).toBe(true);
+    // The canvas column is the container the overlay's narrow-column query reads.
+    expect(canvasArea?.classList.contains('@container')).toBe(true);
     expect(canvasArea?.contains(screen.getByRole('region', { name: '思维导图画布' }))).toBe(true);
     expect(canvasArea?.firstElementChild).toBe(wrapper);
     fireEvent.click(screen.getByRole('button', { name: '关闭提示' }));

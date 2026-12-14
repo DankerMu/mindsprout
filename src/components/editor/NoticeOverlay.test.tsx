@@ -68,6 +68,18 @@ describe('NoticeOverlay', () => {
     expect(alert.style.visibility).toBe('');
   });
 
+  it('wraps under a readable text width and drops below the toolbar row in a narrow canvas column', () => {
+    render(<NoticeOverlay notice="主根不能删除" level="warning" action={null} onDismiss={noop} />);
+    const alert = screen.getByRole('alert');
+    expect(alert.parentElement?.className.split(' ')).toEqual(
+      expect.arrayContaining(['@max-[26.5rem]:top-14', '@max-[26.5rem]:right-4']),
+    );
+    expect(alert.className.split(' ')).toContain('flex-wrap');
+    expect(screen.getByText('主根不能删除', { exact: true }).className.split(' ')).toEqual(
+      expect.arrayContaining(['min-w-40', 'flex-1']),
+    );
+  });
+
   it('holds the 重新登录 link inside the alert for the relogin action', () => {
     render(
       <NoticeOverlay
