@@ -140,7 +140,7 @@ Minimal mergeable slice: 2.1 - the stylesheet and tokens are green alone with th
     - `/admin` keeps `管理后台 · MindSprout` for a non-administrator, while its list loads and while the list read fails;
     - `MindSprout` on an unknown route when signed in, on `/native-auth/login/child` when signed out, on an unknown map id and on a map still loading;
     - the editor title after renaming the map from the library and reopening.
-- [ ] 3.4 Tell a signed-in visitor on the public forms that they are signed in (design D12).
+- [x] 3.4 Tell a signed-in visitor on the public forms that they are signed in (design D12).
   - `/login` and `/register` keep showing their form. With a valid session they also show `已登录为 <username>` and the link 进入导图库 above it. No redirect.
   - Verify (unit, jsdom): the line with and without a session, and after a failed session read.
   - Verify (e2e): signed in, both pages show the line and the link opens the library; signed out, neither shows it; `e2e/account-auth.spec.ts` passes unchanged.

@@ -331,3 +331,30 @@ it.each(['login', 'register'] as const)(
     }
   },
 );
+
+it.each(['login', 'register'] as const)(
+  'shows the signed-in line above the %s form when a session exists',
+  async (mode) => {
+    document.cookie = 'mindsprout_session_binding=YWxpY2U; Path=/';
+    try {
+      const fetch = vi.fn<typeof globalThis.fetch>();
+      fetch.mockResolvedValue(Response.json({ username: 'alice', isAdmin: false }));
+      vi.stubGlobal('fetch', fetch);
+      const router = { push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), prefetch: vi.fn() };
+      render(
+        <AppRouterContext value={{ ...router, back: vi.fn(), forward: vi.fn(), bfcacheId: mode }}>
+          <SessionNavigationScope>
+            <CredentialsForm mode={mode} next={null} />
+          </SessionNavigationScope>
+        </AppRouterContext>,
+      );
+      const line = await screen.findByText('已登录为 alice', { exact: true });
+      const form = screen.getByRole('form', { name: mode === 'login' ? '登录' : '注册' });
+      expect(line.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(form.contains(line)).toBe(false);
+      expect(form.getAttribute('data-hydrated')).toBe('true');
+    } finally {
+      document.cookie = 'mindsprout_session_binding=; Path=/; Max-Age=0';
+    }
+  },
+);
