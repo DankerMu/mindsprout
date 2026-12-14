@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { NOTICE_LEVELS, openNoticeMap, raiseNotice } from './fixtures/notice-levels';
 import { NOTICE_PROBE, readyOrNotice } from './support/notice-probe';
 import { envelopeOf, seedRecords } from './support/seed';
 import { test } from './support/session';
@@ -58,6 +59,28 @@ test.describe('notice-probe', () => {
     expect(await probe(page)).toBe(false);
     expect(await waitCondition(page)).toBe(false);
   });
+
+  // The overlay of #680 at each level: the probe and the locator agree before, during and after it.
+  for (const level of NOTICE_LEVELS) {
+    test(`matches the ${level} overlay, and nothing before it or after 关闭提示`, async ({
+      page,
+    }) => {
+      await openNoticeMap(page, level);
+      expect(await probe(page)).toBe(false);
+      expect(await waitCondition(page)).toBe(false);
+      await expect(notice(page)).toHaveCount(0);
+
+      await raiseNotice(page, level);
+      await expect(notice(page)).toHaveAttribute('data-level', level);
+      expect(await probe(page)).toBe(true);
+      expect(await waitCondition(page)).toBe(true);
+
+      await notice(page).getByRole('button', { name: '关闭提示' }).click();
+      await expect(notice(page)).toHaveCount(0);
+      expect(await probe(page)).toBe(false);
+      expect(await waitCondition(page)).toBe(false);
+    });
+  }
 
   for (const { name, html, expected } of [
     {

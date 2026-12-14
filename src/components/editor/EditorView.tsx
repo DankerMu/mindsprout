@@ -4,7 +4,6 @@ import type { EditorState } from '../../contexts/map/application/editor-store/ed
 import { findNode, visibleIds } from '../../contexts/map/application/editor-store/selection';
 import { MindMapCanvas } from '../canvas/MindMapCanvas';
 import { NotePanel } from '../canvas/NotePanel';
-import { NoticeToast } from '../NoticeToast';
 import { tabTitle } from '../tab-title';
 import { textLinkClassName } from '../text-link';
 import { Button } from '../ui/button';
@@ -12,6 +11,7 @@ import { cn } from '../ui/utils';
 import { ChatPanel } from './ChatPanel';
 import { selectMap, useEditorStore, useEditorStoreApi } from './EditorSession';
 import { ImportDialog } from './ImportDialog';
+import { NoticeOverlay } from './NoticeOverlay';
 import { SaveStatus } from './SaveStatus';
 import { TopicForm } from './TopicForm';
 
@@ -39,7 +39,8 @@ function canImport(state: EditorState, request: ImportRequest): boolean {
 // data-testid="editor-title" are read by the e2e walks and later tasks. The topic form sits in
 // flow between the header and the canvas; Stop shows for the whole generation, including after
 // the form is gone ("Issue #310 Fixture Triage"). The body is a row: the canvas area, which keeps
-// the note card, then the chat panel while it is open (design D12).
+// the note card and the notice overlay (design D11), then the chat panel while it is open (design
+// D12).
 // The header (design D9, task 6.4) holds, in order: the back link, the title, the save status
 // (SaveStatus, task 6.3), the AI status place, 对话, then the `header` prop, which is the
 // session menu's place. The slot other capabilities fill sits between the AI status and 对话; it
@@ -183,19 +184,16 @@ export function EditorView({ header }: { header?: ReactNode }) {
           }}
         />
       )}
-      <NoticeToast
-        notice={selection.notice}
-        onDismiss={() => {
-          selection.clearNotice();
-        }}
-      />
-      {selection.noticeAction?.kind === 'relogin' && (
-        <a href="/login?next=%2F" target="_blank" rel="noopener noreferrer">
-          重新登录
-        </a>
-      )}
       <div className="flex min-h-0 flex-1">
         <div ref={canvasArea} className="relative min-h-0 min-w-0 flex-1">
+          <NoticeOverlay
+            notice={selection.notice}
+            level={selection.noticeLevel}
+            action={selection.noticeAction}
+            onDismiss={() => {
+              selection.clearNotice();
+            }}
+          />
           <MindMapCanvas
             map={map}
             selection={selection}

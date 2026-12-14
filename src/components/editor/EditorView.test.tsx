@@ -97,6 +97,34 @@ describe('EditorView', () => {
     expect(screen.queryByRole('link', { name: '重新登录' })).toBeNull();
   });
 
+  it('shows session expiry as a warning overlay over the canvas area that holds 重新登录', async () => {
+    vi.useFakeTimers();
+    const server = new MapFetch();
+    server.respondNext(() => new Response(null, { status: 401 }));
+    render(
+      <EditorSession map={MAP} repository={httpRepository(server)}>
+        <EditorView />
+      </EditorSession>,
+    );
+    fireEvent.doubleClick(nodeWrapper('a'));
+    fireEvent.change(screen.getByLabelText('节点标题'), { target: { value: '过期后的改名' } });
+    fireEvent.keyDown(screen.getByLabelText('节点标题'), { key: 'Enter' });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+    });
+
+    const alert = screen.getByRole('alert');
+    expect(alert.dataset.level).toBe('warning');
+    expect(alert.contains(screen.getByRole('link', { name: '重新登录' }))).toBe(true);
+    const header = screen.getByRole('banner');
+    expect(header.contains(alert)).toBe(false);
+    const canvasArea = alert.parentElement?.parentElement;
+    expect(canvasArea?.contains(screen.getByRole('region', { name: '思维导图画布' }))).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: '关闭提示' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(canvasArea?.querySelector('.pointer-events-none')).toBeNull();
+  });
+
   it.each([
     { failure: 'HTTP 401', status: 401, notice: '登录已过期，请在新标签页重新登录后继续编辑' },
     { failure: 'HTTP 500', status: 500, notice: null },
