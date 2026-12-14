@@ -18,6 +18,7 @@ import { createChat, settleChat, type ChatPanelEntry, type ChatPending } from '.
 import { SESSION_EXPIRED } from './generation-notice';
 import { createGrow } from './grow';
 import { createImport } from './import';
+import type { SaveState } from './save-state';
 import { NO_NOTICE, raisedNotice, SESSION_EXPIRED_NOTICE } from './notice';
 import type { NoticeAction, NoticeLevel, NoticeSlice } from './notice';
 import { createStoredChat, STORED_CHAT_RESET, type StoredChatSlice } from './stored-chat';
@@ -44,6 +45,8 @@ export { SESSION_EXPIRED } from './generation-notice';
 // Autosave (design D7, "Fixture — issue #13") runs only when a repository is injected: it writes
 // the stable map (state.map observed while no group is open) after a change of identity, treats
 // load as a new baseline, and reports failures through the notice until the stable map saves.
+// Its writes also feed the save state (design D10, save-state.ts), recomputed in the same set() as
+// every map change and on every autosave event; without a repository it is always `saved`.
 // AI sessions (design D9, D11): Generate, Grow, Import and Chat share one token, History group and
 // `generating` lock; every end path acts only while that session is active, so a stopped, reloaded
 // or replaced session never touches a later session's group, notice or pending chat turn.
@@ -88,6 +91,7 @@ export interface EditorState extends SelectionSlice, StoredChatSlice, NoticeSlic
   readonly chatEntries: readonly ChatPanelEntry[];
   readonly chatPending: ChatPending | null;
   readonly chatDraft: string;
+  readonly saveState: SaveState;
   load(map: MindMap): void;
   dispatch(op: TreeOp): void;
   undo(): void;
@@ -114,6 +118,8 @@ export interface EditorState extends SelectionSlice, StoredChatSlice, NoticeSlic
   commitTitle(text: string): void;
   cancelEdit(): void;
   flush(): Promise<void>;
+  // Writes the pending map now, like flush: resolves once that write settles, never rejects.
+  retrySave(): Promise<void>;
   // Refusals throw synchronously; the returned promise rejects only for a source defect.
   generate(topic: string): Promise<void>;
   grow(action: GrowAction, targetId: NodeId): Promise<void>;
@@ -146,6 +152,16 @@ export const TOPIC_MAX_LENGTH = 200;
 
 const SAVE_FAILED = '保存失败';
 
+// Every field but the tree: what rename and load change.
+function sameMetadata(a: MindMap, b: MindMap): boolean {
+  return (
+    a.id === b.id &&
+    a.title === b.title &&
+    a.createdAt === b.createdAt &&
+    a.updatedAt === b.updatedAt
+  );
+}
+
 // Feeds the autosave every stable map the store publishes; repeated failures do not republish notices.
 function attachAutosave(
   api: StoreApi<EditorState>,
@@ -164,6 +180,11 @@ function attachAutosave(
     onSaved: () => {
       const { notice } = api.getState();
       if (notice === SESSION_EXPIRED || notice === SAVE_FAILED) api.setState(NO_NOTICE);
+    },
+    onProgress: () => {
+      const { map, saveState } = api.getState();
+      const next = autosave.stateOf(map);
+      if (next !== saveState) api.setState({ saveState: next });
     },
   });
   api.subscribe(({ map, groupOpen }) => {
@@ -188,9 +209,13 @@ export function createEditorStore(
   let history = new History();
   // The selection createNode replaced; restored when the creation is abandoned.
   let beforeCreation: SelectionSnapshot = EMPTY_SLICE;
+  // The map the last store-opened group (beginGroup, createNode) started from.
+  let groupStart: MindMap | null = null;
   return createStore<EditorState>()((set, get, api) => {
     const autosave =
       options.repository === undefined ? undefined : attachAutosave(api, options.repository, now);
+
+    const saveStateFor = (map: MindMap | null): SaveState => autosave?.stateOf(map) ?? 'saved';
 
     const requireMap = (action: string): MindMap => {
       const { map } = get();
@@ -261,6 +286,7 @@ export function createEditorStore(
         canUndo: history.canUndo,
         canRedo: history.canRedo,
         groupOpen: history.groupOpen,
+        saveState: saveStateFor(map),
         ...prune(map, { selectedIds, primaryId, editing, menuTargetId, ...changes }),
         ...flags,
       });
@@ -286,8 +312,15 @@ export function createEditorStore(
       }
     };
 
+    // An explicit cancel publishes the group-start map itself while its metadata still holds (the
+    // revert is structurally equal), so a cancelled group changes no identity and writes nothing.
+    const cancelled = (map: MindMap): MindMap => {
+      const restored = history.cancelGroup(map);
+      return groupStart !== null && sameMetadata(groupStart, restored) ? groupStart : restored;
+    };
+
     const closeCreation = (map: MindMap): void => {
-      commit(history.cancelGroup(map), { ...beforeCreation, editing: null });
+      commit(cancelled(map), { ...beforeCreation, editing: null });
     };
 
     // Created node: a title ends the group (create + name = one entry), a blank one cancels it.
@@ -416,6 +449,7 @@ export function createEditorStore(
       chatEntries: [],
       chatPending: null,
       chatDraft: '',
+      saveState: 'saved',
       ...STORED_CHAT_RESET,
       ...EMPTY_SLICE,
 
@@ -434,6 +468,7 @@ export function createEditorStore(
           canUndo: history.canUndo,
           canRedo: history.canRedo,
           groupOpen: history.groupOpen,
+          saveState: saveStateFor(map),
           ...NO_NOTICE,
           generating: false,
           chatEntries: [],
@@ -468,6 +503,7 @@ export function createEditorStore(
         const map = requireMap('beginGroup');
         requireNoCreation('beginGroup');
         history.beginGroup(label);
+        groupStart = map;
         commit(map);
       },
 
@@ -483,7 +519,7 @@ export function createEditorStore(
         requireNotGenerating('cancelGroup');
         const map = requireMap('cancelGroup');
         requireNoCreation('cancelGroup');
-        commit(history.cancelGroup(map));
+        commit(cancelled(map));
       },
 
       // beginGroup stays outside the try: when a group is already open it throws group-open and
@@ -504,8 +540,8 @@ export function createEditorStore(
 
       // Metadata, not tree state: no History entry, flags untouched (design D1).
       rename(title) {
-        const map = requireMap('rename');
-        set({ map: renameMetadata(map, title, now().toISOString()) });
+        const renamed = renameMetadata(requireMap('rename'), title, now().toISOString());
+        set({ map: renamed, saveState: saveStateFor(renamed) });
       },
 
       showNotice(message, level, action) {
@@ -596,6 +632,7 @@ export function createEditorStore(
         const { selectedIds, primaryId } = get();
         history.beginGroup(CREATION_LABEL);
         beforeCreation = { selectedIds, primaryId };
+        groupStart = map;
         const id = newId();
         const add: TreeOp = {
           op: 'add_children',
@@ -641,6 +678,10 @@ export function createEditorStore(
 
       flush() {
         return autosave?.flush() ?? Promise.resolve();
+      },
+
+      retrySave() {
+        return get().flush();
       },
 
       // Not async: refusals throw synchronously before the session starts.

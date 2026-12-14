@@ -93,7 +93,7 @@ describe('EditorSession', () => {
     expect(repository.puts).toStrictEqual([]);
   });
 
-  it('puts the edited map synchronously on pagehide', () => {
+  it('puts the edited map synchronously on pagehide', async () => {
     const { repository, probe } = renderSession();
     dispatchThroughProbe(probe, RENAME_A);
 
@@ -101,6 +101,7 @@ describe('EditorSession', () => {
 
     expect(repository.puts).toHaveLength(1);
     expect(repository.puts[0]?.roots).toStrictEqual(RENAMED_ROOTS);
+    await act(() => vi.advanceTimersByTimeAsync(0));
   });
 
   it('puts nothing on pagehide when no save is pending', () => {
@@ -254,6 +255,7 @@ describe('leaving during a generation', () => {
       });
       expect(repository.puts).toHaveLength(1);
       source.run(0).finish();
+      await act(() => vi.advanceTimersByTimeAsync(0));
     },
   );
 });

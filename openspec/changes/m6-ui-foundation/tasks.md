@@ -221,7 +221,7 @@ Minimal mergeable slice: 5.1 - the restyle merges alone; 5.2 adds the reuse rule
   - Verify (unit): every raise site sets the level of design D11: the Generate, Grow, Import and Chat notices, the stored-chat notices, the session-expiry notice, the save-failure notice and `主根不能删除`. Only the session-expiry notice carries an action.
   - Verify (unit, jsdom): the existing notice and editor view tests pass with only the notice shape touched.
   - Verify (e2e): `e2e/node-grow.spec.ts` and `e2e/topic-generation.spec.ts` pass unchanged.
-- [ ] 6.2 Expose the save state in the editor store (design D10).
+- [x] 6.2 Expose the save state in the editor store (design D10).
   - `saved`, `saving` (the editor's map differs from the last stored one and no failure is current: a waiting edit, a write in flight, an open undo group, an AI session) and `failed`; a retry action that writes the pending map now.
   - Nothing a user sees changes. The save-failure notice keeps being raised: it is the only failure signal until 6.3 shows the status. A save refused for an expired session is `failed` and the session-expiry notice still shows.
   - Verify (unit, fake repository): every transition, including a failure followed by a newer successful save, a retry that fails again, and the rule of `map-persistence` "Save failures are visible" for which save clears a failure; a failed write still raises the save-failure notice.
