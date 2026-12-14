@@ -28,7 +28,6 @@ import { AUTOSAVE_DELAY_MS, createEditorStore, type EditorState } from './editor
 
 // sampleMap(): r ─ p ─ (a, b)          f1 @ (10, 20) ─ fc
 const START = '2026-11-06T08:00:00.000Z';
-const SAVE_FAILED = '保存失败';
 const SESSION_EXPIRED = '登录已过期，请在新标签页重新登录后继续编辑';
 
 function otherMap(): MindMap {
@@ -253,9 +252,9 @@ describe('a cancelled group (delta "A node being named shows saving")', () => {
 });
 
 describe('failures (delta "Save failures are visible")', () => {
-  it('a failed write shows failed and raises 保存失败; it stays failed until the next write starts', async () => {
+  it('a failed write shows failed and raises no notice; it stays failed until the next write starts', async () => {
     const { store, repository } = await failedSave();
-    expect(store.getState().notice).toBe(SAVE_FAILED);
+    expect(store.getState().notice).toBeNull();
 
     store.getState().dispatch(ADD_C);
     vi.advanceTimersByTime(AUTOSAVE_DELAY_MS - 1);
@@ -284,7 +283,7 @@ describe('failures (delta "Save failures are visible")', () => {
     older.resolve();
     await olderSave;
     expect(stateOf(store)).toBe('failed');
-    expect(store.getState().notice).toBe(SAVE_FAILED);
+    expect(store.getState().notice).toBeNull();
 
     await store.getState().retrySave();
     expect(rootsOfPut(repository, 2)).toStrictEqual(applied(sampleMap(), [RENAME_A, ADD_C]).roots);
@@ -292,7 +291,7 @@ describe('failures (delta "Save failures are visible")', () => {
     expect(store.getState().notice).toBeNull();
   });
 
-  it('a late failure of an older write leaves a newer save saved (the notice is legacy)', async () => {
+  it('a late failure of an older write leaves a newer save saved and raises no notice', async () => {
     const { store, repository } = saving();
     const older = repository.holdNext();
     const newer = repository.holdNext();
@@ -307,8 +306,7 @@ describe('failures (delta "Save failures are visible")', () => {
     older.reject(new Error('dropped connection'));
     await settle();
     expect(stateOf(store)).toBe('saved');
-    // Legacy (Revision 1 item 3): a stale failure still raises the notice exactly as before.
-    expect(store.getState().notice).toBe(SAVE_FAILED);
+    expect(store.getState().notice).toBeNull();
   });
 
   it('a late success of an older write leaves the newer map stored', async () => {
@@ -359,7 +357,7 @@ describe('retrySave (delta "Retry writes the pending map now", "Retry fails agai
     expect(store.getState().notice).toBeNull();
   });
 
-  it('a retry that fails again shows failed, keeps the edit pending and raises the notice once', async () => {
+  it('a retry that fails again shows failed, keeps the edit pending and raises no notice', async () => {
     const { store, repository } = saving();
     const notices: (string | null)[] = [];
     store.subscribe((state, previous) => {
@@ -374,7 +372,7 @@ describe('retrySave (delta "Retry writes the pending map now", "Retry fails agai
     await expect(store.getState().retrySave()).resolves.toBeUndefined();
     expect(repository.puts).toHaveLength(2);
     expect(states).toStrictEqual(['saving', 'failed']);
-    expect(notices).toStrictEqual([SAVE_FAILED]);
+    expect(notices).toStrictEqual([]);
     expect(currentMap(store).roots).toStrictEqual(applied(sampleMap(), [RENAME_A]).roots);
 
     await store.getState().retrySave();

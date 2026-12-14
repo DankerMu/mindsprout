@@ -17,9 +17,9 @@ export interface MapSummary {
  * Error contract:
  * - `StorageUnauthorizedError` identifies an ended session; saves retain pending edits and
  *   show the session-expiry notice, while readers redirect to sign-in.
- * - Other storage failures reject with the underlying error: a failed `put` or `delete`
- *   surfaces as the "保存失败" notice; a failed `get` or `list` is the reader's error state,
- *   never not-found.
+ * - Other storage failures reject with the underlying error: a failed autosave `put` shows the
+ *   editor's 保存失败 save status, a failed library `put` or `delete` shows 保存失败，请重试; a
+ *   failed `get` or `list` is the reader's error state, never not-found.
  * - `UnsupportedSchemaVersionError` is thrown only by `get(id)` when the stored record's
  *   `schemaVersion` is newer than the adapter supports. `list` never rejects because of one
  *   record's version: a newer-version record is listed from its id/title/updatedAt when they are

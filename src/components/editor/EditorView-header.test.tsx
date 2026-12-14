@@ -88,8 +88,8 @@ describe('EditorView header', () => {
       within(header()).getByTestId('header-content'),
     ]);
     const saveStatus = within(header()).getByTestId('save-status');
-    expect(saveStatus.textContent).toBe('');
-    expect(saveStatus.childElementCount).toBe(0);
+    expect(saveStatus.textContent).toBe('已保存');
+    expect(within(saveStatus).queryByRole('button')).toBeNull();
     expect(saveStatus.getAttribute('role')).toBeNull();
   });
 

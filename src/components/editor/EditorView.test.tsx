@@ -99,9 +99,9 @@ describe('EditorView', () => {
 
   it.each([
     { failure: 'HTTP 401', status: 401, notice: '登录已过期，请在新标签页重新登录后继续编辑' },
-    { failure: 'HTTP 500', status: 500, notice: '保存失败' },
-    { failure: 'network failure', status: null, notice: '保存失败' },
-  ])('saves both edits and clears the notice after $failure', async ({ status, notice }) => {
+    { failure: 'HTTP 500', status: 500, notice: null },
+    { failure: 'network failure', status: null, notice: null },
+  ])('saves both edits and clears 保存失败 after $failure', async ({ status, notice }) => {
     vi.useFakeTimers();
     const server = new MapFetch();
     server.respondNext(() => {
@@ -121,7 +121,14 @@ describe('EditorView', () => {
     });
     expect(server.requests).toHaveLength(1);
     expect(nodeWrapper('a').textContent).toBe('第一次修改');
-    expect(screen.getByText(notice)).toBeTruthy();
+    const saveStatus = screen.getByTestId('save-status');
+    expect(within(saveStatus).getByText('保存失败', { exact: true }).tagName).not.toBe('BUTTON');
+    expect(within(saveStatus).getByRole('button', { name: '重试' })).toBeTruthy();
+    if (notice === null) expect(screen.queryByRole('alert')).toBeNull();
+    else {
+      expect(screen.getByText(notice)).toBeTruthy();
+      expect(screen.getByRole('alert').textContent).toContain(notice);
+    }
     expect(screen.queryByRole('link', { name: '重新登录' }) !== null).toBe(status === 401);
 
     fireEvent.doubleClick(nodeWrapper('r'));
@@ -131,7 +138,10 @@ describe('EditorView', () => {
       await vi.advanceTimersByTimeAsync(500);
     });
     expect(server.requests).toHaveLength(2);
-    expect(screen.queryByText(notice)).toBeNull();
+    if (notice !== null) expect(screen.queryByText(notice)).toBeNull();
+    expect(saveStatus.textContent).toBe('已保存');
+    expect(screen.queryByRole('button', { name: '重试' })).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByRole('link', { name: '重新登录' })).toBeNull();
     const body = server.requests[1]?.init?.body;
     if (typeof body !== 'string') throw new Error('Expected a JSON request body');
@@ -153,7 +163,7 @@ describe('EditorView', () => {
     expect(screen.queryByRole('link', { name: '重新登录' })).toBeNull();
   });
 
-  it('keeps a failed rename and lets the user dismiss an unrelated notice', async () => {
+  it('keeps a failed rename with 保存失败 in the header and lets the user dismiss an unrelated notice', async () => {
     vi.useFakeTimers();
     const repository = new RecordingRepository();
     repository.rejectNext(new DOMException('quota', 'QuotaExceededError'));
@@ -174,18 +184,23 @@ describe('EditorView', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(500);
     });
-    expect(screen.getByRole('alert').textContent).toContain('保存失败');
+    const saveStatus = screen.getByTestId('save-status');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(within(saveStatus).getByText('保存失败', { exact: true })).toBeTruthy();
+    expect(within(saveStatus).getByRole('button', { name: '重试' })).toBeTruthy();
     expect(nodeWrapper('a').textContent).toBe('未丢失的文字');
     act(() => {
       store?.getState().showNotice('主根不能删除', 'warning');
     });
     expect(screen.getByRole('alert').textContent).toContain('主根不能删除');
-    expect(screen.queryByText('保存失败')).toBeNull();
+    expect(screen.getByRole('alert').textContent).not.toContain('保存失败');
+    expect(within(saveStatus).getByText('保存失败', { exact: true })).toBeTruthy();
     expect(screen.queryByRole('link', { name: '重新登录' })).toBeNull();
     expect(vi.getTimerCount()).toBe(0);
     fireEvent.click(screen.getByRole('button', { name: '关闭提示' }));
     expect(store?.getState().notice).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
+    expect(within(saveStatus).getByRole('button', { name: '重试' })).toBeTruthy();
     expect(nodeWrapper('a').textContent).toBe('未丢失的文字');
   });
 });

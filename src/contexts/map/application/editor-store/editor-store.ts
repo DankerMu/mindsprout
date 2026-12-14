@@ -150,8 +150,6 @@ const CREATION_LABEL = 'add node';
 // form reads it too, so its disabled Generate and this refusal share one limit.
 export const TOPIC_MAX_LENGTH = 200;
 
-const SAVE_FAILED = '保存失败';
-
 // Every field but the tree: what rename and load change.
 function sameMetadata(a: MindMap, b: MindMap): boolean {
   return (
@@ -162,7 +160,9 @@ function sameMetadata(a: MindMap, b: MindMap): boolean {
   );
 }
 
-// Feeds the autosave every stable map the store publishes; repeated failures do not republish notices.
+// Feeds the autosave every stable map the store publishes. A failed write shows only in the save
+// state (design D10); a refused session also raises its notice, once, and a current success
+// clears that notice alone.
 function attachAutosave(
   api: StoreApi<EditorState>,
   repository: MapRepository,
@@ -174,12 +174,8 @@ function attachAutosave(
     onUnauthorized: () => {
       if (api.getState().notice !== SESSION_EXPIRED) api.setState(SESSION_EXPIRED_NOTICE);
     },
-    onFailed: () => {
-      if (api.getState().notice !== SAVE_FAILED) api.setState(raisedNotice(SAVE_FAILED, 'error'));
-    },
     onSaved: () => {
-      const { notice } = api.getState();
-      if (notice === SESSION_EXPIRED || notice === SAVE_FAILED) api.setState(NO_NOTICE);
+      if (api.getState().notice === SESSION_EXPIRED) api.setState(NO_NOTICE);
     },
     onProgress: () => {
       const { map, saveState } = api.getState();
