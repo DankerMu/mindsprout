@@ -118,8 +118,14 @@ describe('EditorView', () => {
     expect(alert.contains(screen.getByRole('link', { name: '重新登录' }))).toBe(true);
     const header = screen.getByRole('banner');
     expect(header.contains(alert)).toBe(false);
-    const canvasArea = alert.parentElement?.parentElement;
+    // Out of flow: the alert's absolutely positioned wrapper is a child of the positioned canvas
+    // column, which also holds the canvas, not an in-flow sibling before it.
+    const wrapper = alert.parentElement;
+    const canvasArea = wrapper?.parentElement;
+    expect(wrapper?.classList.contains('absolute')).toBe(true);
+    expect(canvasArea?.classList.contains('relative')).toBe(true);
     expect(canvasArea?.contains(screen.getByRole('region', { name: '思维导图画布' }))).toBe(true);
+    expect(canvasArea?.firstElementChild).toBe(wrapper);
     fireEvent.click(screen.getByRole('button', { name: '关闭提示' }));
     expect(screen.queryByRole('alert')).toBeNull();
     expect(canvasArea?.querySelector('.pointer-events-none')).toBeNull();

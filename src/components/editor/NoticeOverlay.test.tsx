@@ -61,7 +61,7 @@ describe('NoticeOverlay', () => {
     const wrapper = alert.parentElement;
     if (wrapper === null) throw new Error('the alert has no positioning wrapper');
     expect(wrapper.className.split(' ')).toEqual(
-      expect.arrayContaining(['pointer-events-none', 'absolute', 'top-2', 'z-40']),
+      expect.arrayContaining(['pointer-events-none', 'absolute', 'top-2', 'right-56', 'z-40']),
     );
     expect(wrapper.getAttribute('aria-hidden')).toBeNull();
     expect(alert.getAttribute('aria-hidden')).toBeNull();

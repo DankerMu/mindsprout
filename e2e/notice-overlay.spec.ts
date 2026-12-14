@@ -29,7 +29,9 @@ const boxes = (locators: readonly Locator[]) =>
 // The alert's box against the canvas toolbar and the note panel, read in one frame: no overlap,
 // and a hit test at the centre of the note field and of each toolbar button lands in the field or
 // the toolbar, not the notice (a disabled button takes no pointer events, so its hit is the toolbar).
-async function expectBesideControls(page: Page): Promise<void> {
+// Where the canvas column is too narrow for the note panel beside the alert, only the toolbar is
+// asserted and the note panel's overlap is recorded as an annotation.
+async function expectBesideControls(page: Page, notePanelClear: boolean): Promise<void> {
   const facts = await page.evaluate(() => {
     const alert = document.querySelector('[role="alert"][data-level]');
     const panel = document.querySelector('aside[aria-label="备注"]');
@@ -53,13 +55,27 @@ async function expectBesideControls(page: Page): Promise<void> {
     };
     return {
       toolbarButtons: toolbar.length,
-      overlaps: [panel, ...toolbar].some(overlaps),
-      reached: [field, ...toolbar].every(reached),
+      toolbar: { overlaps: toolbar.some(overlaps), reached: toolbar.every(reached) },
+      notePanel: { overlaps: overlaps(panel), reached: reached(field) },
     };
   });
   expect(facts.toolbarButtons).toBeGreaterThanOrEqual(3);
-  expect(facts).toMatchObject({ overlaps: false, reached: true });
+  expect(facts.toolbar).toStrictEqual({ overlaps: false, reached: true });
+  if (notePanelClear) expect(facts.notePanel).toStrictEqual({ overlaps: false, reached: true });
+  else
+    test
+      .info()
+      .annotations.push({ type: 'note panel', description: JSON.stringify(facts.notePanel) });
 }
+
+// Canvas column widths: 920, 664 and 800 px with the panels the notice must stay clear of; at
+// 768 px with the chat open the column is 408 px and only the toolbar is required to stay clear.
+const LAYOUTS = [
+  { width: 1280, height: 800, chat: true, notePanelClear: true },
+  { width: 1024, height: 768, chat: true, notePanelClear: true },
+  { width: 800, height: 800, chat: false, notePanelClear: true },
+  { width: 768, height: 800, chat: true, notePanelClear: false },
+] as const;
 
 test.describe('notice-overlay', () => {
   test.beforeEach(async ({ page }) => {
@@ -133,33 +149,39 @@ test.describe('notice-overlay', () => {
     }
   }
 
-  test('leaves the canvas toolbar and the note panel operable beside a notice with the chat open', async ({
-    page,
-  }) => {
-    const path = `/api/maps/${NOTICE_MAPS.warning.id}`;
-    const expected = collectExpectedResponses(page, [{ url: path, status: 401 }]);
-    await openNoticeMap(page, 'warning');
-    await page.getByRole('button', { name: '对话', exact: true }).click();
-    await expect(page.getByRole('complementary', { name: '对话', exact: true })).toBeVisible();
-    await raiseNotice(page, 'warning');
-    await expect(notePanel(page)).toBeVisible();
-    await expectBesideControls(page);
+  for (const { width, height, chat, notePanelClear } of LAYOUTS) {
+    const layout = `${String(width)}-${chat ? 'chat' : 'no-chat'}`;
+    test(`leaves the canvas toolbar and the note panel operable beside a notice (${layout})`, async ({
+      page,
+    }) => {
+      const path = `/api/maps/${NOTICE_MAPS.warning.id}`;
+      const expected = collectExpectedResponses(page, [{ url: path, status: 401 }]);
+      await page.setViewportSize({ width, height });
+      await openNoticeMap(page, 'warning');
+      if (chat) {
+        await page.getByRole('button', { name: '对话', exact: true }).click();
+        await expect(page.getByRole('complementary', { name: '对话', exact: true })).toBeVisible();
+      }
+      await raiseNotice(page, 'warning');
+      await expect(notePanel(page)).toBeVisible();
+      await expectBesideControls(page, notePanelClear);
 
-    // The note edit saves into a refused session: its longer notice, with 重新登录, replaces the
-    // first one and still leaves both controls clear.
-    await page.route(path, (route) =>
-      route.request().method() === 'PUT' ? route.fulfill({ status: 401 }) : route.fallback(),
-    );
-    const field = notePanel(page).getByRole('textbox');
-    await field.click();
-    await field.fill('提示时仍可编辑');
-    await page.getByRole('button', { name: '适应画布', exact: true }).click();
-    const alert = editorNotice(page);
-    await expect(alert.getByText(SESSION_EXPIRED, { exact: true })).toBeVisible();
-    await expect(alert).toHaveAttribute('data-level', 'warning');
-    await expect(alert.getByRole('link', { name: '重新登录', exact: true })).toBeVisible();
-    await expectBesideControls(page);
-    await page.screenshot({ path: `${EVIDENCE}/680-notice-beside-panels.png` });
-    expect(await expected.noise()).toEqual([]);
-  });
+      // The note edit saves into a refused session: its longer notice, with 重新登录, replaces the
+      // first one and still leaves the controls clear.
+      await page.route(path, (route) =>
+        route.request().method() === 'PUT' ? route.fulfill({ status: 401 }) : route.fallback(),
+      );
+      const field = notePanel(page).getByRole('textbox');
+      await field.click();
+      await field.fill('提示时仍可编辑');
+      await page.getByRole('button', { name: '适应画布', exact: true }).click();
+      const alert = editorNotice(page);
+      await expect(alert.getByText(SESSION_EXPIRED, { exact: true })).toBeVisible();
+      await expect(alert).toHaveAttribute('data-level', 'warning');
+      await expect(alert.getByRole('link', { name: '重新登录', exact: true })).toBeVisible();
+      await expectBesideControls(page, notePanelClear);
+      await page.screenshot({ path: `${EVIDENCE}/680-notice-${layout}.png` });
+      expect(await expected.noise()).toEqual([]);
+    });
+  }
 });
