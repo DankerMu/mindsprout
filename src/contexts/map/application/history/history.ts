@@ -76,6 +76,11 @@ export class History {
     return this.#group !== undefined;
   }
 
+  // The newest undo step, read-only; redo pushes the same entry object back.
+  get lastEntry(): HistoryEntry | undefined {
+    return this.#past.at(-1);
+  }
+
   push(entry: HistoryEntry): void {
     this.#assertNoGroup('push');
     if (entry.ops.length === 0 || entry.ops.length !== entry.inverses.length) {

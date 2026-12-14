@@ -12,7 +12,8 @@ import { selectMap, useEditorStore, useEditorStoreApi } from './EditorSession';
 // children). It opens in 主题 and switches to 粘贴文本 with native radios. It never autofocuses: a
 // focused input blocks the canvas shortcuts (selectionBlocked reads document.activeElement). Each
 // mode keeps its own draft, and the mode and drafts survive a failed or undone session (the state
-// lives above the empty check), so the user can retry. While any AI session runs, the inputs are
+// lives above the empty check), so the user can retry. The topic draft lives in the editor store,
+// where 撤销并重试 fills it (design D9). While any AI session runs, the inputs are
 // read-only, the radios disabled and no action is offered. The bar takes its own height (flex: none),
 // so it shrinks the canvas instead of covering the root node; the 粘贴文本 box resizes only in
 // height so it never pushes 导入 out of the bar.
@@ -76,7 +77,7 @@ export function TopicForm() {
   const generating = useEditorStore((state) => state.generating);
   const aiUnavailable = useEditorStore((state) => state.aiUnavailable);
   const [mode, setMode] = useState<Mode>('topic');
-  const [topic, setTopic] = useState('');
+  const topic = useEditorStore((state) => state.topicDraft);
   const [paste, setPaste] = useState('');
   if (!empty) return null;
   if (aiUnavailable) return <p className={BAR}>AI 未配置</p>;
@@ -103,7 +104,7 @@ export function TopicForm() {
           value={topic}
           readOnly={generating}
           onChange={(event) => {
-            setTopic(event.target.value);
+            store.getState().setTopicDraft(event.target.value);
           }}
         />
       ) : (

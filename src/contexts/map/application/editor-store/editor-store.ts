@@ -10,9 +10,9 @@ import type { ChatHistory } from '../../domain/chat-history';
 import type { MapRepository } from '../../domain/map-repository';
 import type { TreeOp } from '../../domain/tree-op';
 import type { MindMap, MindNode, NodeId } from '../../domain/types';
-import { GroupCancelledError, History } from '../history/history';
+import { GroupCancelledError, History, type HistoryEntry } from '../history/history';
 import { renameMetadata } from '../rename-map';
-import { createAiSession, type AiSessionFlags } from './ai-session';
+import { createAiSession, type AiSessionFlags, type RetryOffer } from './ai-session';
 import { createAutosave, type Autosave } from './autosave';
 import { createChat, settleChat, type ChatPanelEntry, type ChatPending } from './chat';
 import { SESSION_EXPIRED } from './generation-notice';
@@ -53,6 +53,9 @@ export { SESSION_EXPIRED } from './generation-notice';
 // The chat panel state lives here, not in the panel: closing the panel never touches the session.
 // The stored chat history (#581) is read through the injected ChatHistory on an opening of the
 // panel, and belongs to the loaded map like the rest of the panel state.
+// 撤销并重试 (design D9): a Generate failure past its first op records an offer bound to its undo
+// step. The offer lives only while its undo-retry action is published, and commit strips that
+// action once the step is no longer the newest, so it leaves for good, also after a redo.
 
 export type EditorStoreErrorCode =
   | 'no-map'
@@ -91,6 +94,8 @@ export interface EditorState extends SelectionSlice, StoredChatSlice, NoticeSlic
   readonly chatEntries: readonly ChatPanelEntry[];
   readonly chatPending: ChatPending | null;
   readonly chatDraft: string;
+  // The topic form's input text, filled by undoAndRetry.
+  readonly topicDraft: string;
   readonly saveState: SaveState;
   load(map: MindMap): void;
   dispatch(op: TreeOp): void;
@@ -130,6 +135,9 @@ export interface EditorState extends SelectionSlice, StoredChatSlice, NoticeSlic
   // Opening reads the stored history when it is unread or failed (stored-chat.ts).
   setChatOpen(open: boolean): void;
   setChatDraft(text: string): void;
+  setTopicDraft(text: string): void;
+  // Inert without a live offer or while a group is open; sends nothing.
+  undoAndRetry(): void;
   // Refusals throw synchronously; the returned promise never rejects.
   clearChat(): Promise<void>;
   // The one Stop of every AI session: the header control and the chat panel's 停止.
@@ -207,9 +215,16 @@ export function createEditorStore(
   let beforeCreation: SelectionSnapshot = EMPTY_SLICE;
   // The map the last store-opened group (beginGroup, createNode) started from.
   let groupStart: MindMap | null = null;
+  // The live 撤销并重试 offer and the undo step it undoes.
+  let retryOffer: (RetryOffer & { readonly entry: HistoryEntry | undefined }) | null = null;
   return createStore<EditorState>()((set, get, api) => {
     const autosave =
       options.repository === undefined ? undefined : attachAutosave(api, options.repository, now);
+    // Any publication without the undo-retry action discards the offer: a dismissed, replaced or
+    // cleared notice (clearNotice, showNotice, load, a session expiry, an AI session's start).
+    api.subscribe(({ noticeAction }) => {
+      if (noticeAction?.kind !== 'undo-retry') retryOffer = null;
+    });
 
     const saveStateFor = (map: MindMap | null): SaveState => autosave?.stateOf(map) ?? 'saved';
 
@@ -271,12 +286,15 @@ export function createEditorStore(
 
     // The single write path for the map: the flags are read from History and the selection slice
     // (with `changes` applied) is pruned against the new map, all in the same set().
+    // An offer's step that is no longer the newest strips the undo-retry action (and so the offer);
+    // a live offer means that action is the one published, so no other action is touched.
     const commit = (
       map: MindMap,
       changes: Partial<SelectionSlice> = {},
       flags: AiSessionFlags = {},
     ): void => {
       const { selectedIds, primaryId, editing, menuTargetId } = get();
+      const stale = retryOffer !== null && history.lastEntry !== retryOffer.entry;
       set({
         map,
         canUndo: history.canUndo,
@@ -284,6 +302,7 @@ export function createEditorStore(
         groupOpen: history.groupOpen,
         saveState: saveStateFor(map),
         ...prune(map, { selectedIds, primaryId, editing, menuTargetId, ...changes }),
+        ...(stale ? { noticeAction: null } : {}),
         ...flags,
       });
     };
@@ -387,6 +406,9 @@ export function createEditorStore(
         get().rename(title);
       },
       currentNotice: () => get().notice,
+      offerRetry: (offer) => {
+        retryOffer = { ...offer, entry: history.lastEntry };
+      },
       settleChat: (turn, outcome) =>
         settleChat(get().chatEntries, turn, outcome, () => ({
           id: newId(),
@@ -445,6 +467,7 @@ export function createEditorStore(
       chatEntries: [],
       chatPending: null,
       chatDraft: '',
+      topicDraft: '',
       saveState: 'saved',
       ...STORED_CHAT_RESET,
       ...EMPTY_SLICE,
@@ -470,6 +493,7 @@ export function createEditorStore(
           chatEntries: [],
           chatPending: null,
           chatDraft: '',
+          topicDraft: '',
           ...STORED_CHAT_RESET,
           ...EMPTY_SLICE,
         });
@@ -540,7 +564,9 @@ export function createEditorStore(
         set({ map: renamed, saveState: saveStateFor(renamed) });
       },
 
+      // A raised undo-retry action never revives an earlier offer.
       showNotice(message, level, action) {
+        retryOffer = null;
         set(raisedNotice(message, level, action));
       },
 
@@ -705,6 +731,25 @@ export function createEditorStore(
 
       setChatDraft(text) {
         set({ chatDraft: text });
+      },
+
+      setTopicDraft(text) {
+        set({ topicDraft: text });
+      },
+
+      // The offer is copied first: undo strips its action and so discards it. A group open means a
+      // creation edit, where History refuses undo. The title goes back only while it is still the
+      // one the generation set.
+      undoAndRetry() {
+        const offer = retryOffer;
+        if (offer === null || history.groupOpen) return;
+        const store = get();
+        store.undo();
+        const { renamed } = offer;
+        if (renamed !== null && requireMap('undoAndRetry').title === renamed.to) {
+          store.rename(renamed.from);
+        }
+        set({ ...NO_NOTICE, topicDraft: offer.topic });
       },
 
       clearChat() {

@@ -152,6 +152,49 @@ test.describe('topic-generation', () => {
     await capture(page, 'stream-error');
   });
 
+  // Task 6.5 (design D9): mock:error-after-2 is the only mid-stream Generate failure (2 ops, 8
+  // nodes). The topic input already held the topic after submit, so the empty map, the restored
+  // title and the shown form carry the proof here; the unit tests prove the fill itself.
+  test('撤销并重试 after a mid-stream error, then a new generation', async ({ page }) => {
+    await openNewMap(page);
+    await submit(page, 'mock:error-after-2');
+    const alert = page.getByRole('alert').filter({ hasText: STREAM_ERROR });
+    const undoRetry = alert.getByRole('button', { name: '撤销并重试', exact: true });
+    await expect(undoRetry).toBeVisible();
+    await expect(nodes(page)).toHaveCount(8);
+    await expect(title(page)).toHaveText('mock:error-after-2');
+    await page.screenshot({ path: `${EVIDENCE}/681-undo-retry.png`, fullPage: true });
+    await undoRetry.click();
+    // Next.js keeps its own empty route-announcer alert, so the notice is counted by 关闭提示.
+    await expect(page.getByRole('button', { name: '关闭提示' })).toHaveCount(0);
+    await expect(page.getByText(STREAM_ERROR)).toHaveCount(0);
+    await expect(nodes(page)).toHaveText(['新导图']);
+    await expect(title(page)).toHaveText('新导图');
+    const input = page.getByRole('textbox', { name: '主题' });
+    await expect(input).toHaveValue('mock:error-after-2');
+    await input.fill(TOPIC);
+    await page.getByRole('button', { name: '生成', exact: true }).click();
+    await expectComplete(page);
+    await expect(title(page)).toHaveText(TOPIC);
+  });
+
+  test('Undo after a mid-stream error keeps the notice without 撤销并重试', async ({ page }) => {
+    await openNewMap(page);
+    await submit(page, 'mock:error-after-2');
+    const alert = page.getByRole('alert').filter({ hasText: STREAM_ERROR });
+    await expect(alert.getByRole('button', { name: '撤销并重试', exact: true })).toBeVisible();
+    await expect(nodes(page)).toHaveCount(8);
+    await expect(canvas(page)).toBeFocused();
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(nodes(page)).toHaveText(['新导图']);
+    await expect(alert).toBeVisible();
+    await expect(page.getByRole('button', { name: '撤销并重试' })).toHaveCount(0);
+    await page.keyboard.press('ControlOrMeta+Shift+z');
+    await expect(nodes(page)).toHaveCount(8);
+    await expect(alert).toBeVisible();
+    await expect(page.getByRole('button', { name: '撤销并重试' })).toHaveCount(0);
+  });
+
   test('Leaving saves partial result', async ({ page }) => {
     await openNewMap(page);
     const aborted = page
