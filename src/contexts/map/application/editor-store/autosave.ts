@@ -47,12 +47,26 @@ export function createAutosave(options: AutosaveOptions): Autosave {
     timer = undefined;
   };
 
+  const failed = (sent: MindMap, seq: number, error: unknown): void => {
+    if (tracker.failed(seq) || (stable === sent && !tracker.isStored(sent))) written = null;
+    if (error instanceof StorageUnauthorizedError) onUnauthorized();
+    else onFailed();
+  };
+
+  const succeeded = (sent: MindMap, seq: number): void => {
+    const isStable = stable === sent;
+    if (tracker.succeeded(seq, isStable ? sent : null) && isStable) written = sent;
+    if (isStable) onSaved();
+  };
+
   // Stamped when the write starts; the stamp stays out of the store, so map identity is unchanged
   // for subscribers and the write cannot schedule another one. Concurrent writes are not
-  // serialised: storage keeps them in start order. A failed map becomes pending again only while
-  // it is still the stable map, so a newer change or a load is never overwritten by a retry; a
-  // failure that counts for the save state makes the stable map pending again, so a retry while
-  // `failed` always writes it. A stored stable map is not pending, whatever failed before it.
+  // serialised: storage keeps them in start order. A failed map becomes pending again when its
+  // failure counts for the save state (so a retry while `failed` always writes the stable map), or
+  // when it is still the stable map and the tracker has not stored it; a failure that does not
+  // count never makes a stored stable map pending again. A newer change or a load is never
+  // overwritten by a retry. A success of the stable map in the current epoch always counts
+  // (save-state.ts) and marks it written; a detached or previous-epoch success leaves `written`.
   const write = async (sent: MindMap, seq: number): Promise<void> => {
     clearTimer();
     written = sent;
@@ -60,17 +74,11 @@ export function createAutosave(options: AutosaveOptions): Autosave {
     try {
       await repository.put({ ...sent, updatedAt: now().toISOString() });
     } catch (error) {
-      if (tracker.failed(seq) || stable === sent) written = null;
-      if (error instanceof StorageUnauthorizedError) onUnauthorized();
-      else onFailed();
+      failed(sent, seq, error);
       onProgress?.();
       return;
     }
-    tracker.succeeded(seq, stable === sent ? sent : null);
-    if (stable === sent) {
-      written = sent;
-      onSaved();
-    }
+    succeeded(sent, seq);
     onProgress?.();
   };
 

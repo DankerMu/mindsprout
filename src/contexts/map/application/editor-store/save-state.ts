@@ -29,20 +29,28 @@ export interface SaveTracker {
   rebase(baseline: MindMap): void;
   // A write starts: the failure is no longer current. Returns the write's sequence number.
   start(): number;
-  // `stored` is the sent map when it is still the stable map, else null.
-  succeeded(seq: number, stored: MindMap | null): void;
+  // `stored` is the sent map when it is still the stable map, else null. Returns whether the
+  // success counted.
+  succeeded(seq: number, stored: MindMap | null): boolean;
   // Returns whether the failure counted.
   failed(seq: number): boolean;
+  // Whether `map` is the last stored map (identity).
+  isStored(map: MindMap): boolean;
   stateOf(map: MindMap | null): SaveState;
 }
 
-// "The last save event decides" (Fixture #677, Revision 1): a settlement counts only when it is
-// newer than every settlement that already counted. A rebase raises that floor to the last started
-// write, which makes every earlier write a previous epoch's.
+// "The last save event decides" (Fixture #677, Revision 1): a failure, or a success of a map that
+// is no longer stable, counts only when it is newer than every settlement that already counted. A
+// success of the stable map counts whatever its sequence number, provided it belongs to the
+// current epoch (above the floor the last rebase set; a detached write never is): it clears the
+// failure that counted so far and makes the map the last stored map, but never lowers the newest
+// settlement, so a newer write that settles later still counts. A rebase raises the floor and the
+// newest settlement to the last started write, which makes every earlier write a previous epoch's.
 export function createSaveTracker(): SaveTracker {
   let lastStored: MindMap | null = null;
   let failure = false;
   let started = DETACHED_WRITE;
+  let floor = DETACHED_WRITE;
   let settled = DETACHED_WRITE;
 
   const counts = (seq: number): boolean => {
@@ -55,6 +63,7 @@ export function createSaveTracker(): SaveTracker {
     rebase(baseline) {
       lastStored = baseline;
       failure = false;
+      floor = started;
       settled = started;
     },
 
@@ -65,9 +74,15 @@ export function createSaveTracker(): SaveTracker {
     },
 
     succeeded(seq, stored) {
-      if (!counts(seq)) return;
+      if (stored === null) {
+        if (!counts(seq)) return false;
+      } else {
+        if (seq <= floor) return false;
+        lastStored = stored;
+        settled = Math.max(settled, seq);
+      }
       failure = false;
-      if (stored !== null) lastStored = stored;
+      return true;
     },
 
     failed(seq) {
@@ -75,6 +90,8 @@ export function createSaveTracker(): SaveTracker {
       failure = true;
       return true;
     },
+
+    isStored: (map) => map === lastStored,
 
     stateOf(map) {
       return saveStateOf({ map, lastStored, failure });

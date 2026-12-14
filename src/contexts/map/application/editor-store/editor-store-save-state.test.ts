@@ -426,6 +426,56 @@ describe('retrySave (delta "Retry writes the pending map now", "Retry fails agai
     expect(repository.puts).toHaveLength(2);
   });
 
+  it('a held write of the stable map that resolves after a retry of it failed shows saved', async () => {
+    const { store, repository } = saving();
+    const older = repository.holdNext();
+    const held = repository.holdNext();
+    store.getState().dispatch(RENAME_A);
+    void store.getState().flush();
+    store.getState().dispatch(ADD_C);
+    void store.getState().flush();
+    older.reject(new Error('dropped connection'));
+    await settle();
+    expect(stateOf(store)).toBe('failed');
+
+    repository.rejectNext(new Error('server error'));
+    await store.getState().retrySave();
+    const latest = applied(sampleMap(), [RENAME_A, ADD_C]).roots;
+    expect(rootsOfPut(repository, 2)).toStrictEqual(latest);
+    expect(stateOf(store)).toBe('failed');
+
+    held.resolve();
+    await settle();
+    expect(stateOf(store)).toBe('saved');
+    expect(store.getState().notice).toBeNull();
+    await store.getState().retrySave();
+    await store.getState().flush();
+    expect(repository.puts).toHaveLength(3);
+  });
+
+  it('a stale failure of the stable map after a retry stored it leaves nothing pending', async () => {
+    const { store, repository } = saving();
+    const older = repository.holdNext();
+    const held = repository.holdNext();
+    store.getState().dispatch(RENAME_A);
+    void store.getState().flush();
+    store.getState().dispatch(ADD_C);
+    void store.getState().flush();
+    older.reject(new Error('dropped connection'));
+    await settle();
+
+    await store.getState().retrySave();
+    expect(repository.puts).toHaveLength(3);
+    expect(stateOf(store)).toBe('saved');
+
+    held.reject(new Error('dropped connection'));
+    await settle();
+    expect(stateOf(store)).toBe('saved');
+    await store.getState().flush();
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS * 2);
+    expect(repository.puts).toHaveLength(3);
+  });
+
   it('never overwrites a newer change: it writes the latest edit, not the failed map', async () => {
     const { store, repository } = await failedSave();
     store.getState().dispatch(ADD_C);
