@@ -3,9 +3,10 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
+import { textLinkClassName } from '@/components/text-link';
+import { Button } from '@/components/ui/button';
 import { useSessionNavigation } from './session-navigation';
 import { loadSession, type SessionInfo } from './session-read';
-import styles from './SessionMenu.module.css';
 
 export function SessionMenu() {
   const router = useRouter();
@@ -43,19 +44,31 @@ export function SessionMenu() {
   }
 
   return session ? (
-    <div className={styles.menu}>
-      <span data-testid="session-username">{session.username}</span>
-      {session.isAdmin && <Link href="/admin">管理后台</Link>}
-      <Link href="/settings">模型设置</Link>
-      <button
+    <div className="flex flex-wrap items-center gap-3 text-sm">
+      <span data-testid="session-username" className="text-muted-foreground">
+        {session.username}
+      </span>
+      {session.isAdmin && (
+        <Link href="/admin" className={textLinkClassName}>
+          管理后台
+        </Link>
+      )}
+      <Link href="/settings" className={textLinkClassName}>
+        模型设置
+      </Link>
+      <Button
         type="button"
         onClick={() => {
           void signOut();
         }}
       >
         退出登录
-      </button>
-      {failed && <span role="alert">请求失败，请重试</span>}
+      </Button>
+      {failed && (
+        <span role="alert" className="text-destructive">
+          请求失败，请重试
+        </span>
+      )}
     </div>
   ) : null;
 }
