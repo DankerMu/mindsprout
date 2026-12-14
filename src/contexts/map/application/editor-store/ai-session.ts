@@ -12,16 +12,29 @@ import type { MindMap, NodeId } from '../../domain/types';
 import type { History } from '../history/history';
 import type { ChatFlags, ChatOutcome, ChatSettling } from './chat';
 import { chatNotice } from './chat-notice';
-import { generationNotice } from './generation-notice';
+import { GENERATION_INTERRUPTED, generationNotice } from './generation-notice';
 import { growNotice } from './grow-notice';
 import { importNotice } from './import-notice';
-import { NO_NOTICE, raisedNotice, SESSION_EXPIRED_NOTICE, type NoticeSlice } from './notice';
+import {
+  NO_NOTICE,
+  raisedNotice,
+  SESSION_EXPIRED_NOTICE,
+  UNDO_RETRY,
+  type NoticeSlice,
+} from './notice';
 import { findNode } from './selection';
 import { NEW_MAP_TITLE } from '../untouched-map';
 
 export interface AiSessionFlags extends ChatFlags, Partial<NoticeSlice> {
   readonly generating?: boolean;
   readonly aiUnavailable?: boolean;
+}
+
+// What 撤销并重试 restores after a Generate session failed past its first op (design D9): the
+// topic goes back to the form, `renamed` is the default-title rename that session made.
+export interface RetryOffer {
+  readonly topic: string;
+  readonly renamed: { readonly from: string; readonly to: string } | null;
 }
 
 interface AiSessionHost {
@@ -34,6 +47,8 @@ interface AiSessionHost {
   currentNotice(): string | null;
   // The chat flags that settle the pending turn, read against the live entries at the end.
   settleChat(turn: ChatSettling, outcome: ChatOutcome): ChatFlags;
+  // Called after the session's group closed and before the notice is published.
+  offerRetry(offer: RetryOffer): void;
 }
 
 // The title MapLibrary gives a new map; only this title is replaced (by the topic or the
@@ -146,15 +161,18 @@ export function createAiSession(host: AiSessionHost) {
 
   // Ends the active session: closes its group and clears the lock in one publication. `outcome`
   // applies to chat only; Stop and a stream that ends without the changes event both stop it.
+  // `retry` is offered once the group has become its undo step.
   const endSession = (
     active: AiSession,
     flags: AiSessionFlags = {},
     outcome: ChatOutcome = STOPPED,
+    retry: RetryOffer | null = null,
   ): void => {
     if (session !== active) return;
     if (flags.notice !== undefined) aiNoticeShown = flags.notice;
     session = null;
     host.getHistory().endGroup();
+    if (retry !== null) host.offerRetry(retry);
     host.commit(host.requireMap(active.mode), {
       generating: false,
       ...settle(active, outcome),
@@ -243,6 +261,12 @@ export function createAiSession(host: AiSessionHost) {
       return;
     }
     const text = active.failureNotice(error.code, active.opsApplied, error.source);
+    // Only a 生成中断 notice offers 撤销并重试: Generate kept its partial result as one undo step.
+    if (active.mode === 'generate' && text?.startsWith(GENERATION_INTERRUPTED) === true) {
+      const retry = { topic: active.input.topic, renamed: active.renamed };
+      endSession(active, raisedNotice(text, 'error', UNDO_RETRY), FAILED, retry);
+      return;
+    }
     endSession(active, failedNotice(error.code, text), FAILED);
   };
 

@@ -193,6 +193,9 @@ export function EditorView({ header }: { header?: ReactNode }) {
             onDismiss={() => {
               selection.clearNotice();
             }}
+            onUndoRetry={() => {
+              selection.undoAndRetry();
+            }}
           />
           <MindMapCanvas
             map={map}

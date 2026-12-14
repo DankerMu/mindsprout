@@ -242,7 +242,7 @@ Minimal mergeable slice: 5.1 - the restyle merges alone; 5.2 adds the reuse rule
   - `EditorView.module.css` is deleted.
   - Verify (unit, jsdom): the order, with the save-status place between the title and the AI status; the slot's content for each session kind and when idle; the title's accessible name is the full title.
   - Verify (e2e): the header's other controls keep their position when a generation starts and ends; a 200-character title stays on one line; evidence in both themes.
-- [ ] 6.5 Offer 撤销并重试 after a generation fails past its first op (design D9).
+- [x] 6.5 Offer 撤销并重试 after a generation fails past its first op (design D9).
   - A `生成中断：` notice carries the action. It undoes that generation's step, restores the map title the generation replaced, fills the topic form with the failed topic, dismisses the notice and sends nothing.
   - The action is on the notice only while that generation's step is the newest undo step and not undone. It leaves the notice, for good, when another undo step is added, when the step is undone by Cmd/Ctrl+Z or the 撤销 control, or when an AI session starts. A redo does not bring it back.
   - `生成失败：` notices, a rolled-back generation, and Grow, Import and Chat failures carry no action.

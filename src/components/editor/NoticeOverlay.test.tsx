@@ -98,6 +98,55 @@ describe('NoticeOverlay', () => {
     expect(screen.getByText(SESSION_EXPIRED, { exact: true }).contains(relogin)).toBe(false);
   });
 
+  // Task 6.5 (design D9): the undo-retry action is a shared button beside the text, no link.
+  it('holds a 撤销并重试 button inside the alert for the undo-retry action that calls its handler once', () => {
+    const undoRetry = vi.fn();
+    const dismiss = vi.fn();
+    render(
+      <NoticeOverlay
+        notice="生成中断：AI 服务出错，请稍后重试"
+        level="error"
+        action={{ kind: 'undo-retry' }}
+        onDismiss={dismiss}
+        onUndoRetry={undoRetry}
+      />,
+    );
+    const alert = screen.getByRole('alert');
+    const button = screen.getByRole('button', { name: '撤销并重试' });
+    expect(button.textContent).toBe('撤销并重试');
+    expect(alert.contains(button)).toBe(true);
+    expect(button.dataset.slot).toBe('button');
+    expect(screen.getByText('生成中断：AI 服务出错，请稍后重试').contains(button)).toBe(false);
+    expect(screen.queryByRole('link')).toBeNull();
+    fireEvent.click(button);
+    expect(undoRetry).toHaveBeenCalledOnce();
+    expect(dismiss).not.toHaveBeenCalled();
+  });
+
+  it('renders no 撤销并重试 for the relogin action or for no action', () => {
+    const view = render(
+      <NoticeOverlay
+        notice={SESSION_EXPIRED}
+        level="warning"
+        action={{ kind: 'relogin' }}
+        onDismiss={noop}
+        onUndoRetry={noop}
+      />,
+    );
+    expect(screen.getByRole('link', { name: '重新登录' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '撤销并重试' })).toBeNull();
+    view.rerender(
+      <NoticeOverlay
+        notice="生成失败：AI 服务出错，请稍后重试"
+        level="error"
+        action={null}
+        onDismiss={noop}
+        onUndoRetry={noop}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: '撤销并重试' })).toBeNull();
+  });
+
   it('calls onDismiss once when 关闭提示 is activated', () => {
     const dismiss = vi.fn();
     render(

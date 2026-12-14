@@ -25,6 +25,8 @@ const FAILURE_TEXTS: Record<
   refused: 'AI 拒绝了这个主题，请换一个主题',
   network: '网络连接失败，请检查网络后重试',
 };
+// The prefix of a failure after the first op: the partial result stays as one undo step.
+export const GENERATION_INTERRUPTED = '生成中断：';
 export const USER_SOURCE_SUFFIX = '（使用的是你在设置页配置的模型，请检查设置）';
 
 // `opsApplied` counts the source ops dispatched before the failure. `ai-unavailable` has no
@@ -46,7 +48,7 @@ export function generationNotice(
     code === 'context-too-large' || code === 'summary-failed' || code === 'not-found'
       ? 'provider-error'
       : code;
-  return `${opsApplied === 0 ? '生成失败：' : '生成中断：'}${FAILURE_TEXTS[key]}${
+  return `${opsApplied === 0 ? '生成失败：' : GENERATION_INTERRUPTED}${FAILURE_TEXTS[key]}${
     source === 'user' ? USER_SOURCE_SUFFIX : ''
   }`;
 }

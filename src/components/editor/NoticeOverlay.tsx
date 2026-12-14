@@ -13,7 +13,7 @@ import { cn } from '../ui/utils';
 // 10rem minimum plus padding, so a container query on the canvas column moves the wrapper under
 // the toolbar row (top 56 px) across the column. Either way the alert stays clear of the toolbar
 // for columns of 320 px and wider, the width the e2e checks. The alert wraps: the text keeps
-// 10rem and 重新登录 and 关闭 drop to a row below it rather than crushing it. With 6 px vertical
+// 10rem and the action (重新登录 or 撤销并重试) and 关闭 drop to a row below it rather than crushing it. With 6 px vertical
 // padding a two-line alert at the top ends at 62 px, above the note panel's 64 px top; every
 // notice fits there while the column is 664 px or wider, and a narrower column may overlap the
 // note panel (a known limit of the narrow-screen layout).
@@ -27,11 +27,13 @@ export function NoticeOverlay({
   level,
   action,
   onDismiss,
+  onUndoRetry,
 }: {
   notice: string | null;
   level: NoticeLevel | null;
   action: NoticeAction | null;
   onDismiss: () => void;
+  onUndoRetry?: () => void;
 }) {
   if (notice === null || level === null) return null;
   return (
@@ -51,6 +53,11 @@ export function NoticeOverlay({
           >
             重新登录
           </a>
+        )}
+        {action?.kind === 'undo-retry' && (
+          <Button className="shrink-0" onClick={onUndoRetry}>
+            撤销并重试
+          </Button>
         )}
         <Button aria-label="关闭提示" onClick={onDismiss}>
           关闭
