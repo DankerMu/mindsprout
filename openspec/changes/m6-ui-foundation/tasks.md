@@ -194,7 +194,7 @@ Minimal mergeable slice: 4.1 - the two public forms restyle alone and bring the 
   - `list-page.module.css` is deleted. The library page is its last importer: 4.3 and 4.5 moved the settings and admin page shells off it.
   - Verify (unit, jsdom): the row label; the failure state; a retry that succeeds; a retry that fails again shows the same page; a retry refused for an expired session follows the `account-auth` redirect.
   - Verify (e2e): `e2e/map-library.spec.ts`, `pnpm verify-ui "provider-settings"` and `e2e/account-admin.spec.ts` pass; `grep -r "list-page.module" src` prints nothing; evidence in both themes.
-- [ ] 5.2 Reuse the newest untouched map on 新建导图 (design D14).
+- [x] 5.2 Reuse the newest untouched map on 新建导图 (design D14).
   - The empty-map test is a pure function in `map/application`: title 新导图, the primary root has the default text, no children, no note and no colour, and the map has no floating roots. Chat history is not an input.
   - 新建导图 reads the listed maps titled 新导图, newest first and one at a time, and opens the first one that passes the test. It reads no map with another title and no map below the one it opens. When none passes, and as soon as a read fails, it creates a map as today.
   - Revise the e2e setups that need two 新导图 maps. Check `e2e/ai-live*.spec.ts` and `scripts/native-*` for a create-twice assumption; an edit under `scripts/native-*` carries the macOS arm64 evidence of `development-navigation` "Native-surface changes carry local macOS arm64 qualification".

@@ -17,6 +17,7 @@ import { growNotice } from './grow-notice';
 import { importNotice } from './import-notice';
 import { NO_NOTICE, raisedNotice, SESSION_EXPIRED_NOTICE, type NoticeSlice } from './notice';
 import { findNode } from './selection';
+import { NEW_MAP_TITLE } from '../untouched-map';
 
 export interface AiSessionFlags extends ChatFlags, Partial<NoticeSlice> {
   readonly generating?: boolean;
@@ -37,7 +38,7 @@ interface AiSessionHost {
 
 // The title MapLibrary gives a new map; only this title is replaced (by the topic or the
 // map-scope import root text).
-const DEFAULT_TITLE = '新导图';
+const DEFAULT_TITLE = NEW_MAP_TITLE;
 
 export interface GrowSessionBehavior {
   // Expand a target that was collapsed when Grow was admitted, before its first source op.
