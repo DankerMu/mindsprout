@@ -4,6 +4,7 @@ import * as fs from 'node:fs';
 import { collectExpectedResponses } from './support/expected-responses';
 import { envelopeOf, seedRecords } from './support/seed';
 import { test } from './support/session';
+import { blockAppScripts } from './support/theme';
 
 // Spec theme: "The theme follows the system by default", "The choice is remembered in the
 // browser", "No page paints in the wrong theme first", "An unknown stored choice follows the
@@ -23,18 +24,6 @@ async function seedChoice(page: Page, stored: string | null) {
     },
     [STORAGE_KEY, stored] as const,
   );
-}
-
-// Every external script is refused, so React never hydrates and only the inline scripts of the
-// server HTML run: what the browser shows at first paint (fixture #663 Revision 2).
-async function blockAppScripts(page: Page): Promise<() => number> {
-  let refused = 0;
-  await page.route('**/*', (route) => {
-    if (route.request().resourceType() !== 'script') return route.continue();
-    refused += 1;
-    return route.abort();
-  });
-  return () => refused;
 }
 
 // Every console message of every type, so a warning-level hydration report is caught too.

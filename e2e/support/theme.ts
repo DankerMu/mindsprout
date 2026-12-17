@@ -9,6 +9,18 @@ export async function seedTheme(page: Page, theme: 'light' | 'dark') {
   }, theme);
 }
 
+// Every external script is refused, so React never hydrates and only the inline scripts of the
+// server HTML run: what the browser shows at first paint (fixture #663 Revision 2).
+export async function blockAppScripts(page: Page): Promise<() => number> {
+  let refused = 0;
+  await page.route('**/*', (route) => {
+    if (route.request().resourceType() !== 'script') return route.continue();
+    refused += 1;
+    return route.abort();
+  });
+  return () => refused;
+}
+
 // The value globals.css declares for a token under the theme's own selector, as rgb(). The probe
 // resolves through the same cascade as the node, so only this anchor tells a class-driven token
 // from a media-driven one.

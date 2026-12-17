@@ -372,7 +372,7 @@ Minimal mergeable slice: 8.1 - the import dialog is independent of the chat pane
 
 ## 9. Theme
 
-- [ ] 9.1 Add the three-state theme switch to the session menu (design D5).
+- [x] 9.1 Add the three-state theme switch to the session menu (design D5).
   - 浅色 / 深色 / 跟随系统, with the current choice marked. The choice applies at once on every page and survives a reload and a sign-out. A page without the session menu has no switch.
   - Verify (unit, jsdom): each choice sets the class and the stored value and is marked; 跟随系统 follows a system change while the page is open.
   - Verify (e2e): new scenarios:

@@ -7,6 +7,7 @@ import { textLinkClassName } from '@/components/text-link';
 import { Button } from '@/components/ui/button';
 import { useSessionNavigation } from './session-navigation';
 import { loadSession, type SessionInfo } from './session-read';
+import { ThemeSwitch } from './ThemeSwitch';
 
 export function SessionMenu() {
   const router = useRouter();
@@ -45,7 +46,12 @@ export function SessionMenu() {
 
   return session ? (
     <div className="flex flex-wrap items-center gap-3 text-sm">
-      <span data-testid="session-username" className="text-muted-foreground">
+      <span
+        data-testid="session-username"
+        title={session.username}
+        // A flex item is already a block box, so the width cap alone makes the ellipsis apply.
+        className="max-w-40 truncate text-muted-foreground"
+      >
         {session.username}
       </span>
       {session.isAdmin && (
@@ -56,6 +62,7 @@ export function SessionMenu() {
       <Link href="/settings" className={textLinkClassName}>
         模型设置
       </Link>
+      <ThemeSwitch />
       <Button
         type="button"
         onClick={() => {
