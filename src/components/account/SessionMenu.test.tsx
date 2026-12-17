@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
 import { StrictMode } from 'react';
 import { renderToString } from 'react-dom/server';
@@ -47,6 +47,7 @@ it('loads once per mount and delivers the username to the live StrictMode effect
     await response.promise;
   });
   expect(screen.getByTestId('session-username').textContent).toBe(' Alice ');
+  expect(screen.getByTestId('session-username').getAttribute('title')).toBe(' Alice ');
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
@@ -63,6 +64,24 @@ it.each([true, false])('shows admin navigation only for an administrator: %s', a
   expect(settingsLinks[0]?.getAttribute('href')).toBe('/settings');
   expect(screen.getByRole('button', { name: '退出登录' })).toBeTruthy();
   for (const role of ['heading', 'listitem', 'status']) expect(screen.queryByRole(role)).toBeNull();
+});
+
+// Spec theme "The switch is on the signed-in pages": the switch sits between 模型设置 and 退出登录.
+it('places the theme switch between 模型设置 and 退出登录 once the session has loaded', async () => {
+  const { fetch, menu } = setup();
+  fetch.mockResolvedValue(Response.json({ username: 'alice', isAdmin: true }));
+  render(menu);
+  await screen.findByTestId('session-username');
+  const themes = screen.getByRole('radiogroup', { name: '主题' });
+  expect(
+    within(themes)
+      .getAllByRole('radio')
+      .map((radio) => radio.parentElement?.textContent),
+  ).toStrictEqual(['浅色', '深色', '跟随系统']);
+  const settings = screen.getByRole('link', { name: '模型设置' });
+  const signOut = screen.getByRole('button', { name: '退出登录' });
+  expect(settings.nextElementSibling).toBe(themes);
+  expect(themes.nextElementSibling).toBe(signOut);
 });
 
 it('does no server-render work and loads a fresh identity after remount', async () => {
@@ -93,6 +112,7 @@ it.each(['401', 'network', 'malformed'])('hides an unavailable session: %s', asy
     await Promise.resolve();
   });
   expect(view.container.innerHTML).toBe('');
+  expect(screen.queryByRole('radiogroup', { name: '主题' })).toBeNull();
   expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/auth/session');
   expect(router.push).not.toHaveBeenCalled();
 });

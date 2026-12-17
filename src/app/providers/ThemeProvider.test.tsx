@@ -1,7 +1,8 @@
-import { act, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { runInNewContext } from 'node:vm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { failOnConsoleNoise } from '../../../tests/support/canvas';
+import { systemScheme } from '../../../tests/support/system-scheme';
 import { ThemeProvider } from './ThemeProvider';
 import { THEME_NORMALISER_SCRIPT } from './theme-normaliser';
 
@@ -10,34 +11,6 @@ import { THEME_NORMALISER_SCRIPT } from './theme-normaliser';
 // tokens of globals.css switch on.
 
 failOnConsoleNoise();
-
-const DARK_QUERY = '(prefers-color-scheme: dark)';
-type Scheme = 'light' | 'dark';
-type Listener = (event: { matches: boolean }) => void;
-
-// A system colour-scheme setting the test can change while the page is open. next-themes 0.4.6
-// subscribes with addListener/removeListener.
-function systemScheme(initial: Scheme) {
-  const listeners = new Set<Listener>();
-  const list = {
-    matches: initial === 'dark',
-    media: DARK_QUERY,
-    addListener: (listener: Listener) => listeners.add(listener),
-    removeListener: (listener: Listener) => listeners.delete(listener),
-  };
-  vi.stubGlobal('matchMedia', (query: string) => {
-    if (query !== DARK_QUERY) throw new Error(`unexpected media query ${query}`);
-    return list;
-  });
-  return {
-    change(to: Scheme) {
-      list.matches = to === 'dark';
-      act(() => {
-        for (const listener of listeners) listener({ matches: list.matches });
-      });
-    },
-  };
-}
 
 // The page order: the head's normaliser runs before the provider reads the stored choice.
 function loadPage() {
