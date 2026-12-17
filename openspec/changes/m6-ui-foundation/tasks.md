@@ -320,7 +320,7 @@ Minimal mergeable slice: 6.1 - the notice level is store-only and green with the
   - The module has one importer besides `node-drag.tsx`: `src/components/canvas/node-drag.test.tsx` asserts the module's `motion` class on the React Flow root. It stops importing the module and asserts the shared-layer class that `node-drag.tsx` sets there instead.
   - Verify (unit, jsdom): the React Flow root carries the class while no drag gesture is live and loses it for a live gesture; it has the class again after a drop, after a release that does not drop and after a cancelled gesture; `node-drag.tsx` keeps its per-file coverage.
   - Verify (e2e): `e2e/canvas-motion.spec.ts` and `e2e/single-node-drag.spec.ts` pass unchanged; `grep -r "canvas-motion.module" src` prints nothing.
-- [ ] 7.6 Give the inline title editor the shared input's styling (design D7).
+- [x] 7.6 Give the inline title editor the shared input's styling (design D7).
   - Behaviour is unchanged.
   - Verify (e2e): `e2e/inline-title.spec.ts` passes unchanged; evidence in both themes.
 - [ ] 7.7 Add the disabled reason to the menu registry (design D6).

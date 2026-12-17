@@ -1,5 +1,6 @@
 import { createContext, useLayoutEffect, useRef, useState } from 'react';
 import type { EditorState } from '../../contexts/map/application/editor-store/editor-store';
+import { Input } from '../ui/input';
 import { isCompositionKey, selectionBlocked, type CanvasSelection } from './selection-input';
 
 export type CanvasEditing = Pick<
@@ -21,6 +22,13 @@ export function handleTitleKey(
   event.preventDefault();
   controls.startEdit(selection.primaryId);
 }
+
+// Merged by the shared input over its own classes. Fitted to a one-line node box (py-1.5 around a
+// 20 px line): 20 px tall at every viewport width, since the shared text-base below md would give a
+// 24 px line. A coloured node sets its own text colour, so the field sets both its background and
+// its text from the tokens. nodrag/nopan/nowheel keep React Flow from treating gestures in the field
+// as canvas gestures.
+const FIELD = 'nodrag nopan nowheel h-5 py-0 text-sm leading-5 bg-background text-foreground';
 
 export function InlineTitleInput({
   text,
@@ -52,10 +60,10 @@ export function InlineTitleInput({
     if (restoreFocus) region?.focus();
   }
   return (
-    <input
+    <Input
       ref={input}
       aria-label="节点标题"
-      className="nodrag nopan nowheel"
+      className={FIELD}
       value={draft}
       onChange={(event) => {
         setDraft(event.target.value);

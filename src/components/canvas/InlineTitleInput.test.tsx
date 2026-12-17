@@ -264,6 +264,20 @@ describe('inline title editing through EditorSession', () => {
     expect(nodeWrapper('a').textContent).toBe('A');
   });
 
+  it('renders the shared input, still kept off canvas drag, pan and wheel', () => {
+    renderEditor();
+    const input = openTitle();
+    expect(input.dataset.slot).toBe('input');
+    expect(input.getAttribute('aria-label')).toBe('节点标题');
+    expect(input.classList).toContain('nodrag');
+    expect(input.classList).toContain('nopan');
+    expect(input.classList).toContain('nowheel');
+    for (const name of ['h-5', 'py-0', 'text-sm', 'leading-5', 'bg-background', 'text-foreground'])
+      expect(input.classList).toContain(name);
+    for (const name of ['h-8', 'py-1', 'text-base', 'bg-transparent'])
+      expect(input.classList).not.toContain(name);
+  });
+
   it('accepts all 200 characters verbatim without a maxlength', () => {
     const state = renderEditor();
     const text = `  ${'长'.repeat(196)}  `;
