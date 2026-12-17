@@ -10,11 +10,14 @@ import {
   F,
   MAP,
   ROOT,
+  boxOf,
   item,
   loadMap,
+  nodeAt,
   openFitted,
   restore,
   roots,
+  undo,
 } from './support/context-menu';
 import { collectExpectedResponses } from './support/expected-responses';
 import { readRecord } from './support/seed';
@@ -167,7 +170,7 @@ test.describe('text-import', () => {
     await expect(nodes(page)).toHaveCount(SEEDED);
     await openFitted(page, 'a');
     await item(page, '导入文本…').click();
-    const dialog = page.getByRole('dialog', { name: '导入文本', exact: true });
+    const dialog = page.getByRole('dialog', { name: '导入到「A」', exact: true });
     await dialog.getByRole('textbox', { name: '要导入的文本' }).fill(PASTED);
     await dialog.getByRole('button', { name: '导入', exact: true }).click();
     await expect(dialog).toHaveCount(0);
@@ -197,6 +200,116 @@ test.describe('text-import', () => {
     // Fit so the old children AA and AB are in the screenshot above the appended ones.
     await page.getByRole('button', { name: '适应画布' }).click();
     await capture(page, 'node-appended');
+    await restore(page);
+  });
+
+  // text-import "Dialog names its target", "Target with an empty title" and "Long target title"
+  // (design D7): the accessible name is the whole title and the visible title stays inside.
+  test('Node menu import dialog names its target', async ({ page }) => {
+    const long = '长'.repeat(200);
+    await loadMap(page, {
+      ...MAP,
+      roots: [{ ...ROOT, children: [A, { ...B, text: long }, C] }, F],
+    });
+    for (const [id, target] of [
+      ['a', 'A'],
+      ['f', '未命名节点'],
+      ['b', long],
+    ] as const) {
+      await openFitted(page, id);
+      await item(page, '导入文本…').click();
+      const name = `导入到「${target}」`;
+      const dialog = page.getByRole('dialog', { name, exact: true });
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByRole('textbox', { name: '要导入的文本' })).toBeFocused();
+      const heading = dialog.getByRole('heading', { name, exact: true });
+      const outer = await boxOf(dialog);
+      const inner = await boxOf(heading);
+      expect(inner.x).toBeGreaterThanOrEqual(outer.x);
+      expect(inner.y).toBeGreaterThanOrEqual(outer.y);
+      expect(inner.x + inner.width).toBeLessThanOrEqual(outer.x + outer.width);
+      expect(inner.y + inner.height).toBeLessThanOrEqual(outer.y + outer.height);
+      const clipped = await heading.evaluate(
+        (element) => element.scrollWidth > element.clientWidth,
+      );
+      expect(clipped).toBe(target === long);
+      await dialog.getByRole('button', { name: '取消', exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(canvas(page)).toBeFocused();
+    }
+  });
+
+  // text-import "A press outside keeps the dialog" and "Focus returns to the canvas on every close"
+  // (design D7). The modal backdrop takes the press, so it is a mouse press at a node's centre.
+  test('Node menu import dialog survives a press outside and every close focuses the canvas', async ({
+    page,
+  }) => {
+    await loadMap(page);
+    const dialog = page.getByRole('dialog', { name: '导入到「A」', exact: true });
+    const input = dialog.getByRole('textbox', { name: '要导入的文本' });
+    const selected = () =>
+      page
+        .locator('.react-flow__node.selected')
+        .evaluateAll((elements) => elements.map((element) => element.getAttribute('data-id')));
+    const chooseImport = async () => {
+      await openFitted(page, 'a');
+      await item(page, '导入文本…').click();
+      await expect(input).toBeFocused();
+    };
+
+    await chooseImport();
+    await input.fill(PASTED);
+    const before = await selected();
+    const popup = await boxOf(dialog);
+    let press: { x: number; y: number } | undefined;
+    for (const id of ['r', 'b', 'c', 'ba', 'ca', 'fs', 'fc', 'fd']) {
+      if (before.includes(id)) continue;
+      const box = await boxOf(nodeAt(page, id));
+      const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      const inside =
+        point.x >= popup.x &&
+        point.x <= popup.x + popup.width &&
+        point.y >= popup.y &&
+        point.y <= popup.y + popup.height;
+      if (!inside) {
+        press = point;
+        break;
+      }
+    }
+    if (press === undefined) throw new Error('every node lies under the dialog');
+    await page.mouse.click(press.x, press.y);
+    await expect(dialog).toBeVisible();
+    await expect(input).toHaveValue(PASTED);
+    expect(await selected()).toEqual(before);
+    expect(await roots(page)).toEqual(MAP.roots);
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      // The theme class lands in next-themes' media listener, a frame after emulateMedia.
+      await expect.poll(() => page.locator('html').getAttribute('class')).toContain(scheme);
+      await page.screenshot({ path: `${EVIDENCE}/694-import-dialog-${scheme}.png` });
+    }
+
+    await dialog.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(canvas(page)).toBeFocused();
+    // Out of the accessibility tree while the modal is open, so checked once it is closed.
+    await expect(undo(page)).toBeDisabled();
+
+    await chooseImport();
+    await input.fill(PASTED);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(canvas(page)).toBeFocused();
+    await expect(undo(page)).toBeDisabled();
+
+    await chooseImport();
+    await input.fill(PASTED);
+    await dialog.getByRole('button', { name: '导入', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(canvas(page)).toBeFocused();
+    await expect(nodes(page)).toHaveCount(SEEDED + COMPLETE - 1);
+    await expect(stop(page)).toHaveCount(0);
+    await expect(canvas(page)).toBeFocused();
     await restore(page);
   });
 

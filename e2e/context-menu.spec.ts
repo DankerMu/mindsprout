@@ -129,7 +129,7 @@ test.describe('node context menu', () => {
     await expect(noteAt(page)).toHaveValue('');
     await open(page, 'r');
     await item(page, '导入文本…').click();
-    const importDialog = page.getByRole('dialog', { name: '导入文本', exact: true });
+    const importDialog = page.getByRole('dialog', { name: '导入到「Root」', exact: true });
     await expect(importDialog).toBeVisible();
     await expect(page.getByRole('textbox', { name: '要导入的文本' })).toBeFocused();
     await expect(importDialog.getByRole('button', { name: '导入', exact: true })).toBeDisabled();
