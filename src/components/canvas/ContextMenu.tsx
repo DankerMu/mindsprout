@@ -1,13 +1,31 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
-import { createPortal } from 'react-dom';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type MouseEvent,
+} from 'react';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuShortcut,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+} from '@/components/ui/dropdown-menu';
 import type { EditorState } from '../../contexts/map/application/editor-store/editor-store';
 import { visibleIds } from '../../contexts/map/application/editor-store/selection';
 import { nodeMenu, type MenuContext } from '../../contexts/map/application/menu/menu';
 import type { MindMap, NodeId, Position } from '../../contexts/map/domain/types';
 import { NODE_COLOR_CLASSES } from './MindNodeView';
-import { isCompositionKey } from './selection-input';
+
+// A resolved action of the registry: a top-level item without a submenu, or a submenu's child.
+type MenuEntry = Exclude<ReturnType<typeof nodeMenu.list>[number], { children: unknown }>;
 
 export interface CanvasMenu {
   getState(): EditorState;
@@ -117,51 +135,20 @@ export function useContextMenu(
   };
 }
 
-function menuKeyBlocked(event: KeyboardEvent): boolean {
-  return (
-    isCompositionKey(event) ||
-    event.repeat ||
-    event.altKey ||
-    event.ctrlKey ||
-    event.metaKey ||
-    event.shiftKey
-  );
-}
+// Opened at the pointer, not by a trigger: a zero-size anchor at the press point. The menu sits
+// beside the point and moves along the vertical axis to stay inside the viewport, flipping to the
+// point's left near the right edge (design D6 "Viewport"); `--available-height` then spans the
+// viewport, so only a menu taller than the viewport scrolls.
+const PLACEMENT = { side: 'inline-end', align: 'start', collision: { align: 'shift' } } as const;
 
-function activatesMenuItem(key: string, button: HTMLButtonElement | undefined): boolean {
-  return (
-    key === 'Enter' ||
-    key === ' ' ||
-    (key === 'ArrowRight' && button?.getAttribute('aria-haspopup') === 'menu')
-  );
-}
-
-function navigateMenu(menu: HTMLElement, key: string): void {
-  const buttons = Array.from(
-    menu.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'),
-  ).filter((button) => button.closest('[role="menu"]') === menu);
-  const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-  let next = index;
-  if (key === 'ArrowDown') next = (index + 1) % buttons.length;
-  if (key === 'ArrowUp') next = (index - 1 + buttons.length) % buttons.length;
-  if (key === 'Home') next = 0;
-  if (key === 'End') next = buttons.length - 1;
-  if (activatesMenuItem(key, buttons[index])) buttons[index]?.click();
-  else buttons[next]?.focus();
-}
-
-// Fixed row height (18px line, 4px padding) keeps all ten items with the open AI 生长 submenu
-// inside a 480px-high viewport whatever the platform's CJK font metrics; at 6px padding and the
-// font's own line height the menu scrolled and 导入文本… was cut off (issue #553).
-const ITEM_STYLE = { textAlign: 'left', padding: '4px 12px', lineHeight: '18px' } as const;
-
-function MenuShortcut({ text }: { text: string }) {
-  return (
-    <span aria-hidden="true" style={{ float: 'right', marginLeft: 24 }}>
-      {text}
-    </span>
-  );
-}
+// Base UI activates an item and opens a submenu on every Enter or Space keydown, auto-repeats
+// included: a held Enter on AI 生长 would open the submenu and then run 展开, a Grow request the
+// user never chose. A repeated keydown does neither.
+const ignoreRepeat: NonNullable<ComponentProps<typeof DropdownMenuItem>['onKeyDown']> = (event) => {
+  if (!event.repeat || (event.key !== 'Enter' && event.key !== ' ')) return;
+  event.preventDefault();
+  event.preventBaseUIHandler();
+};
 
 function ContextMenu({
   session,
@@ -174,147 +161,114 @@ function ContextMenu({
   context: () => MenuContext | undefined;
   close: (focus?: boolean) => void;
 }) {
-  const element = useRef<HTMLDivElement>(null);
-  const [submenu, setSubmenu] = useState<string | null>(null);
-  const entries = current === undefined ? [] : nodeMenu.list(current);
-  useLayoutEffect(() => {
-    const menu = element.current;
-    if (menu === null) return;
-    const box = menu.getBoundingClientRect();
-    menu.style.left = `${Math.max(0, Math.min(session.point.x, window.innerWidth - box.width)).toString()}px`;
-    menu.style.top = `${Math.max(0, Math.min(session.point.y, window.innerHeight - box.height)).toString()}px`;
-  }, [session, submenu]);
-  useLayoutEffect(() => {
-    element.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+  const anchor = useMemo(() => {
+    const { x, y } = session.point;
+    return { getBoundingClientRect: () => new DOMRect(x, y, 0, 0) };
   }, [session]);
-  useLayoutEffect(() => {
-    if (submenu === null) return;
-    element.current
-      ?.querySelector<HTMLElement>('[role="menu"]')
-      ?.querySelector<HTMLButtonElement>('button:not(:disabled)')
-      ?.focus();
-  }, [submenu]);
-  useEffect(() => {
-    const outside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !element.current?.contains(event.target)) close();
-    };
-    document.addEventListener('pointerdown', outside, true);
-    return () => {
-      document.removeEventListener('pointerdown', outside, true);
-    };
-  }, [close]);
-  function activate(entry: (typeof entries)[number]) {
+  if (current === undefined) return null;
+  // Focus moves to the canvas before the entry runs, so an entry with a focus target of its own
+  // (the title editor, the note field, the import dialog) keeps it (design D6).
+  function activate(entry: MenuEntry): boolean {
     const ctx = context();
-    if (ctx === undefined || !entry.isEnabled(ctx)) return;
-    if ('children' in entry) {
-      setSubmenu(entry.id);
-      return;
-    }
+    if (ctx === undefined || !entry.isEnabled(ctx)) return false;
     close(true);
     entry.run(ctx);
+    return true;
   }
-  if (current === undefined) return null;
-  return createPortal(
-    <div
-      ref={element}
-      role="menu"
-      aria-label="节点菜单"
-      style={{
-        position: 'fixed',
-        zIndex: 2000,
-        display: 'grid',
-        boxSizing: 'border-box',
-        padding: 4,
-        background: 'Canvas',
-        color: 'CanvasText',
-        border: '1px solid GrayText',
-        borderRadius: 6,
-        maxWidth: '100vw',
-        maxHeight: '100vh',
-        overflow: 'auto',
-      }}
-      onPointerDown={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-      }}
-      onMouseDown={(event) => {
-        event.stopPropagation();
-      }}
-      onContextMenu={(event) => {
-        event.preventDefault();
-      }}
-      onKeyUp={(event) => {
-        event.stopPropagation();
-      }}
-      onKeyDown={(event) => {
-        event.stopPropagation();
-        event.preventDefault();
-        if (menuKeyBlocked(event.nativeEvent)) return;
-        const activeMenu =
-          event.target instanceof Element
-            ? event.target.closest<HTMLElement>('[role="menu"]')
-            : null;
-        if (activeMenu === null) return;
-        if (
-          activeMenu !== event.currentTarget &&
-          (event.key === 'Escape' || event.key === 'ArrowLeft')
-        ) {
-          const trigger = event.currentTarget.querySelector<HTMLButtonElement>(
-            '[aria-haspopup="menu"][aria-expanded="true"]',
-          );
-          setSubmenu(null);
-          trigger?.focus();
-        } else if (event.key === 'Escape' || event.key === 'Tab') {
-          close(true);
-        } else {
-          navigateMenu(activeMenu, event.key);
-        }
+  return (
+    // Not modal: a press outside reaches what it lands on and keeps its focus there. Open while
+    // mounted, so every change the menu reports is a close. It returns no focus itself
+    // (`finalFocus={false}` below): Escape focuses the canvas here, and a close-time return
+    // would otherwise land after an entry's own focus target took focus.
+    <DropdownMenu
+      open
+      modal={false}
+      onOpenChange={(_, details) => {
+        close(details.reason === 'escape-key');
       }}
     >
-      {entries.map((entry) => (
-        <div key={entry.id} role="none" style={{ display: 'grid' }}>
-          <button
-            type="button"
-            role="menuitem"
-            disabled={!entry.isEnabled(current)}
-            aria-haspopup={'children' in entry ? 'menu' : undefined}
-            aria-expanded={'children' in entry ? submenu === entry.id : undefined}
-            onClick={() => {
-              activate(entry);
-            }}
-            style={ITEM_STYLE}
-          >
-            {entry.label}
-            {entry.shortcut !== undefined && <MenuShortcut text={entry.shortcut} />}
-          </button>
-          {'children' in entry && submenu === entry.id && (
-            <div role="menu" aria-label={entry.label} style={{ display: 'grid', paddingLeft: 12 }}>
-              {entry.children.map((child) => (
-                <button
-                  key={child.id}
-                  type="button"
-                  role="menuitem"
-                  disabled={!entry.isEnabled(current) || !child.isEnabled(current)}
-                  onClick={() => {
-                    activate(child);
-                  }}
-                  style={ITEM_STYLE}
-                >
-                  {child.colorToken !== undefined && (
-                    <span
-                      aria-hidden="true"
-                      className={`mind-node--color-${child.colorToken} ${NODE_COLOR_CLASSES[child.colorToken]} me-2 inline-block size-3 align-middle`}
-                    />
-                  )}
-                  {child.label}
-                  {child.shortcut !== undefined && <MenuShortcut text={child.shortcut} />}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      ))}
-    </div>,
-    document.body,
+      <DropdownMenuContent
+        aria-label="节点菜单"
+        anchor={anchor}
+        side={PLACEMENT.side}
+        align={PLACEMENT.align}
+        collisionAvoidance={PLACEMENT.collision}
+        finalFocus={false}
+        onContextMenu={(event) => {
+          event.preventDefault();
+        }}
+        onKeyDown={(event) => {
+          // Base UI's Tab moves focus to its focus guard, outside every `[role="menu"]` while the
+          // menu stays open, where the canvas would run its shortcuts; Tab closes the menu instead.
+          // A Tab in a submenu reaches this handler too, as React events bubble through portals; a
+          // Shift+Tab there does not: Base UI's list navigation closes the submenu and returns
+          // focus to its parent item, where a further Tab or Shift+Tab lands here.
+          if (event.key !== 'Tab') return;
+          event.preventDefault();
+          close(true);
+        }}
+      >
+        {nodeMenu.list(current).map((entry) =>
+          'children' in entry ? (
+            <DropdownMenuSub key={entry.id}>
+              <DropdownMenuSubTrigger disabled={!entry.isEnabled(current)} onKeyDown={ignoreRepeat}>
+                {entry.label}
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent>
+                {entry.children.map((child) => (
+                  <MenuItem
+                    key={child.id}
+                    entry={child}
+                    disabled={!entry.isEnabled(current) || !child.isEnabled(current)}
+                    activate={activate}
+                  />
+                ))}
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+          ) : (
+            <MenuItem
+              key={entry.id}
+              entry={entry}
+              disabled={!entry.isEnabled(current)}
+              activate={activate}
+            />
+          ),
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function MenuItem({
+  entry,
+  disabled,
+  activate,
+}: {
+  entry: MenuEntry;
+  disabled: boolean;
+  activate: (entry: MenuEntry) => boolean;
+}) {
+  return (
+    <DropdownMenuItem
+      disabled={disabled}
+      closeOnClick={false}
+      onKeyDown={ignoreRepeat}
+      onClick={(event) => {
+        // Base UI's own click handlers run after this one; its list refocuses the clicked item,
+        // which would take focus back from the canvas or from the entry's own focus target.
+        if (activate(entry)) event.preventBaseUIHandler();
+      }}
+    >
+      {entry.colorToken !== undefined && (
+        <span
+          aria-hidden="true"
+          className={`mind-node--color-${entry.colorToken} ${NODE_COLOR_CLASSES[entry.colorToken]} inline-block size-3`}
+        />
+      )}
+      {entry.label}
+      {entry.shortcut !== undefined && (
+        <DropdownMenuShortcut aria-hidden="true">{entry.shortcut}</DropdownMenuShortcut>
+      )}
+    </DropdownMenuItem>
   );
 }
