@@ -313,7 +313,7 @@ Minimal mergeable slice: 6.1 - the notice level is store-only and green with the
   - The e2e assertion that a click on the collapsed indicator does nothing is reversed, as `canvas-layout` "Collapsed nodes hide their subtree" now states.
   - Verify (unit, jsdom): both states; activation dispatches once; inert during a session and during a title edit; no button nested in a button; not a Tab stop; outside the node box; the selection is unchanged.
   - Verify (e2e): click to collapse and to expand; one undo restores; no node moves when the collapse mark appears.
-- [ ] 7.4 Take edges out of the keyboard focus order (design D8).
+- [x] 7.4 Take edges out of the keyboard focus order (design D8).
   - Verify (e2e): from the canvas, Tab never lands on an edge; the red run on `main` shows it does.
 - [ ] 7.5 Move the canvas motion styles to the shared layer.
   - The layout transition and the new-node fade keep their behaviour (`canvas-layout` "Layout changes animate and new nodes fade in"). `canvas-motion.module.css` is deleted.
