@@ -178,6 +178,8 @@ export function EditorView({ header }: { header?: ReactNode }) {
       {importRequest !== null && (
         <ImportDialog
           key={importRequest.key}
+          // A target deleted while the dialog is open has no text; 导入 then only closes.
+          targetText={findNode(map, importRequest.target)?.text ?? ''}
           onSubmit={closeImport}
           onCancel={() => {
             closeImport();

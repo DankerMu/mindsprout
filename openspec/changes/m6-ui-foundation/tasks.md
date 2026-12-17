@@ -348,7 +348,7 @@ Minimal mergeable slice: 7.1 - the constant and the estimate are pure and green 
 
 ## 8. Chat and import
 
-- [ ] 8.1 Rebuild the import dialog on the shared dialog (design D7).
+- [x] 8.1 Rebuild the import dialog on the shared dialog (design D7).
   - Adds the vendored dialog. Modal, titled `导入到「<target title>」`. Escape and 取消 close it; a press outside does not. Focus returns to the canvas on every close. `ImportDialog.module.css` is deleted.
   - Verify (unit, jsdom): the dialog's focus trap and Escape; the title for a target, for an empty title (`导入到「未命名节点」`) and for a long title (truncated, whole accessible name); no close control besides 取消; an outside press keeps the dialog and its text; the existing focus tests pass.
   - Verify (e2e): `e2e/text-import.spec.ts` passes with the dialog locator revised; evidence in both themes.

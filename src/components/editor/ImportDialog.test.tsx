@@ -1,4 +1,5 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 import {
@@ -43,7 +44,7 @@ afterEach(() => {
   expect(errors).toStrictEqual([]);
 });
 
-function setup() {
+function setup(map = MAP) {
   const source = new FakeAiSource();
   let store!: StoreApi<EditorState>;
   function Probe() {
@@ -51,7 +52,7 @@ function setup() {
     return null;
   }
   render(
-    <EditorSession map={MAP} repository={new RecordingRepository()} generateSource={source}>
+    <EditorSession map={map} repository={new RecordingRepository()} generateSource={source}>
       <Probe />
       <EditorView />
     </EditorSession>,
@@ -63,7 +64,8 @@ function chooseImport(id: string) {
   fireEvent.contextMenu(nodeWrapper(id), { clientX: 130, clientY: 100 });
   fireEvent.click(screen.getByRole('menuitem', { name: '导入文本…' }));
 }
-const dialog = () => screen.queryByRole('dialog', { name: '导入文本' });
+// The title names the target, which differs per test.
+const dialog = () => screen.queryByRole('dialog', { name: (name) => name.startsWith('导入到「') });
 const textInput = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: '要导入的文本' });
 const importButton = () => screen.getByRole<HTMLButtonElement>('button', { name: '导入' });
 function form(): HTMLFormElement {
@@ -71,7 +73,9 @@ function form(): HTMLFormElement {
   if (element === null) throw new Error('导入 is outside a form');
   return element;
 }
-const region = () => screen.getByRole('region', { name: '思维导图画布' });
+// While the modal dialog is open the rest of the page is aria-hidden.
+const region = (options?: { hidden: boolean }) =>
+  screen.getByRole('region', { name: '思维导图画布', ...options });
 function type(text: string) {
   fireEvent.change(textInput(), { target: { value: text } });
 }
@@ -232,7 +236,7 @@ it('reopens on a new target with focus in a fresh text input', async () => {
   chooseImport('a');
   type('旧草稿');
   // A real right-click on the canvas moves focus off the text input first; jsdom does not.
-  region().focus();
+  region({ hidden: true }).focus();
   chooseImport('b');
   expect(document.activeElement).toBe(textInput());
   expect(textInput().value).toBe('');
@@ -240,6 +244,118 @@ it('reopens on a new target with focus in a fresh text input', async () => {
   fireEvent.click(importButton());
   expect(source.importRun(0).input.targetId).toBe('b');
   source.importRun(0).finish();
+  await waitFor(() => {
+    expect(state().generating).toBe(false);
+  });
+});
+
+// Design D7, text-import "The node menu imports pasted text under a node": the shared modal
+// dialog names its target, keeps Tab and pointer presses inside, and every close leaves focus on
+// the canvas.
+
+const LONG = '长'.repeat(200);
+const TITLED = mapOf(
+  node('r', [
+    node('n', [], { text: '读书笔记' }),
+    node('e', [], { text: '' }),
+    node('l', [], { text: LONG }),
+  ]),
+);
+const controlLabel = (element: Element | null) =>
+  element?.getAttribute('aria-label') ?? element?.textContent;
+// A frame and more, so a focus move Base UI schedules after the close would have landed.
+const settle = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+
+it.each([
+  ['a target', 'n', '导入到「读书笔记」'],
+  ['an empty title', 'e', '导入到「未命名节点」'],
+  ['a 200-character title', 'l', `导入到「${LONG}」`],
+])('names the dialog after %s with the whole title, truncated on screen', (_, id, name) => {
+  setup(TITLED);
+  chooseImport(id);
+  const popup = screen.getByRole('dialog', { name });
+  const title = within(popup).getByRole('heading', { name });
+  expect(title.textContent).toBe(name);
+  expect(title.className.split(' ')).toContain('truncate');
+  expect(document.activeElement).toBe(textInput());
+});
+
+it('is modal: the editor outside is hidden from assistive technology until it closes', () => {
+  setup();
+  chooseImport('a');
+  expect(screen.queryByRole('region', { name: '思维导图画布' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '对话' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '取消' }));
+  expect(region()).toBeTruthy();
+});
+
+it('has no control besides the text input, 取消 and 导入', () => {
+  setup();
+  chooseImport('a');
+  const popup = screen.getByRole('dialog');
+  const controls = popup.querySelectorAll('button, input, textarea, select, a[href], [tabindex]');
+  expect([...controls].map(controlLabel)).toEqual(['要导入的文本', '取消', '导入']);
+});
+
+it('keeps Tab inside the dialog', async () => {
+  setup();
+  chooseImport('a');
+  type('正文');
+  const user = userEvent.setup();
+  const visited = new Set<string | null | undefined>();
+  for (const shift of [false, false, false, false, true, true, true, true]) {
+    await user.tab({ shift });
+    await waitFor(() => {
+      expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true);
+    });
+    visited.add(controlLabel(document.activeElement));
+  }
+  expect([...visited].sort()).toEqual(['取消', '导入', '要导入的文本'].sort());
+});
+
+it('leaves an Escape that ends IME composition to the input method', () => {
+  setup();
+  chooseImport('a');
+  expect(fireEvent.keyDown(textInput(), { key: 'Escape', keyCode: 229 })).toBe(true);
+  expect(dialog()).not.toBeNull();
+});
+
+it('keeps the dialog, its text, the selection and the map on a press outside', async () => {
+  const { source, state } = setup();
+  act(() => {
+    state().select('b');
+  });
+  const before = state().map;
+  chooseImport('a');
+  type('粘贴的正文');
+  const overlay = document.querySelector<HTMLElement>('[data-slot="dialog-overlay"]');
+  expect(overlay).not.toBeNull();
+  const user = userEvent.setup();
+  await user.click(overlay ?? document.body);
+  await settle();
+  expect(dialog()).not.toBeNull();
+  expect(textInput().value).toBe('粘贴的正文');
+  expect(state().selectedIds).toStrictEqual(['b']);
+  expect(state().map).toBe(before);
+  expect(source.importRuns).toHaveLength(0);
+});
+
+it.each([
+  ['取消', () => fireEvent.click(screen.getByRole('button', { name: '取消' }))],
+  ['Escape', () => fireEvent.keyDown(textInput(), { key: 'Escape' })],
+  ['导入', () => fireEvent.click(importButton())],
+])('leaves focus on the canvas after closing by %s', async (_, close) => {
+  const { source, state } = setup();
+  chooseImport('a');
+  type('正文');
+  close();
+  await settle();
+  expect(dialog()).toBeNull();
+  expect(document.activeElement).toBe(region());
+  if (source.importRuns.length > 0) source.importRun(0).finish();
   await waitFor(() => {
     expect(state().generating).toBe(false);
   });
