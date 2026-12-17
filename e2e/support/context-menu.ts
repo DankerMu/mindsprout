@@ -1,5 +1,5 @@
-import { expect, type Page } from '@playwright/test';
-import type { MindMap, MindNode } from '../../src/contexts/map/domain/types';
+import { expect, type Locator, type Page } from '@playwright/test';
+import type { ColorToken, MindMap, MindNode } from '../../src/contexts/map/domain/types';
 import { envelopeOf, readRecord, seedRecords } from './seed';
 
 export const AA: MindNode = { id: 'aa', text: 'AA', children: [] };
@@ -47,6 +47,15 @@ export const nodeAt = (page: Page, id: string) =>
   page.locator(`.react-flow__node[data-id="${id}"]`);
 export const item = (page: Page, label: string) =>
   page.getByRole('menuitem', { name: label, exact: true });
+export const COLOR_LABELS: Record<ColorToken | 'clear', string> = {
+  red: '红',
+  orange: '橙',
+  yellow: '黄',
+  green: '绿',
+  blue: '蓝',
+  purple: '紫',
+  clear: '无颜色',
+};
 export const undo = (page: Page) => page.getByRole('button', { name: '撤销', exact: true });
 export const redo = (page: Page) => page.getByRole('button', { name: '重做', exact: true });
 
@@ -79,4 +88,29 @@ export async function loadMap(page: Page, map = MAP) {
   await expect(page.getByTestId('map-editor-ready')).toBeVisible();
   await page.getByRole('button', { name: '适应画布' }).click();
   await expect(nodeAt(page, 'fd')).toBeVisible();
+}
+
+export async function boxOf(locator: Locator) {
+  const box = await locator.boundingBox();
+  if (box === null) throw new Error('missing geometry');
+  return box;
+}
+
+export async function nodeStyle(page: Page, id: string) {
+  return nodeAt(page, id)
+    .locator('.mind-node')
+    .evaluate((element) => {
+      const style = getComputedStyle(element);
+      return { background: style.backgroundColor, color: style.color, shadow: style.boxShadow };
+    });
+}
+
+// canvas-editing "Context menu", Disabled items: the disabled item shows its reason as visible text,
+// has it as its accessible description, and keeps its label as its accessible name.
+export async function expectReason(page: Page, label: string, reason: string) {
+  const entry = item(page, label);
+  await expect(entry).toBeDisabled();
+  await expect(entry).toHaveAccessibleName(label);
+  await expect(entry).toHaveAccessibleDescription(reason);
+  await expect(entry.getByText(reason, { exact: true })).toBeVisible();
 }

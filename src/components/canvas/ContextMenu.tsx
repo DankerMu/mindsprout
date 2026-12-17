@@ -2,6 +2,7 @@
 
 import {
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -165,6 +166,7 @@ function ContextMenu({
     const { x, y } = session.point;
     return { getBoundingClientRect: () => new DOMRect(x, y, 0, 0) };
   }, [session]);
+  const reasonIds = useId();
   if (current === undefined) return null;
   // Focus moves to the canvas before the entry runs, so an entry with a focus target of its own
   // (the title editor, the note field, the import dialog) keeps it (design D6).
@@ -211,8 +213,15 @@ function ContextMenu({
         {nodeMenu.list(current).map((entry) =>
           'children' in entry ? (
             <DropdownMenuSub key={entry.id}>
-              <DropdownMenuSubTrigger disabled={!entry.isEnabled(current)} onKeyDown={ignoreRepeat}>
+              <DropdownMenuSubTrigger
+                disabled={!entry.isEnabled(current)}
+                aria-describedby={
+                  entry.disabledReason === undefined ? undefined : `${reasonIds}${entry.id}`
+                }
+                onKeyDown={ignoreRepeat}
+              >
                 {entry.label}
+                <DisabledReason id={`${reasonIds}${entry.id}`} reason={entry.disabledReason} />
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent>
                 {entry.children.map((child) => (
@@ -248,9 +257,11 @@ function MenuItem({
   disabled: boolean;
   activate: (entry: MenuEntry) => boolean;
 }) {
+  const reasonId = useId();
   return (
     <DropdownMenuItem
       disabled={disabled}
+      aria-describedby={entry.disabledReason === undefined ? undefined : reasonId}
       closeOnClick={false}
       onKeyDown={ignoreRepeat}
       onClick={(event) => {
@@ -266,9 +277,22 @@ function MenuItem({
         />
       )}
       {entry.label}
+      <DisabledReason id={reasonId} reason={entry.disabledReason} />
       {entry.shortcut !== undefined && (
         <DropdownMenuShortcut aria-hidden="true">{entry.shortcut}</DropdownMenuShortcut>
       )}
     </DropdownMenuItem>
+  );
+}
+
+// Why the item is disabled, from the registry: secondary text on the item, always visible, and its
+// accessible description (design D6). `aria-hidden` keeps the text out of the item's name, which
+// stays its label; the item's `aria-describedby` still resolves to the hidden span.
+function DisabledReason({ id, reason }: { id: string; reason: string | undefined }) {
+  if (reason === undefined) return null;
+  return (
+    <span id={id} aria-hidden="true" className="text-xs text-muted-foreground">
+      {reason}
+    </span>
   );
 }

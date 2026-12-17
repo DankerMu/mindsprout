@@ -1,21 +1,26 @@
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { test } from './support/session';
 import * as fs from 'node:fs';
 import type { ColorToken, MindMap } from '../src/contexts/map/domain/types';
+import { position } from './support/canvas-geometry';
 import {
   A,
   AA,
   AB,
   B,
   C,
+  COLOR_LABELS,
   F,
   FC,
   FS,
   MAP,
   ROOT,
+  boxOf,
+  expectReason,
   item,
   loadMap,
   nodeAt,
+  nodeStyle,
   open,
   redo,
   restore,
@@ -25,15 +30,6 @@ import {
 import { envelopeOf, readRecord } from './support/seed';
 
 const EVIDENCE = '.run/ui-evidence';
-const COLOR_LABELS: Record<ColorToken | 'clear', string> = {
-  red: '红',
-  orange: '橙',
-  yellow: '黄',
-  green: '绿',
-  blue: '蓝',
-  purple: '紫',
-  clear: '无颜色',
-};
 fs.mkdirSync(EVIDENCE, { recursive: true });
 const noteAt = (page: Page) => page.getByRole('textbox', { name: '节点备注' });
 const menuNamed = (page: Page, name: string) => page.getByRole('menu', { name, exact: true });
@@ -41,11 +37,6 @@ const TEN =
   '添加子节点|添加兄弟节点|重命名|删除|折叠子节点|设置颜色|编辑备注|脱离为浮动节点|AI 生长|导入文本…'.split(
     '|',
   );
-async function boxOf(locator: Locator) {
-  const box = await locator.boundingBox();
-  if (box === null) throw new Error('missing geometry');
-  return box;
-}
 // canvas-editing "Context menu", Submenus: every popup lies fully inside the viewport.
 async function expectInside(page: Page, names: string[]) {
   const viewport = page.viewportSize();
@@ -68,20 +59,6 @@ async function expectBeside(page: Page, submenu: string, parent: string) {
   }).toBe(true);
   expect(popup.y).toBeLessThan(row.y + row.height);
   expect(popup.y + popup.height).toBeGreaterThan(row.y);
-}
-async function nodeStyle(page: Page, id: string) {
-  return nodeAt(page, id)
-    .locator('.mind-node')
-    .evaluate((element) => {
-      const style = getComputedStyle(element);
-      return { background: style.backgroundColor, color: style.color, shadow: style.boxShadow };
-    });
-}
-async function position(page: Page, id: string) {
-  return nodeAt(page, id).evaluate((element) => {
-    const matrix = new DOMMatrixReadOnly(getComputedStyle(element).transform);
-    return { x: matrix.e, y: matrix.f };
-  });
 }
 async function selectThree(page: Page) {
   await nodeAt(page, 'a').click();
@@ -163,6 +140,35 @@ test.describe('node context menu', () => {
     await expect(undo(page)).toBeDisabled();
     await expect(redo(page)).toBeDisabled();
     expect(await readRecord(page, MAP.id)).toEqual(envelopeOf(MAP).value);
+  });
+
+  test('Reasons on the primary root', async ({ page }) => {
+    await page.setViewportSize({ width: 640, height: 480 });
+    await page.getByRole('button', { name: '适应画布' }).click();
+    await open(page, 'r');
+    await expectReason(page, '添加兄弟节点', '根节点没有兄弟节点');
+    await expectReason(page, '删除', '主根不能删除');
+    await expectReason(page, '脱离为浮动节点', '主根不能脱离');
+    await expectInside(page, ['节点菜单']);
+    for (const label of TEN) await expect(item(page, label)).toBeInViewport({ ratio: 1 });
+    const { width, height } = await boxOf(menuNamed(page, '节点菜单'));
+    fs.writeFileSync(`${EVIDENCE}/692-menu-640x480.json`, JSON.stringify({ width, height }));
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      // The theme class lands in next-themes' media listener, a frame after emulateMedia.
+      await expect.poll(() => page.locator('html').getAttribute('class')).toContain(scheme);
+      await expect(menuNamed(page, '节点菜单')).toBeVisible();
+      await page.screenshot({ path: `${EVIDENCE}/692-reasons-${scheme}.png` });
+    }
+  });
+
+  test('Reason for a multi-selection', async ({ page }) => {
+    await nodeAt(page, 'a').click();
+    await nodeAt(page, 'b').click({ modifiers: ['Shift'] });
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(2);
+    await open(page, 'a');
+    await expectReason(page, 'AI 生长', '选中了多个节点');
+    await expectReason(page, '导入文本…', '选中了多个节点');
   });
 
   test('Add a note', async ({ page }) => {

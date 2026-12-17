@@ -334,7 +334,7 @@ Minimal mergeable slice: 6.1 - the notice level is store-only and green with the
   - Verify (unit, jsdom): the vendored menu's variants and keyboard; the ten items in order for a tree node, the primary root and a floating root; the colour swatches and names.
   - Verify (e2e): the two rewritten specs. They include the placement scenarios at 640 × 480 px (menu near the bottom-right corner, submenu beside its parent, all inside) and at 390 × 844 px (menu and colour submenu inside the viewport, every item reachable, 蓝 can be chosen), and the scenario that a right-click during an AI session opens no menu.
   - Verify (e2e): `e2e/node-grow.spec.ts` and `e2e/text-import.spec.ts` pass with only their menu-opening steps touched; evidence of the open menu and a submenu in both themes.
-- [ ] 7.9 Show the reason on disabled menu items (design D6).
+- [x] 7.9 Show the reason on disabled menu items (design D6).
   - The reason is visible secondary text on the item and its accessible description; it is not part of the item's accessible name.
   - Verify (unit, jsdom): each disabled item shows its reason and exposes it as its description; the accessible name is unchanged.
   - Verify (e2e): the primary root's 删除 and a multi-selection's AI 生长 show their reasons.
