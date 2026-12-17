@@ -323,7 +323,7 @@ Minimal mergeable slice: 6.1 - the notice level is store-only and green with the
 - [x] 7.6 Give the inline title editor the shared input's styling (design D7).
   - Behaviour is unchanged.
   - Verify (e2e): `e2e/inline-title.spec.ts` passes unchanged; evidence in both themes.
-- [ ] 7.7 Add the disabled reason to the menu registry (design D6).
+- [x] 7.7 Add the disabled reason to the menu registry (design D6).
   - An item may state why it is disabled. The reasons are the ones listed in `canvas-editing` "Context menu"; an item disabled only because an AI session runs has none, since the menu does not open then.
   - Verify (unit): every listed case returns its reason, in the stated priority for the AI items; an enabled item and the session-only case return none; during a session the registry reports 导入文本… as disabled (`text-import` "The registry disables the item during a session").
 - [ ] 7.8 Rebuild the context menu view on the shared menu component (design D6).

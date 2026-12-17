@@ -29,6 +29,8 @@ interface MenuFields {
   readonly label: string | ((ctx: MenuContext) => string);
   readonly shortcut?: string;
   isEnabled(ctx: MenuContext): boolean;
+  // Why the item is disabled; `list()` reports it only while `isEnabled` is false.
+  disabledReason?(ctx: MenuContext): string | undefined;
 }
 
 interface MenuAction extends MenuFields {
@@ -42,10 +44,17 @@ interface MenuSubmenu extends MenuFields {
 
 export type MenuItem = MenuAction | MenuSubmenu;
 
+function resolveFields(item: MenuFields, ctx: MenuContext) {
+  return {
+    label: typeof item.label === 'function' ? item.label(ctx) : item.label,
+    disabledReason: item.isEnabled(ctx) ? undefined : item.disabledReason?.(ctx),
+  };
+}
+
 function resolveAction(item: MenuAction, ctx: MenuContext, parent?: MenuSubmenu) {
   return {
     ...item,
-    label: typeof item.label === 'function' ? item.label(ctx) : item.label,
+    ...resolveFields(item, ctx),
     run(context: MenuContext): void {
       if (
         visibleIds(context.map).includes(context.target) &&
@@ -70,7 +79,7 @@ export function createMenuRegistry() {
         'children' in item
           ? {
               ...item,
-              label: typeof item.label === 'function' ? item.label(ctx) : item.label,
+              ...resolveFields(item, ctx),
               children: item.children.map((child) => resolveAction(child, ctx, item)),
             }
           : resolveAction(item, ctx),
@@ -82,6 +91,23 @@ export function createMenuRegistry() {
 // The one collapse toggle: the menu item and the node's collapse control both dispatch it.
 export function toggleCollapseOp(map: MindMap, id: NodeId): TreeOp {
   return { op: 'update_node', id, collapsed: findNode(map, id)?.collapsed !== true };
+}
+
+// One predicate per guard: the item is enabled exactly when it yields no blocker.
+// A `null` blocker disables the item without a reason.
+function guardedBy(blocker: (ctx: MenuContext) => string | null | undefined) {
+  return {
+    isEnabled: (ctx: MenuContext) => blocker(ctx) === undefined,
+    disabledReason: (ctx: MenuContext) => blocker(ctx) ?? undefined,
+  };
+}
+
+function isRoot(ctx: MenuContext): boolean {
+  return parentOf(ctx.map.roots, ctx.target) === undefined;
+}
+
+function isPrimaryRoot(ctx: MenuContext): boolean {
+  return ctx.map.roots[0]?.id === ctx.target;
 }
 
 export const nodeMenu = createMenuRegistry();
@@ -98,7 +124,7 @@ nodeMenu.register({
   id: 'add-sibling',
   label: '添加兄弟节点',
   shortcut: 'Enter',
-  isEnabled: (ctx) => parentOf(ctx.map.roots, ctx.target) !== undefined,
+  ...guardedBy((ctx) => (isRoot(ctx) ? '根节点没有兄弟节点' : undefined)),
   run: (ctx) => {
     const parent = parentOf(ctx.map.roots, ctx.target);
     if (parent !== undefined) {
@@ -122,7 +148,7 @@ nodeMenu.register({
   id: 'delete',
   label: '删除',
   shortcut: 'Delete',
-  isEnabled: (ctx) => ctx.map.roots[0]?.id !== ctx.target,
+  ...guardedBy((ctx) => (isPrimaryRoot(ctx) ? '主根不能删除' : undefined)),
   run: (ctx) => {
     if (!ctx.selection.includes(ctx.target)) ctx.actions.select(ctx.target);
     ctx.actions.deleteSelection();
@@ -177,7 +203,10 @@ nodeMenu.register({
 nodeMenu.register({
   id: 'detach',
   label: '脱离为浮动节点',
-  isEnabled: (ctx) => parentOf(ctx.map.roots, ctx.target) !== undefined,
+  ...guardedBy((ctx) => {
+    if (!isRoot(ctx)) return undefined;
+    return isPrimaryRoot(ctx) ? '主根不能脱离' : '已经是浮动节点';
+  }),
   run: (ctx) => {
     const position = ctx.positions.get(ctx.target);
     if (position !== undefined) {
@@ -185,15 +214,18 @@ nodeMenu.register({
     }
   },
 });
-// The AI entries' shared rule: at most one node selected, no AI session running, AI available.
-function aiEnabled(ctx: MenuContext): boolean {
-  return ctx.selection.length <= 1 && !ctx.actions.generating && !ctx.actions.aiUnavailable;
-}
+// The AI entries' shared rule: no AI session running, AI available, at most one node selected.
+// A session has no reason: the menu does not open then.
+const aiGuard = guardedBy((ctx) => {
+  if (ctx.actions.generating) return null;
+  if (ctx.actions.aiUnavailable) return 'AI 未配置';
+  return ctx.selection.length > 1 ? '选中了多个节点' : undefined;
+});
 
 nodeMenu.register({
   id: 'ai-grow',
   label: 'AI 生长',
-  isEnabled: aiEnabled,
+  ...aiGuard,
   children: [
     {
       id: 'expand',
@@ -215,7 +247,11 @@ nodeMenu.register({
     {
       id: 'condense',
       label: '精简',
-      isEnabled: (ctx) => (findNode(ctx.map, ctx.target)?.children.length ?? 0) >= 2,
+      ...guardedBy((ctx) =>
+        (findNode(ctx.map, ctx.target)?.children.length ?? 0) < 2
+          ? '至少需要两个子节点'
+          : undefined,
+      ),
       run: (ctx) => {
         void ctx.actions.grow('condense', ctx.target);
       },
@@ -233,7 +269,7 @@ nodeMenu.register({
 nodeMenu.register({
   id: 'import-text',
   label: '导入文本…',
-  isEnabled: aiEnabled,
+  ...aiGuard,
   run: (ctx) => {
     ctx.requestImport(ctx.target);
   },
