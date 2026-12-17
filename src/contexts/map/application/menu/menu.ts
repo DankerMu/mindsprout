@@ -1,3 +1,4 @@
+import type { TreeOp } from '../../domain/tree-op';
 import type { ColorToken, MindMap, NodeId, Position } from '../../domain/types';
 import type { EditorState } from '../editor-store/editor-store';
 import { findNode, parentOf, visibleIds } from '../editor-store/selection';
@@ -78,6 +79,11 @@ export function createMenuRegistry() {
   };
 }
 
+// The one collapse toggle: the menu item and the node's collapse control both dispatch it.
+export function toggleCollapseOp(map: MindMap, id: NodeId): TreeOp {
+  return { op: 'update_node', id, collapsed: findNode(map, id)?.collapsed !== true };
+}
+
 export const nodeMenu = createMenuRegistry();
 nodeMenu.register({
   id: 'add-child',
@@ -127,11 +133,7 @@ nodeMenu.register({
   label: (ctx) => (findNode(ctx.map, ctx.target)?.collapsed === true ? '展开子节点' : '折叠子节点'),
   isEnabled: () => true,
   run: (ctx) => {
-    ctx.actions.dispatch({
-      op: 'update_node',
-      id: ctx.target,
-      collapsed: findNode(ctx.map, ctx.target)?.collapsed !== true,
-    });
+    ctx.actions.dispatch(toggleCollapseOp(ctx.map, ctx.target));
   },
 });
 

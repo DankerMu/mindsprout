@@ -14,7 +14,15 @@ import {
   type ReactFlowInstance,
 } from '@xyflow/react';
 import { useTheme } from 'next-themes';
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
 import {
   contentBounds,
   layoutForest,
@@ -25,6 +33,7 @@ import {
 import type { MindMap, NodeId, Position } from '../../contexts/map/domain/types';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/components/ui/utils';
+import { CollapseStoreContext } from './CollapseControl';
 import { toFlowElements, type MindFlowNode } from './flow-elements';
 import { MindNodeView, NodeMeasurerContext, type NodeMeasurer } from './MindNodeView';
 import { mergeNodeSizes, type NodeMeasurement } from './node-sizes';
@@ -242,6 +251,16 @@ function useFocusAfterGeneration(generating: boolean): RefObject<HTMLDivElement 
   return region;
 }
 
+// A stable reader of the menu's editor store for the collapse controls: EditorView passes a new menu
+// object on every render, and a changing context value would re-render every memoized node.
+function useStoreReader(menu: CanvasMenu | undefined) {
+  const live = useRef(menu);
+  useLayoutEffect(() => {
+    live.current = menu;
+  }, [menu]);
+  return useCallback(() => live.current?.getState(), []);
+}
+
 // next-themes resolves the theme on the client only; until then React Flow follows the system.
 function colorModeOf(resolvedTheme: string | undefined): ColorMode {
   if (resolvedTheme === 'dark' || resolvedTheme === 'light') return resolvedTheme;
@@ -410,17 +429,20 @@ export function MindMapCanvas({
   drag,
   menu,
 }: CanvasProps) {
+  const readStore = useStoreReader(menu);
   return (
-    <ReactFlowProvider key={map.id}>
-      <CanvasView
-        map={map}
-        selection={selection}
-        titleEditing={titleEditing}
-        history={history}
-        deletion={deletion}
-        drag={drag}
-        menu={menu}
-      />
-    </ReactFlowProvider>
+    <CollapseStoreContext value={readStore}>
+      <ReactFlowProvider key={map.id}>
+        <CanvasView
+          map={map}
+          selection={selection}
+          titleEditing={titleEditing}
+          history={history}
+          deletion={deletion}
+          drag={drag}
+          menu={menu}
+        />
+      </ReactFlowProvider>
+    </CollapseStoreContext>
   );
 }

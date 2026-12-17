@@ -334,7 +334,7 @@ describe('keyboard creation through EditorSession', () => {
       expect(selectMap(state()).roots[0]?.children[1]).toMatchObject({
         children: [{ id: 'h1' }, { id: 'h2' }, { id, text: '' }],
       });
-      expect(screen.queryByLabelText('已折叠 2 个节点')).toBeNull();
+      expect(screen.queryByLabelText('展开子节点（已折叠 2 个节点）')).toBeNull();
       expect(nodeWrapper('h1').textContent).toBe('H1');
       expect(nodeWrapper('h2').textContent).toBe('H2');
       const text = `  想法${'长'.repeat(200)}  `;
