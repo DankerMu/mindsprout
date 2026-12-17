@@ -28,8 +28,8 @@ import type { MindMap } from '../../contexts/map/domain/types';
 import { EditorSession, selectMap } from '../editor/EditorSession';
 import { EditorView } from '../editor/EditorView';
 import { ThemeProvider } from 'next-themes';
-import motion from './canvas-motion.module.css';
 import { MindMapCanvas } from './MindMapCanvas';
+import { CANVAS_MOTION } from './node-drag';
 
 // Seam: MindMapCanvas through Testing Library in jsdom (design "Fixture — issue #15"). React Flow
 // runs unmocked; a controllable ResizeObserver stands in for the browser's measurement, and
@@ -556,7 +556,7 @@ describe('MindMapCanvas colour mode', () => {
     const classes = document.querySelector('.react-flow')?.classList;
     expect(classes?.contains('[--xy-background-color:var(--background)]')).toBe(true);
     expect(classes?.contains('[--xy-edge-stroke:var(--muted-foreground)]')).toBe(true);
-    expect(classes?.contains(String(motion.motion))).toBe(true);
+    expect(classes?.contains(CANVAS_MOTION)).toBe(true);
   });
 
   it('follows the system while the theme is unresolved', () => {

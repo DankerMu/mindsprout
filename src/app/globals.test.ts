@@ -84,3 +84,44 @@ describe('globals.css node enter animation', () => {
     expect(values).toStrictEqual(['node-enter 200ms ease-out']);
   });
 });
+
+// Layout changes slide between deterministic positions (design D10); useNodeDrag sets the class on
+// the React Flow root only while no drag gesture is live.
+describe('globals.css canvas layout motion', () => {
+  const SELECTOR = '.canvas-motion .react-flow__node';
+
+  // The at-rules wrapping a rule, innermost first.
+  function wrappers(rule: postcss.Rule | undefined): string[] {
+    const found: string[] = [];
+    let parent: postcss.Node | undefined = rule?.parent;
+    while (parent instanceof postcss.AtRule) {
+      found.push(`@${parent.name} ${parent.params}`);
+      parent = parent.parent;
+    }
+    return found;
+  }
+
+  const rules: postcss.Rule[] = [];
+  stylesheet.walkRules(SELECTOR, (rule) => {
+    rules.push(rule);
+  });
+
+  it('declares exactly one rule for the nodes under the motion class', () => {
+    expect(rules).toHaveLength(1);
+  });
+
+  it('nests it in the components layer, only for users who allow motion', () => {
+    expect(wrappers(rules[0])).toStrictEqual([
+      '@media (prefers-reduced-motion: no-preference)',
+      '@layer components',
+    ]);
+  });
+
+  it('transitions the node transform over 200 ms ease-out', () => {
+    const values: string[] = [];
+    rules[0]?.walkDecls((decl) => {
+      values.push(`${decl.prop}: ${decl.value}`);
+    });
+    expect(values).toStrictEqual(['transition: transform 200ms ease-out']);
+  });
+});

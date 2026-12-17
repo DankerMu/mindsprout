@@ -21,7 +21,7 @@ import {
 } from '../../../tests/support/canvas-drag';
 import { node } from '../../../tests/support/map-domain';
 import { MindMapCanvas } from './MindMapCanvas';
-import motion from './canvas-motion.module.css';
+import { CANVAS_MOTION } from './node-drag';
 
 describe('native drag input ownership', () => {
   it.each([
@@ -460,8 +460,7 @@ describe('controlled node drag through the editor', () => {
 });
 
 describe('layout motion around a drag gesture', () => {
-  const moving = () =>
-    document.querySelector('.react-flow')?.classList.contains(String(motion.motion));
+  const moving = () => document.querySelector('.react-flow')?.classList.contains(CANVAS_MOTION);
 
   it('drops the transition for a live gesture and restores it at the drop', () => {
     const { store } = setup();

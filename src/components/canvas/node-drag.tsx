@@ -17,9 +17,11 @@ import {
 } from '../../contexts/map/application/node-drop';
 import type { TreeOp } from '../../contexts/map/domain/tree-op';
 import type { MindMap, MindNode, Position } from '../../contexts/map/domain/types';
-import motion from './canvas-motion.module.css';
 import type { MindFlowNode } from './flow-elements';
 import type { CanvasSelection } from './selection-input';
+
+// The shared-layer class (globals.css) that animates layout changes on the React Flow root.
+export const CANVAS_MOTION = 'canvas-motion';
 
 export interface CanvasDrag {
   commitDrop: (expectedMap: MindMap, selection: readonly string[], ops: readonly TreeOp[]) => void;
@@ -274,7 +276,7 @@ export function useNodeDrag(
   return {
     // Removed for the whole gesture so the preview tracks the pointer; the drop's commit restores
     // it in the same render as the new layout.
-    className: active === null ? motion.motion : undefined,
+    className: active === null ? CANVAS_MOTION : undefined,
     nodes: projected,
     nodesDraggable: enabled,
     autoPanOnNodeDrag: enabled && !quiescing && active?.map === map && active.layout === layout,

@@ -315,7 +315,7 @@ Minimal mergeable slice: 6.1 - the notice level is store-only and green with the
   - Verify (e2e): click to collapse and to expand; one undo restores; no node moves when the collapse mark appears.
 - [x] 7.4 Take edges out of the keyboard focus order (design D8).
   - Verify (e2e): from the canvas, Tab never lands on an edge; the red run on `main` shows it does.
-- [ ] 7.5 Move the canvas motion styles to the shared layer.
+- [x] 7.5 Move the canvas motion styles to the shared layer.
   - The layout transition and the new-node fade keep their behaviour (`canvas-layout` "Layout changes animate and new nodes fade in"). `canvas-motion.module.css` is deleted.
   - The module has one importer besides `node-drag.tsx`: `src/components/canvas/node-drag.test.tsx` asserts the module's `motion` class on the React Flow root. It stops importing the module and asserts the shared-layer class that `node-drag.tsx` sets there instead.
   - Verify (unit, jsdom): the React Flow root carries the class while no drag gesture is live and loses it for a live gesture; it has the class again after a drop, after a release that does not drop and after a cancelled gesture; `node-drag.tsx` keeps its per-file coverage.
