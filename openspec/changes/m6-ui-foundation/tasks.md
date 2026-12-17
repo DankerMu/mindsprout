@@ -338,7 +338,7 @@ Minimal mergeable slice: 6.1 - the notice level is store-only and green with the
   - The reason is visible secondary text on the item and its accessible description; it is not part of the item's accessible name.
   - Verify (unit, jsdom): each disabled item shows its reason and exposes it as its description; the accessible name is unchanged.
   - Verify (e2e): the primary root's 删除 and a multi-selection's AI 生长 show their reasons.
-- [ ] 7.10 Rebuild the note panel on the shared label and text area (design D7).
+- [x] 7.10 Rebuild the note panel on the shared label and text area (design D7).
   - Docked and non-modal at desktop width. Commit-on-blur and the note indicator are unchanged. `NotePanel.module.css` is deleted.
   - Verify (unit, jsdom): the panel's existing tests pass unchanged.
   - Verify (e2e): the note scenario of `e2e/canvas-editing.spec.ts` passes unchanged; evidence in both themes.

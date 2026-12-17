@@ -1,7 +1,11 @@
 import { useState, type Ref } from 'react';
 import type { MindNode } from '../../contexts/map/domain/types';
-import styles from './NotePanel.module.css';
+import { Label } from '../ui/label';
+import { Textarea } from '../ui/textarea';
 
+// Docked beside the canvas at the same place and size as before the restyle: the notice overlay and
+// the chat panel are laid out against this box. The label takes back the body's weight, which the
+// textarea inherits, and line height.
 export function NotePanel({
   node,
   onCommit,
@@ -19,12 +23,15 @@ export function NotePanel({
   }
 
   return (
-    <aside className={styles.panel} aria-label="备注">
-      <label className={styles.label}>
+    <aside
+      className="absolute top-16 right-4 z-5 max-h-[calc(100%-5rem)] w-70 max-w-[calc(100%-2rem)] overflow-auto rounded-lg border border-border bg-background p-3 text-foreground"
+      aria-label="备注"
+    >
+      <Label className="flex-col items-stretch font-normal leading-normal">
         节点备注
-        <textarea
+        <Textarea
           ref={inputRef}
-          className={styles.input}
+          className="min-h-40 resize-y text-sm leading-normal"
           value={draft.value}
           readOnly={readOnly}
           onChange={(event) => {
@@ -35,7 +42,7 @@ export function NotePanel({
             onCommit(draft.value === '' ? null : draft.value);
           }}
         />
-      </label>
+      </Label>
     </aside>
   );
 }
