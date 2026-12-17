@@ -2,10 +2,12 @@ import { Handle, Position, type NodeProps } from '@xyflow/react';
 import { createContext, memo, useCallback, useContext, useState, type AnimationEvent } from 'react';
 import { NODE_MAX_WIDTH } from '../../contexts/map/application/layout/layout-forest';
 import type { ColorToken, NodeId } from '../../contexts/map/domain/types';
+import { CollapseControl } from './CollapseControl';
 import type { MindFlowNode } from './flow-elements';
 import { InlineTitleInput, TitleEditingContext } from './InlineTitleInput';
 
-// The custom React Flow node; collapse and note indicators are display only.
+// The custom React Flow node: the box (title button, display-only note indicator) and, beside it,
+// the collapse control of a node with children.
 
 // The canvas's shared size observer; each rendered node registers its box through this context.
 export interface NodeMeasurer {
@@ -29,7 +31,8 @@ export const NODE_COLOR_CLASSES: Record<ColorToken, string> = {
 
 // Sized like estimateNodeSize (layout-forest.ts): 12 px horizontal padding, 32 px for one line and
 // 20 px (`leading-5`) per extra line, at most NODE_MAX_WIDTH wide. The outline is an inset ring, so
-// it adds no width; indicators sit inside the box so they are measured with it.
+// it adds no width; the note indicator sits inside the box so it is measured with it. The collapse
+// control is absolutely positioned outside the box and adds nothing to the measured size.
 const NODE_BOX =
   'box-border flex w-max min-h-8 items-center gap-1.5 rounded-md px-3 py-1.5 text-sm leading-5';
 const INDICATOR = 'flex-none text-xs text-muted-foreground';
@@ -59,15 +62,21 @@ function classNameOf({ color, selected, isRoot, entering }: NodeLook): string {
   return names.join(' ');
 }
 
+// Chromium retargets a touch to a nearby element it considers tappable (touch adjustment). Measured
+// on a selected node: a touch inside the box near its right edge went to the collapse control beside
+// it, whose `nodrag` then refused the drag; with this no-op listener on the box it stays on the box.
+const RESPOND_TO_TAPS = () => undefined;
+
 // A React 19 callback ref with cleanup: registers the box on attach, unregisters on detach.
 function useMeasuredBox(id: NodeId) {
   const measurer = useContext(NodeMeasurerContext);
   return useCallback(
     (element: HTMLDivElement) => {
-      if (measurer === null) return undefined;
-      measurer.observe(id, element);
+      element.addEventListener('click', RESPOND_TO_TAPS);
+      measurer?.observe(id, element);
       return () => {
-        measurer.unobserve(element);
+        element.removeEventListener('click', RESPOND_TO_TAPS);
+        measurer?.unobserve(element);
       };
     },
     [id, measurer],
@@ -104,21 +113,15 @@ function MindNodeBody({ id, data, selected, width, height }: NodeProps<MindFlowN
         ) : (
           <span className="min-w-0 whitespace-normal wrap-anywhere">{data.text}</span>
         )}
-        {data.hiddenCount > 0 && (
-          <span
-            role="img"
-            aria-label={`已折叠 ${String(data.hiddenCount)} 个节点`}
-            className={INDICATOR}
-          >
-            {data.hiddenCount}
-          </span>
-        )}
         {data.hasNote && (
           <span role="img" aria-label="有备注" className={INDICATOR}>
             ✎
           </span>
         )}
       </div>
+      {data.hasChildren && (
+        <CollapseControl id={id} hiddenCount={data.hiddenCount} selected={selected} />
+      )}
       <Handle type="source" position={Position.Right} isConnectable={false} className={HANDLE} />
     </>
   );

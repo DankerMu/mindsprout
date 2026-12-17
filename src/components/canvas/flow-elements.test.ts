@@ -88,6 +88,7 @@ describe('toFlowElements', () => {
       color: null,
       hasNote: false,
       hiddenCount: 0,
+      hasChildren: true,
       isRoot: false,
     });
   });
@@ -138,6 +139,14 @@ describe('toFlowElements', () => {
 
   it('gives an expanded node a hidden count of 0', () => {
     expect(dataOf(collapsedMap(false), 'c').hiddenCount).toBe(0);
+  });
+
+  // Delta canvas-editing "Collapse control on the node": a node with children, collapsed or not.
+  it('marks a node with children, collapsed or expanded, and no leaf', () => {
+    expect(dataOf(collapsedMap(true), 'c').hasChildren).toBe(true);
+    expect(dataOf(collapsedMap(false), 'c').hasChildren).toBe(true);
+    expect(dataOf(collapsedMap(false), 'x1').hasChildren).toBe(true);
+    expect(dataOf(collapsedMap(false), 'x2').hasChildren).toBe(false);
   });
 
   it('places a floating root at its stored position', () => {

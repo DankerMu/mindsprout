@@ -47,22 +47,28 @@ const COLLAPSED = mapOf(
   ),
 );
 const HIDDEN_TITLES = ['子一', '子二', '孙一', '孙二'];
+const EXPAND_4 = '展开子节点（已折叠 4 个节点）';
 
 function colorClassesOf(id: string): string[] {
   return [...mindNodeElement(id).classList].filter((name) => name.startsWith('mind-node--color-'));
 }
 
 describe('MindNodeView', () => {
-  it('shows the hidden descendant count of a collapsed node, display only', () => {
+  it('shows the hidden descendant count on an opaque control outside the box', () => {
     render(<MindMapCanvas map={COLLAPSED} />);
-    const indicator = screen.getByLabelText('已折叠 4 个节点');
+    const control = screen.getByLabelText(EXPAND_4);
 
-    expect(indicator.textContent).toBe('4');
+    expect(control.tagName).toBe('BUTTON');
+    expect(control.textContent).toBe('4');
+    expect(mindNodeElement('c').contains(control)).toBe(false);
+    expect(control.querySelector('.bg-background')).not.toBeNull();
     for (const title of HIDDEN_TITLES) expect(screen.queryByText(title)).toBeNull();
 
-    fireEvent.click(indicator);
+    // Without the menu there is no store to dispatch to: the control is inert.
+    fireEvent.pointerDown(control);
+    fireEvent.click(control);
 
-    expect(screen.getByLabelText('已折叠 4 个节点').textContent).toBe('4');
+    expect(screen.getByLabelText(EXPAND_4).textContent).toBe('4');
     expect(screen.getByText('折叠的节点')).toBeDefined();
     for (const title of HIDDEN_TITLES) expect(screen.queryByText(title)).toBeNull();
   });
@@ -70,7 +76,7 @@ describe('MindNodeView', () => {
   it('shows no collapse indicator on an expanded node', () => {
     render(<MindMapCanvas map={mapOf(node('r', [node('a')]))} />);
 
-    expect(screen.queryByLabelText(/^已折叠/)).toBeNull();
+    expect(screen.queryByLabelText(/^展开子节点/)).toBeNull();
   });
 
   it('shows the note indicator only on a node with a note', () => {
@@ -202,7 +208,14 @@ const STANDALONE_NODES: MindFlowNode[] = [
     id: 'solo',
     type: 'mindNode',
     position: { x: 0, y: 0 },
-    data: { text: '独立节点', color: null, hasNote: false, hiddenCount: 0, isRoot: false },
+    data: {
+      text: '独立节点',
+      color: null,
+      hasNote: false,
+      hiddenCount: 0,
+      hasChildren: false,
+      isRoot: false,
+    },
   },
 ];
 
@@ -227,7 +240,15 @@ function renderNode(data: Partial<NodeData>, selected = false): HTMLElement {
       type: 'mindNode',
       position: { x: 0, y: 0 },
       selected,
-      data: { text: '节点', color: null, hasNote: false, hiddenCount: 0, isRoot: false, ...data },
+      data: {
+        text: '节点',
+        color: null,
+        hasNote: false,
+        hiddenCount: 0,
+        hasChildren: false,
+        isRoot: false,
+        ...data,
+      },
     },
   ];
   render(<ReactFlow nodes={nodes} nodeTypes={STANDALONE_TYPES} />);
@@ -319,17 +340,18 @@ describe('MindNodeView token classes', () => {
       expect(has(element, ['overflow-hidden', 'truncate', 'whitespace-nowrap'])).toStrictEqual([]);
   });
 
-  it('keeps both indicators inside the box, unshrinkable and muted', () => {
-    const element = renderNode({ hasNote: true, hiddenCount: 3 });
+  it('keeps the note indicator inside the box and the collapse control outside it', () => {
+    const element = renderNode({ hasNote: true, hiddenCount: 3, hasChildren: true });
+    const note = screen.getByLabelText('有备注');
+    const control = screen.getByLabelText('展开子节点（已折叠 3 个节点）');
 
-    for (const indicator of [
-      screen.getByLabelText('有备注'),
-      screen.getByLabelText('已折叠 3 个节点'),
-    ]) {
-      expect(element.contains(indicator)).toBe(true);
-      expect(indicator.getAttribute('role')).toBe('img');
-      expect(has(indicator, ['flex-none', 'text-muted-foreground'])).toHaveLength(2);
-    }
+    expect(element.contains(note)).toBe(true);
+    expect(note.getAttribute('role')).toBe('img');
+    expect(has(note, ['flex-none', 'text-muted-foreground'])).toHaveLength(2);
+    expect(control.tagName).toBe('BUTTON');
+    expect(element.contains(control)).toBe(false);
+    expect(control.textContent).toBe('3');
+    expect(control.querySelector('.bg-background')).not.toBeNull();
   });
 
   it('fades in only under motion-safe', () => {

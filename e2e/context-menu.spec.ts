@@ -354,12 +354,18 @@ test.describe('node context menu', () => {
     await open(page, 'a');
     await item(page, '折叠子节点').click();
     for (const id of ['aa', 'ab', 'aba', 'abb']) await expect(nodeAt(page, id)).toHaveCount(0);
-    const indicator = nodeAt(page, 'a').getByRole('img', { name: '已折叠 4 个节点' });
-    await expect(indicator).toHaveText('4');
+    const control = nodeAt(page, 'a').getByRole('button', {
+      name: '展开子节点（已折叠 4 个节点）',
+      exact: true,
+    });
+    await expect(control).toHaveText('4');
     await expect
       .poll(async () => (await position(page, 'b')).y - (await position(page, 'a')).y)
       .toBeLessThan(gap);
-    await indicator.click();
+    await control.click();
+    await expect(nodeAt(page, 'aa')).toBeVisible();
+    await open(page, 'a');
+    await item(page, '折叠子节点').click();
     await expect(nodeAt(page, 'aa')).toHaveCount(0);
     await open(page, 'a');
     await item(page, '展开子节点').click();

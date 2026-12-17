@@ -16,6 +16,8 @@ interface MindNodeData extends Record<string, unknown> {
   hasNote: boolean;
   // Every descendant in the map when the node is collapsed, else 0.
   hiddenCount: number;
+  // Whether the node has children in the map, collapsed or not: it then carries a collapse control.
+  hasChildren: boolean;
   // The primary root (roots[0]) or a floating root; derived from the map, never stored.
   isRoot: boolean;
 }
@@ -33,6 +35,7 @@ function dataOf(current: MindNode, isRoot: boolean): MindNodeData {
     hasNote: current.note !== undefined && current.note !== '',
     // Counted from the map: the layout drops a collapsed node's descendants.
     hiddenCount: current.collapsed === true ? countDescendants(current) : 0,
+    hasChildren: current.children.length > 0,
     isRoot,
   };
 }

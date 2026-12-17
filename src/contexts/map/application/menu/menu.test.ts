@@ -5,7 +5,7 @@ import { GenerateError } from '../../domain/errors';
 import type { GrowAction } from '../../domain/generate-source';
 import type { MindMap, NodeId } from '../../domain/types';
 import { createEditorStore } from '../editor-store/editor-store';
-import { createMenuRegistry, nodeMenu, type MenuContext } from './menu';
+import { createMenuRegistry, nodeMenu, toggleCollapseOp, type MenuContext } from './menu';
 
 const MAP = mapOf(
   node('r', [node('a', [node('aa')]), node('b'), node('c')]),
@@ -368,6 +368,25 @@ it('toggles only the target and labels expansion from the current tree', () => {
   store.getState().undo();
   store.getState().undo();
   expect(store.getState().map?.roots).toEqual(MAP.roots);
+});
+// Delta canvas-editing "Collapse control on the node": the control and the menu item build one op.
+it('builds the update_node that flips collapsed for an expanded or a collapsed node', () => {
+  const collapsed = mapOf(node('r', [node('a', [node('aa')], { collapsed: true })]));
+  expect(toggleCollapseOp(MAP, 'a')).toStrictEqual({ op: 'update_node', id: 'a', collapsed: true });
+  expect(toggleCollapseOp(collapsed, 'a')).toStrictEqual({
+    op: 'update_node',
+    id: 'a',
+    collapsed: false,
+  });
+});
+it('dispatches from the collapse item exactly the op the shared builder gives', () => {
+  const { ctx } = setup();
+  const dispatch = vi.fn();
+  const context = ctx();
+  const entry = nodeMenu.list(context).find((item) => item.id === 'collapse');
+  if (entry === undefined || !('run' in entry)) throw new Error('missing collapse action');
+  entry.run({ ...context, actions: { ...context.actions, dispatch } });
+  expect(dispatch.mock.calls).toStrictEqual([[{ op: 'update_node', id: 'a', collapsed: true }]]);
 });
 it('detaches at the exact fractional layout position and restores parent index and subtree', () => {
   const { store, run } = setup();
