@@ -334,6 +334,8 @@ test.describe('node-grow', () => {
     await expect(expandChildren).toBeVisible();
     await expect(growExpand).toHaveCount(1);
     await expect(growExpand).toBeVisible();
+    // The open submenu shields its parent's other items from the pointer; Escape closes it.
+    await page.keyboard.press('Escape');
     await expandChildren.click();
     await expect(nodeAt(page, 'aa')).toBeVisible();
     await expect

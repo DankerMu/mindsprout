@@ -326,7 +326,7 @@ Minimal mergeable slice: 6.1 - the notice level is store-only and green with the
 - [x] 7.7 Add the disabled reason to the menu registry (design D6).
   - An item may state why it is disabled. The reasons are the ones listed in `canvas-editing` "Context menu"; an item disabled only because an AI session runs has none, since the menu does not open then.
   - Verify (unit): every listed case returns its reason, in the stated priority for the AI items; an enabled item and the session-only case return none; during a session the registry reports 导入文本… as disabled (`text-import` "The registry disables the item during a session").
-- [ ] 7.8 Rebuild the context menu view on the shared menu component (design D6).
+- [x] 7.8 Rebuild the context menu view on the shared menu component (design D6).
   - Atomic replacement: the old view and its tests are deleted in this pull request. The registry is unchanged.
   - The menu opens at the pointer for the node React Flow reports. Submenus open as their own popup and are marked with an arrow. The pinned keyboard and focus behaviour is the list in design D6; what D6 leaves to the component is asserted as the component does it.
   - Placement: in a viewport of at least 640 × 480 px a submenu opens beside its parent item and the menu and its submenus lie fully inside the viewport. In a smaller viewport the menu and an open submenu each stay inside the viewport and scroll within themselves, and a submenu may cover part of its parent menu.

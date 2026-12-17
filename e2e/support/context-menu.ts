@@ -52,7 +52,8 @@ export const redo = (page: Page) => page.getByRole('button', { name: '重做', e
 
 export async function open(page: Page, id: string) {
   await nodeAt(page, id).click({ button: 'right' });
-  await expect(page.getByRole('menu')).toBeVisible();
+  // A submenu is a popup with role menu of its own, so the node menu is addressed by its name.
+  await expect(page.getByRole('menu', { name: '节点菜单', exact: true })).toBeVisible();
 }
 
 export async function openFitted(page: Page, id: string) {

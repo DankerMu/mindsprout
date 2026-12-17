@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from './support/session';
 import * as fs from 'node:fs';
 import type { ColorToken, MindMap } from '../src/contexts/map/domain/types';
@@ -36,6 +36,39 @@ const COLOR_LABELS: Record<ColorToken | 'clear', string> = {
 };
 fs.mkdirSync(EVIDENCE, { recursive: true });
 const noteAt = (page: Page) => page.getByRole('textbox', { name: '节点备注' });
+const menuNamed = (page: Page, name: string) => page.getByRole('menu', { name, exact: true });
+const TEN =
+  '添加子节点|添加兄弟节点|重命名|删除|折叠子节点|设置颜色|编辑备注|脱离为浮动节点|AI 生长|导入文本…'.split(
+    '|',
+  );
+async function boxOf(locator: Locator) {
+  const box = await locator.boundingBox();
+  if (box === null) throw new Error('missing geometry');
+  return box;
+}
+// canvas-editing "Context menu", Submenus: every popup lies fully inside the viewport.
+async function expectInside(page: Page, names: string[]) {
+  const viewport = page.viewportSize();
+  if (viewport === null) throw new Error('missing viewport');
+  for (const name of names) {
+    const box = await boxOf(menuNamed(page, name));
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+    expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+  }
+}
+// A submenu opens beside its parent item: left or right of the item (within subpixel rounding)
+// and level with it.
+async function expectBeside(page: Page, submenu: string, parent: string) {
+  const popup = await boxOf(menuNamed(page, submenu));
+  const row = await boxOf(item(page, parent));
+  expect(popup.x >= row.x + row.width - 1 || popup.x + popup.width <= row.x + 1, {
+    message: JSON.stringify({ popup, row }),
+  }).toBe(true);
+  expect(popup.y).toBeLessThan(row.y + row.height);
+  expect(popup.y + popup.height).toBeGreaterThan(row.y);
+}
 async function nodeStyle(page: Page, id: string) {
   return nodeAt(page, id)
     .locator('.mind-node')
@@ -87,20 +120,9 @@ test.describe('node context menu', () => {
     await page.getByRole('button', { name: '适应画布' }).click();
     await nodeAt(page, 'a').click();
     await open(page, 'r');
-    const menu = page.getByRole('menu', { name: '节点菜单', exact: true });
+    const menu = menuNamed(page, '节点菜单');
     await expect(menu.getByRole('menuitem')).toHaveCount(10);
-    for (const [index, label] of [
-      '添加子节点',
-      '添加兄弟节点',
-      '重命名',
-      '删除',
-      '折叠子节点',
-      '设置颜色',
-      '编辑备注',
-      '脱离为浮动节点',
-      'AI 生长',
-      '导入文本…',
-    ].entries())
+    for (const [index, label] of TEN.entries())
       await expect(menu.getByRole('menuitem').nth(index)).toHaveAccessibleName(label);
     await expect(menu.getByRole('menuitem', { disabled: true })).toHaveCount(3);
     for (const label of ['添加兄弟节点', '删除', '脱离为浮动节点'])
@@ -115,14 +137,8 @@ test.describe('node context menu', () => {
     for (const [index, label] of ['展开', '换个角度', '精简', '举例'].entries())
       await expect(growItems.nth(index)).toHaveAccessibleName(label);
     await expect(growItems.nth(0).locator('span[aria-hidden="true"]')).toHaveText('Ctrl/Cmd+Enter');
-    for (const name of ['节点菜单', 'AI 生长']) {
-      const box = await page.getByRole('menu', { name, exact: true }).boundingBox();
-      if (box === null) throw new Error(`missing menu geometry for ${name}`);
-      expect(box.x).toBeGreaterThanOrEqual(0);
-      expect(box.y).toBeGreaterThanOrEqual(0);
-      expect(box.x + box.width).toBeLessThanOrEqual(640);
-      expect(box.y + box.height).toBeLessThanOrEqual(480);
-    }
+    await expectInside(page, ['节点菜单', 'AI 生长']);
+    await expectBeside(page, 'AI 生长', 'AI 生长');
     await expect(item(page, '导入文本…')).toBeInViewport({ ratio: 1 });
     await page.screenshot({ path: `${EVIDENCE}/grow-menu-primary-root.png` });
     await page.keyboard.press('Escape');
@@ -515,64 +531,6 @@ test.describe('node context menu', () => {
     expect(await roots(page)).toEqual(initial.roots);
   });
 
-  test('Color submenu owns native keyboard focus within the viewport', async ({ page }) => {
-    await page.setViewportSize({ width: 640, height: 480 });
-    await page.getByRole('button', { name: '适应画布' }).click();
-    await nodeAt(page, 'a').click();
-    await open(page, 'f');
-    const trigger = item(page, '设置颜色');
-    await trigger.focus();
-    await page.keyboard.press('ArrowRight');
-    await expect(item(page, '红')).toBeFocused();
-    await page.keyboard.press('ArrowUp');
-    await expect(item(page, '无颜色')).toBeFocused();
-    await page.keyboard.press('Home');
-    await expect(item(page, '红')).toBeFocused();
-    for (const name of ['节点菜单', '设置颜色']) {
-      const box = await page.getByRole('menu', { name, exact: true }).boundingBox();
-      if (box === null) throw new Error(`missing menu geometry for ${name}`);
-      expect(box.x).toBeGreaterThanOrEqual(0);
-      expect(box.y).toBeGreaterThanOrEqual(0);
-      expect(box.x + box.width).toBeLessThanOrEqual(640);
-      expect(box.y + box.height).toBeLessThanOrEqual(480);
-    }
-    await page.screenshot({ path: `${EVIDENCE}/color-keyboard-submenu.png` });
-    await page.keyboard.press('End');
-    await expect(item(page, '无颜色')).toBeFocused();
-    await page.keyboard.press('ArrowDown');
-    await expect(item(page, '红')).toBeFocused();
-    await page.keyboard.press('ArrowLeft');
-    await expect(trigger).toBeFocused();
-    await expect(page.getByRole('menu', { name: '设置颜色', exact: true })).toHaveCount(0);
-    await page.keyboard.press('Enter');
-    await expect(item(page, '红')).toBeFocused();
-    for (const key of ['ControlOrMeta+Enter', 'ControlOrMeta+z', 'Delete', 'Backspace']) {
-      await page.keyboard.press(key);
-      await expect(item(page, '红')).toBeFocused();
-    }
-    await expect(undo(page)).toBeDisabled();
-    await page.keyboard.press('Escape');
-    await expect(trigger).toBeFocused();
-    await page.keyboard.press('Space');
-    await expect(item(page, '红')).toBeFocused();
-    await page.keyboard.press('Tab');
-    await expect(page.getByRole('menu')).toHaveCount(0);
-    await expect(page.getByRole('region')).toBeFocused();
-    await expect(nodeAt(page, 'a')).toHaveClass(/selected/);
-    expect(await roots(page)).toEqual(MAP.roots);
-    await open(page, 'f');
-    await trigger.focus();
-    await page.keyboard.press('ArrowRight');
-    for (let step = 0; step < 4; step++) await page.keyboard.press('ArrowDown');
-    await expect(item(page, '蓝')).toBeFocused();
-    await page.keyboard.press('Enter');
-    await expect(page.getByRole('menu')).toHaveCount(0);
-    await expect(page.getByRole('region')).toBeFocused();
-    await expect.poll(() => roots(page)).toEqual([ROOT, { ...F, color: 'blue' }]);
-    await expect(nodeAt(page, 'a')).toHaveClass(/selected/);
-    await restore(page);
-  });
-
   test('Six color tokens match their menu swatches and retain their selected backgrounds', async ({
     page,
   }, info) => {
@@ -605,7 +563,7 @@ test.describe('node context menu', () => {
       plainObservations.push({ scheme, unselected: plainUnselected, selected: plainSelected });
       for (const { id, token } of palette) {
         const colored = nodeAt(page, id).locator('.mind-node');
-        await expect(colored).toHaveClass(new RegExp(`mind-node--color-${token}`));
+        await expect(colored).toContainClass(`mind-node--color-${token}`);
         await expect(colored).toHaveAttribute('aria-pressed', 'false');
         const unselected = await nodeStyle(page, id);
         expect(unselected.background).not.toBe(plainUnselected.background);
@@ -629,7 +587,10 @@ test.describe('node context menu', () => {
       await page.screenshot({ path: `${EVIDENCE}/color-theme-${scheme}.png` });
 
       await open(page, 'r');
+      await page.screenshot({ path: `${EVIDENCE}/691-menu-${scheme}.png` });
       await item(page, '设置颜色').click();
+      await expect(menuNamed(page, '设置颜色')).toBeVisible();
+      await page.screenshot({ path: `${EVIDENCE}/691-submenu-${scheme}.png` });
       for (const { id, token } of palette) {
         const swatch = item(page, COLOR_LABELS[token]).locator('[aria-hidden="true"]');
         await expect(swatch).toBeVisible();
@@ -650,5 +611,111 @@ test.describe('node context menu', () => {
       body: JSON.stringify({ tokens: observations, plain: plainObservations }, null, 2),
       contentType: 'application/json',
     });
+  });
+
+  test('Submenu opens beside its parent item', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.getByRole('button', { name: '适应画布' }).click();
+    await open(page, 'b');
+    const rows = menuNamed(page, '节点菜单').getByRole('menuitem');
+    await expect(rows).toHaveCount(10);
+    const before = await Promise.all(TEN.map((label) => boxOf(item(page, label))));
+    await item(page, 'AI 生长').click();
+    const grow = menuNamed(page, 'AI 生长');
+    await expect(grow.getByRole('menuitem')).toHaveCount(4);
+    for (const [index, label] of ['展开', '换个角度', '精简', '举例'].entries())
+      await expect(grow.getByRole('menuitem').nth(index)).toHaveAccessibleName(label);
+    await expect(rows).toHaveCount(10);
+    expect(await Promise.all(TEN.map((label) => boxOf(item(page, label))))).toEqual(before);
+    await expectBeside(page, 'AI 生长', 'AI 生长');
+    await expectInside(page, ['节点菜单', 'AI 生长']);
+  });
+
+  test('Submenu parents carry an arrow', async ({ page }) => {
+    await open(page, 'b');
+    for (const label of TEN) {
+      await expect(item(page, label)).toHaveAccessibleName(label);
+      const arrows = item(page, label).locator('svg[aria-hidden="true"]');
+      await expect(arrows).toHaveCount(label === '设置颜色' || label === 'AI 生长' ? 1 : 0);
+    }
+  });
+
+  test('Menu and submenu stay inside a 640 x 480 viewport', async ({ page }) => {
+    await page.setViewportSize({ width: 640, height: 480 });
+    await loadMap(page, { ...MAP, roots: [ROOT, { ...F, position: { x: 700.25, y: 900 } }] });
+    const box = await boxOf(nodeAt(page, 'fd'));
+    expect(box.x + box.width).toBeGreaterThan(480);
+    expect(box.y + box.height).toBeGreaterThan(360);
+    await open(page, 'fd');
+    await item(page, 'AI 生长').click();
+    await expect(menuNamed(page, 'AI 生长').getByRole('menuitem')).toHaveCount(4);
+    await expectInside(page, ['节点菜单', 'AI 生长']);
+    await expectBeside(page, 'AI 生长', 'AI 生长');
+    for (const label of TEN) await expect(item(page, label)).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: `${EVIDENCE}/691-menu-640x480.png` });
+  });
+
+  test('Menu in a phone-sized viewport', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: '适应画布' }).click();
+    const box = await boxOf(nodeAt(page, 'fd'));
+    expect(box.x + box.width).toBeGreaterThan(290);
+    await open(page, 'fd');
+    for (const label of TEN) {
+      await item(page, label).scrollIntoViewIfNeeded();
+      await expect(item(page, label)).toBeInViewport({ ratio: 1 });
+    }
+    await item(page, '设置颜色').click();
+    await expectInside(page, ['节点菜单', '设置颜色']);
+    for (const label of Object.values(COLOR_LABELS)) {
+      await item(page, label).scrollIntoViewIfNeeded();
+      await expect(item(page, label)).toBeInViewport({ ratio: 1 });
+    }
+    await page.screenshot({ path: `${EVIDENCE}/691-menu-390x844.png` });
+    await item(page, '蓝').click();
+    await expect(page.getByRole('menu')).toHaveCount(0);
+    await expect(nodeAt(page, 'fd').locator('.mind-node')).toContainClass('mind-node--color-blue');
+    await expect
+      .poll(() => roots(page))
+      .toEqual([
+        ROOT,
+        {
+          ...F,
+          children: [
+            FS,
+            { ...FC, children: [{ id: 'fd', text: 'Descendant', children: [], color: 'blue' }] },
+          ],
+        },
+      ]);
+  });
+
+  test('A right-click during an AI session opens no menu', async ({ page }) => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route('**/api/ai/grow', async (route) => {
+      await held;
+      await route.continue();
+    });
+    await open(page, 'b');
+    await item(page, 'AI 生长').click();
+    await item(page, '展开').click();
+    const stop = page.getByRole('button', { name: '停止生成', exact: true });
+    await expect(stop).toBeVisible();
+    const events = await nodeAt(page, 'a').evaluateHandle((element) => {
+      const captured: Event[] = [];
+      element.addEventListener('contextmenu', (event) => captured.push(event), { once: true });
+      return captured;
+    });
+    await nodeAt(page, 'a').click({ button: 'right' });
+    // Read after dispatch: the menu's opener cancels the native menu only when it opens.
+    expect(
+      await events.evaluate((captured) => captured.map((event) => event.defaultPrevented)),
+    ).toEqual([false]);
+    await events.dispose();
+    await expect(page.getByRole('menu')).toHaveCount(0);
+    release();
+    await expect(stop).toHaveCount(0);
   });
 });
