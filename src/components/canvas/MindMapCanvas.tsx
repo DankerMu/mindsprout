@@ -369,6 +369,8 @@ function CanvasView({ map, selection, titleEditing, history, deletion, drag, men
               }
               nodesConnectable={false}
               elementsSelectable={false}
+              // An edge offers no action, so a Tab stop on it only stalls keyboard travel (design D8).
+              edgesFocusable={false}
               disableKeyboardA11y
               deleteKeyCode={null}
               selectionKeyCode={null}

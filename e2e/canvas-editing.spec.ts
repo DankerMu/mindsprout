@@ -424,7 +424,51 @@ test.describe('canvas-editing selection', () => {
     ).toEqual(positions);
     await capture(page, 'selected-pan');
   });
+
+  test('Tab from the canvas never lands on an edge', async ({ page }) => {
+    await expect(page.locator('.react-flow__edge')).not.toHaveCount(0);
+    await canvasAt(page).focus();
+    await expect(canvasAt(page)).toBeFocused();
+    await selected(page, []);
+    const stops = await focusWalk(page, 'Tab');
+    expect(stops.map((stop) => stop.name)).toContain('适应画布');
+    expect(stops.filter((stop) => stop.edge)).toEqual([]);
+    await expect(page.locator('.react-flow__edge[tabindex]')).toHaveCount(0);
+  });
+
+  test('Shift+Tab from 适应画布 never lands on an edge', async ({ page }) => {
+    await expect(page.locator('.react-flow__edge')).not.toHaveCount(0);
+    await page.getByRole('button', { name: '适应画布' }).focus();
+    const stops = await focusWalk(page, 'Shift+Tab');
+    expect(stops.at(-1)?.name).toBe('思维导图画布');
+    expect(stops.filter((stop) => stop.edge)).toEqual([]);
+  });
 });
+
+// Delta canvas-editing "Edges are not keyboard focus stops" (task 7.4, design D8). Each press
+// records where focus lands until it leaves the canvas region; the cap catches a focus trap.
+const FOCUS_CAP = 50;
+async function focusWalk(page: Page, key: 'Tab' | 'Shift+Tab') {
+  const stops: { name: string; edge: boolean }[] = [];
+  for (let press = 0; press < FOCUS_CAP; press += 1) {
+    await page.keyboard.press(key);
+    const stop = await page.evaluate(() => {
+      const element = document.activeElement;
+      const region = document.querySelector('[role="region"][aria-label="思维导图画布"]');
+      if (element === null || !region?.contains(element)) return null;
+      return {
+        name:
+          element.getAttribute('data-testid') ??
+          element.getAttribute('aria-label') ??
+          element.textContent,
+        edge: element.closest('.react-flow__edge, [data-testid^="rf__edge-"]') !== null,
+      };
+    });
+    if (stop === null) return stops;
+    stops.push(stop);
+  }
+  throw new Error(`focus stayed inside the canvas for ${String(FOCUS_CAP)} presses`);
+}
 
 const DELETE_MAP: MindMap = {
   ...MAP,
