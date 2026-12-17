@@ -167,3 +167,55 @@ test('After a click the canvas keeps focus and Tab still creates a child', async
     .poll(async () => (await roots(page))[0]?.children[1]?.children.map((child) => child.text))
     .toEqual(['BA', '新子节点']);
 });
+
+// Review F1: a note draft still in the textarea commits against the untoggled map, before the toggle.
+for (const owner of ['a', 'r'] as const) {
+  test(`A note draft on ${owner === 'a' ? 'N' : "N's ancestor"} survives a click on N's control`, async ({
+    page,
+  }) => {
+    await loadMap(page);
+    await box(page, owner).click();
+    const note = page.getByRole('textbox', { name: '节点备注' });
+    await note.fill('草稿');
+    await expect(note).toBeFocused();
+    await box(page, 'a').hover();
+    await control(page, 'a', '折叠子节点').click();
+    for (const id of DESCENDANTS) await expect(nodeAt(page, id)).toHaveCount(0);
+    const noted = (root: MindNode) => (owner === 'a' ? root.children[0]?.note : root.note);
+    await expect.poll(async () => noted((await roots(page))[0] ?? ROOT)).toBe('草稿');
+    await box(page, owner).click();
+    await expect(note).toHaveValue('草稿');
+    await page.keyboard.press('ControlOrMeta+z');
+    for (const id of DESCENDANTS) await expect(nodeAt(page, id)).toBeVisible();
+    await expect(note).toHaveValue('草稿');
+    await expect.poll(async () => noted((await roots(page))[0] ?? ROOT)).toBe('草稿');
+  });
+}
+
+// Review F2: a touch tap reaches the control, never React Flow's drag, which selects on its start.
+test.describe('touch', () => {
+  test.use({ hasTouch: true });
+
+  test('A tap on the control toggles N once and keeps M the only selection', async ({ page }) => {
+    await loadMap(page, withRoot([A, { ...B, collapsed: true }, C]));
+    const visible = ['r', 'a', 'aa', 'ab', 'aba', 'abb', 'b', 'c', 'ca', 'f', 'fs', 'fc', 'fd'];
+    await box(page, 'c').click();
+    const before = { at: await positions(page, visible), pressed: await pressed(page, visible) };
+    const tap = await centre(control(page, 'b', '展开子节点（已折叠 1 个节点）'));
+    const point = { id: 1, x: Math.round(tap.x), y: Math.round(tap.y) };
+    const client = await page.context().newCDPSession(page);
+    await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+    await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await client.detach();
+    await expect(nodeAt(page, 'ba')).toBeVisible();
+    expect(await selectedIds(page)).toEqual(['c']);
+    expect(await pressed(page, visible)).toEqual(before.pressed);
+    // Exactly the expand: no drop moved or reparented a node.
+    await expect.poll(() => roots(page)).toEqual(MAP.roots);
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(nodeAt(page, 'ba')).toHaveCount(0);
+    // Expanding shifts the layout; once undone, every node is back where it was before the tap.
+    await expect.poll(() => positions(page, visible)).toEqual(before.at);
+    await expect(undo(page)).toBeDisabled();
+  });
+});

@@ -252,13 +252,14 @@ function useFocusAfterGeneration(generating: boolean): RefObject<HTMLDivElement 
 }
 
 // A stable reader of the menu's editor store for the collapse controls: EditorView passes a new menu
-// object on every render, and a changing context value would re-render every memoized node.
-function useStoreReader(menu: CanvasMenu | undefined) {
-  const live = useRef(menu);
+// object on every render, and a changing context value would re-render every memoized node. It
+// reads nothing while Space holds the hand-pan, as the canvas's other pointer input is blocked then.
+function useStoreReader(menu: CanvasMenu | undefined, space: boolean) {
+  const live = useRef({ menu, space });
   useLayoutEffect(() => {
-    live.current = menu;
-  }, [menu]);
-  return useCallback(() => live.current?.getState(), []);
+    live.current = { menu, space };
+  }, [menu, space]);
+  return useCallback(() => (live.current.space ? undefined : live.current.menu?.getState()), []);
 }
 
 // next-themes resolves the theme on the client only; until then React Flow follows the system.
@@ -306,6 +307,7 @@ function CanvasView({ map, selection, titleEditing, history, deletion, drag, men
     return elements;
   }, [map, layout, sizes, selection?.selectedIds]);
   const contextMenu = useContextMenu(map, layout.positions, menu);
+  const readStore = useStoreReader(menu, space);
   const blocked = (target: EventTarget | null) =>
     selection === undefined || space || selectionBlocked(selection, target, composing.current);
   const { onMouseDownCapture, ...dragView } = useNodeDrag(
@@ -322,100 +324,104 @@ function CanvasView({ map, selection, titleEditing, history, deletion, drag, men
   );
   return (
     <NodeMeasurerContext value={measurer}>
-      <TitleEditingContext value={titleEditing}>
-        <div
-          ref={region}
-          role="region"
-          aria-label="思维导图画布"
-          tabIndex={0}
-          style={{ width: '100%', height: '100%', position: 'relative' }}
-          {...rubberBand}
-          onMouseDownCapture={space ? undefined : onMouseDownCapture}
-          onCompositionStart={() => {
-            composing.current = true;
-          }}
-          onCompositionEnd={() => {
-            composing.current = false;
-          }}
-          onKeyDownCapture={(event) => {
-            if (event.target instanceof Element && event.target.closest('[role="menu"]')) return;
-            if (selection !== undefined && !composing.current) {
-              handleSelectionKey(event.nativeEvent, map, selection);
-              handleGrowKey(event.nativeEvent, map, selection, selection);
-              handleTitleKey(event.nativeEvent, selection, titleEditing);
-              handleCreationKey(event.nativeEvent, map, selection, titleEditing);
-              handleHistoryKey(event.nativeEvent, selection, history);
-              handleDeletionKey(event.nativeEvent, selection, deletion);
-            }
-          }}
-          onBlur={() => {
-            composing.current = false;
-          }}
-        >
-          <ReactFlow
-            {...dragView}
-            colorMode={colorMode}
-            // The canvas paints the page tokens; React Flow's dark mode would paint its own #141414.
-            className={cn(CANVAS_BACKGROUND, CANVAS_EDGES, dragView.className)}
-            onMoveStart={onMoveStart}
-            edges={edges}
-            nodeTypes={NODE_TYPES}
-            nodesDraggable={dragView.nodesDraggable && !space}
-            nodeDragThreshold={0 /* Capture the grab offset at pointer-down, not the first move. */}
-            nodesConnectable={false}
-            elementsSelectable={false}
-            disableKeyboardA11y
-            deleteKeyCode={null}
-            selectionKeyCode={null}
-            multiSelectionKeyCode={null}
-            onNodeContextMenu={(event, node) => {
-              if (blocked(event.target)) return;
-              contextMenu.open(event, node.id);
+      <CollapseStoreContext value={readStore}>
+        <TitleEditingContext value={titleEditing}>
+          <div
+            ref={region}
+            role="region"
+            aria-label="思维导图画布"
+            tabIndex={0}
+            style={{ width: '100%', height: '100%', position: 'relative' }}
+            {...rubberBand}
+            onMouseDownCapture={space ? undefined : onMouseDownCapture}
+            onCompositionStart={() => {
+              composing.current = true;
             }}
-            onNodeClick={(event, node) => {
-              if (
-                selection === undefined ||
-                space ||
-                selectionBlocked(selection, event.target, composing.current)
-              )
-                return;
-              if (event.shiftKey) selection.toggleSelect(node.id);
-              else selection.select(node.id);
-              event.currentTarget.closest<HTMLElement>('[role="region"]')?.focus();
+            onCompositionEnd={() => {
+              composing.current = false;
             }}
-            onNodeDoubleClick={(event, node) => {
-              if (titleEditing === undefined || selection === undefined || space) return;
-              if (selection.generating) return;
-              if (selectionBlocked(selection, event.target, composing.current)) return;
-              titleEditing.startEdit(node.id);
+            onKeyDownCapture={(event) => {
+              if (event.target instanceof Element && event.target.closest('[role="menu"]')) return;
+              if (selection !== undefined && !composing.current) {
+                handleSelectionKey(event.nativeEvent, map, selection);
+                handleGrowKey(event.nativeEvent, map, selection, selection);
+                handleTitleKey(event.nativeEvent, selection, titleEditing);
+                handleCreationKey(event.nativeEvent, map, selection, titleEditing);
+                handleHistoryKey(event.nativeEvent, selection, history);
+                handleDeletionKey(event.nativeEvent, selection, deletion);
+              }
             }}
-            minZoom={MIN_ZOOM}
-            maxZoom={MAX_ZOOM}
-            panOnDrag={PAN_BUTTONS}
-            zoomOnDoubleClick={titleEditing === undefined}
+            onBlur={() => {
+              composing.current = false;
+            }}
           >
-            {/* NoticeOverlay reserves 224 px for this toolbar; the notice-overlay e2e guards it. */}
-            <Panel position="top-right" className="flex gap-1">
-              {history !== undefined && <HistoryToolbar controls={history} />}
-              <ViewportControls
-                nodes={nodes}
-                layout={layout}
-                editId={titleEditing?.editing?.id}
-                measurer={measurer}
-                initialFitPendingRef={initialFitPendingRef}
+            <ReactFlow
+              {...dragView}
+              colorMode={colorMode}
+              // The canvas paints the page tokens; React Flow's dark mode would paint its own #141414.
+              className={cn(CANVAS_BACKGROUND, CANVAS_EDGES, dragView.className)}
+              onMoveStart={onMoveStart}
+              edges={edges}
+              nodeTypes={NODE_TYPES}
+              nodesDraggable={dragView.nodesDraggable && !space}
+              nodeDragThreshold={
+                0 /* Capture the grab offset at pointer-down, not the first move. */
+              }
+              nodesConnectable={false}
+              elementsSelectable={false}
+              disableKeyboardA11y
+              deleteKeyCode={null}
+              selectionKeyCode={null}
+              multiSelectionKeyCode={null}
+              onNodeContextMenu={(event, node) => {
+                if (blocked(event.target)) return;
+                contextMenu.open(event, node.id);
+              }}
+              onNodeClick={(event, node) => {
+                if (
+                  selection === undefined ||
+                  space ||
+                  selectionBlocked(selection, event.target, composing.current)
+                )
+                  return;
+                if (event.shiftKey) selection.toggleSelect(node.id);
+                else selection.select(node.id);
+                event.currentTarget.closest<HTMLElement>('[role="region"]')?.focus();
+              }}
+              onNodeDoubleClick={(event, node) => {
+                if (titleEditing === undefined || selection === undefined || space) return;
+                if (selection.generating) return;
+                if (selectionBlocked(selection, event.target, composing.current)) return;
+                titleEditing.startEdit(node.id);
+              }}
+              minZoom={MIN_ZOOM}
+              maxZoom={MAX_ZOOM}
+              panOnDrag={PAN_BUTTONS}
+              zoomOnDoubleClick={titleEditing === undefined}
+            >
+              {/* NoticeOverlay reserves 224 px for this toolbar; the notice-overlay e2e guards it. */}
+              <Panel position="top-right" className="flex gap-1">
+                {history !== undefined && <HistoryToolbar controls={history} />}
+                <ViewportControls
+                  nodes={nodes}
+                  layout={layout}
+                  editId={titleEditing?.editing?.id}
+                  measurer={measurer}
+                  initialFitPendingRef={initialFitPendingRef}
+                />
+              </Panel>
+            </ReactFlow>
+            {contextMenu.menu}
+            {rectangle !== null && (
+              <div
+                aria-hidden="true"
+                className="border border-primary bg-primary/15"
+                style={{ ...rectangle, position: 'absolute', pointerEvents: 'none' }}
               />
-            </Panel>
-          </ReactFlow>
-          {contextMenu.menu}
-          {rectangle !== null && (
-            <div
-              aria-hidden="true"
-              className="border border-primary bg-primary/15"
-              style={{ ...rectangle, position: 'absolute', pointerEvents: 'none' }}
-            />
-          )}
-        </div>
-      </TitleEditingContext>
+            )}
+          </div>
+        </TitleEditingContext>
+      </CollapseStoreContext>
     </NodeMeasurerContext>
   );
 }
@@ -429,20 +435,17 @@ export function MindMapCanvas({
   drag,
   menu,
 }: CanvasProps) {
-  const readStore = useStoreReader(menu);
   return (
-    <CollapseStoreContext value={readStore}>
-      <ReactFlowProvider key={map.id}>
-        <CanvasView
-          map={map}
-          selection={selection}
-          titleEditing={titleEditing}
-          history={history}
-          deletion={deletion}
-          drag={drag}
-          menu={menu}
-        />
-      </ReactFlowProvider>
-    </CollapseStoreContext>
+    <ReactFlowProvider key={map.id}>
+      <CanvasView
+        map={map}
+        selection={selection}
+        titleEditing={titleEditing}
+        history={history}
+        deletion={deletion}
+        drag={drag}
+        menu={menu}
+      />
+    </ReactFlowProvider>
   );
 }

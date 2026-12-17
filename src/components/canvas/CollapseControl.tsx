@@ -8,7 +8,8 @@ import type { MindMap, NodeId } from '../../contexts/map/domain/types';
 // measured box, pointer only, never a Tab stop and never a selection change.
 
 // The editor store, read at the moment of a press. MindMapCanvas provides it from its menu
-// controls; without them (or outside the canvas) it reads undefined and the control is inert.
+// controls; without them, while Space holds the hand-pan, or outside the canvas it reads undefined
+// and the control is inert.
 export const CollapseStoreContext = createContext<() => EditorState | undefined>(() => undefined);
 
 // Starts flush at the box's right edge (left-full, the gap is padding of the hit area), so the
@@ -39,7 +40,8 @@ interface CollapseControlProps {
 
 export function CollapseControl({ id, hiddenCount, selected }: CollapseControlProps) {
   const store = useContext(CollapseStoreContext);
-  // Decided at the press: a press during a title edit leaves the edit open, and its click stays inert.
+  // Decided at a primary-button press: a press during a title edit leaves the edit open, and its
+  // click stays inert.
   const armed = useRef(false);
   const collapsed = hiddenCount > 0;
 
@@ -47,17 +49,22 @@ export function CollapseControl({ id, hiddenCount, selected }: CollapseControlPr
     // The button never takes focus: an open title editor would commit on blur, and focus would
     // drop to body when the mark hides.
     event.preventDefault();
-    armed.current = isEditable(store());
+    armed.current = event.button === 0 && isEditable(store());
+  };
+  const onPointerCancel = () => {
+    armed.current = false;
   };
   const onClick = (event: MouseEvent<HTMLButtonElement>) => {
     // React Flow's node click would select the node.
     event.stopPropagation();
     const pressed = armed.current;
     armed.current = false;
-    const state = store();
-    if (!pressed || !isEditable(state)) return;
-    state.dispatch(toggleCollapseOp(state.map, id));
+    if (!pressed || !isEditable(store())) return;
+    // Focus first: a field that loses focus here (the note) commits against the map as it is, before
+    // the toggle replaces this node and its ancestors, and its commit is the earlier undo step.
     event.currentTarget.closest<HTMLElement>('[role="region"]')?.focus({ preventScroll: true });
+    const state = store();
+    if (isEditable(state)) state.dispatch(toggleCollapseOp(state.map, id));
   };
   const onDoubleClick = (event: MouseEvent) => {
     // React Flow's node double click would open the title editor.
@@ -71,6 +78,7 @@ export function CollapseControl({ id, hiddenCount, selected }: CollapseControlPr
       aria-label={collapsed ? `展开子节点（已折叠 ${String(hiddenCount)} 个节点）` : '折叠子节点'}
       className={collapsed || selected ? CONTROL : `${CONTROL} ${HOVER_ONLY}`}
       onPointerDown={onPointerDown}
+      onPointerCancel={onPointerCancel}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
     >

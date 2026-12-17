@@ -221,6 +221,71 @@ describe('CollapseControl activation', () => {
     expect(state().canUndo).toBe(false);
   });
 
+  it('moves focus to the canvas before it dispatches, so a pending blur commit lands first', () => {
+    const { state } = editor();
+    const region = screen.getByRole('region', { name: '思维导图画布' });
+    const order: string[] = [];
+    const focus = region.focus.bind(region);
+    vi.spyOn(region, 'focus').mockImplementation((options) => {
+      order.push('focus');
+      focus(options);
+    });
+    vi.spyOn(state(), 'dispatch').mockImplementation(() => {
+      order.push('dispatch');
+    });
+
+    press(controlOf('a'));
+
+    expect(order).toStrictEqual(['focus', 'dispatch']);
+  });
+
+  it('keeps a note draft typed on N and collapses N after it, as two undo steps', () => {
+    const { state } = editor();
+    act(() => {
+      state().select('a');
+    });
+    const note = screen.getByLabelText<HTMLTextAreaElement>('节点备注');
+    note.focus();
+    fireEvent.change(note, { target: { value: '草稿' } });
+
+    press(controlOf('a'));
+
+    expect(state().map?.roots[0]?.children[0]).toMatchObject({ note: '草稿', collapsed: true });
+    act(() => {
+      state().undo();
+    });
+    expect(state().map?.roots[0]?.children[0]?.note).toBe('草稿');
+    expect(state().map?.roots[0]?.children[0]?.collapsed).toBeUndefined();
+  });
+
+  it('arms only on a primary-button press that is not cancelled', () => {
+    const { state } = editor();
+    const calls = spies(state());
+
+    fireEvent.pointerDown(controlOf('a'), { button: 2 });
+    fireEvent.click(controlOf('a'));
+    fireEvent.pointerDown(controlOf('a'));
+    fireEvent.pointerCancel(controlOf('a'));
+    fireEvent.click(controlOf('a'));
+
+    expect(calls.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('is inert while Space holds the hand-pan, and acts again once it is released', () => {
+    const { state } = editor();
+    const calls = spies(state());
+
+    fireEvent.keyDown(window, { key: ' ', code: 'Space' });
+    press(controlOf('a'));
+    expect(calls.dispatch).not.toHaveBeenCalled();
+    fireEvent.keyUp(window, { key: ' ', code: 'Space' });
+    press(controlOf('a'));
+
+    expect(calls.dispatch.mock.calls).toStrictEqual([
+      [{ op: 'update_node', id: 'a', collapsed: true }],
+    ]);
+  });
+
   it('is not a Tab stop', async () => {
     render(<MindMapCanvas map={MAP} />);
     const controls = [controlOf('r'), controlOf('a'), controlOf('b')];
