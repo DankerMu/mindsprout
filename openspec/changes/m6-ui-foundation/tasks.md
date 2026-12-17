@@ -341,7 +341,7 @@ Minimal mergeable slice: 6.1 - the notice level is store-only and green with the
 - [x] 7.10 Rebuild the note panel on the shared label and text area (design D7).
   - Docked and non-modal at desktop width. Commit-on-blur and the note indicator are unchanged. `NotePanel.module.css` is deleted.
   - Verify (unit, jsdom): the panel's existing tests pass unchanged.
-  - Verify (e2e): the note scenario of `e2e/canvas-editing.spec.ts` passes unchanged; evidence in both themes.
+  - Verify (e2e): the note scenarios of `e2e/context-menu.spec.ts`, `e2e/context-menu-focus.spec.ts`, `e2e/collapse-control.spec.ts` and `e2e/m1-acceptance.spec.ts` pass unchanged; evidence in both themes.
 
 Suggested fixture level: expanded - 7.2 changes the size every layout is computed from, and 7.8 replaces a shared entry point whose focus handling regressed before (`menu-pointer-focus`).
 Minimal mergeable slice: 7.1 - the constant and the estimate are pure and green alone; 7.4 and 7.7 are independent leaves; 7.2 follows 7.1; 7.3, 7.5 and 7.6 follow 7.2; 7.8 is atomic by itself; 7.9 follows 7.7 and 7.8; 7.10 is independent of the menu.
