@@ -1,6 +1,14 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type MouseEvent,
+} from 'react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -133,6 +141,15 @@ export function useContextMenu(
 // viewport, so only a menu taller than the viewport scrolls.
 const PLACEMENT = { side: 'inline-end', align: 'start', collision: { align: 'shift' } } as const;
 
+// Base UI activates an item and opens a submenu on every Enter or Space keydown, auto-repeats
+// included: a held Enter on AI 生长 would open the submenu and then run 展开, a Grow request the
+// user never chose. A repeated keydown does neither.
+const ignoreRepeat: NonNullable<ComponentProps<typeof DropdownMenuItem>['onKeyDown']> = (event) => {
+  if (!event.repeat || (event.key !== 'Enter' && event.key !== ' ')) return;
+  event.preventDefault();
+  event.preventBaseUIHandler();
+};
+
 function ContextMenu({
   session,
   current,
@@ -183,7 +200,9 @@ function ContextMenu({
         onKeyDown={(event) => {
           // Base UI's Tab moves focus to its focus guard, outside every `[role="menu"]` while the
           // menu stays open, where the canvas would run its shortcuts; Tab closes the menu instead.
-          // Keys in a submenu reach this handler too, as React events bubble through portals.
+          // A Tab in a submenu reaches this handler too, as React events bubble through portals; a
+          // Shift+Tab there does not: Base UI's list navigation closes the submenu and returns
+          // focus to its parent item, where a further Tab or Shift+Tab lands here.
           if (event.key !== 'Tab') return;
           event.preventDefault();
           close(true);
@@ -192,7 +211,7 @@ function ContextMenu({
         {nodeMenu.list(current).map((entry) =>
           'children' in entry ? (
             <DropdownMenuSub key={entry.id}>
-              <DropdownMenuSubTrigger disabled={!entry.isEnabled(current)}>
+              <DropdownMenuSubTrigger disabled={!entry.isEnabled(current)} onKeyDown={ignoreRepeat}>
                 {entry.label}
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent>
@@ -233,6 +252,7 @@ function MenuItem({
     <DropdownMenuItem
       disabled={disabled}
       closeOnClick={false}
+      onKeyDown={ignoreRepeat}
       onClick={(event) => {
         // Base UI's own click handlers run after this one; its list refocuses the clicked item,
         // which would take focus back from the canvas or from the entry's own focus target.

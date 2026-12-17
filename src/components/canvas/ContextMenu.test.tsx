@@ -554,6 +554,47 @@ it('detaches at the rendered target position and ignores other selected nodes', 
   expect(state().canUndo).toBe(false);
 });
 
+describe('auto-repeated Enter and Space', () => {
+  it('leave a focused colour unchosen and its submenu open', async () => {
+    const { state } = setup();
+    open('a');
+    fireEvent.click(item('设置颜色'));
+    const red = await screen.findByRole('menuitem', { name: '红' });
+    act(() => {
+      red.focus();
+    });
+    expect(fireEvent.keyDown(red, { key: 'Enter', repeat: true })).toBe(false);
+    expect(state().map).toBe(MAP);
+    expect(state().canUndo).toBe(false);
+    expect(screen.getByRole('menu', { name: '设置颜色' })).toBe(red.closest('[role="menu"]'));
+    expect(state().menuTargetId).toBe('a');
+  });
+
+  it('leave 折叠子节点 unrun', () => {
+    const { state } = setup();
+    open('a');
+    const collapse = item('折叠子节点');
+    expect(fireEvent.keyDown(collapse, { key: ' ', repeat: true })).toBe(false);
+    expect(state().map).toBe(MAP);
+    expect(screen.getByRole('menu', { name: '节点菜单' })).toBeDefined();
+  });
+
+  it.each(['Enter', ' '])('%j does not open the AI 生长 submenu', async (key) => {
+    const { state } = setup();
+    open('a');
+    const grow = item('AI 生长');
+    act(() => {
+      grow.focus();
+    });
+    expect(fireEvent.keyDown(grow, { key, repeat: true })).toBe(false);
+    // A submenu opened by a key press appears a frame later in jsdom.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(grow.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('menu', { name: 'AI 生长' })).toBeNull();
+    expect(state().map).toBe(MAP);
+  });
+});
+
 it('collapses with Space once and expands without reordering descendants', () => {
   const { state } = setup();
   const order = ['aa', 'ab', 'aba', 'abb'].map((id) => renderedPosition(id));

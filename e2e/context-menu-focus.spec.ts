@@ -353,6 +353,25 @@ test.describe('node context menu', () => {
     expect(grows).toEqual([]);
   });
 
+  test('A held Enter on AI 生长 opens the submenu and runs no Grow', async ({ page }) => {
+    const grows: string[] = [];
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname === '/api/ai/grow') grows.push(request.method());
+    });
+    await open(page, 'b');
+    await item(page, 'AI 生长').focus();
+    await page.keyboard.down('Enter');
+    await expect(item(page, '展开')).toBeFocused();
+    // A second keydown without a keyup carries `repeat: true`, as a held key's auto-repeat does.
+    await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
+    await expect(page.getByRole('menu', { name: 'AI 生长', exact: true })).toBeVisible();
+    await expect(item(page, '展开')).toBeFocused();
+    await page.waitForTimeout(500);
+    expect(grows).toEqual([]);
+    expect(await roots(page)).toEqual(MAP.roots);
+  });
+
   test('Press outside closes the menu and leaves focus where the press landed', async ({
     page,
   }) => {
