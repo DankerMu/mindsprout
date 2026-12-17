@@ -107,3 +107,15 @@
     color: var(--foreground);
   }
 }
+
+/* Layout changes slide between two deterministic layout positions (design D10). useNodeDrag sets
+ * the class on the React Flow root only while no drag gesture is live, so the drag preview tracks
+ * the pointer. React Flow's unlayered stylesheet sets no transition on its nodes, so the layer is
+ * enough. */
+@layer components {
+  @media (prefers-reduced-motion: no-preference) {
+    .canvas-motion .react-flow__node {
+      transition: transform 200ms ease-out;
+    }
+  }
+}
