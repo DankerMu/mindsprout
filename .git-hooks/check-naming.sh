@@ -61,7 +61,7 @@ yaml_get() {
       sed -n '/^code_canonicality:/,/^size_limits:/p' "$file" \
         | sed -n '/^  css_modules:/,/^size_limits:/p' \
         | grep -m 1 -E "^    ${key}:" \
-        | sed -E "s/^    ${key}:[[:space:]]*//; s/[[:space:]]*\$//; s/^[\\\"']//; s/[\\\"']\$//"
+        | sed -E "s/^    ${key}:[[:space:]]*//; s/[[:space:]]+#.*\$//; s/[[:space:]]*\$//; s/^[\\\"']//; s/[\\\"']\$//"
       ;;
     *)
       return 1
@@ -141,6 +141,13 @@ EOF2
   # Either key missing or empty: both fall back, since an empty suffix would reject all of the root.
   css_root="$(yaml_get 'code_canonicality.css_modules.root' "$constraints_file" 2>/dev/null || true)"
   css_suffix="$(yaml_get 'code_canonicality.css_modules.suffix' "$constraints_file" 2>/dev/null || true)"
+  # A root is repo-relative; a leading / or ./ never matches and would silently disable the rule.
+  case "$css_root" in
+    /* | ./*)
+      echo "check-naming.sh: invalid css_modules root: $css_root" >&2
+      exit 2
+      ;;
+  esac
   if [ -n "${css_root%/}" ] && [ -n "$css_suffix" ]; then
     CSS_MODULE_ROOT="${css_root%/}/"
     CSS_MODULE_SUFFIX="$css_suffix"

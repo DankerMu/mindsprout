@@ -72,13 +72,16 @@ cd "$wt" || exit 1
 pass=0
 fail=0
 
-# expect_reject [--line <exact output line>] [--absent <text>]... <name> <reason> <cmd...>
-# --line also requires one output line to equal the text; every --absent requires its text to be missing.
+# expect_reject [--rc <exit code>] [--line <exact output line>] [--absent <text>]... <name> <reason> <cmd...>
+# --rc requires that exact exit code; --line also requires one output line to equal the text;
+# every --absent requires its text to be missing.
 expect_reject() {
+  want_rc=""
   line=""
   absent_values=()
   while :; do
     case "$1" in
+      --rc) want_rc="$2"; shift 2 ;;
       --line) line="$2"; shift 2 ;;
       --absent) absent_values+=("$2"); shift 2 ;;
       *) break ;;
@@ -94,6 +97,10 @@ expect_reject() {
     fail=$((fail + 1))
   elif [ "$rc" -eq 126 ] || [ "$rc" -eq 127 ]; then
     echo "FAIL  $name — guard not runnable (exit $rc): missing tool or non-executable hook"
+    fail=$((fail + 1))
+  elif [ -n "$want_rc" ] && [ "$rc" -ne "$want_rc" ]; then
+    echo "FAIL  $name — exited $rc, expected exit $want_rc:"
+    printf '%s\n' "$out" | sed 's/^/        /'
     fail=$((fail + 1))
   elif ! printf '%s\n' "$out" | grep -qF -- "$reason"; then
     echo "FAIL  $name — exited $rc without naming \"$reason\" — crash, not rejection:"
@@ -322,7 +329,10 @@ css_source() { printf 'check-naming.sh: CSS_MODULE source:        %s' "$1"; }
 for p in src/x.module.css src/components/editor/EditorView.module.css; do
   staged_case c1 "$p" "$p" "CSS Module under src/" "$(css_line "$p")"
 done
-path_reject c2 "\$wt/src/components/x.module.css" "$wt/src/components/x.module.css"
+expect_reject --rc 2 \
+  --line "naming violation (write-time): $wt/src/components/x.module.css — see AGENTS.md § Code Canonicality" \
+  "naming path mode (c2) \$wt/src/components/x.module.css" "naming violation (write-time)" \
+  bash "$naming_hook" "$wt/src/components/x.module.css"
 for p in docs/x.module.css e2e/fixtures/page.css docs/src/x.module.css; do
   probe_staged "$p"
   expect_accept --what "$p" "naming css (c3) staged $p" bash "$naming_hook"
@@ -350,7 +360,7 @@ expect_reject --line "$(css_line src/x.module.css)" "naming css (c5) git mv docs
 css_rule="$tmp/naming-css-rule"
 naming_repo "$css_rule" &&
   sed 's|^    suffix: ".module.css"$|    suffix: ".mod.css"|' constraints.yaml > "$css_rule/constraints.yaml"
-expect_reject --line "naming violation (write-time): src/x.mod.css — see AGENTS.md § Code Canonicality" \
+expect_reject --rc 2 --line "naming violation (write-time): src/x.mod.css — see AGENTS.md § Code Canonicality" \
   "naming css (c6) declared suffix .mod.css rejects src/x.mod.css" "naming violation (write-time)" \
   in_dir "$css_rule" bash .git-hooks/check-naming.sh src/x.mod.css
 expect_accept --what "src/x.module.css under a declared .mod.css suffix" \
@@ -359,7 +369,7 @@ expect_accept --what "src/x.module.css under a declared .mod.css suffix" \
   in_dir "$css_rule" bash .git-hooks/check-naming.sh src/x.module.css
 naming_repo "$css_rule" &&
   sed '/^  css_modules:/,/^    enforced_by:/d' constraints.yaml > "$css_rule/constraints.yaml"
-expect_reject --line "$(css_source "fallback (src/*.module.css)")" \
+expect_reject --rc 2 --line "$(css_source "fallback (src/*.module.css)")" \
   "naming css (c7) no css_modules entry falls back to src/x.module.css" "naming violation (write-time)" \
   in_dir "$css_rule" bash .git-hooks/check-naming.sh src/x.module.css
 naming_repo "$css_rule" &&
@@ -370,11 +380,24 @@ expect_accept --what "src/clean.ts under an empty declared suffix" \
   in_dir "$css_rule" bash .git-hooks/check-naming.sh src/clean.ts
 naming_repo "$css_rule" &&
   sed 's|^    root: "src/"$|    root: "app"|' constraints.yaml > "$css_rule/constraints.yaml"
-expect_reject --line "$(css_source "constraints.yaml (app/*.module.css)")" \
+expect_reject --rc 2 --line "$(css_source "constraints.yaml (app/*.module.css)")" \
   "naming css (c9) declared root app rejects app/x.module.css" "naming violation (write-time)" \
   in_dir "$css_rule" bash .git-hooks/check-naming.sh app/x.module.css
 expect_accept --what "src/x.module.css under a declared app root" \
   "naming css (c9) declared root app accepts src/x.module.css" \
+  in_dir "$css_rule" bash .git-hooks/check-naming.sh src/x.module.css
+for root in /src/ ./src/; do
+  naming_repo "$css_rule" &&
+    sed "s|^    root: \"src/\"\$|    root: \"$root\"|" constraints.yaml > "$css_rule/constraints.yaml"
+  expect_reject --rc 2 --line "check-naming.sh: invalid css_modules root: $root" --absent "CSS_MODULE source:" \
+    "naming css (c10) declared root $root is a config error" "invalid css_modules root: $root" \
+    in_dir "$css_rule" bash .git-hooks/check-naming.sh src/x.module.css
+done
+naming_repo "$css_rule" &&
+  sed 's|^    suffix: ".module.css"$|    suffix: ".module.css" # decision 0062|' constraints.yaml \
+    > "$css_rule/constraints.yaml"
+expect_reject --rc 2 --line "$(css_source "constraints.yaml (src/*.module.css)")" \
+  "naming css (c11) suffix with an inline comment rejects src/x.module.css" "naming violation (write-time)" \
   in_dir "$css_rule" bash .git-hooks/check-naming.sh src/x.module.css
 rm -rf "$css_repo" "$css_rule"
 git checkout --quiet -- constraints.yaml
