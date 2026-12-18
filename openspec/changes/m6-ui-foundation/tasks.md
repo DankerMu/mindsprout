@@ -390,7 +390,7 @@ Minimal mergeable slice: 9.1 - the switch is green alone once every surface uses
 
 ## 10. Narrow screens
 
-- [ ] 10.1 Make the pages fit a 390 px viewport (design D13).
+- [x] 10.1 Make the pages fit a 390 px viewport (design D13).
   - Sign-in, registration, library, settings, admin, the not-found page and the status pages do not scroll horizontally at 390 px. The editor is 10.2's.
   - Verify (e2e): one new spec at a 390 px viewport asserts no horizontal overflow on each of those pages, the status pages being an unknown route, an unknown map, an unreadable map, `/admin` as a non-administrator and a library whose list cannot be read; evidence.
 - [x] 10.2 Collapse the editor header below 640 px (design D13).
