@@ -1,5 +1,6 @@
-import { expect, type Page, type Route } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { collectExpectedResponses } from './support/expected-responses';
+import { fail, routeGet } from './support/route-get';
 import { envelopeOf, seedRecords } from './support/seed';
 import { test } from './support/session';
 
@@ -19,14 +20,6 @@ function seededMap(id: string, title: string) {
   return { id, title, createdAt: at, updatedAt: at, roots };
 }
 
-// Only the GET of the exact pathname is answered by `handle`; anything else goes on.
-async function routeGet(page: Page, path: string, handle: (route: Route) => Promise<void>) {
-  await page.route(
-    (url) => url.pathname === path,
-    (route) => (route.request().method() === 'GET' ? handle(route) : route.fallback()),
-  );
-}
-
 // Development StrictMode issues a read twice; every held read waits for the one release.
 async function hold(page: Page, path: string): Promise<() => void> {
   let release: () => void = () => undefined;
@@ -38,10 +31,6 @@ async function hold(page: Page, path: string): Promise<() => void> {
     await route.continue();
   });
   return release;
-}
-
-function fail(page: Page, path: string): Promise<void> {
-  return routeGet(page, path, (route) => route.fulfill({ status: 500, body: '' }));
 }
 
 function responseOf(page: Page, path: string) {
@@ -97,7 +86,7 @@ test('tab-titles: The library keeps its title when its list cannot be read', asy
   const failed = responseOf(page, LIST_PATH);
   await page.goto('/');
   expect((await failed).status()).toBe(500);
-  await expect(page.getByRole('alert').filter({ hasText: '无法读取导图列表' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '无法读取导图列表', exact: true })).toBeVisible();
   await expect(page).toHaveTitle(LIBRARY_TITLE);
   expect(await expected.noise()).toEqual([]);
 });

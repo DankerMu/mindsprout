@@ -1,7 +1,8 @@
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import { failOnConsoleNoise } from '../../tests/support/canvas';
 import { LibraryLink, StatusLayout } from './StatusLayout';
+import { Button } from './ui/button';
 
 // Design D12 and spec page-states "Status pages share one layout": a heading, one sentence and
 // one action. Texts below are the 找不到这张导图 and 无权访问 rows of the D12 table.
@@ -34,6 +35,23 @@ describe('StatusLayout', () => {
     expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
     expect(screen.getByText('当前账号不是管理员。').tagName).toBe('P');
     expect(screen.queryByRole('link')).toBeNull();
+  });
+
+  // The 无法读取导图列表 row: its action is a button, not a link.
+  it('takes a button as its action', () => {
+    const onClick = vi.fn();
+    render(
+      <StatusLayout
+        headingLevel={2}
+        heading="无法读取导图列表"
+        sentence="请检查网络后重试。"
+        action={<Button onClick={onClick}>重试</Button>}
+      />,
+    );
+
+    expect(screen.queryByRole('link')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    expect(onClick).toHaveBeenCalledTimes(1);
   });
 
   it('renders the heading text in exactly one element', () => {
