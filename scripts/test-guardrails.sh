@@ -386,9 +386,11 @@ expect_reject --rc 2 --line "$(css_source "constraints.yaml (app/*.module.css)")
 expect_accept --what "src/x.module.css under a declared app root" \
   "naming css (c9) declared root app accepts src/x.module.css" \
   in_dir "$css_rule" bash .git-hooks/check-naming.sh src/x.module.css
-for root in /src/ ./src/; do
+for root in /src/ ./src/ .; do
   naming_repo "$css_rule" &&
     sed "s|^    root: \"src/\"\$|    root: \"$root\"|" constraints.yaml > "$css_rule/constraints.yaml"
+  expect_accept --what "the rewritten root line" "naming css (c10) probe declares root \"$root\"" \
+    grep -qxF "    root: \"$root\"" "$css_rule/constraints.yaml"
   expect_reject --rc 2 --line "check-naming.sh: invalid css_modules root: $root" --absent "CSS_MODULE source:" \
     "naming css (c10) declared root $root is a config error" "invalid css_modules root: $root" \
     in_dir "$css_rule" bash .git-hooks/check-naming.sh src/x.module.css
@@ -396,8 +398,17 @@ done
 naming_repo "$css_rule" &&
   sed 's|^    suffix: ".module.css"$|    suffix: ".module.css" # decision 0062|' constraints.yaml \
     > "$css_rule/constraints.yaml"
+expect_accept --what "the rewritten suffix line" "naming css (c11) probe declares an inline comment" \
+  grep -qxF '    suffix: ".module.css" # decision 0062' "$css_rule/constraints.yaml"
 expect_reject --rc 2 --line "$(css_source "constraints.yaml (src/*.module.css)")" \
   "naming css (c11) suffix with an inline comment rejects src/x.module.css" "naming violation (write-time)" \
+  in_dir "$css_rule" bash .git-hooks/check-naming.sh src/x.module.css
+naming_repo "$css_rule" &&
+  sed 's|^    suffix: ".module.css"$|    suffix: # pending|' constraints.yaml > "$css_rule/constraints.yaml"
+expect_accept --what "the rewritten suffix line" "naming css (c12) probe declares a comment-only suffix" \
+  grep -qxF '    suffix: # pending' "$css_rule/constraints.yaml"
+expect_reject --rc 2 --line "$(css_source "fallback (src/*.module.css)")" \
+  "naming css (c12) comment-only suffix falls back to src/x.module.css" "naming violation (write-time)" \
   in_dir "$css_rule" bash .git-hooks/check-naming.sh src/x.module.css
 rm -rf "$css_repo" "$css_rule"
 git checkout --quiet -- constraints.yaml
