@@ -221,23 +221,79 @@ function expected401(page: Page, path: string, method: string) {
   ]);
 }
 
+// Spec account-admin "Admin password reset": the shared confirmation dialog, never a native one.
+function collectNativeDialogs(page: Page) {
+  const dialogs: string[] = [];
+  page.on('dialog', (dialog) => {
+    dialogs.push(`${dialog.type()}: ${dialog.message()}`);
+    void dialog.dismiss();
+  });
+  return dialogs;
+}
+
+function resetConfirmation(page: Page, username: string) {
+  return page.getByRole('alertdialog', {
+    name: `确定重置 ${username} 的密码吗？重置后该用户的所有登录将失效`,
+    exact: true,
+  });
+}
+
 async function respondToResetConfirmation(
   page: Page,
   button: Locator,
   username: string,
-  response: 'accept' | 'dismiss',
+  response: '重置' | '取消',
 ) {
-  await Promise.all([
-    page.waitForEvent('dialog').then(async (dialog) => {
-      const type = dialog.type();
-      const message = dialog.message();
-      await dialog[response]();
-      expect(type).toBe('confirm');
-      expect(message).toBe(`确定重置 ${username} 的密码吗？重置后该用户的所有登录将失效`);
-    }),
-    button.click(),
-  ]);
+  await button.click();
+  const confirmation = resetConfirmation(page, username);
+  await expect(confirmation).toBeVisible();
+  await expect(confirmation.getByRole('button')).toHaveText(['取消', '重置']);
+  await confirmation.getByRole('button', { name: response, exact: true }).click();
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
 }
+
+test('account-admin: 取消 sends no reset request and refocuses the control', async ({
+  adminPage,
+  playwright,
+  baseURL,
+}) => {
+  if (baseURL === undefined) throw new Error('Missing Playwright baseURL');
+  const expected = collectExpectedResponses(adminPage, []);
+  const nativeDialogs = collectNativeDialogs(adminPage);
+  const username = `cancel-${randomUUID()}`;
+  const password = `pw-${randomUUID()}`;
+  const account = await playwright.request.newContext({ baseURL });
+  try {
+    const registered = await account.post('/api/auth/register', { data: { username, password } });
+    expect(registered.status()).toBe(201);
+    const resetRequests: string[] = [];
+    adminPage.on('request', (request) => {
+      const { pathname } = new URL(request.url());
+      if (pathname.endsWith('/password-reset')) resetRequests.push(pathname);
+    });
+    await adminPage.goto('/admin');
+    const resetButton = adminPage
+      .getByRole('listitem')
+      .filter({ has: adminPage.getByText(username, { exact: true }) })
+      .getByRole('button', { name: `重置密码 ${username}`, exact: true });
+    await resetButton.click();
+    const confirmation = resetConfirmation(adminPage, username);
+    await expect(confirmation).toBeVisible();
+    await expect(confirmation.getByRole('button')).toHaveText(['取消', '重置']);
+    await adminPage.screenshot({ path: '.run/ui-evidence/708-reset-confirm.png' });
+    await confirmation.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(adminPage.getByRole('alertdialog')).toHaveCount(0);
+    await expect(resetButton).toBeFocused();
+    await expect(resetButton).toBeEnabled();
+    const login = await account.post('/api/auth/login', { data: { username, password } });
+    expect(login.status()).toBe(200);
+    expect(resetRequests).toEqual([]);
+    expect(nativeDialogs).toEqual([]);
+    expect(await expected.noise()).toEqual([]);
+  } finally {
+    await account.dispose();
+  }
+});
 
 test.describe('account-admin: one-time reset credential', () => {
   let previousNoCopyPrompt: string | undefined;
@@ -331,7 +387,9 @@ test.describe('account-admin: one-time reset credential', () => {
           const { pathname } = new URL(request.url());
           if (pathname.endsWith('/password-reset')) resetRequests.push(pathname);
         });
-        await respondToResetConfirmation(adminPage, resetButton, username, 'dismiss');
+        const nativeDialogs = collectNativeDialogs(adminPage);
+        await respondToResetConfirmation(adminPage, resetButton, username, '取消');
+        await expect(resetButton).toBeFocused();
         await expect(resetButton).toBeEnabled();
         await expect(adminPage.getByRole('dialog')).toHaveCount(0);
         for (const page of [oldPasswordPage, otherPage]) {
@@ -343,7 +401,7 @@ test.describe('account-admin: one-time reset credential', () => {
         const resetResponse = adminPage.waitForResponse(
           (response) => new URL(response.url()).pathname === resetPath,
         );
-        await respondToResetConfirmation(adminPage, resetButton, username, 'accept');
+        await respondToResetConfirmation(adminPage, resetButton, username, '重置');
         const response = await resetResponse;
         expect(resetRequests).toEqual([resetPath]);
         expect(response.request().method()).toBe('POST');
@@ -406,6 +464,7 @@ test.describe('account-admin: one-time reset credential', () => {
         expect(await oldExpected.noise()).toEqual([]);
         expect(await otherExpected.noise()).toEqual([]);
         expect(await adminExpected.noise()).toEqual([]);
+        expect(nativeDialogs).toEqual([]);
       } finally {
         await second.close();
       }

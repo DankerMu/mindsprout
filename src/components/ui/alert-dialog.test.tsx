@@ -1,5 +1,6 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { createRef } from 'react';
 import { expect, it, vi } from 'vitest';
 import { failOnConsoleNoise } from '../../../tests/support/canvas';
 import { ConfirmDialog } from './alert-dialog';
@@ -159,4 +160,24 @@ it('keeps the confirming button disabled while asked and confirms nothing', asyn
   await user.click(confirm);
   await expectClosed();
   expect(onConfirm).toHaveBeenCalledOnce();
+});
+
+it('gives the opener the asked accessible name, class and ref', async () => {
+  const ref = createRef<HTMLButtonElement>();
+  render(
+    <ConfirmDialog
+      triggerLabel="重置密码"
+      trigger={{ 'aria-label': '重置密码 alice', className: 'ml-auto', ref }}
+      disabled={false}
+      question={QUESTION}
+      confirmLabel="清除"
+      onConfirm={vi.fn()}
+    />,
+  );
+  const button = screen.getByRole<HTMLButtonElement>('button', { name: '重置密码 alice' });
+  expect(button.textContent).toBe('重置密码');
+  expect(button.className.split(' ')).toEqual(expect.arrayContaining(['ml-auto', 'border-border']));
+  expect(ref.current).toBe(button);
+  await userEvent.setup().click(button);
+  expect(dialog()).toBeTruthy();
 });

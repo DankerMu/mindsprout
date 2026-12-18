@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
 import { PathnameContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
 import { StrictMode } from 'react';
@@ -259,7 +259,6 @@ function navigationHarness() {
   const replace = vi.fn();
   vi.stubGlobal('location', { pathname: '/', assign, replace });
   vi.stubGlobal('fetch', fetch);
-  vi.stubGlobal('confirm', () => true);
   document.cookie = `mindsprout_session_binding=${binding}; Path=/`;
   function tree(
     path: string,
@@ -319,6 +318,8 @@ it.each(['library list', 'remounted library list', 'admin list', 'admin reset'])
         await t.list.promise;
       });
       fireEvent.click(await screen.findByRole('button', { name: '重置密码 Alice' }));
+      const confirmation = await screen.findByRole('alertdialog');
+      fireEvent.click(within(confirmation).getByRole('button', { name: '重置' }));
       expect(t.fetch.mock.calls.at(-1)?.[0]).toBe('/api/admin/users/alice/password-reset');
     } else {
       await waitFor(() => {
