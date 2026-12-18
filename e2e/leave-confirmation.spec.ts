@@ -1,7 +1,14 @@
 import * as fs from 'node:fs';
 import { expect, type Dialog, type Page } from '@playwright/test';
 import { collectExpectedResponses } from './support/expected-responses';
-import { controlWrites, waitForSaved } from './support/save-status';
+import {
+  controlWrites,
+  holdWrites,
+  renameRoot,
+  returnToLibrary,
+  saveStatus,
+  waitForSaved,
+} from './support/save-status';
 import { envelopeOf, readRecord, seedRecords } from './support/seed';
 import { test } from './support/session';
 
@@ -22,8 +29,8 @@ const MAP = {
   roots: [{ id: 'root', text: '根节点', children: [{ id: 'c1', text: '子节点', children: [] }] }],
 };
 const PATH = `/api/maps/${MAP.id}`;
-
-const saveStatus = (page: Page) => page.getByTestId('save-status');
+const CLOCK_START = '2026-12-18T10:00:00.000Z';
+const CLOCK_PAUSED = '2026-12-18T11:00:00.000Z';
 
 // Counts the beforeunload dialogs and settles every dialog with `settle`.
 function countLeaveDialogs(page: Page, settle: 'accept' | 'dismiss'): { count: number } {
@@ -43,13 +50,7 @@ async function openMap(page: Page): Promise<void> {
   await expect(saveStatus(page)).toHaveText('已保存');
 }
 
-async function renameRoot(page: Page, text: string): Promise<void> {
-  await page.locator('.react-flow__node[data-id="root"]').dblclick();
-  const input = page.getByRole('textbox', { name: '节点标题' });
-  await input.fill(text);
-  await input.press('Enter');
-  await expect(page.locator('.react-flow__node[data-id="root"]')).toHaveText(text);
-}
+const rootNode = (page: Page) => page.locator('.react-flow__node[data-id="root"]');
 
 // The reload is started inside the page: an awaited page.reload() never settles after a dismiss.
 async function startReload(page: Page): Promise<void> {
@@ -62,22 +63,10 @@ async function reloadToLoad(page: Page): Promise<void> {
   await Promise.all([page.waitForEvent('load'), startReload(page)]);
 }
 
-async function returnToLibrary(page: Page): Promise<void> {
-  await page
-    .getByTestId('map-editor-ready')
-    .getByRole('banner')
-    .getByRole('link', { name: '返回导图列表', exact: true })
-    .click();
+async function backToLibrary(page: Page): Promise<void> {
+  await returnToLibrary(page).click();
   await expect(page).toHaveURL('/');
   await expect(page.getByTestId('app-ready')).toBeVisible();
-}
-
-function holdWrites(control: { hold: Promise<void> | null }): () => void {
-  let release!: () => void;
-  control.hold = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  return release;
 }
 
 test.describe('leave confirmation (beforeunload)', () => {
@@ -89,6 +78,7 @@ test.describe('leave confirmation (beforeunload)', () => {
     const release = holdWrites(control);
     await openMap(page);
     await renameRoot(page, '留下的改名');
+    await expect(rootNode(page)).toHaveText('留下的改名');
     await expect(saveStatus(page)).toHaveText('保存中…');
 
     let dismissed = 0;
@@ -100,7 +90,7 @@ test.describe('leave confirmation (beforeunload)', () => {
     await startReload(page);
     expect(dismissed).toBe(1);
     expect(page.url()).toBe(url);
-    await expect(page.locator('.react-flow__node[data-id="root"]')).toHaveText('留下的改名');
+    await expect(rootNode(page)).toHaveText('留下的改名');
     await expect(saveStatus(page)).toHaveText('保存中…');
     await page.screenshot({ path: `${EVIDENCE}/683-leave-dismissed.png` });
 
@@ -114,6 +104,7 @@ test.describe('leave confirmation (beforeunload)', () => {
     // is not read afterwards.
     holdWrites(control);
     await renameRoot(page, '离开时的改名');
+    await expect(rootNode(page)).toHaveText('离开时的改名');
     await expect(saveStatus(page)).toHaveText('保存中…');
     let accepted = 0;
     page.once('dialog', (dialog) => {
@@ -140,6 +131,7 @@ test.describe('leave confirmation (beforeunload)', () => {
     control.status = 500;
     await openMap(page);
     await renameRoot(page, '保存失败的改名');
+    await expect(rootNode(page)).toHaveText('保存失败的改名');
     await expect(saveStatus(page)).toContainText('保存失败');
     const dialogs = countLeaveDialogs(page, 'dismiss');
 
@@ -147,7 +139,7 @@ test.describe('leave confirmation (beforeunload)', () => {
 
     expect(dialogs.count).toBe(1);
     await expect(saveStatus(page)).toContainText('保存失败');
-    await expect(page.locator('.react-flow__node[data-id="root"]')).toHaveText('保存失败的改名');
+    await expect(rootNode(page)).toHaveText('保存失败的改名');
     expect(control.writes).toBe(1);
     expect(await expected.noise()).toStrictEqual([]);
   });
@@ -156,13 +148,14 @@ test.describe('leave confirmation (beforeunload)', () => {
     const expected = collectExpectedResponses(page, []);
     await openMap(page);
     await renameRoot(page, '已保存的改名');
+    await expect(rootNode(page)).toHaveText('已保存的改名');
     await waitForSaved(page);
     const dialogs = countLeaveDialogs(page, 'accept');
 
     await reloadToLoad(page);
 
     await expect(page.getByTestId('map-editor-ready')).toBeVisible();
-    await expect(page.locator('.react-flow__node[data-id="root"]')).toHaveText('已保存的改名');
+    await expect(rootNode(page)).toHaveText('已保存的改名');
     expect(dialogs.count).toBe(0);
     expect(await expected.noise()).toStrictEqual([]);
   });
@@ -171,15 +164,25 @@ test.describe('leave confirmation (beforeunload)', () => {
     page,
   }) => {
     const expected = collectExpectedResponses(page, []);
+    const control = await controlWrites(page, MAP.id);
+    await page.clock.install({ time: CLOCK_START });
     await openMap(page);
     const dialogs = countLeaveDialogs(page, 'accept');
+    // Paused time keeps the 500 ms autosave from writing first: only the unmount flush can write.
+    await page.clock.pauseAt(CLOCK_PAUSED);
     await renameRoot(page, '返回前的改名');
+    await expect(rootNode(page)).toHaveText('返回前的改名');
+    await expect(saveStatus(page)).toHaveText('保存中…');
+    expect(control.writes).toBe(0);
 
-    await returnToLibrary(page);
+    await backToLibrary(page);
 
+    await expect.poll(() => control.writes).toBe(1);
     await expect
       .poll(() => readRecord(page, MAP.id))
       .toMatchObject({ map: { roots: [{ id: 'root', text: '返回前的改名' }] } });
+    await page.clock.resume();
+    expect(control.writes).toBe(1);
     expect(dialogs.count).toBe(0);
     expect(await expected.noise()).toStrictEqual([]);
   });
@@ -192,11 +195,12 @@ test.describe('leave confirmation (beforeunload)', () => {
     control.status = 500;
     await openMap(page);
     await renameRoot(page, '失败后返回');
+    await expect(rootNode(page)).toHaveText('失败后返回');
     await expect(saveStatus(page)).toContainText('保存失败');
     expect(control.writes).toBe(1);
     const dialogs = countLeaveDialogs(page, 'accept');
 
-    await returnToLibrary(page);
+    await backToLibrary(page);
 
     await expect.poll(() => control.writes).toBe(2);
     expect(dialogs.count).toBe(0);

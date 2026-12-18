@@ -9,7 +9,7 @@ import {
   type Box,
 } from './support/canvas-geometry';
 import { collectExpectedResponses } from './support/expected-responses';
-import { controlWrites } from './support/save-status';
+import { controlWrites, renameRoot, returnToLibrary, saveStatus } from './support/save-status';
 
 // The /maps/[id] editor route against `pnpm dev` (design "Fixture — issue #16"). Maps are seeded
 // through the signed-in map API; every scenario rejects unexpected console errors,
@@ -161,13 +161,6 @@ async function expectEditorReady(page: Page, title: string): Promise<void> {
   await expect(page.getByTestId('editor-title')).toHaveText(title);
 }
 
-function returnToLibrary(page: Page): Locator {
-  return page
-    .getByTestId('map-editor-ready')
-    .getByRole('banner')
-    .getByRole('link', { name: BACK, exact: true });
-}
-
 // Wheels over the pane until the scale stops changing; returns the final scale.
 async function wheelUntilStable(page: Page, deltaY: number): Promise<number> {
   let previous = (await viewport(page)).zoom;
@@ -181,16 +174,8 @@ async function wheelUntilStable(page: Page, deltaY: number): Promise<number> {
   throw new Error(`the scale never settled (last ${String(previous)})`);
 }
 
-const saveStatus = (page: Page) => page.getByTestId('save-status');
 const retryButton = (page: Page) =>
   saveStatus(page).getByRole('button', { name: '重试', exact: true });
-
-async function renameRoot(page: Page, text: string): Promise<void> {
-  await nodeAt(page, 'root').dblclick();
-  const input = page.getByRole('textbox', { name: '节点标题' });
-  await input.fill(text);
-  await input.press('Enter');
-}
 
 async function expectStatus(page: Page, label: string, retry: boolean): Promise<void> {
   await expect(saveStatus(page).getByText(label, { exact: true })).toBeVisible();
