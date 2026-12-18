@@ -166,7 +166,9 @@ describe('the 对话 toggle', () => {
     setup();
     fireEvent.click(nodeWrapper('a'));
     fireEvent.click(toggle());
-    const canvasArea = screen.getByRole('region', { name: '思维导图画布' }).parentElement;
+    // The canvas and the note card share a box-less wrapper inside the canvas area (task 10.3a).
+    const canvasArea = screen.getByRole('region', { name: '思维导图画布' }).parentElement
+      ?.parentElement;
     const note = screen.getByRole('complementary', { name: '备注' });
     expect(canvasArea?.contains(note)).toBe(true);
     expect(canvasArea?.contains(panel())).toBe(false);

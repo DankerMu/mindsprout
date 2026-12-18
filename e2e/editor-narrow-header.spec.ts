@@ -3,6 +3,7 @@ import { expect, type Page } from '@playwright/test';
 import type { MindMap, MindNode } from '../src/contexts/map/domain/types';
 import { readRelay, relayChat } from './support/chat-relay';
 import { collectExpectedResponses, type ExpectedResponse } from './support/expected-responses';
+import { holdAi } from './support/hold-ai';
 import { envelopeOf, seedRecords } from './support/seed';
 import { test } from './support/session';
 
@@ -57,7 +58,8 @@ const entry = (page: Page, name: string) =>
   overflow(page).getByRole('menuitem', { name, exact: true });
 const themeChoice = (page: Page, name: string) =>
   overflow(page).getByRole('menuitemradio', { name, exact: true });
-const chatPanel = (page: Page) => page.getByRole('complementary', { name: '对话', exact: true });
+// Below 640 px the chat panel is a drawer (task 10.3a), a dialog named 对话.
+const chatPanel = (page: Page) => page.getByRole('dialog', { name: '对话', exact: true });
 const back = (page: Page) => page.getByRole('link', { name: '返回导图列表', exact: true });
 const LONG_TITLE = '一二三四五六七八九十'.repeat(5);
 
@@ -149,19 +151,6 @@ async function openNewMap(page: Page): Promise<void> {
 async function openOverflow(page: Page): Promise<void> {
   await more(page).click();
   await expect(overflow(page)).toBeVisible();
-}
-
-// Holds the AI request at `path` until the returned release runs.
-async function holdAi(page: Page, path: string): Promise<() => void> {
-  let release!: () => void;
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  await page.route(`**${path}`, async (route) => {
-    await held;
-    await route.continue();
-  });
-  return release;
 }
 
 async function startGrow(page: Page): Promise<void> {

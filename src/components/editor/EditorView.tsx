@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import type { EditorState } from '../../contexts/map/application/editor-store/editor-store';
 import { findNode, visibleIds } from '../../contexts/map/application/editor-store/selection';
 import { MindMapCanvas } from '../canvas/MindMapCanvas';
@@ -14,9 +15,10 @@ import {
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu';
 import { cn } from '../ui/utils';
-import { ChatPanel } from './ChatPanel';
+import { ChatDrawer, ChatDrawerBackdrop, ChatPanel, chatDrawerEntry } from './ChatPanel';
 import { selectMap, useEditorStore, useEditorStoreApi } from './EditorSession';
 import { ImportDialog } from './ImportDialog';
+import { useNarrowViewport } from './narrow-viewport';
 import { NoticeOverlay } from './NoticeOverlay';
 import { SaveStatus } from './SaveStatus';
 import { TopicForm } from './TopicForm';
@@ -38,6 +40,11 @@ function canImport(state: EditorState, request: ImportRequest): boolean {
     state.editing === null &&
     findNode(state.map, request.target) !== undefined
   );
+}
+
+// Where the open chat panel shows: docked beside the canvas area, or below 640 px a drawer over it.
+function chatPlacement(chatOpen: boolean, narrow: boolean) {
+  return { drawer: chatOpen && narrow, docked: chatOpen && !narrow };
 }
 
 // The editor page body (design "Fixture — issue #16"): a header with the map title, never the
@@ -71,6 +78,12 @@ function canImport(state: EditorState, request: ImportRequest): boolean {
 // The editor is fixed at inset 0 so the body's default margin cannot push the 100dvh column past
 // the window; the body row takes the rest, and min-height: 0 keeps React Flow's container from
 // reaching 0 (error004).
+// Below 640 px (design D13, task 10.3a) the open chat panel is a drawer over the canvas area
+// instead of docked beside it. The canvas and the note card sit in a box-less (`contents`) wrapper
+// that is inert while the drawer is open; the notice stays outside it and above the drawer. The
+// topic form below the header row is part of the canvas area too, and is inert as well. A
+// transparent backdrop over each of the two closes the drawer on a press, which therefore reaches
+// nothing else. The header row is outside the canvas area and stays operable.
 export interface EditorHeaderSlots {
   header?: ReactNode;
   overflowItems?: ReactNode;
@@ -123,6 +136,8 @@ export function EditorView({ header, overflowItems, headerAlert }: EditorHeaderS
   const consumedNoteFocusRequest = useRef<typeof noteFocusRequest>(null);
   const [importRequest, setImportRequest] = useState<ImportRequest | null>(null);
   const canvasArea = useRef<HTMLDivElement>(null);
+  const chatDrawer = useRef<HTMLDivElement>(null);
+  const chat = chatPlacement(selection.chatOpen, useNarrowViewport());
   useLayoutEffect(() => {
     if (noteFocusRequest === null || consumedNoteFocusRequest.current === noteFocusRequest) return;
     consumedNoteFocusRequest.current = noteFocusRequest;
@@ -150,15 +165,29 @@ export function EditorView({ header, overflowItems, headerAlert }: EditorHeaderS
       current.commitTitle(text);
     } else current.cancelEdit();
   }
-  // Every close of the import dialog, submitted or not, the header Stop and the chat panel's
-  // 关闭对话 hand focus to the canvas, so the session's end leaves it there and Cmd/Ctrl+Z
-  // reaches the history keys.
+  // Every close of the import dialog, submitted or not, the header Stop (outside the chat drawer)
+  // and the chat panel's 关闭对话 hand focus to the canvas, so the session's end leaves it there
+  // and Cmd/Ctrl+Z reaches the history keys.
   function focusCanvas(): void {
     canvasArea.current?.querySelector<HTMLElement>('[role="region"]')?.focus();
+  }
+  // While the chat drawer is open the canvas is inert and takes no focus, so the header Stop hands
+  // it into the drawer instead, where Escape still closes it.
+  function focusAfterStop(): void {
+    if (chat.drawer) chatDrawerEntry(chatDrawer.current)?.focus();
+    else focusCanvas();
   }
   function toggleChat(): void {
     const current = store.getState();
     current.setChatOpen(!current.chatOpen);
+  }
+  // 关闭对话, Escape in the chat drawer and a press outside it: the close commits first, so the
+  // canvas is no longer inert when it takes focus.
+  function closeChat(): void {
+    flushSync(() => {
+      store.getState().setChatOpen(false);
+    });
+    focusCanvas();
   }
   function closeImport(text?: string): void {
     const current = store.getState();
@@ -213,7 +242,7 @@ export function EditorView({ header, overflowItems, headerAlert }: EditorHeaderS
               <span className="text-muted-foreground max-sm:hidden">AI 正在生成…</span>
               <Button
                 onClick={() => {
-                  focusCanvas();
+                  focusAfterStop();
                   store.getState().stopGeneration();
                 }}
               >
@@ -236,7 +265,10 @@ export function EditorView({ header, overflowItems, headerAlert }: EditorHeaderS
           toggleChat={toggleChat}
         />
       </header>
-      <TopicForm />
+      <TopicForm
+        inert={chat.drawer}
+        cover={<ChatDrawerBackdrop open={chat.drawer} onClose={closeChat} />}
+      />
       {importRequest !== null && (
         <ImportDialog
           key={importRequest.key}
@@ -261,71 +293,73 @@ export function EditorView({ header, overflowItems, headerAlert }: EditorHeaderS
               selection.undoAndRetry();
             }}
           />
-          <MindMapCanvas
-            map={map}
-            selection={selection}
-            titleEditing={titleEditing}
-            history={selection}
-            deletion={selection}
-            menu={{
-              getState: store.getState,
-              requestNoteFocus: (target) => {
-                setNoteFocusRequest({ mapId: map.id, target });
-              },
-              requestImport: (target) => {
-                setImportRequest((previous) => ({
-                  mapId: map.id,
-                  target,
-                  key: (previous?.key ?? 0) + 1,
-                }));
-              },
-            }}
-            drag={{
-              commitDrop: (expectedMap, expectedSelection, ops) => {
-                const current = store.getState();
-                if (
-                  current.map !== expectedMap ||
-                  current.editing !== null ||
-                  current.selectedIds.length !== expectedSelection.length ||
-                  !expectedSelection.every((id) => current.selectedIds.includes(id))
-                )
-                  return;
-                current.runGrouped('move', () => {
-                  for (const op of ops) current.dispatch(op);
-                });
-              },
-            }}
-          />
-          {noteNode !== undefined && (
-            <NotePanel
-              key={JSON.stringify([map.id, noteNode.id])}
-              node={noteNode}
-              inputRef={noteInput}
-              readOnly={selection.generating}
-              onCommit={(note) => {
-                const current = store.getState();
-                if (
-                  current.generating ||
-                  current.map?.id !== map.id ||
-                  current.selectedIds.length !== 1 ||
-                  current.selectedIds[0] !== noteNode.id
-                )
-                  return;
-                const target = findNode(selectMap(current), noteNode.id);
-                if (target !== noteNode || (target.note ?? '') === (note ?? '')) return;
-                current.dispatch({ op: 'update_node', id: noteNode.id, note });
+          <div className="contents" inert={chat.drawer}>
+            <MindMapCanvas
+              map={map}
+              selection={selection}
+              titleEditing={titleEditing}
+              history={selection}
+              deletion={selection}
+              menu={{
+                getState: store.getState,
+                requestNoteFocus: (target) => {
+                  setNoteFocusRequest({ mapId: map.id, target });
+                },
+                requestImport: (target) => {
+                  setImportRequest((previous) => ({
+                    mapId: map.id,
+                    target,
+                    key: (previous?.key ?? 0) + 1,
+                  }));
+                },
+              }}
+              drag={{
+                commitDrop: (expectedMap, expectedSelection, ops) => {
+                  const current = store.getState();
+                  if (
+                    current.map !== expectedMap ||
+                    current.editing !== null ||
+                    current.selectedIds.length !== expectedSelection.length ||
+                    !expectedSelection.every((id) => current.selectedIds.includes(id))
+                  )
+                    return;
+                  current.runGrouped('move', () => {
+                    for (const op of ops) current.dispatch(op);
+                  });
+                },
               }}
             />
-          )}
-        </div>
-        {selection.chatOpen && (
-          <ChatPanel
-            onClose={() => {
-              store.getState().setChatOpen(false);
-              focusCanvas();
-            }}
+            {noteNode !== undefined && (
+              <NotePanel
+                key={JSON.stringify([map.id, noteNode.id])}
+                node={noteNode}
+                inputRef={noteInput}
+                readOnly={selection.generating}
+                onCommit={(note) => {
+                  const current = store.getState();
+                  if (
+                    current.generating ||
+                    current.map?.id !== map.id ||
+                    current.selectedIds.length !== 1 ||
+                    current.selectedIds[0] !== noteNode.id
+                  )
+                    return;
+                  const target = findNode(selectMap(current), noteNode.id);
+                  if (target !== noteNode || (target.note ?? '') === (note ?? '')) return;
+                  current.dispatch({ op: 'update_node', id: noteNode.id, note });
+                }}
+              />
+            )}
+          </div>
+          <ChatDrawerBackdrop open={chat.drawer} onClose={closeChat} />
+          <ChatDrawer
+            open={chat.drawer}
+            container={canvasArea}
+            popup={chatDrawer}
+            onClose={closeChat}
           />
-        )}
+        </div>
+        {chat.docked && <ChatPanel onClose={closeChat} />}
       </div>
     </div>
   );

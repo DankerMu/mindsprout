@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { TOPIC_MAX_LENGTH } from '../../contexts/map/application/editor-store/editor-store';
 import type { MindMap } from '../../contexts/map/domain/types';
 import { Button } from '../ui/button';
@@ -25,7 +25,8 @@ const MODES: readonly { mode: Mode; label: string }[] = [
   { mode: 'paste', label: '粘贴文本' },
 ];
 
-const BAR = 'flex flex-none items-center gap-2 border-b border-border px-4 py-2';
+// Positioned so a cover (the chat drawer's backdrop) can lie over the whole bar.
+const BAR = 'relative flex flex-none items-center gap-2 border-b border-border px-4 py-2';
 const TEXT_BOX = 'max-w-[480px] min-w-0 flex-1';
 
 function isEmptyMap(map: MindMap): boolean {
@@ -46,12 +47,13 @@ function isValidPaste(draft: string): boolean {
 interface ModeSwitchProps {
   mode: Mode;
   disabled: boolean;
+  inert: boolean;
   onChange: (mode: Mode) => void;
 }
 
-function ModeSwitch({ mode, disabled, onChange }: ModeSwitchProps) {
+function ModeSwitch({ mode, disabled, inert, onChange }: ModeSwitchProps) {
   return (
-    <div className="flex flex-none gap-2" role="radiogroup" aria-label="输入方式">
+    <div className="flex flex-none gap-2" role="radiogroup" aria-label="输入方式" inert={inert}>
       {MODES.map((option) => (
         <Label key={option.mode} className="whitespace-nowrap">
           <input
@@ -71,7 +73,11 @@ function ModeSwitch({ mode, disabled, onChange }: ModeSwitchProps) {
   );
 }
 
-export function TopicForm() {
+// While the narrow chat drawer is open (design D13) the bar is part of the canvas area the drawer
+// makes inoperable: its controls are `inert` and `cover`, the drawer's backdrop, lies over the
+// whole bar, so a press there closes the drawer and reaches nothing else. The controls are inert
+// one by one, not the bar, because an inert bar would take its cover's presses with it.
+export function TopicForm({ inert = false, cover }: { inert?: boolean; cover?: ReactNode }) {
   const store = useEditorStoreApi();
   const empty = useEditorStore((state) => isEmptyMap(selectMap(state)));
   const generating = useEditorStore((state) => state.generating);
@@ -80,7 +86,13 @@ export function TopicForm() {
   const topic = useEditorStore((state) => state.topicDraft);
   const [paste, setPaste] = useState('');
   if (!empty) return null;
-  if (aiUnavailable) return <p className={BAR}>AI 未配置</p>;
+  if (aiUnavailable)
+    return (
+      <p className={BAR}>
+        AI 未配置
+        {cover}
+      </p>
+    );
   const valid = mode === 'topic' ? isValidTopic(topic) : isValidPaste(paste);
   return (
     <form
@@ -95,7 +107,7 @@ export function TopicForm() {
         void (mode === 'topic' ? current.generate(topic) : current.importText(paste, 'map'));
       }}
     >
-      <ModeSwitch mode={mode} disabled={generating} onChange={setMode} />
+      <ModeSwitch mode={mode} disabled={generating} inert={inert} onChange={setMode} />
       {mode === 'topic' ? (
         <Input
           className={TEXT_BOX}
@@ -103,6 +115,7 @@ export function TopicForm() {
           placeholder="输入一个主题，AI 生成导图骨架"
           value={topic}
           readOnly={generating}
+          inert={inert}
           onChange={(event) => {
             store.getState().setTopicDraft(event.target.value);
           }}
@@ -115,16 +128,18 @@ export function TopicForm() {
           rows={3}
           value={paste}
           readOnly={generating}
+          inert={inert}
           onChange={(event) => {
             setPaste(event.target.value);
           }}
         />
       )}
       {!generating && (
-        <Button variant="default" type="submit" disabled={!valid}>
+        <Button variant="default" type="submit" disabled={!valid} inert={inert}>
           {mode === 'topic' ? '生成' : '导入'}
         </Button>
       )}
+      {cover}
     </form>
   );
 }
