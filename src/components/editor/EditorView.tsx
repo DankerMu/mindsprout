@@ -1,10 +1,18 @@
 import Link from 'next/link';
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { flushSync } from 'react-dom';
 import type { EditorState } from '../../contexts/map/application/editor-store/editor-store';
+import type { MindMap, MindNode } from '../../contexts/map/domain/types';
 import { findNode, visibleIds } from '../../contexts/map/application/editor-store/selection';
 import { MindMapCanvas } from '../canvas/MindMapCanvas';
-import { NotePanel } from '../canvas/NotePanel';
+import { NoteField, NotePanel } from '../canvas/NotePanel';
 import { tabTitle } from '../tab-title';
 import { textLinkClassName } from '../text-link';
 import { Button } from '../ui/button';
@@ -15,7 +23,8 @@ import {
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu';
 import { cn } from '../ui/utils';
-import { ChatDrawer, ChatDrawerBackdrop, ChatPanel, chatDrawerEntry } from './ChatPanel';
+import { ChatDrawer, ChatPanel } from './ChatPanel';
+import { drawerEntry, EditorDrawer, EditorDrawerBackdrop } from './EditorDrawer';
 import { selectMap, useEditorStore, useEditorStoreApi } from './EditorSession';
 import { ImportDialog } from './ImportDialog';
 import { useNarrowViewport } from './narrow-viewport';
@@ -45,6 +54,100 @@ function canImport(state: EditorState, request: ImportRequest): boolean {
 // Where the open chat panel shows: docked beside the canvas area, or below 640 px a drawer over it.
 function chatPlacement(chatOpen: boolean, narrow: boolean) {
   return { drawer: chatOpen && narrow, docked: chatOpen && !narrow };
+}
+
+// A request for the note drawer: the node whose note it shows, on the map it was made for.
+interface NoteRequest {
+  mapId: string;
+  target: string;
+}
+
+// The node the note drawer shows (design D13): the request's target while it is the single
+// selected node of the shown map, below 640 px and with the chat drawer closed. Anything else
+// makes the request stale.
+function noteDrawerNode(
+  request: NoteRequest | null,
+  map: MindMap,
+  selected: MindNode | undefined,
+  narrow: boolean,
+  chatDrawer: boolean,
+): MindNode | undefined {
+  if (request === null || !narrow || chatDrawer || request.mapId !== map.id) return undefined;
+  return selected?.id === request.target ? selected : undefined;
+}
+
+// The narrow layout and its drawers (design D13). The note drawer opens on a request and shows
+// noteDrawerNode; a request whose node left the map or the single selection is dropped, not just
+// hidden, and the drawer it closes commits nothing (the note commit's guard). Crossing 640 px
+// leaves the note field's layout: its blur commits a typed note first, and the request is
+// dropped, so no drawer reopens without a new one. `drawer` is the open one, chat taking
+// precedence, and `docked` the node of the docked note card, which only the wide layout shows.
+function useNarrowLayout(
+  map: MindMap,
+  selected: MindNode | undefined,
+  chatOpen: boolean,
+  noteInput: RefObject<HTMLTextAreaElement | null>,
+) {
+  const [request, setRequest] = useState<NoteRequest | null>(null);
+  const narrow = useNarrowViewport(() => {
+    noteInput.current?.blur();
+    setRequest(null);
+  });
+  const chat = chatPlacement(chatOpen, narrow);
+  const note = noteDrawerNode(request, map, selected, narrow, chat.drawer);
+  if (request !== null && note === undefined) setRequest(null);
+  const drawer: 'chat' | 'note' | null = chat.drawer ? 'chat' : note === undefined ? null : 'note';
+  return {
+    narrow,
+    chat,
+    note,
+    drawer,
+    docked: narrow ? undefined : selected,
+    noteRequested: request !== null,
+    setNoteRequest: setRequest,
+  };
+}
+
+// Below 640 px, the note field of `node`, while it is set, in the editor drawer named 备注.
+function NoteDrawer({
+  node,
+  mapId,
+  container,
+  popup,
+  inputRef,
+  readOnly,
+  commit,
+  onClose,
+}: {
+  node: MindNode | undefined;
+  mapId: string;
+  container: RefObject<HTMLElement | null>;
+  popup: RefObject<HTMLDivElement | null>;
+  inputRef: RefObject<HTMLTextAreaElement | null>;
+  readOnly: boolean;
+  commit: (node: MindNode) => (note: string | null) => void;
+  onClose: () => void;
+}) {
+  if (node === undefined) return null;
+  return (
+    <EditorDrawer
+      label="备注"
+      closeLabel="关闭备注"
+      container={container}
+      popup={popup}
+      onClose={onClose}
+    >
+      <div className="min-h-0 flex-1 overflow-auto p-3">
+        <NoteField
+          key={JSON.stringify([mapId, node.id])}
+          node={node}
+          inputRef={inputRef}
+          readOnly={readOnly}
+          onCommit={commit(node)}
+        />
+      </div>
+    </EditorDrawer>
+  );
 }
 
 // The editor page body (design "Fixture — issue #16"): a header with the map title, never the
@@ -78,12 +181,14 @@ function chatPlacement(chatOpen: boolean, narrow: boolean) {
 // The editor is fixed at inset 0 so the body's default margin cannot push the 100dvh column past
 // the window; the body row takes the rest, and min-height: 0 keeps React Flow's container from
 // reaching 0 (error004).
-// Below 640 px (design D13, task 10.3a) the open chat panel is a drawer over the canvas area
-// instead of docked beside it. The canvas and the note card sit in a box-less (`contents`) wrapper
-// that is inert while the drawer is open; the notice stays outside it and above the drawer. The
-// topic form below the header row is part of the canvas area too, and is inert as well. A
-// transparent backdrop over each of the two closes the drawer on a press, which therefore reaches
-// nothing else. The header row is outside the canvas area and stays operable.
+// Below 640 px (design D13, tasks 10.3a and 10.3b) the open chat panel is a drawer over the canvas
+// area instead of docked beside it, and the note panel is a drawer too, opened only by 备注 in the
+// overflow menu or by 编辑备注, never by selecting a node; at most one drawer is open. The canvas
+// and the docked note card sit in a box-less (`contents`) wrapper that is inert while a drawer is
+// open; the notice stays outside it and above the drawer. The topic form below the header row is
+// part of the canvas area too, and is inert as well. A transparent backdrop over each of the two
+// closes the drawer on a press, which therefore reaches nothing else. The header row is outside
+// the canvas area and stays operable.
 export interface EditorHeaderSlots {
   header?: ReactNode;
   overflowItems?: ReactNode;
@@ -92,12 +197,19 @@ export interface EditorHeaderSlots {
 
 // The header's end: the header prop, the 更多 menu when there are overflow items, and the alert
 // line.
+// 备注 follows 对话 and is enabled while exactly one node is selected (`noteNode`).
 function HeaderEnd({
   header,
   overflowItems,
   headerAlert,
   toggleChat,
-}: EditorHeaderSlots & { toggleChat: () => void }) {
+  noteNode,
+  requestNote,
+}: EditorHeaderSlots & {
+  toggleChat: () => void;
+  noteNode: MindNode | undefined;
+  requestNote: (target: string) => void;
+}) {
   return (
     <>
       {overflowItems === undefined ? (
@@ -111,6 +223,18 @@ function HeaderEnd({
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuItem onClick={toggleChat}>对话</DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={noteNode === undefined}
+                onClick={
+                  noteNode === undefined
+                    ? undefined
+                    : () => {
+                        requestNote(noteNode.id);
+                      }
+                }
+              >
+                备注
+              </DropdownMenuItem>
               {overflowItems}
             </DropdownMenuContent>
           </DropdownMenu>
@@ -129,15 +253,13 @@ export function EditorView({ header, overflowItems, headerAlert }: EditorHeaderS
   const selectedId = selection.selectedIds.length === 1 ? selection.selectedIds[0] : undefined;
   const noteNode = selectedId === undefined ? undefined : findNode(map, selectedId);
   const noteInput = useRef<HTMLTextAreaElement>(null);
-  const [noteFocusRequest, setNoteFocusRequest] = useState<{
-    mapId: string;
-    target: string;
-  } | null>(null);
+  const [noteFocusRequest, setNoteFocusRequest] = useState<NoteRequest | null>(null);
   const consumedNoteFocusRequest = useRef<typeof noteFocusRequest>(null);
   const [importRequest, setImportRequest] = useState<ImportRequest | null>(null);
   const canvasArea = useRef<HTMLDivElement>(null);
-  const chatDrawer = useRef<HTMLDivElement>(null);
-  const chat = chatPlacement(selection.chatOpen, useNarrowViewport());
+  const drawerPopup = useRef<HTMLDivElement>(null);
+  const layout = useNarrowLayout(map, noteNode, selection.chatOpen, noteInput);
+  const { chat, drawer } = layout;
   useLayoutEffect(() => {
     if (noteFocusRequest === null || consumedNoteFocusRequest.current === noteFocusRequest) return;
     consumedNoteFocusRequest.current = noteFocusRequest;
@@ -171,13 +293,15 @@ export function EditorView({ header, overflowItems, headerAlert }: EditorHeaderS
   function focusCanvas(): void {
     canvasArea.current?.querySelector<HTMLElement>('[role="region"]')?.focus();
   }
-  // While the chat drawer is open the canvas is inert and takes no focus, so the header Stop hands
-  // it into the drawer instead, where Escape still closes it.
+  // While a drawer is open the canvas is inert and takes no focus, so the header Stop hands it into
+  // the drawer instead, where Escape still closes it.
   function focusAfterStop(): void {
-    if (chat.drawer) chatDrawerEntry(chatDrawer.current)?.focus();
-    else focusCanvas();
+    if (drawer === null) focusCanvas();
+    else drawerEntry(drawerPopup.current)?.focus();
   }
+  // Opening the chat panel closes the note drawer first, with its commit; chat takes the focus.
   function toggleChat(): void {
+    if (layout.noteRequested) closeNote(false);
     const current = store.getState();
     current.setChatOpen(!current.chatOpen);
   }
@@ -188,6 +312,48 @@ export function EditorView({ header, overflowItems, headerAlert }: EditorHeaderS
       store.getState().setChatOpen(false);
     });
     focusCanvas();
+  }
+  // 备注 and 编辑备注: below 640 px they open the note drawer for `target`, closing the chat
+  // drawer, and focus enters the note field as the drawer opens; at 640 px and wider they focus
+  // the docked note field.
+  function requestNote(target: string): void {
+    if (!layout.narrow) {
+      setNoteFocusRequest({ mapId: map.id, target });
+      return;
+    }
+    store.getState().setChatOpen(false);
+    layout.setNoteRequest({ mapId: map.id, target });
+  }
+  // Every close of the note drawer: 关闭备注, Escape in it, a press outside it and 对话 in the
+  // overflow menu. Leaving the note field commits a typed note as on blur (onCommit's rules), then
+  // the close commits, so the canvas is no longer inert when it takes focus.
+  function closeNote(focus = true): void {
+    noteInput.current?.blur();
+    flushSync(() => {
+      layout.setNoteRequest(null);
+    });
+    if (focus) focusCanvas();
+  }
+  function closeDrawer(): void {
+    if (drawer === 'chat') closeChat();
+    else closeNote();
+  }
+  // The note commit of the docked panel and the drawer: one update_node, and nothing for an
+  // unchanged note, a session, another map or selection, or a node that changed or left the map.
+  function commitNote(noteNode: MindNode) {
+    return (note: string | null) => {
+      const current = store.getState();
+      if (
+        current.generating ||
+        current.map?.id !== map.id ||
+        current.selectedIds.length !== 1 ||
+        current.selectedIds[0] !== noteNode.id
+      )
+        return;
+      const target = findNode(selectMap(current), noteNode.id);
+      if (target !== noteNode || (target.note ?? '') === (note ?? '')) return;
+      current.dispatch({ op: 'update_node', id: noteNode.id, note });
+    };
   }
   function closeImport(text?: string): void {
     const current = store.getState();
@@ -263,11 +429,13 @@ export function EditorView({ header, overflowItems, headerAlert }: EditorHeaderS
           overflowItems={overflowItems}
           headerAlert={headerAlert}
           toggleChat={toggleChat}
+          noteNode={noteNode}
+          requestNote={requestNote}
         />
       </header>
       <TopicForm
-        inert={chat.drawer}
-        cover={<ChatDrawerBackdrop open={chat.drawer} onClose={closeChat} />}
+        inert={drawer !== null}
+        cover={<EditorDrawerBackdrop drawer={drawer} onClose={closeDrawer} />}
       />
       {importRequest !== null && (
         <ImportDialog
@@ -293,7 +461,7 @@ export function EditorView({ header, overflowItems, headerAlert }: EditorHeaderS
               selection.undoAndRetry();
             }}
           />
-          <div className="contents" inert={chat.drawer}>
+          <div className="contents" inert={drawer !== null}>
             <MindMapCanvas
               map={map}
               selection={selection}
@@ -302,9 +470,7 @@ export function EditorView({ header, overflowItems, headerAlert }: EditorHeaderS
               deletion={selection}
               menu={{
                 getState: store.getState,
-                requestNoteFocus: (target) => {
-                  setNoteFocusRequest({ mapId: map.id, target });
-                },
+                requestNoteFocus: requestNote,
                 requestImport: (target) => {
                   setImportRequest((previous) => ({
                     mapId: map.id,
@@ -329,34 +495,32 @@ export function EditorView({ header, overflowItems, headerAlert }: EditorHeaderS
                 },
               }}
             />
-            {noteNode !== undefined && (
+            {layout.docked !== undefined && (
               <NotePanel
-                key={JSON.stringify([map.id, noteNode.id])}
-                node={noteNode}
+                key={JSON.stringify([map.id, layout.docked.id])}
+                node={layout.docked}
                 inputRef={noteInput}
                 readOnly={selection.generating}
-                onCommit={(note) => {
-                  const current = store.getState();
-                  if (
-                    current.generating ||
-                    current.map?.id !== map.id ||
-                    current.selectedIds.length !== 1 ||
-                    current.selectedIds[0] !== noteNode.id
-                  )
-                    return;
-                  const target = findNode(selectMap(current), noteNode.id);
-                  if (target !== noteNode || (target.note ?? '') === (note ?? '')) return;
-                  current.dispatch({ op: 'update_node', id: noteNode.id, note });
-                }}
+                onCommit={commitNote(layout.docked)}
               />
             )}
           </div>
-          <ChatDrawerBackdrop open={chat.drawer} onClose={closeChat} />
+          <EditorDrawerBackdrop drawer={drawer} onClose={closeDrawer} />
           <ChatDrawer
             open={chat.drawer}
             container={canvasArea}
-            popup={chatDrawer}
+            popup={drawerPopup}
             onClose={closeChat}
+          />
+          <NoteDrawer
+            node={layout.note}
+            mapId={map.id}
+            container={canvasArea}
+            popup={drawerPopup}
+            inputRef={noteInput}
+            readOnly={selection.generating}
+            commit={commitNote}
+            onClose={closeNote}
           />
         </div>
         {chat.docked && <ChatPanel onClose={closeChat} />}

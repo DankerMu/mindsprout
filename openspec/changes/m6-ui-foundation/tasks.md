@@ -405,7 +405,7 @@ Minimal mergeable slice: 9.1 - the switch is green alone once every surface uses
     - a running generation, Grow, import and chat can each be stopped from the header row, and 停止生成 is gone once the session ends;
     - at 639 px the header is the narrow one; at 640 px and at 768 px it is the desktop one.
   - Verify (e2e): evidence.
-- [ ] 10.3 Open chat and note as full-width drawers below 640 px (design D7, D13).
+- [x] 10.3 Open chat and note as full-width drawers below 640 px (design D7, D13).
   - Adds the vendored drawer. At 640 px and above both panels stay docked. Below it each is a full-width drawer over the canvas area that leaves the header row and part of the canvas visible.
   - Modal over the canvas area only: the canvas outside the drawer is inert and out of the focus order, while the header row (the back link, the save status with 重试, the overflow menu, 停止生成) and the editor notice stay operable. The task's first tests are red on these points.
   - Closing: the close control (关闭对话, 关闭备注), Escape pressed inside the drawer, a press on the canvas area outside it, which does nothing else, and opening the other drawer from the overflow menu. After the first three, focus is on the canvas. 对话 chosen with the chat drawer open closes it; 备注 chosen with the note drawer open leaves it open.

@@ -216,7 +216,12 @@ test.describe('editor-narrow-header', () => {
     await page.setViewportSize(PHONE);
     await openSeeded(page, mapOf('narrow-menu'));
     await openOverflow(page);
-    await expect(overflow(page).getByRole('menuitem')).toHaveText(['对话', '模型设置', '退出登录']);
+    await expect(overflow(page).getByRole('menuitem')).toHaveText([
+      '对话',
+      '备注',
+      '模型设置',
+      '退出登录',
+    ]);
     await expect(entry(page, '模型设置')).toHaveAttribute('href', '/settings');
     await expect(
       overflow(page).getByRole('group', { name: '主题', exact: true }).getByRole('menuitemradio'),
@@ -236,6 +241,7 @@ test.describe('editor-narrow-header', () => {
     await openOverflow(adminPage);
     await expect(overflow(adminPage).getByRole('menuitem')).toHaveText([
       '对话',
+      '备注',
       '管理后台',
       '模型设置',
       '退出登录',

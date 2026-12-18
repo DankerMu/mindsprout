@@ -119,7 +119,7 @@ describe('EditorView overflow menu', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((item) => item.textContent),
-    ).toEqual(['对话', '模型设置']);
+    ).toEqual(['对话', '备注', '模型设置']);
     expect(header().contains(menu)).toBe(false);
     fireEvent.click(within(menu).getByRole('menuitem', { name: '对话' }));
     expect(chatPanel()).not.toBeNull();

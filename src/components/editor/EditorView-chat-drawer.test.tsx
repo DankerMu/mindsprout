@@ -140,8 +140,9 @@ describe('the chat drawer below 640 px', () => {
     const part = canvasPart();
     expect(part?.hasAttribute('inert')).toBe(true);
     for (const id of ['r', 'a', 'b']) expect(part?.contains(nodeWrapper(id))).toBe(true);
-    // The root is selected, so the note card shows; it is canvas area too.
-    expect(screen.getByRole('complementary', { name: '备注' }).closest('[inert]')).not.toBeNull();
+    // The root is selected; below 640 px that opens neither the note card nor the note drawer.
+    expect(screen.queryByRole('complementary', { name: '备注' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: '备注' })).toBeNull();
     const notice = screen.getByRole('alert');
     expect(part?.contains(notice)).toBe(false);
     expect(notice.closest('[inert]')).toBeNull();

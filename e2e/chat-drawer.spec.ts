@@ -1,12 +1,13 @@
 import * as fs from 'node:fs';
-import { expect, type Locator, type Page } from '@playwright/test';
-import type { MindMap, MindNode } from '../src/contexts/map/domain/types';
+import { expect, type Page } from '@playwright/test';
+import type { MindMap } from '../src/contexts/map/domain/types';
 import { readRelay, relayChat } from './support/chat-relay';
-import { nodeAt } from './support/context-menu';
+import { boxOf } from './support/context-menu';
+import { bringToTop, openSeeded, region, ROOT, select, selectedIds } from './support/drawer';
 import { collectExpectedResponses } from './support/expected-responses';
 import { holdAi } from './support/hold-ai';
-import { envelopeOf, seedRecords } from './support/seed';
 import { test } from './support/session';
+import { expectContainedTab } from './support/tab-walk';
 import { seedTheme } from './support/theme';
 
 // Task 10.3a (design D13 "What a drawer blocks", "Drawer focus and closing"; spec
@@ -24,16 +25,6 @@ fs.mkdirSync(EVIDENCE, { recursive: true });
 const PHONE = { width: 390, height: 844 };
 // Layout boxes are fractional; one pixel absorbs sub-pixel rounding.
 const TOLERANCE = 1;
-// Seven branches make the fitted tree tall, so some of them sit above the drawer's top edge.
-const ROOT: MindNode = {
-  id: 'r',
-  text: '中心主题',
-  children: ['一', '二', '三', '四', '五', '六', '七'].map((digit, index) => ({
-    id: `n${String(index + 1)}`,
-    text: `分支${digit}`,
-    children: [],
-  })),
-};
 const PASTED = '读书笔记 drawer-701\n每专注二十五分钟，休息五分钟。\n四轮之后长休息一次。';
 
 function mapOf(id: string): MindMap {
@@ -56,17 +47,9 @@ const docked = (page: Page) => page.getByRole('complementary', { name: '对话',
 const closeChat = (page: Page) => drawer(page).getByRole('button', { name: '关闭对话' });
 const composer = (page: Page) =>
   drawer(page).getByRole('textbox', { name: '对话消息', exact: true });
-const region = (page: Page) => page.getByRole('region', { name: '思维导图画布', exact: true });
 const stop = (page: Page) => page.getByRole('button', { name: '停止生成', exact: true });
 const notice = (page: Page) => page.locator('[role="alert"][data-level]');
-
-async function openSeeded(page: Page, id: string): Promise<void> {
-  const map = mapOf(id);
-  await seedRecords(page, [envelopeOf(map)]);
-  await page.goto(`/maps/${map.id}`);
-  await expect(page.getByTestId('editor-title')).toHaveText(map.title);
-  await expect(nodeAt(page, 'n7')).toBeVisible();
-}
+const CHAT_DRAWER = '[role="dialog"][aria-label="对话"]';
 
 async function openNewMap(page: Page): Promise<void> {
   await page.goto('/');
@@ -97,112 +80,6 @@ async function expectEscapeFromDrawer(page: Page): Promise<void> {
   await expect(region(page)).toBeFocused();
 }
 
-async function selectedIds(page: Page): Promise<string[]> {
-  return page
-    .locator('.react-flow__node:has([aria-pressed="true"])')
-    .evaluateAll((nodes) => nodes.map((element) => element.getAttribute('data-id') ?? ''));
-}
-
-async function select(page: Page, id: string): Promise<void> {
-  await nodeAt(page, id).click();
-  await expect.poll(() => selectedIds(page)).toEqual([id]);
-}
-
-async function box(locator: Locator) {
-  const value = await locator.boundingBox();
-  if (value === null) throw new Error('expected a laid-out element');
-  return value;
-}
-
-// Where focus rests: the drawer, the header row, the notice, a part of the canvas area outside the
-// drawer (the topic form, the note card, or anything else inert or in the canvas region: a node,
-// the pane, a toolbar control; the first match wins, so the inert controls of the topic form and
-// the note card keep their part's name) or one of the places past the end of the page's tab
-// order: body (the browser's own controls), the invisible focus guard Base UI puts after a
-// non-modal popup, and the Next.js development overlay of the e2e server. Anything else is
-// reported by its markup.
-const PLACES: readonly (readonly [string, string])[] = [
-  ['drawer', '[role="dialog"][aria-label="对话"]'],
-  ['header', 'header'],
-  ['notice', '[role="alert"]'],
-  ['topic form', 'form[aria-label="生成导图"]'],
-  ['note card', 'aside[aria-label="备注"]'],
-  ['canvas', '[inert], [role="region"][aria-label="思维导图画布"]'],
-  ['guard', '[data-base-ui-focus-guard][aria-hidden="true"]'],
-  ['dev-overlay', 'nextjs-portal'],
-];
-
-async function focusPlace(page: Page): Promise<string> {
-  return page.evaluate((places) => {
-    const active = document.activeElement;
-    if (active === null || active === document.body) return 'body';
-    const place = places.find(([, selector]) => active.closest(selector) !== null);
-    return place?.[0] ?? `elsewhere: ${active.outerHTML.slice(0, 120)}`;
-  }, PLACES);
-}
-
-// One pass of `key` through the page's tab order, from the focused element until focus is back on
-// it: the place of every stop on the way, in order.
-async function tabCycle(page: Page, key: string): Promise<string[]> {
-  await page.evaluate(() => document.activeElement?.setAttribute('data-cycle-start', ''));
-  const visits: string[] = [];
-  for (let step = 0; step < 40; step += 1) {
-    await page.keyboard.press(key);
-    const back = await page.evaluate(
-      () => document.activeElement?.hasAttribute('data-cycle-start') === true,
-    );
-    if (back) {
-      await page.evaluate(() =>
-        document.querySelector('[data-cycle-start]')?.removeAttribute('data-cycle-start'),
-      );
-      return visits;
-    }
-    visits.push(await focusPlace(page));
-  }
-  throw new Error(`focus did not come back within 40 presses: ${visits.join(', ')}`);
-}
-
-// Both directions stop in the drawer and the header row, never in the canvas area, and on Base
-// UI's invisible guard at most once.
-async function expectContainedTab(page: Page): Promise<void> {
-  for (const key of ['Tab', 'Shift+Tab']) {
-    const visits = await tabCycle(page, key);
-    expect(
-      visits.filter(
-        (place) =>
-          ['canvas', 'topic form', 'note card'].includes(place) || place.startsWith('elsewhere'),
-      ),
-    ).toEqual([]);
-    expect(visits).toContain('drawer');
-    expect(visits).toContain('header');
-    expect(visits.filter((place) => place === 'guard').length).toBeLessThanOrEqual(1);
-  }
-}
-
-// Pans the canvas with the middle button, from blank pane, until node `id` sits in the band
-// between the canvas's top edge and the note card, left of the toolbar, and returns its centre
-// once a hit test there reaches the node: a spot of the canvas nothing covers.
-async function bringToTop(page: Page, id: string): Promise<{ x: number; y: number }> {
-  const canvas = await box(region(page));
-  const start = await box(nodeAt(page, id));
-  const x = Math.round(canvas.x + canvas.width / 2);
-  const y = Math.round(canvas.y + canvas.height - 80);
-  const distance = Math.round(start.y + start.height / 2 - (canvas.y + 36));
-  await page.mouse.move(x, y);
-  await page.mouse.down({ button: 'middle' });
-  await page.mouse.move(x, y - distance, { steps: 10 });
-  await page.mouse.up({ button: 'middle' });
-  const end = await box(nodeAt(page, id));
-  const centre = { x: end.x + end.width / 2, y: end.y + end.height / 2 };
-  const hit = await page.evaluate(
-    ({ x: left, y: top }) =>
-      document.elementFromPoint(left, top)?.closest('.react-flow__node')?.getAttribute('data-id'),
-    centre,
-  );
-  expect(hit).toBe(id);
-  return centre;
-}
-
 test.describe('chat-drawer', () => {
   let quietEnd: () => Promise<void>;
   test.beforeEach(async ({ page }) => {
@@ -216,13 +93,13 @@ test.describe('chat-drawer', () => {
   test('is 390 px wide below the header row, over part of a canvas that keeps its width', async ({
     page,
   }) => {
-    await openSeeded(page, 'drawer-layout');
+    await openSeeded(page, mapOf('drawer-layout'));
     await openDrawer(page);
     await expect(composer(page)).toBeFocused();
     await expect(docked(page)).toHaveCount(0);
-    const sheet = await box(drawer(page));
-    const header = await box(banner(page));
-    const canvas = await box(region(page));
+    const sheet = await boxOf(drawer(page));
+    const header = await boxOf(banner(page));
+    const canvas = await boxOf(region(page));
     expect(Math.abs(sheet.x)).toBeLessThanOrEqual(TOLERANCE);
     expect(Math.abs(sheet.width - PHONE.width)).toBeLessThanOrEqual(TOLERANCE);
     expect(sheet.y).toBeGreaterThanOrEqual(header.y + header.height - TOLERANCE);
@@ -235,7 +112,7 @@ test.describe('chat-drawer', () => {
 
   test('shows the dark tokens', async ({ page }) => {
     await seedTheme(page, 'dark');
-    await openSeeded(page, 'drawer-dark');
+    await openSeeded(page, mapOf('drawer-dark'));
     await openDrawer(page);
     await expect(page.locator('html')).toHaveClass('dark');
     await page.screenshot({ path: `${EVIDENCE}/701-chat-drawer-dark.png` });
@@ -245,10 +122,15 @@ test.describe('chat-drawer', () => {
   test('leaves the overflow menu operable, and Escape there or in the header keeps it open', async ({
     page,
   }) => {
-    await openSeeded(page, 'drawer-menu');
+    await openSeeded(page, mapOf('drawer-menu'));
     await openDrawer(page);
     await more(page).click();
-    await expect(overflow(page).getByRole('menuitem')).toHaveText(['对话', '模型设置', '退出登录']);
+    await expect(overflow(page).getByRole('menuitem')).toHaveText([
+      '对话',
+      '备注',
+      '模型设置',
+      '退出登录',
+    ]);
     await expect(drawer(page)).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(overflow(page)).toHaveCount(0);
@@ -260,7 +142,7 @@ test.describe('chat-drawer', () => {
   });
 
   test('leaves the notice operable above it, and 关闭提示 keeps it open', async ({ page }) => {
-    await openSeeded(page, 'drawer-notice');
+    await openSeeded(page, mapOf('drawer-notice'));
     await select(page, 'r');
     await page.keyboard.press('Delete');
     await expect(notice(page)).toBeVisible();
@@ -275,7 +157,7 @@ test.describe('chat-drawer', () => {
   test('closes by 关闭对话, by Escape inside it and by a press outside, which selects nothing', async ({
     page,
   }) => {
-    await openSeeded(page, 'drawer-close');
+    await openSeeded(page, mapOf('drawer-close'));
     await select(page, 'n1');
     const target = await bringToTop(page, 'r');
 
@@ -293,7 +175,7 @@ test.describe('chat-drawer', () => {
     expect(await selectedIds(page)).toEqual(['n1']);
 
     await openDrawer(page);
-    expect(target.y).toBeLessThan((await box(drawer(page))).y);
+    expect(target.y).toBeLessThan((await boxOf(drawer(page))).y);
     await page.mouse.click(target.x, target.y);
     await expect(drawer(page)).toHaveCount(0);
     await expect(region(page)).toBeFocused();
@@ -308,13 +190,15 @@ test.describe('chat-drawer', () => {
     await openNewMap(page);
     await expect(page.getByRole('form', { name: '生成导图' })).toBeVisible();
     await openDrawer(page);
-    await expectContainedTab(page);
-    // Again with the root selected, so the note card shows as well.
+    await expectContainedTab(page, CHAT_DRAWER);
+    // Again with the root selected: below 640 px that opens neither the note card nor the note
+    // drawer, so no note UI can take focus.
     await closeChat(page).click();
     await page.locator('.react-flow__node').first().click();
-    await expect(page.getByRole('complementary', { name: '备注' })).toBeVisible();
+    await expect(page.getByRole('complementary', { name: '备注' })).toHaveCount(0);
+    await expect(page.getByRole('dialog', { name: '备注' })).toHaveCount(0);
     await openDrawer(page);
-    await expectContainedTab(page);
+    await expectContainedTab(page, CHAT_DRAWER);
     await quietEnd();
   });
 
@@ -325,7 +209,7 @@ test.describe('chat-drawer', () => {
       .getByRole('textbox', { name: '主题' });
     await topic.fill('学习 TypeScript');
     await openDrawer(page);
-    const field = await box(topic);
+    const field = await boxOf(topic);
     await page.mouse.click(field.x + field.width / 2, field.y + field.height / 2);
     await expect(drawer(page)).toHaveCount(0);
     await expect(region(page)).toBeFocused();
@@ -365,7 +249,7 @@ test.describe('chat-drawer', () => {
     page,
   }) => {
     await page.addInitScript(relayChat);
-    await openSeeded(page, 'drawer-chat-stop');
+    await openSeeded(page, mapOf('drawer-chat-stop'));
     await openDrawer(page);
     await composer(page).fill('mock:edit-all');
     await drawer(page).getByRole('button', { name: '发送', exact: true }).click();
@@ -391,9 +275,9 @@ test.describe('chat-drawer', () => {
 
     // Base UI turns a downward swipe into a close request; the drawer refuses it.
     test('a swipe down the drawer leaves it open', async ({ page }) => {
-      await openSeeded(page, 'drawer-swipe');
+      await openSeeded(page, mapOf('drawer-swipe'));
       await openDrawer(page);
-      const handle = await box(drawer(page).getByRole('heading', { name: '对话' }));
+      const handle = await boxOf(drawer(page).getByRole('heading', { name: '对话' }));
       const x = Math.round(handle.x + 10);
       const y = Math.round(handle.y + handle.height / 2);
       const touch = await page.context().newCDPSession(page);
@@ -416,13 +300,13 @@ test.describe('chat-drawer', () => {
   for (const width of [768, 1280]) {
     test(`stays docked beside the canvas at ${String(width)} px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 });
-      await openSeeded(page, `drawer-docked-${String(width)}`);
+      await openSeeded(page, mapOf(`drawer-docked-${String(width)}`));
       await page.getByRole('button', { name: '对话', exact: true }).click();
       await expect(docked(page)).toBeVisible();
       await expect(drawer(page)).toHaveCount(0);
       await expect(page.locator('[inert]')).toHaveCount(0);
-      const panel = await box(docked(page));
-      const canvas = await box(region(page));
+      const panel = await boxOf(docked(page));
+      const canvas = await boxOf(region(page));
       expect(Math.abs(panel.x - (canvas.x + canvas.width))).toBeLessThanOrEqual(TOLERANCE);
       expect(Math.abs(panel.x + panel.width - width)).toBeLessThanOrEqual(TOLERANCE);
       await quietEnd();
