@@ -10,7 +10,7 @@ date: 2026-12-12
 
 ## Problem
 
-With the system in dark mode only the map nodes turn dark: `MindNodeView.module.css` switches the six node colour tokens on `prefers-color-scheme`, and every page, panel and menu stays white. The user cannot choose a theme. In the Stage 1 grill (2026-12-11) the owner decided that the whole site gets a dark mode that follows the system and has a manual switch (`openspec/changes/m6-ui-foundation`, capability `theme`).
+With the system in dark mode only the map nodes turn dark: `MindNodeView.module.css` switches the six node colour tokens on `prefers-color-scheme`, and every page, panel and menu stays white. The user cannot choose a theme. In the Stage 1 grill (2026-12-11) the owner decided that the whole site gets a dark mode that follows the system and has a manual switch (`openspec/changes/archive/2026-12-18-m6-ui-foundation`, capability `theme`).
 
 ## Decision
 

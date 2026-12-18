@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Let a user talk with AI about the open map in a side panel, docked beside the canvas and a full-width drawer below 640 px, where each message is one undoable AI session that may edit the map and streams a reply rendered as safe Markdown, next to the map's stored conversation.
+Let a user talk with AI about the open map in a panel docked beside the canvas, or a full-width drawer below 640 px, where each message is one undoable AI session that may edit the map and streams a reply rendered as safe Markdown, next to the map's stored conversation.
 
 ## Requirements
 
