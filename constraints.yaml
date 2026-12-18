@@ -95,6 +95,11 @@ code_canonicality:
     # Literal repo-relative prefixes whose scratchpad segments are exempt; scratch below them is still rejected. Without this, OpenSpec's hard-coded archive dir blocks every `openspec archive` commit (decision 0007).
     exempt_prefixes: ["openspec/changes/archive/"]
     enforced_by: ".git-hooks/check-naming.sh + .gitignore"
+  css_modules:
+    description: "CSS Modules under src/ are rejected at commit and write time (m6 task 11.1, decision 0062 cutover end)"
+    root: "src/"
+    suffix: ".module.css"
+    enforced_by: ".git-hooks/check-naming.sh"
 
 # ── Size Limits ────────────────────────────────────────────────
 

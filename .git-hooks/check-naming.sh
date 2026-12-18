@@ -14,11 +14,15 @@ set -euo pipefail
 # - Scratchpad exemptions: `code_canonicality.scratchpad_directories.exempt_prefixes`
 #   (literal repo-relative prefixes; scratch segments below a prefix are still rejected —
 #   decision 0007)
+# - CSS Modules: `code_canonicality.css_modules.root` + `.suffix` (repo-relative prefix and file-name
+#   suffix, matched as literal globs — decision 0062)
 #
 # This hook must run on bare macOS (bash 3.2). Do not add non-default deps (e.g., yq).
 DEFAULT_FORBIDDEN_SUFFIX_RE='(_v[0-9]+|_new|_old|_backup|_temp|_copy|_final|_real|_improved|_refactored|_fixed|_legacy|_deprecated|_archive|_save|V[0-9]+|New|Old|Legacy|Deprecated|Backup)(\.|/|$)'
 DEFAULT_SCRATCH_DIR_RE='(^|/)(tmp|scratch|backup|_old|deprecated|archive|wip)(/|$)'
 DEFAULT_SCRATCH_EXEMPT_PREFIX='openspec/changes/archive/'
+DEFAULT_CSS_MODULE_ROOT='src/'
+DEFAULT_CSS_MODULE_SUFFIX='.module.css'
 
 # physical_pwd: the current directory as the kernel names it (getcwd). The builtin `pwd -P`
 # only resolves symlinks and keeps the caller's spelling of every other component, so on
@@ -52,6 +56,13 @@ yaml_get() {
         | grep -m 1 -E "^[[:space:]]*${key}:" \
         | sed -E "s/^[[:space:]]*${key}:[[:space:]]*//; s/[[:space:]]*\$//"
       ;;
+    code_canonicality.css_modules.root | code_canonicality.css_modules.suffix)
+      local key="${path##*.}"
+      sed -n '/^code_canonicality:/,/^size_limits:/p' "$file" \
+        | sed -n '/^  css_modules:/,/^size_limits:/p' \
+        | grep -m 1 -E "^    ${key}:" \
+        | sed -E "s/^    ${key}:[[:space:]]*//; s/[[:space:]]*\$//; s/^[\\\"']//; s/[\\\"']\$//"
+      ;;
     *)
       return 1
       ;;
@@ -66,8 +77,11 @@ flow_list_words() {
 FORBIDDEN_SUFFIX_RE="$DEFAULT_FORBIDDEN_SUFFIX_RE"
 SCRATCH_DIR_RE="$DEFAULT_SCRATCH_DIR_RE"
 SCRATCH_EXEMPT_PREFIXES=("$DEFAULT_SCRATCH_EXEMPT_PREFIX")
+CSS_MODULE_ROOT="$DEFAULT_CSS_MODULE_ROOT"
+CSS_MODULE_SUFFIX="$DEFAULT_CSS_MODULE_SUFFIX"
 forbidden_source="fallback"
 scratch_source="fallback"
+css_source="fallback"
 
 if [ -f "$constraints_file" ]; then
   forbidden_joined=""
@@ -123,6 +137,15 @@ EOF2
     SCRATCH_EXEMPT_PREFIXES+=("$prefix")
   done
   set +f
+
+  # Either key missing or empty: both fall back, since an empty suffix would reject all of the root.
+  css_root="$(yaml_get 'code_canonicality.css_modules.root' "$constraints_file" 2>/dev/null || true)"
+  css_suffix="$(yaml_get 'code_canonicality.css_modules.suffix' "$constraints_file" 2>/dev/null || true)"
+  if [ -n "${css_root%/}" ] && [ -n "$css_suffix" ]; then
+    CSS_MODULE_ROOT="${css_root%/}/"
+    CSS_MODULE_SUFFIX="$css_suffix"
+    css_source="constraints.yaml"
+  fi
 fi
 
 echo "check-naming.sh: FORBIDDEN_SUFFIX_RE source: $forbidden_source" >&2
@@ -132,6 +155,7 @@ if [ "${#SCRATCH_EXEMPT_PREFIXES[@]}" -gt 0 ]; then
 else
   echo "check-naming.sh: scratchpad exempt prefixes: none" >&2
 fi
+echo "check-naming.sh: CSS_MODULE source:        $css_source (${CSS_MODULE_ROOT}*${CSS_MODULE_SUFFIX})" >&2
 
 # check_path <repo-relative path>: appends one entry to `violations` per rule the path breaks.
 # The suffix rule sees the full path; the scratchpad rule sees only what follows a leading
@@ -151,6 +175,10 @@ check_path() {
   done
   if [[ "$scratch_subject" =~ $SCRATCH_DIR_RE ]]; then
     violations+=("  scratchpad directory:    $f")
+  fi
+  # Quoted globs: the YAML values are literal text, never a pattern.
+  if [[ "$f" == "$CSS_MODULE_ROOT"* && "$f" == *"$CSS_MODULE_SUFFIX" ]]; then
+    violations+=("  CSS Module under $CSS_MODULE_ROOT:   $f")
   fi
 }
 
@@ -213,11 +241,13 @@ $(printf '%s\n' "${violations[@]}")
 
 Why: parallel versions (_v1, _v2, _new), placeholder names (_temp, _copy), and
 scratchpad directories cause the codebase to bloat with duplicate logic.
+A CSS Module file in the source tree is a second styling system beside Tailwind CSS (decision 0062).
 
 What to do:
   - If you are refactoring: rename the new file over the old one and let git track the change in history.
   - If this is genuinely a separate concept: rename to something descriptive (no suffix).
   - If this is throwaway exploration: keep it outside the repo (e.g., /tmp).
+  - If this is a CSS Module: style the component with Tailwind CSS utilities instead (decision 0062).
 
 See AGENTS.md § Code Canonicality for the full rule.
 EOF2

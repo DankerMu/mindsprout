@@ -314,6 +314,69 @@ else
 fi
 rm -rf "$tmp/outside"
 rm -f "$tmp/wt-link" "$tmp/l"
+
+# 2d. CSS Modules under src/ are rejected at both enforcement points (m6 task 11.1, decision 0062).
+# The rule is read from constraints.yaml `code_canonicality.css_modules`, else src/ + .module.css.
+css_line() { printf '  CSS Module under src/:   %s' "$1"; }
+css_source() { printf 'check-naming.sh: CSS_MODULE source:        %s' "$1"; }
+for p in src/x.module.css src/components/editor/EditorView.module.css; do
+  staged_case c1 "$p" "$p" "CSS Module under src/" "$(css_line "$p")"
+done
+path_reject c2 "\$wt/src/components/x.module.css" "$wt/src/components/x.module.css"
+for p in docs/x.module.css e2e/fixtures/page.css docs/src/x.module.css; do
+  probe_staged "$p"
+  expect_accept --what "$p" "naming css (c3) staged $p" bash "$naming_hook"
+  drop_staged "$p"
+done
+rm -rf docs/src
+# src/app/globals.css is tracked in $wt, so stage it as an addition in a fresh repo instead.
+css_repo="$tmp/naming-css"
+naming_repo "$css_repo" && cp constraints.yaml "$css_repo/constraints.yaml"
+in_dir "$css_repo" probe_staged src/app/globals.css
+expect_accept --what "src/app/globals.css staged as an addition" "naming css (c4) probe is an added path" \
+  sh -c 'git -C "$1" diff --cached --name-only --diff-filter=A | grep -qxF src/app/globals.css' sh "$css_repo"
+expect_accept --what "src/app/globals.css" "naming css (c4) staged src/app/globals.css" \
+  in_dir "$css_repo" bash .git-hooks/check-naming.sh
+expect_accept --what "\$wt/src/app/globals.css" "naming css (c4) write-time \$wt/src/app/globals.css" \
+  bash "$naming_hook" "$wt/src/app/globals.css"
+in_dir "$css_repo" probe_staged docs/x.module.css
+git -C "$css_repo" -c user.name=guardrails -c user.email=guardrails@example.invalid -c commit.gpgsign=false \
+  commit --quiet -m "guardrail probe"
+git -C "$css_repo" mv docs/x.module.css src/x.module.css
+expect_accept --what "src/x.module.css staged as a rename" "naming css (c5) probe is a rename" \
+  sh -c 'git -C "$1" diff --cached --name-only --diff-filter=R | grep -qxF src/x.module.css' sh "$css_repo"
+expect_reject --line "$(css_line src/x.module.css)" "naming css (c5) git mv docs/x.module.css src/x.module.css" \
+  "CSS Module under src/" in_dir "$css_repo" bash .git-hooks/check-naming.sh
+css_rule="$tmp/naming-css-rule"
+naming_repo "$css_rule" &&
+  sed 's|^    suffix: ".module.css"$|    suffix: ".mod.css"|' constraints.yaml > "$css_rule/constraints.yaml"
+expect_reject --line "naming violation (write-time): src/x.mod.css — see AGENTS.md § Code Canonicality" \
+  "naming css (c6) declared suffix .mod.css rejects src/x.mod.css" "naming violation (write-time)" \
+  in_dir "$css_rule" bash .git-hooks/check-naming.sh src/x.mod.css
+expect_accept --what "src/x.module.css under a declared .mod.css suffix" \
+  --line "$(css_source "constraints.yaml (src/*.mod.css)")" \
+  "naming css (c6) declared suffix .mod.css accepts src/x.module.css" \
+  in_dir "$css_rule" bash .git-hooks/check-naming.sh src/x.module.css
+naming_repo "$css_rule" &&
+  sed '/^  css_modules:/,/^    enforced_by:/d' constraints.yaml > "$css_rule/constraints.yaml"
+expect_reject --line "$(css_source "fallback (src/*.module.css)")" \
+  "naming css (c7) no css_modules entry falls back to src/x.module.css" "naming violation (write-time)" \
+  in_dir "$css_rule" bash .git-hooks/check-naming.sh src/x.module.css
+naming_repo "$css_rule" &&
+  sed 's|^    suffix: ".module.css"$|    suffix: ""|' constraints.yaml > "$css_rule/constraints.yaml"
+expect_accept --what "src/clean.ts under an empty declared suffix" \
+  --line "$(css_source "fallback (src/*.module.css)")" \
+  "naming css (c8) empty suffix falls back instead of rejecting all of src/" \
+  in_dir "$css_rule" bash .git-hooks/check-naming.sh src/clean.ts
+naming_repo "$css_rule" &&
+  sed 's|^    root: "src/"$|    root: "app"|' constraints.yaml > "$css_rule/constraints.yaml"
+expect_reject --line "$(css_source "constraints.yaml (app/*.module.css)")" \
+  "naming css (c9) declared root app rejects app/x.module.css" "naming violation (write-time)" \
+  in_dir "$css_rule" bash .git-hooks/check-naming.sh app/x.module.css
+expect_accept --what "src/x.module.css under a declared app root" \
+  "naming css (c9) declared root app accepts src/x.module.css" \
+  in_dir "$css_rule" bash .git-hooks/check-naming.sh src/x.module.css
+rm -rf "$css_repo" "$css_rule"
 git checkout --quiet -- constraints.yaml
 
 # 3. Secret guard — a credential-shaped token in a staged addition.

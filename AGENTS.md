@@ -23,6 +23,7 @@ Same logic must have exactly one implementation in the repo. Version evolution b
 | Rule                                | Enforced by                                                                  |
 | ----------------------------------- | ---------------------------------------------------------------------------- |
 | Forbidden suffixes, scratchpad dirs | `.git-hooks/check-naming.sh` (pre-commit hook + Claude Code write-time hook) |
+| CSS Modules under `src/`            | `.git-hooks/check-naming.sh` (pre-commit hook + Claude Code write-time hook) |
 | Duplicate code                      | `jscpd` (`jscpd.json`) — CI fails above 2% duplication                       |
 | Dead code                           | `knip` (`knip.json`) in CI                                                   |
 | Commented-out code                  | reviewer agent (review-only; no lint rule wired)                             |

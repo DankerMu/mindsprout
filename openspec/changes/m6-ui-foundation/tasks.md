@@ -441,7 +441,7 @@ Minimal mergeable slice: 10.1 - the page fixes touch no editor file and are gree
 
 ## 11. Contract and documentation
 
-- [ ] 11.1 Reject CSS Modules under `src/` (design D4, D17).
+- [x] 11.1 Reject CSS Modules under `src/` (design D4, D17).
   - The naming guard fails on any `*.module.css` under `src/`. The rule is declared in `constraints.yaml` under `code_canonicality`, and `.git-hooks/check-naming.sh` reads it from there with a built-in fallback, as it does for its other patterns. This task lands only after the last module is deleted.
   - Docs, all made stale by this task:
     - `AGENTS.md` "Code Canonicality → Enforcement": a row for the CSS Module ban;
