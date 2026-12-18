@@ -2,7 +2,7 @@
 id: 0064
 title: Replace the hand-written editor components with shadcn/ui
 kind: architecture
-status: proposed
+status: implemented
 date: 2026-12-12
 ---
 
@@ -10,7 +10,7 @@ date: 2026-12-12
 
 ## Problem
 
-The node context menu (`ContextMenu.tsx`), the note panel, the chat panel, the import dialog and the inline title editor are hand-written over native controls and CSS Modules. In the Stage 1 grill (2026-12-11) the owner decided to replace them with shadcn/ui components ([decision 0062](0062-adopt-tailwind-css-and-shadcn-ui.md)) and to revise their specs and e2e to the new components' behaviour (`openspec/changes/m6-ui-foundation`, design D6 and D7). This record states what the replacement changes for the user and what it keeps.
+The node context menu (`ContextMenu.tsx`), the note panel, the chat panel, the import dialog and the inline title editor are hand-written over native controls and CSS Modules. In the Stage 1 grill (2026-12-11) the owner decided to replace them with shadcn/ui components ([decision 0062](0062-adopt-tailwind-css-and-shadcn-ui.md)) and to revise their specs and e2e to the new components' behaviour (`openspec/changes/archive/2026-12-18-m6-ui-foundation`, design D6 and D7). This record states what the replacement changes for the user and what it keeps.
 
 ## Decision
 
@@ -55,3 +55,4 @@ The node context menu (`ContextMenu.tsx`), the note panel, the chat panel, the i
 - The specs `canvas-editing`, `chat-panel` and `text-import` carry the changed behaviour as deltas of `m6-ui-foundation`.
 - No active decision record is superseded: decisions 0003, 0011, 0050, 0054 and 0055 keep every statement of their Decision sections, and none of them is edited.
 - Every replaced surface has a dark appearance under [decision 0063](../feature/0063-full-site-dark-mode-with-three-state-switch.md).
+- Implemented in [M6 UI Epic #659](https://github.com/DankerMu/mindsprout/issues/659): the disabled reason in [#835](https://github.com/DankerMu/mindsprout/pull/835), the menu view in [#836](https://github.com/DankerMu/mindsprout/pull/836) and its visible reason in [#837](https://github.com/DankerMu/mindsprout/pull/837); the note panel in [#838](https://github.com/DankerMu/mindsprout/pull/838); the import dialog in [#839](https://github.com/DankerMu/mindsprout/pull/839); the chat panel header and confirmation in [#819](https://github.com/DankerMu/mindsprout/pull/819) and its in-panel failure in [#844](https://github.com/DankerMu/mindsprout/pull/844); the inline title editor in [#834](https://github.com/DankerMu/mindsprout/pull/834); the drawers below 640 px in [#842](https://github.com/DankerMu/mindsprout/pull/842) and [#843](https://github.com/DankerMu/mindsprout/pull/843). The menu view replaced `ContextMenu.tsx` and its tests in place in [#836](https://github.com/DankerMu/mindsprout/pull/836), so no two menus existed at once; it handles Tab itself, closing the menu, because Base UI's Tab would move focus to its focus guard while the menu stays open. The drawers' Base UI focus guard adds one invisible Tab stop; owner acceptance of that was requested in [#842](https://github.com/DankerMu/mindsprout/pull/842).
