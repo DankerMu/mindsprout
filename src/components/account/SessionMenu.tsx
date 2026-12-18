@@ -9,7 +9,15 @@ import { useSessionNavigation } from './session-navigation';
 import { loadSession, type SessionInfo } from './session-read';
 import { ThemeSwitch } from './ThemeSwitch';
 
-export function SessionMenu() {
+export interface SessionMenuState {
+  session: SessionInfo | undefined;
+  signOut: () => Promise<void>;
+  failed: boolean;
+}
+
+// The signed-in session and its sign-out, read once per caller. The inline menu and the editor's
+// overflow entries (design D13) present the same state, so a page that shows both calls this once.
+export function useSessionMenu(): SessionMenuState {
   const router = useRouter();
   const { signOutStarted } = useSessionNavigation();
   const [failed, setFailed] = useState(false);
@@ -44,6 +52,25 @@ export function SessionMenu() {
     setFailed(true);
   }
 
+  return { session, signOut, failed };
+}
+
+export function SignOutAlert() {
+  return (
+    <span role="alert" className="text-destructive">
+      请求失败，请重试
+    </span>
+  );
+}
+
+// The inline presentation. `showAlert={false}` leaves the refused sign-out's alert to a page that
+// renders it once where every width shows it (the editor header's alert slot).
+export function SessionMenuView({
+  session,
+  signOut,
+  failed,
+  showAlert = true,
+}: SessionMenuState & { showAlert?: boolean }) {
   return session ? (
     <div className="flex flex-wrap items-center gap-3 text-sm">
       <span
@@ -71,11 +98,11 @@ export function SessionMenu() {
       >
         退出登录
       </Button>
-      {failed && (
-        <span role="alert" className="text-destructive">
-          请求失败，请重试
-        </span>
-      )}
+      {showAlert && failed && <SignOutAlert />}
     </div>
   ) : null;
+}
+
+export function SessionMenu() {
+  return <SessionMenuView {...useSessionMenu()} />;
 }

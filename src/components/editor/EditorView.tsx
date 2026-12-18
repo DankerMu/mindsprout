@@ -7,6 +7,12 @@ import { NotePanel } from '../canvas/NotePanel';
 import { tabTitle } from '../tab-title';
 import { textLinkClassName } from '../text-link';
 import { Button } from '../ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '../ui/dropdown-menu';
 import { cn } from '../ui/utils';
 import { ChatPanel } from './ChatPanel';
 import { selectMap, useEditorStore, useEditorStoreApi } from './EditorSession';
@@ -51,13 +57,58 @@ function canImport(state: EditorState, request: ImportRequest): boolean {
 // the header prop (the session menu, whose own layout is task 4.2) it moves to a second row
 // instead of pushing the header past the window or squeezing the title away; at 1280 px
 // everything is one row.
+// Below 640 px (design D13, task 10.2), when the caller supplies `overflowItems`, 对话 and the
+// header prop are hidden and a 更多 trigger closes the row; its menu holds 对话 and then the
+// overflow items, which present the header prop's controls. Without overflow items the header has
+// no narrow form, as nothing could take the header prop's place. The row tightens below 640 px:
+// smaller gap and padding, the back link reads 返回 (its name stays 返回导图列表), the save status
+// sizes to its content, the AI status shows only 停止生成 and takes no place while empty, and the
+// title may narrow to 3rem. `headerAlert` renders on a line of its own at the end of the header,
+// so it is visible at every width without counting toward the row.
 // The tab title (design D12) follows the live map title. React hoists the <title> into <head> in
 // front of the route's own title and removes it on unmount, so the route's title returns; its one
 // string child keeps it a single text node.
 // The editor is fixed at inset 0 so the body's default margin cannot push the 100dvh column past
 // the window; the body row takes the rest, and min-height: 0 keeps React Flow's container from
 // reaching 0 (error004).
-export function EditorView({ header }: { header?: ReactNode }) {
+export interface EditorHeaderSlots {
+  header?: ReactNode;
+  overflowItems?: ReactNode;
+  headerAlert?: ReactNode;
+}
+
+// The header's end: the header prop, the 更多 menu when there are overflow items, and the alert
+// line.
+function HeaderEnd({
+  header,
+  overflowItems,
+  headerAlert,
+  toggleChat,
+}: EditorHeaderSlots & { toggleChat: () => void }) {
+  return (
+    <>
+      {overflowItems === undefined ? (
+        header
+      ) : (
+        <>
+          <div className="contents max-sm:hidden">{header}</div>
+          <DropdownMenu>
+            <DropdownMenuTrigger render={<Button className="sm:hidden" />}>
+              更多
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onClick={toggleChat}>对话</DropdownMenuItem>
+              {overflowItems}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </>
+      )}
+      {headerAlert !== undefined && <div className="basis-full">{headerAlert}</div>}
+    </>
+  );
+}
+
+export function EditorView({ header, overflowItems, headerAlert }: EditorHeaderSlots) {
   const selection = useEditorStore((state) => state);
   const map = selectMap(selection);
   const store = useEditorStoreApi();
@@ -105,6 +156,10 @@ export function EditorView({ header }: { header?: ReactNode }) {
   function focusCanvas(): void {
     canvasArea.current?.querySelector<HTMLElement>('[role="region"]')?.focus();
   }
+  function toggleChat(): void {
+    const current = store.getState();
+    current.setChatOpen(!current.chatOpen);
+  }
   function closeImport(text?: string): void {
     const current = store.getState();
     setImportRequest(null);
@@ -128,14 +183,18 @@ export function EditorView({ header }: { header?: ReactNode }) {
   return (
     <div data-testid="map-editor-ready" className="fixed inset-0 flex h-dvh flex-col">
       <title>{tabTitle(map.title)}</title>
-      <header className="flex flex-none flex-wrap items-center gap-x-3 border-b border-border px-4 py-2">
-        <Link href="/" className={cn(textLinkClassName, 'shrink-0 text-sm whitespace-nowrap')}>
-          返回导图列表
+      <header className="flex flex-none flex-wrap items-center gap-x-2 border-b border-border px-2 py-2 sm:gap-x-3 sm:px-4">
+        <Link
+          href="/"
+          aria-label="返回导图列表"
+          className={cn(textLinkClassName, 'shrink-0 text-sm whitespace-nowrap')}
+        >
+          返回<span className="max-sm:hidden">导图列表</span>
         </Link>
         <h1
           data-testid="editor-title"
           title={map.title}
-          className="min-w-20 flex-1 truncate text-lg font-semibold"
+          className="min-w-12 flex-1 truncate text-lg font-semibold sm:min-w-20"
         >
           {map.title}
         </h1>
@@ -147,11 +206,11 @@ export function EditorView({ header }: { header?: ReactNode }) {
         />
         <div
           data-testid="ai-status"
-          className="flex h-8 w-48 shrink-0 items-center justify-end gap-2 text-sm whitespace-nowrap"
+          className="flex h-8 shrink-0 items-center justify-end gap-2 text-sm whitespace-nowrap max-sm:empty:hidden sm:w-48"
         >
           {selection.generating && (
             <>
-              <span className="text-muted-foreground">AI 正在生成…</span>
+              <span className="text-muted-foreground max-sm:hidden">AI 正在生成…</span>
               <Button
                 onClick={() => {
                   focusCanvas();
@@ -165,14 +224,17 @@ export function EditorView({ header }: { header?: ReactNode }) {
         </div>
         <Button
           aria-pressed={selection.chatOpen}
-          onClick={() => {
-            const current = store.getState();
-            current.setChatOpen(!current.chatOpen);
-          }}
+          className={cn(overflowItems !== undefined && 'max-sm:hidden')}
+          onClick={toggleChat}
         >
           对话
         </Button>
-        {header}
+        <HeaderEnd
+          header={header}
+          overflowItems={overflowItems}
+          headerAlert={headerAlert}
+          toggleChat={toggleChat}
+        />
       </header>
       <TopicForm />
       {importRequest !== null && (
