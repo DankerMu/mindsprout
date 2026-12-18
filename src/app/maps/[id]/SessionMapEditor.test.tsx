@@ -94,6 +94,7 @@ describe('SessionMapEditor', () => {
       const menu = await openOverflow();
       expect(entriesOf(menu)).toStrictEqual([
         '对话',
+        '备注',
         ...(isAdmin ? ['管理后台'] : []),
         '模型设置',
         '浅色',

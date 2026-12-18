@@ -43,3 +43,20 @@ it('renders the wide layout on the server', () => {
   systemScheme('light', true);
   expect(renderToString(<Probe />)).toBe('<span data-testid="layout">wide</span>');
 });
+
+it('runs the crossing callback on each crossing, before the layout it crosses into renders', () => {
+  const viewport = systemScheme('light', true);
+  const seen: string[] = [];
+  function Crossing() {
+    const narrow = useNarrowViewport(() => {
+      seen.push(`cross from ${screen.getByTestId('layout').textContent}`);
+    });
+    return <span data-testid="layout">{narrow ? 'narrow' : 'wide'}</span>;
+  }
+  render(<Crossing />);
+  expect(seen).toEqual([]);
+  viewport.resize(false);
+  viewport.resize(true);
+  expect(seen).toEqual(['cross from narrow', 'cross from wide']);
+  expect(layout()).toBe('narrow');
+});
