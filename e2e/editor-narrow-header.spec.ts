@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import { expect, type Page } from '@playwright/test';
 import type { MindMap, MindNode } from '../src/contexts/map/domain/types';
+import { readRelay, relayChat } from './support/chat-relay';
 import { collectExpectedResponses, type ExpectedResponse } from './support/expected-responses';
 import { envelopeOf, seedRecords } from './support/seed';
 import { test } from './support/session';
@@ -10,8 +11,9 @@ import { test } from './support/session';
 // title, the save status, 停止生成 while a session runs, and 更多. The editor is fixed at inset 0,
 // so a clipped header would not scroll the document: every row control's right edge is read
 // against the 390 px viewport, in one animation frame, as editor-header.spec.ts samples. The mock
-// streams at 150 ms per op (scripts/e2e-server.mjs); Grow is held at the network, as
-// context-menu.spec.ts holds it, so its session runs until Stop.
+// streams at 150 ms per op (scripts/e2e-server.mjs), so every session is held until Stop: Generate,
+// Grow and Import at the network, as context-menu.spec.ts holds Grow, and Chat after its first op
+// by the relay chat-panel.spec.ts uses. Stop is then the only way the session can end.
 const EVIDENCE = '.run/ui-evidence';
 fs.mkdirSync(EVIDENCE, { recursive: true });
 const PHONE = { width: 390, height: 844 };
@@ -149,12 +151,13 @@ async function openOverflow(page: Page): Promise<void> {
   await expect(overflow(page)).toBeVisible();
 }
 
-async function holdGrow(page: Page): Promise<() => void> {
+// Holds the AI request at `path` until the returned release runs.
+async function holdAi(page: Page, path: string): Promise<() => void> {
   let release!: () => void;
   const held = new Promise<void>((resolve) => {
     release = resolve;
   });
-  await page.route('**/api/ai/grow', async (route) => {
+  await page.route(`**${path}`, async (route) => {
     await held;
     await route.continue();
   });
@@ -173,6 +176,14 @@ async function stopFromRow(page: Page): Promise<void> {
   await expect(overflow(page)).toHaveCount(0);
   await stop(page).click();
   await expect(stop(page)).toHaveCount(0);
+}
+
+// The stopped session adds nothing once its held request is let through: the map keeps `count`
+// nodes past the rest of a stream (5 ops at 150 ms).
+async function expectStopped(page: Page, release: () => void, count: number): Promise<void> {
+  release();
+  await page.waitForTimeout(1000);
+  await expect(page.locator('.react-flow__node')).toHaveCount(count);
 }
 
 // Each row control's left and right edge at 390 px, kept as evidence beside the screenshots.
@@ -281,30 +292,34 @@ test.describe('editor-narrow-header', () => {
   test('a running generation is stopped from the header row', async ({ page }) => {
     const quietEnd = quiet();
     await page.setViewportSize(PHONE);
+    const release = await holdAi(page, '/api/ai/generate');
     await openNewMap(page);
     await page.getByRole('textbox', { name: '主题' }).fill('学习 TypeScript');
     await page.getByRole('button', { name: '生成', exact: true }).click();
-    expectOneRow(await rowSample(page, true, '要点 4'), RUNNING);
+    expectOneRow(await rowSample(page, true), RUNNING);
     await stopFromRow(page);
+    await expectStopped(page, release, 1);
+    await expect(page.locator('.react-flow__node')).toHaveText(['新导图']);
     await quietEnd();
   });
 
   test('a running Grow is stopped from the header row', async ({ page }) => {
     const quietEnd = quiet();
     await page.setViewportSize(PHONE);
-    const release = await holdGrow(page);
+    const release = await holdAi(page, '/api/ai/grow');
     await openSeeded(page, mapOf('narrow-grow'));
     await startGrow(page);
     recordRow('running', expectOneRow(await rowSample(page, true), RUNNING));
     await page.screenshot({ path: `${EVIDENCE}/700-narrow-header-generating.png` });
     await stopFromRow(page);
-    release();
+    await expectStopped(page, release, 4);
     await quietEnd();
   });
 
   test('a running import is stopped from the header row', async ({ page }) => {
     const quietEnd = quiet();
     await page.setViewportSize(PHONE);
+    const release = await holdAi(page, '/api/ai/import');
     await openNewMap(page);
     await page
       .getByRole('radiogroup', { name: '输入方式' })
@@ -312,14 +327,17 @@ test.describe('editor-narrow-header', () => {
       .check();
     await page.getByRole('textbox', { name: '粘贴文本' }).fill(PASTED);
     await page.getByRole('button', { name: '导入', exact: true }).click();
-    expectOneRow(await rowSample(page, true, '要点 4'), RUNNING);
+    expectOneRow(await rowSample(page, true), RUNNING);
     await stopFromRow(page);
+    await expectStopped(page, release, 1);
+    await expect(page.locator('.react-flow__node')).toHaveText(['新导图']);
     await quietEnd();
   });
 
   test('a running chat turn is stopped from the header row', async ({ page }) => {
     const quietEnd = quiet();
     await page.setViewportSize(PHONE);
+    await page.addInitScript(relayChat);
     await openSeeded(page, mapOf('narrow-chat-stop'));
     await openOverflow(page);
     await entry(page, '对话').click();
@@ -329,7 +347,15 @@ test.describe('editor-narrow-header', () => {
       .fill('mock:edit-all');
     await chatPanel(page).getByRole('button', { name: '发送', exact: true }).click();
     expectOneRow(await rowSample(page, true, '新想法'), RUNNING);
+    // The server has sent the whole turn; the relay holds everything after the first op.
+    await expect.poll(() => readRelay(page)).toEqual(['done']);
     await stopFromRow(page);
+    const turn = chatPanel(page)
+      .getByRole('list', { name: '对话记录', exact: true })
+      .getByRole('listitem')
+      .first();
+    await expect(turn.getByText('已停止', { exact: true })).toBeVisible();
+    await expect.poll(() => readRelay(page)).toContain('abort');
     await quietEnd();
   });
 
@@ -342,7 +368,7 @@ test.describe('editor-narrow-header', () => {
         ? route.fulfill({ status: 500, body: '' })
         : route.continue(),
     );
-    const release = await holdGrow(page);
+    const release = await holdAi(page, '/api/ai/grow');
     await openSeeded(page, map);
     await page.locator('.react-flow__node[data-id="a"]').dblclick();
     const input = page.getByRole('textbox', { name: '节点标题' });
