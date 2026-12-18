@@ -177,7 +177,7 @@ Minimal mergeable slice: 3.1 - the loading component replaces bare text and is g
     - 清除配置 then Escape does the same and returns focus to 清除配置;
     - 清除配置 then 清除 sends one Clear request and shows `已清除，将使用平台默认模型`.
   - Verify (e2e): `pnpm verify-ui "provider-settings"` passes.
-- [ ] 4.5 Restyle the admin page and confirm the reset through the shared dialog (design D14).
+- [x] 4.5 Restyle the admin page and confirm the reset through the shared dialog (design D14).
   - The reset confirmation keeps its sentence, which names the account, has the buttons 重置 and 取消, and stops using the browser's `confirm`; 取消 sends nothing.
   - The user list and the admin page shell move to the shared layer: `src/app/admin/page.tsx` stops importing `list-page.module.css` and its `<main>` is restyled with Tailwind and tokens.
   - Verify (unit, jsdom): 重置, 取消 and Escape; the account name in the dialog; focus is on the row's 重置密码 control after a cancel.

@@ -212,25 +212,70 @@ async function setupReset() {
   return { ...mocks, ...view, confirm, buttons: [bob, owner], bob, owner };
 }
 
-it.each([
-  ['重置密码 Bob', '确定重置  Bob  的密码吗？重置后该用户的所有登录将失效'],
-  ['重置密码 owner', '确定重置 owner 的密码吗？重置后该用户的所有登录将失效'],
-])(
-  'cancels %s after naming the selected account without sending a reset request',
-  async (name, message) => {
-    const { fetch } = setup();
-    const confirm = vi.fn(() => false);
-    vi.stubGlobal('confirm', confirm);
-    fetch.mockResolvedValueOnce(Response.json(accounts));
-    render(<AdminUserList />);
+// Spec account-admin "Admin password reset": the shared confirmation dialog (design D14).
+async function openReset(button: HTMLButtonElement) {
+  fireEvent.click(button);
+  return screen.findByRole('alertdialog');
+}
 
-    fireEvent.click(await screen.findByRole('button', { name }));
-    expect(confirm).toHaveBeenCalledExactlyOnceWith(message);
+async function confirmReset(button: HTMLButtonElement) {
+  const dialog = await openReset(button);
+  fireEvent.click(within(dialog).getByRole('button', { name: '重置' }));
+  await waitFor(() => {
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+}
+
+const BOB_QUESTION = '确定重置  Bob  的密码吗？重置后该用户的所有登录将失效';
+const OWNER_QUESTION = '确定重置 owner 的密码吗？重置后该用户的所有登录将失效';
+
+it.each([
+  ['重置密码 Bob', '取消', BOB_QUESTION],
+  ['重置密码 owner', '取消', OWNER_QUESTION],
+  ['重置密码 Bob', 'Escape', BOB_QUESTION],
+  ['重置密码 owner', 'Escape', OWNER_QUESTION],
+])(
+  'cancels %s with %s after naming the account, sending nothing and refocusing that control',
+  async (name, way, question) => {
+    const { fetch, confirm } = await setupReset();
+    const button = screen.getByRole<HTMLButtonElement>('button', { name });
+    const dialog = await openReset(button);
+    expect(dialog.querySelector('[data-slot="alert-dialog-title"]')?.textContent).toBe(question);
+    expect(
+      within(dialog)
+        .getAllByRole('button')
+        .map((control) => control.textContent),
+    ).toEqual(['取消', '重置']);
+    if (way === '取消') fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
+    else fireEvent.keyDown(dialog, { key: 'Escape' });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(button);
+    });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/admin/users');
+    expect(confirm).not.toHaveBeenCalled();
     expect(screen.getAllByRole('listitem')).toHaveLength(2);
     expect(screen.queryByRole('dialog')).toBeNull();
   },
 );
+
+it('重置 resets only the named account once, without the browser confirmation', async () => {
+  const { fetch, confirm, owner } = await setupReset();
+  fetch.mockResolvedValueOnce(Response.json({ temporaryPassword: 'test-only-secret' }));
+  const dialog = await openReset(owner);
+  expect(screen.getByRole('alertdialog', { name: OWNER_QUESTION })).toBe(dialog);
+  fireEvent.click(within(dialog).getByRole('button', { name: '重置' }));
+  await screen.findByRole('dialog', { name: '临时密码' });
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(fetch.mock.calls).toEqual([
+    ['/api/admin/users'],
+    [
+      '/api/admin/users/a/password-reset',
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' },
+    ],
+  ]);
+  expect(confirm).not.toHaveBeenCalled();
+});
 
 it('Temporary password is shown once; pending and open dialogs block every row', async () => {
   const { fetch, confirm, bob, owner, buttons, unmount } = await setupReset();
@@ -238,12 +283,20 @@ it('Temporary password is shown once; pending and open dialogs block every row',
   fetch.mockReturnValueOnce(response.promise);
   act(() => {
     bob.click();
-    bob.click();
     owner.click();
   });
-  expect(confirm).toHaveBeenCalledExactlyOnceWith(
-    '确定重置  Bob  的密码吗？重置后该用户的所有登录将失效',
-  );
+  await waitFor(() => {
+    expect(document.querySelectorAll('[role="alertdialog"]')).toHaveLength(2);
+  });
+  const confirmations = [...document.querySelectorAll<HTMLElement>('[role="alertdialog"]')];
+  act(() => {
+    for (const dialog of confirmations)
+      within(dialog).getByRole('button', { name: '重置', hidden: true }).click();
+  });
+  await waitFor(() => {
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+  });
+  expect(confirm).not.toHaveBeenCalled();
   expect(fetch).toHaveBeenNthCalledWith(2, '/api/admin/users/b/password-reset', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -269,6 +322,7 @@ it('Temporary password is shown once; pending and open dialogs block every row',
   expect(input.selectionStart).toBe(0);
   expect(input.selectionEnd === input.value.length).toBe(true);
   fireEvent.click(owner);
+  expect(screen.queryByRole('alertdialog')).toBeNull();
   expect(fetch).toHaveBeenCalledTimes(2);
   fireEvent.click(within(dialog).getByRole('button', { name: '关闭' }));
   expect(screen.queryByRole('dialog')).toBeNull();
@@ -278,7 +332,7 @@ it('Temporary password is shown once; pending and open dialogs block every row',
     expect(document.activeElement === bob).toBe(true);
   });
   fetch.mockResolvedValueOnce(Response.json({ temporaryPassword: 'another-test-secret' }));
-  fireEvent.click(owner);
+  await confirmReset(owner);
   await screen.findByRole('dialog');
   expect(fetch).toHaveBeenNthCalledWith(3, '/api/admin/users/a/password-reset', {
     method: 'POST',
@@ -300,9 +354,13 @@ it('Temporary password is shown once; pending and open dialogs block every row',
 
 it('builds the reset buttons and the temporary-password controls from the shared layer', async () => {
   const { fetch, bob, buttons } = await setupReset();
-  expect(buttons.map((button) => button.dataset.slot)).toEqual(['button', 'button']);
+  expect(buttons.map((button) => button.dataset.slot)).toEqual([
+    'alert-dialog-trigger',
+    'alert-dialog-trigger',
+  ]);
+  expect(buttons.every((button) => button.className.split(' ').includes('ml-auto'))).toBe(true);
   fetch.mockResolvedValueOnce(Response.json({ temporaryPassword: 'test-only-secret' }));
-  fireEvent.click(bob);
+  await confirmReset(bob);
   const dialog = await screen.findByRole('dialog', { name: '临时密码' });
   const input = within(dialog).getByRole('textbox', { name: '临时密码' });
   expect(input.dataset.slot).toBe('input');
@@ -313,12 +371,12 @@ it('builds the reset buttons and the temporary-password controls from the shared
 it('reset401 clears accounts and secret and uses the exact admin document redirect', async () => {
   const { fetch, assign, bob } = await setupReset();
   fetch.mockResolvedValueOnce(Response.json({ temporaryPassword: 'test-only-secret' }));
-  fireEvent.click(bob);
+  await confirmReset(bob);
   fireEvent.click(await screen.findByRole('button', { name: '关闭' }));
   fetch.mockResolvedValueOnce(
     Response.json({ temporaryPassword: 'must-not-show' }, { status: 401 }),
   );
-  fireEvent.click(bob);
+  await confirmReset(bob);
   await waitFor(() => {
     expect(assign).toHaveBeenCalledExactlyOnceWith('/login?next=%2Fadmin');
   });
@@ -339,7 +397,7 @@ it.each(['403', '404', '500', '201', 'network', 'JSON'])(
           status: failure === 'JSON' ? 200 : Number(failure),
         }),
       );
-    fireEvent.click(bob);
+    await confirmReset(bob);
     expect((await screen.findByRole('alert')).textContent).toBe('无法重置密码，请重试');
     expect(screen.getAllByRole('listitem')).toHaveLength(2);
     expect(screen.getByText('owner')).toBeTruthy();
@@ -349,7 +407,7 @@ it.each(['403', '404', '500', '201', 'network', 'JSON'])(
     expect(buttons.every((button) => !button.disabled)).toBe(true);
     expect(assign).not.toHaveBeenCalled();
     fetch.mockResolvedValueOnce(Response.json({ temporaryPassword: 'retry-test-secret' }));
-    fireEvent.click(bob);
+    await confirmReset(bob);
     await screen.findByRole('dialog');
     expect(screen.queryByRole('alert')).toBeNull();
   },
@@ -364,7 +422,7 @@ it.each(['401', 'network', 'JSON'])(
     const success = Response.json({});
     const readJson = vi.spyOn(success, 'json').mockReturnValue(json.promise);
     fetch.mockReturnValueOnce(response.promise);
-    fireEvent.click(bob);
+    await confirmReset(bob);
     if (outcome === 'JSON') {
       await act(async () => {
         response.resolve(success);

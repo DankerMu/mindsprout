@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { formatTimestamp } from '../../shared/format-timestamp';
 import { StatusLayout } from '../StatusLayout';
+import { ConfirmDialog } from '../ui/alert-dialog';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
@@ -81,7 +82,8 @@ export function AdminUserList() {
   const [reset, setReset] = useState<ResetState>({ status: 'idle' });
   const locked = useRef(false);
   const mounted = useRef(false);
-  const trigger = useRef<HTMLButtonElement | null>(null);
+  const trigger = useRef<HTMLButtonElement>(undefined);
+  const triggers = useRef(new Map<string, HTMLButtonElement>());
   useEffect(() => {
     mounted.current = true;
     let cancelled = false;
@@ -113,14 +115,10 @@ export function AdminUserList() {
     };
   }, [captureEpoch, canRedirectOnExpiry]);
 
-  async function resetPassword(id: string, username: string, button: HTMLButtonElement) {
-    if (
-      locked.current ||
-      !window.confirm(`确定重置 ${username} 的密码吗？重置后该用户的所有登录将失效`)
-    )
-      return;
+  async function resetPassword(id: string) {
+    if (locked.current) return;
     locked.current = true;
-    trigger.current = button;
+    trigger.current = triggers.current.get(id);
     setReset({ status: 'pending' });
     const isCurrent = () => mounted.current;
     const epoch = captureEpoch();
@@ -184,16 +182,23 @@ export function AdminUserList() {
                 管理员
               </span>
             )}
-            <Button
-              className="ml-auto"
-              aria-label={`重置密码 ${username}`}
-              disabled={reset.status === 'pending' || reset.status === 'secret'}
-              onClick={(event) => {
-                void resetPassword(id, username, event.currentTarget);
+            <ConfirmDialog
+              triggerLabel="重置密码"
+              trigger={{
+                'aria-label': `重置密码 ${username}`,
+                className: 'ml-auto',
+                ref: (button) => {
+                  if (button) triggers.current.set(id, button);
+                  else triggers.current.delete(id);
+                },
               }}
-            >
-              重置密码
-            </Button>
+              disabled={reset.status === 'pending' || reset.status === 'secret'}
+              question={`确定重置 ${username} 的密码吗？重置后该用户的所有登录将失效`}
+              confirmLabel="重置"
+              onConfirm={() => {
+                void resetPassword(id);
+              }}
+            />
           </li>
         ))}
       </ul>

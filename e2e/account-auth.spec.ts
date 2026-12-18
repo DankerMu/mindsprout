@@ -293,9 +293,12 @@ for (const surface of ['library', 'admin list', 'admin reset'] as const) {
           : responseUrl.test(pathname);
       });
       if (surface === 'admin reset') {
-        page.once('dialog', (dialog) => dialog.accept());
         await page
           .getByRole('button', { name: `重置密码 ${account.username}`, exact: true })
+          .click();
+        await page
+          .getByRole('alertdialog')
+          .getByRole('button', { name: '重置', exact: true })
           .click();
       } else {
         pendingList.release();
