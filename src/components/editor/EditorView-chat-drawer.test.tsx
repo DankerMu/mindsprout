@@ -140,6 +140,8 @@ describe('the chat drawer below 640 px', () => {
     const part = canvasPart();
     expect(part?.hasAttribute('inert')).toBe(true);
     for (const id of ['r', 'a', 'b']) expect(part?.contains(nodeWrapper(id))).toBe(true);
+    // The root is selected, so the note card shows; it is canvas area too.
+    expect(screen.getByRole('complementary', { name: '备注' }).closest('[inert]')).not.toBeNull();
     const notice = screen.getByRole('alert');
     expect(part?.contains(notice)).toBe(false);
     expect(notice.closest('[inert]')).toBeNull();
@@ -242,10 +244,13 @@ describe('the chat drawer below 640 px', () => {
     const stop = headerStop();
     if (stop === null) throw new Error('expected 停止生成');
     expect(stop.closest('[inert]')).toBeNull();
+    stop.focus();
     fireEvent.click(stop);
     expect(state().generating).toBe(false);
     expect(source.importRun(0).signal.aborted).toBe(true);
     expect(headerStop()).toBeNull();
+    // The inert canvas takes no focus, so Stop hands it into the drawer, where Escape works.
+    expect(document.activeElement).toBe(closeButton());
     await during(async () => {
       source.importRun(0).finish();
       await done;
@@ -310,6 +315,18 @@ describe('the topic form below the header row', () => {
       null,
       null,
     ]);
+  });
+
+  it('keeps the 粘贴文本 controls inert as well', async () => {
+    const { history } = setup(true, EMPTY);
+    fireEvent.click(within(topicForm()).getByRole('radio', { name: '粘贴文本' }));
+    await openDrawer(history);
+    expect(
+      within(topicForm()).getByRole('textbox', { name: '粘贴文本' }).closest('[inert]'),
+    ).not.toBeNull();
+    expect(
+      within(topicForm()).getByRole('button', { name: '导入' }).closest('[inert]'),
+    ).not.toBeNull();
   });
 
   it('closes the drawer on a press over it, with focus on the canvas and the topic unchanged', async () => {

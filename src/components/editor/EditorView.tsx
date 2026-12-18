@@ -15,7 +15,7 @@ import {
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu';
 import { cn } from '../ui/utils';
-import { ChatDrawer, ChatDrawerBackdrop, ChatPanel } from './ChatPanel';
+import { ChatDrawer, ChatDrawerBackdrop, ChatPanel, chatDrawerEntry } from './ChatPanel';
 import { selectMap, useEditorStore, useEditorStoreApi } from './EditorSession';
 import { ImportDialog } from './ImportDialog';
 import { useNarrowViewport } from './narrow-viewport';
@@ -136,6 +136,7 @@ export function EditorView({ header, overflowItems, headerAlert }: EditorHeaderS
   const consumedNoteFocusRequest = useRef<typeof noteFocusRequest>(null);
   const [importRequest, setImportRequest] = useState<ImportRequest | null>(null);
   const canvasArea = useRef<HTMLDivElement>(null);
+  const chatDrawer = useRef<HTMLDivElement>(null);
   const chat = chatPlacement(selection.chatOpen, useNarrowViewport());
   useLayoutEffect(() => {
     if (noteFocusRequest === null || consumedNoteFocusRequest.current === noteFocusRequest) return;
@@ -164,11 +165,17 @@ export function EditorView({ header, overflowItems, headerAlert }: EditorHeaderS
       current.commitTitle(text);
     } else current.cancelEdit();
   }
-  // Every close of the import dialog, submitted or not, the header Stop and the chat panel's
-  // 关闭对话 hand focus to the canvas, so the session's end leaves it there and Cmd/Ctrl+Z
-  // reaches the history keys.
+  // Every close of the import dialog, submitted or not, the header Stop (outside the chat drawer)
+  // and the chat panel's 关闭对话 hand focus to the canvas, so the session's end leaves it there
+  // and Cmd/Ctrl+Z reaches the history keys.
   function focusCanvas(): void {
     canvasArea.current?.querySelector<HTMLElement>('[role="region"]')?.focus();
+  }
+  // While the chat drawer is open the canvas is inert and takes no focus, so the header Stop hands
+  // it into the drawer instead, where Escape still closes it.
+  function focusAfterStop(): void {
+    if (chat.drawer) chatDrawerEntry(chatDrawer.current)?.focus();
+    else focusCanvas();
   }
   function toggleChat(): void {
     const current = store.getState();
@@ -235,7 +242,7 @@ export function EditorView({ header, overflowItems, headerAlert }: EditorHeaderS
               <span className="text-muted-foreground max-sm:hidden">AI 正在生成…</span>
               <Button
                 onClick={() => {
-                  focusCanvas();
+                  focusAfterStop();
                   store.getState().stopGeneration();
                 }}
               >
@@ -345,7 +352,12 @@ export function EditorView({ header, overflowItems, headerAlert }: EditorHeaderS
             )}
           </div>
           <ChatDrawerBackdrop open={chat.drawer} onClose={closeChat} />
-          <ChatDrawer open={chat.drawer} container={canvasArea} onClose={closeChat} />
+          <ChatDrawer
+            open={chat.drawer}
+            container={canvasArea}
+            popup={chatDrawer}
+            onClose={closeChat}
+          />
         </div>
         {chat.docked && <ChatPanel onClose={closeChat} />}
       </div>

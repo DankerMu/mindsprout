@@ -87,6 +87,16 @@ async function openDrawer(page: Page): Promise<void> {
     .toBe(true);
 }
 
+// After 停止生成 focus is inside the drawer, so Escape closes it with focus on the canvas.
+async function expectEscapeFromDrawer(page: Page): Promise<void> {
+  await expect
+    .poll(() => drawer(page).evaluate((element) => element.contains(document.activeElement)))
+    .toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(drawer(page)).toHaveCount(0);
+  await expect(region(page)).toBeFocused();
+}
+
 async function selectedIds(page: Page): Promise<string[]> {
   return page
     .locator('.react-flow__node:has([aria-pressed="true"])')
@@ -104,17 +114,19 @@ async function box(locator: Locator) {
   return value;
 }
 
-// Where focus rests: the drawer, the header row, the notice, the canvas area outside the drawer
-// (the topic form, a node, the pane, the note card or a toolbar control; the first match wins, so
-// the inert topic form keeps its own name) or one of the places past the end of the
-// page's tab order: body (the browser's own controls), the invisible focus guard Base UI puts after
-// a non-modal popup, and the Next.js development overlay of the e2e server. Anything else is
+// Where focus rests: the drawer, the header row, the notice, a part of the canvas area outside the
+// drawer (the topic form, the note card, or anything else inert or in the canvas region: a node,
+// the pane, a toolbar control; the first match wins, so the inert controls of the topic form and
+// the note card keep their part's name) or one of the places past the end of the page's tab
+// order: body (the browser's own controls), the invisible focus guard Base UI puts after a
+// non-modal popup, and the Next.js development overlay of the e2e server. Anything else is
 // reported by its markup.
 const PLACES: readonly (readonly [string, string])[] = [
   ['drawer', '[role="dialog"][aria-label="对话"]'],
   ['header', 'header'],
   ['notice', '[role="alert"]'],
   ['topic form', 'form[aria-label="生成导图"]'],
+  ['note card', 'aside[aria-label="备注"]'],
   ['canvas', '[inert], [role="region"][aria-label="思维导图画布"]'],
   ['guard', '[data-base-ui-focus-guard][aria-hidden="true"]'],
   ['dev-overlay', 'nextjs-portal'],
@@ -127,6 +139,44 @@ async function focusPlace(page: Page): Promise<string> {
     const place = places.find(([, selector]) => active.closest(selector) !== null);
     return place?.[0] ?? `elsewhere: ${active.outerHTML.slice(0, 120)}`;
   }, PLACES);
+}
+
+// One pass of `key` through the page's tab order, from the focused element until focus is back on
+// it: the place of every stop on the way, in order.
+async function tabCycle(page: Page, key: string): Promise<string[]> {
+  await page.evaluate(() => document.activeElement?.setAttribute('data-cycle-start', ''));
+  const visits: string[] = [];
+  for (let step = 0; step < 40; step += 1) {
+    await page.keyboard.press(key);
+    const back = await page.evaluate(
+      () => document.activeElement?.hasAttribute('data-cycle-start') === true,
+    );
+    if (back) {
+      await page.evaluate(() =>
+        document.querySelector('[data-cycle-start]')?.removeAttribute('data-cycle-start'),
+      );
+      return visits;
+    }
+    visits.push(await focusPlace(page));
+  }
+  throw new Error(`focus did not come back within 40 presses: ${visits.join(', ')}`);
+}
+
+// Both directions stop in the drawer and the header row, never in the canvas area, and on Base
+// UI's invisible guard at most once.
+async function expectContainedTab(page: Page): Promise<void> {
+  for (const key of ['Tab', 'Shift+Tab']) {
+    const visits = await tabCycle(page, key);
+    expect(
+      visits.filter(
+        (place) =>
+          ['canvas', 'topic form', 'note card'].includes(place) || place.startsWith('elsewhere'),
+      ),
+    ).toEqual([]);
+    expect(visits).toContain('drawer');
+    expect(visits).toContain('header');
+    expect(visits.filter((place) => place === 'guard').length).toBeLessThanOrEqual(1);
+  }
 }
 
 // Pans the canvas with the middle button, from blank pane, until node `id` sits in the band
@@ -252,29 +302,19 @@ test.describe('chat-drawer', () => {
   });
 
   // On an empty map, so the topic form shows: it is below the header row, part of the canvas area.
-  test('keeps Tab and Shift+Tab off the canvas and the topic form while it is open', async ({
+  test('keeps Tab and Shift+Tab off the canvas, the topic form and the note card while it is open', async ({
     page,
   }) => {
     await openNewMap(page);
     await expect(page.getByRole('form', { name: '生成导图' })).toBeVisible();
     await openDrawer(page);
-    const stops = await page.evaluate(
-      () => document.querySelectorAll('button, a[href], textarea, input, [tabindex]').length,
-    );
-    for (const key of ['Tab', 'Shift+Tab']) {
-      const places = new Set<string>();
-      for (let step = 0; step <= stops; step += 1) {
-        await page.keyboard.press(key);
-        places.add(await focusPlace(page));
-      }
-      expect(
-        [...places].filter(
-          (place) => place === 'canvas' || place === 'topic form' || place.startsWith('elsewhere'),
-        ),
-      ).toEqual([]);
-      expect(places).toContain('drawer');
-      expect(places).toContain('header');
-    }
+    await expectContainedTab(page);
+    // Again with the root selected, so the note card shows as well.
+    await closeChat(page).click();
+    await page.locator('.react-flow__node').first().click();
+    await expect(page.getByRole('complementary', { name: '备注' })).toBeVisible();
+    await openDrawer(page);
+    await expectContainedTab(page);
     await quietEnd();
   });
 
@@ -317,6 +357,7 @@ test.describe('chat-drawer', () => {
     await page.waitForTimeout(1000);
     await expect(page.locator('.react-flow__node')).toHaveText(['新导图']);
     await expect(drawer(page)).toBeVisible();
+    await expectEscapeFromDrawer(page);
     await quietEnd();
   });
 
@@ -341,6 +382,7 @@ test.describe('chat-drawer', () => {
       .first();
     await expect(turn.getByText('已停止', { exact: true })).toBeVisible();
     await expect.poll(() => readRelay(page)).toContain('abort');
+    await expectEscapeFromDrawer(page);
     await quietEnd();
   });
 

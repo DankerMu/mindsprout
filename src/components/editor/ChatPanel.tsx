@@ -303,6 +303,15 @@ export function ChatDrawerBackdrop({ open, onClose }: { open: boolean; onClose: 
   );
 }
 
+// Where focus enters the chat drawer (`popup`): the composer, or 关闭对话 while a session
+// disables the composer.
+export function chatDrawerEntry(popup: HTMLElement | null): HTMLElement | null | undefined {
+  return (
+    popup?.querySelector<HTMLElement>('textarea:enabled') ??
+    popup?.querySelector<HTMLElement>('button[aria-label="关闭对话"]')
+  );
+}
+
 // Below 640 px (design D13): the same content in a drawer over the canvas area, which `container`
 // names, mounted only while `open`. It is not modal: the caller makes the rest of the canvas area
 // inert and covers it with ChatDrawerBackdrop; the header row and the notice stay operable. Of Base UI's close requests only an Escape pressed inside the drawer closes
@@ -315,13 +324,15 @@ export function ChatDrawerBackdrop({ open, onClose }: { open: boolean; onClose: 
 export function ChatDrawer({
   open,
   container,
+  popup,
   onClose,
 }: {
   open: boolean;
   container: RefObject<HTMLElement | null>;
+  // The drawer element, for the caller to move focus into it (chatDrawerEntry).
+  popup: RefObject<HTMLDivElement | null>;
   onClose: () => void;
 }) {
-  const popup = useRef<HTMLDivElement>(null);
   if (!open) return null;
   return (
     <Drawer
@@ -346,9 +357,7 @@ export function ChatDrawer({
         container={container}
         aria-label="对话"
         className="h-[70%]"
-        initialFocus={() =>
-          popup.current?.querySelector<HTMLTextAreaElement>('textarea:enabled') ?? true
-        }
+        initialFocus={() => chatDrawerEntry(popup.current)}
         finalFocus={false}
       >
         <ChatPanelContent panel={popup} onClose={onClose} />
