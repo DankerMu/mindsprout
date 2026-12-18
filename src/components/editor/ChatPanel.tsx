@@ -2,13 +2,15 @@ import { memo, useLayoutEffect, useRef, type RefObject, type UIEvent } from 'rea
 import type { ChatPanelEntry, ChatPending } from '../../contexts/map/application/editor-store/chat';
 import type { EditorState } from '../../contexts/map/application/editor-store/editor-store';
 import type { ChatChanges, ChatTurnStatus } from '../../contexts/map/domain/chat-history';
+import { isCompositionKey } from '../canvas/selection-input';
 import { Markdown } from '../Markdown';
 import { ConfirmDialog } from '../ui/alert-dialog';
 import { Button } from '../ui/button';
+import { Drawer, DrawerContent } from '../ui/drawer';
 import { Textarea } from '../ui/textarea';
 import { useEditorStore, useEditorStoreApi } from './EditorSession';
 
-// The docked chat panel (design D12, "#583 triage" Revision 1). Every piece of its state lives in
+// The chat panel (design D12, "#583 triage" Revision 1), docked or, below 640 px, a drawer. Every piece of its state lives in
 // the editor store, so closing the panel changes nothing about a running session. The store refuses
 // a busy action by throwing. 发送 re-checks canSend on submit, since an inline title edit can be
 // open while the button is enabled; 清空 is disabled under exactly clearChat's busy refusals. The
@@ -141,10 +143,12 @@ function EntryList({
 }
 
 // When a chat session this open panel saw ends, by any path, focus on no element or inside the
-// panel moves to the input; other sessions and focus placed elsewhere are left alone. A layout
-// effect runs before the canvas's passive focus effect, which then finds focus off body and
-// yields; the input's `disabled` is already gone in the same commit.
+// panel (`panel`, the docked aside or the drawer) moves to the input; other sessions and focus
+// placed elsewhere are left alone. A layout effect runs before the canvas's passive focus effect,
+// which then finds focus off body and yields; the input's `disabled` is already gone in the same
+// commit.
 function useFocusAfterChat(
+  panel: RefObject<HTMLElement | null>,
   generating: boolean,
   pending: boolean,
 ): RefObject<HTMLTextAreaElement | null> {
@@ -158,22 +162,19 @@ function useFocusAfterChat(
     const ended = sawChat.current;
     sawChat.current = false;
     const active = document.activeElement;
-    const inside =
-      active === null ||
-      active === document.body ||
-      input.current?.closest('aside')?.contains(active);
+    const inside = active === null || active === document.body || panel.current?.contains(active);
     if (ended && inside === true) input.current?.focus();
-  }, [generating, pending]);
+  }, [panel, generating, pending]);
   return input;
 }
 
-function Composer() {
+function Composer({ panel }: { panel: RefObject<HTMLElement | null> }) {
   const store = useEditorStoreApi();
   const draft = useEditorStore((state) => state.chatDraft);
   const generating = useEditorStore((state) => state.generating);
   const aiUnavailable = useEditorStore((state) => state.aiUnavailable);
   const pending = useEditorStore((state) => state.chatPending !== null);
-  const input = useFocusAfterChat(generating, pending);
+  const input = useFocusAfterChat(panel, generating, pending);
   return (
     <form
       className="flex-none border-t border-border px-3 pt-2 pb-3"
@@ -240,20 +241,23 @@ function ClearControl() {
   );
 }
 
-// Docked to the right of the canvas area in the editor's body row. The width is capped at half
-// the row so a narrow window never squeezes the canvas to 0 width (React Flow error004). A column:
-// the list takes the remaining height and scrolls, so a long streaming reply never pushes the
-// composer out of the panel. 关闭对话 closes it as the 对话 toggle does (`onClose`).
-export function ChatPanel({ onClose }: { onClose: () => void }) {
+// The panel's content, shared by the docked panel and the drawer; `panel` is the one that holds
+// it. 关闭对话 closes it as the 对话 toggle does (`onClose`). A column: the list takes the
+// remaining height and scrolls, so a long streaming reply never pushes the composer out of the
+// panel.
+function ChatPanelContent({
+  panel,
+  onClose,
+}: {
+  panel: RefObject<HTMLElement | null>;
+  onClose: () => void;
+}) {
   const entries = useEditorStore((state) => state.chatEntries);
   const pending = useEditorStore((state) => state.chatPending);
   const notice = useEditorStore((state) => state.chatHistoryNotice);
   const status = useEditorStore((state) => state.chatHistoryStatus);
   return (
-    <aside
-      className="box-border flex min-h-0 w-[min(360px,50%)] flex-none flex-col border-l border-border bg-background"
-      aria-label="对话"
-    >
+    <>
       <div className="flex flex-none items-center justify-between border-b border-border px-3 py-2">
         <h2 className="text-base font-semibold">对话</h2>
         <Button aria-label="关闭对话" onClick={onClose}>
@@ -267,7 +271,88 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
         </p>
       )}
       <ClearControl />
-      <Composer />
+      <Composer panel={panel} />
+    </>
+  );
+}
+
+// Docked to the right of the canvas area in the editor's body row. The width is capped at half
+// the row so a narrow window never squeezes the canvas to 0 width (React Flow error004).
+export function ChatPanel({ onClose }: { onClose: () => void }) {
+  const panel = useRef<HTMLElement>(null);
+  return (
+    <aside
+      ref={panel}
+      className="box-border flex min-h-0 w-[min(360px,50%)] flex-none flex-col border-l border-border bg-background"
+      aria-label="对话"
+    >
+      <ChatPanelContent panel={panel} onClose={onClose} />
     </aside>
+  );
+}
+
+// The chat drawer's transparent backdrop over one part of the canvas area outside the drawer (the
+// canvas column, or the topic form above it), rendered while `open`: a press on it closes the
+// drawer and reaches nothing else. z-20 sits above the inert canvas and below the drawer's z-30
+// and the notice's z-40. A span, absolutely positioned and so a block, fits inside the topic bar's
+// paragraph as well as a div.
+export function ChatDrawerBackdrop({ open, onClose }: { open: boolean; onClose: () => void }) {
+  if (!open) return null;
+  return (
+    <span data-testid="chat-drawer-backdrop" className="absolute inset-0 z-20" onClick={onClose} />
+  );
+}
+
+// Below 640 px (design D13): the same content in a drawer over the canvas area, which `container`
+// names, mounted only while `open`. It is not modal: the caller makes the rest of the canvas area
+// inert and covers it with ChatDrawerBackdrop; the header row and the notice stay operable. Of Base UI's close requests only an Escape pressed inside the drawer closes
+// it, and not one that ends an IME composition; an Escape elsewhere (the header row, the overflow
+// menu, the confirmation dialog), a swipe, a focus move or a press outside is refused, so the key
+// keeps its meaning where it was pressed. Focus enters the composer, or the first control
+// (关闭对话) while a session disables the composer, and is returned nowhere on close: `onClose`
+// moves it. Crossing 640 px while open swaps the drawer for the docked panel, or back, by a
+// remount: the draft lives in the store and stays, and the list starts again at its newest turn.
+export function ChatDrawer({
+  open,
+  container,
+  onClose,
+}: {
+  open: boolean;
+  container: RefObject<HTMLElement | null>;
+  onClose: () => void;
+}) {
+  const popup = useRef<HTMLDivElement>(null);
+  if (!open) return null;
+  return (
+    <Drawer
+      open
+      modal={false}
+      disablePointerDismissal
+      onOpenChange={(_open, details) => {
+        if (
+          details.reason === 'escape-key' &&
+          !isCompositionKey(details.event) &&
+          details.event.target instanceof Node &&
+          popup.current?.contains(details.event.target) === true
+        ) {
+          onClose();
+          return;
+        }
+        details.cancel();
+      }}
+    >
+      <DrawerContent
+        ref={popup}
+        container={container}
+        aria-label="对话"
+        className="h-[70%]"
+        initialFocus={() =>
+          popup.current?.querySelector<HTMLTextAreaElement>('textarea:enabled') ?? true
+        }
+        finalFocus={false}
+      >
+        <ChatPanelContent panel={popup} onClose={onClose} />
+      </DrawerContent>
+    </Drawer>
   );
 }
