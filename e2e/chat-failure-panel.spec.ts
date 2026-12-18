@@ -60,9 +60,21 @@ async function expectRefusedInPanel(page: Page): Promise<void> {
   expect(alert.y + alert.height).toBeLessThanOrEqual(input.y);
 }
 
+// The first chat request of a run pays the route's cold compile under `next dev`, which can eat
+// the 5 s expect on a slow runner; waiting for the response leaves that to the test timeout. Not
+// in send(): scenario 4 holds its request with holdAi and would deadlock.
+function chatResponse(page: Page) {
+  return page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === '/api/ai/chat' && response.request().method() === 'POST',
+  );
+}
+
 async function refuseInPanel(page: Page): Promise<void> {
   await openPanel(page);
+  const responded = chatResponse(page);
   await send(page, 'mock:refused');
+  await responded;
   await expectRefusedInPanel(page);
 }
 
