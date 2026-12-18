@@ -5,6 +5,7 @@ import type { MindMap, MindNode } from '../src/contexts/map/domain/types';
 import { readRelay, relayChat } from './support/chat-relay';
 import { nodeAt, redo, undo } from './support/context-menu';
 import { collectExpectedResponses } from './support/expected-responses';
+import { waitForSaved } from './support/save-status';
 import { envelopeOf, readRoots, seedRecords } from './support/seed';
 import { test } from './support/session';
 import { seedTheme } from './support/theme';
@@ -400,6 +401,7 @@ test.describe('chat-panel', () => {
       .poll(async () => (await readRoots(page, map.id))[0]?.children.map((child) => child.text))
       .toEqual(['分支一', '分支二', '分支三', NEW_IDEA]);
 
+    await waitForSaved(page);
     await page.reload();
     await expect(page.getByTestId('map-editor-ready')).toBeVisible();
     await expect(nodeNamed(page, NEW_IDEA)).toBeVisible();
@@ -454,6 +456,7 @@ test.describe('chat-panel', () => {
     expect(stored.status).toBe('stopped');
     expect(stored.changes.added).toBe(1);
 
+    await waitForSaved(page);
     await page.reload();
     await expect(page.getByTestId('map-editor-ready')).toBeVisible();
     await expect(nodeNamed(page, NEW_IDEA)).toBeVisible();
@@ -511,6 +514,7 @@ test.describe('chat-panel', () => {
 
     // The relay holds the next turn after its first op, so the session stays open.
     await page.addInitScript(relayChat);
+    await waitForSaved(page);
     await page.reload();
     await expect(page.getByTestId('map-editor-ready')).toBeVisible();
     await openPanel(page, map.id);

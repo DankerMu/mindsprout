@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import { expect, type Page } from '@playwright/test';
 import { collectExpectedResponses } from './support/expected-responses';
+import { waitForSaved } from './support/save-status';
 import { envelopeOf, seedRecords } from './support/seed';
 import { test } from './support/session';
 import { seedTheme } from './support/theme';
@@ -233,6 +234,7 @@ test.describe('editor-header', () => {
       await expect(stop(page)).toHaveCount(0);
 
       await seedRecords(page, [envelopeOf(seededMap(`header-evidence-${theme}`, LONG_TITLE))]);
+      await waitForSaved(page);
       await openSeeded(page, `header-evidence-${theme}`, LONG_TITLE);
       await page.screenshot({ path: `${EVIDENCE}/678-header-${theme}.png` });
     });

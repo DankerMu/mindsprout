@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { chmodSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { errors, expect, test, type Page, type Request } from '@playwright/test';
 import { readyOrNotice } from './support/notice-probe';
+import { waitForSaved } from './support/save-status';
 
 // Module evaluation precedes every fixture and request, including the automatic session fixture used
 // by other e2e specs. Collection ignores this file outside E2E_AI_LIVE=user.
@@ -172,6 +173,7 @@ async function generateMap(page: Page): Promise<void> {
       firstLevel.every((text, index) => text === MOCK_FIRST_LEVEL[index]);
     if (isMockSkeleton) throw new Error('a real run returned the fixed mock skeleton');
   }
+  await waitForSaved(page);
 }
 
 async function clearConfiguration(page: Page): Promise<void> {

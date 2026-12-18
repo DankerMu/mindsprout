@@ -242,6 +242,7 @@ test.describe('inline title editing', () => {
           },
           { once: true },
         );
+        // No wait: the reload must start within 100 ms of the commit, during the save delay.
         location.reload();
       }),
     ]);

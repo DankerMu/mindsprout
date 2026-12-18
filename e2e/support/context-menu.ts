@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import type { ColorToken, MindMap, MindNode } from '../../src/contexts/map/domain/types';
+import { waitForSaved } from './save-status';
 import { envelopeOf, readRecord, seedRecords } from './seed';
 
 export const AA: MindNode = { id: 'aa', text: 'AA', children: [] };
@@ -75,11 +76,13 @@ export async function roots(page: Page) {
   return record.map.roots;
 }
 
+// Undoes back to `expected` and waits for 已保存, so a reload after it unloads no unsaved edit.
 export async function restore(page: Page, expected = MAP.roots) {
   await expect(undo(page)).toBeEnabled();
   await undo(page).click();
   await expect(undo(page)).toBeDisabled();
   await expect.poll(() => roots(page)).toEqual(expected);
+  await waitForSaved(page);
 }
 
 export async function loadMap(page: Page, map = MAP) {

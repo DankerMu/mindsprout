@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from './support/session';
 import * as fs from 'node:fs';
+import { waitForSaved } from './support/save-status';
 import { envelopeOf, readRecord, seedRecords } from './support/seed';
 import type { MindMap } from '../src/contexts/map/domain/types';
 import { panAcrossCanvas } from './support/canvas-geometry';
@@ -161,7 +162,10 @@ test('keyboard-created siblings stay clickable before and after reopening', asyn
       await expect(child).toHaveAttribute('aria-pressed', 'true');
     }
     await capture(page, `siblings-${opening}`);
-    if (opening === 'created') await page.reload();
+    if (opening === 'created') {
+      await waitForSaved(page);
+      await page.reload();
+    }
   }
 });
 

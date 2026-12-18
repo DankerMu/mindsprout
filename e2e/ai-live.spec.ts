@@ -4,6 +4,7 @@ import type { ChatEntry } from '../src/contexts/map/domain/chat-history';
 import { item, openFitted } from './support/context-menu';
 import { collectExpectedResponses } from './support/expected-responses';
 import { readyOrNotice } from './support/notice-probe';
+import { waitForSaved } from './support/save-status';
 import { test } from './support/session';
 
 // The live acceptance run (decision 0039 as amended by 0049 and 0057): only `pnpm e2e:live`
@@ -309,6 +310,7 @@ test('Live generation meets the latency and depth targets', async ({ page }) => 
   await expand(page, id, targetId, oldChildIds);
   expect(await collector.noise()).toEqual([]);
 
+  await waitForSaved(page);
   await importAndChat(page);
   expect(aiRequests).toEqual([
     '/api/ai/generate',
