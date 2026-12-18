@@ -4,6 +4,7 @@ import type { MindMap, MindNode } from '../src/contexts/map/domain/types';
 import { readRelay, relayChat } from './support/chat-relay';
 import { collectExpectedResponses, type ExpectedResponse } from './support/expected-responses';
 import { holdAi } from './support/hold-ai';
+import { entry, more, overflow } from './support/overflow-menu';
 import { envelopeOf, seedRecords } from './support/seed';
 import { test } from './support/session';
 
@@ -51,11 +52,7 @@ interface RowSample {
   pageFits: boolean;
 }
 
-const more = (page: Page) => page.getByRole('button', { name: '更多', exact: true });
-const overflow = (page: Page) => page.getByRole('menu', { name: '更多', exact: true });
 const stop = (page: Page) => page.getByRole('button', { name: '停止生成', exact: true });
-const entry = (page: Page, name: string) =>
-  overflow(page).getByRole('menuitem', { name, exact: true });
 const themeChoice = (page: Page, name: string) =>
   overflow(page).getByRole('menuitemradio', { name, exact: true });
 // Below 640 px the chat panel is a drawer (task 10.3a), a dialog named 对话.

@@ -5,6 +5,7 @@ import { boxOf, nodeAt } from './support/context-menu';
 import { bringToTop, openSeeded, region, ROOT, select, selectedIds } from './support/drawer';
 import { collectExpectedResponses } from './support/expected-responses';
 import { holdAi } from './support/hold-ai';
+import { chooseFromMore, entry, more, overflow } from './support/overflow-menu';
 import { readRoots } from './support/seed';
 import { test } from './support/session';
 import { expectContainedTab } from './support/tab-walk';
@@ -46,10 +47,6 @@ function mapOf(id: string): MindMap {
 }
 
 const banner = (page: Page) => page.getByRole('banner');
-const more = (page: Page) => page.getByRole('button', { name: '更多', exact: true });
-const overflow = (page: Page) => page.getByRole('menu', { name: '更多', exact: true });
-const entry = (page: Page, name: string) =>
-  overflow(page).getByRole('menuitem', { name, exact: true });
 const NOTE_DRAWER = '[role="dialog"][aria-label="备注"]';
 const drawer = (page: Page) => page.getByRole('dialog', { name: '备注', exact: true });
 const chatDrawer = (page: Page) => page.getByRole('dialog', { name: '对话', exact: true });
@@ -59,12 +56,6 @@ const closeNote = (page: Page) => drawer(page).getByRole('button', { name: '关�
 const stop = (page: Page) => page.getByRole('button', { name: '停止生成', exact: true });
 const undo = (page: Page) => page.getByRole('button', { name: '撤销', exact: true });
 const notice = (page: Page) => page.locator('[role="alert"][data-level]');
-
-async function chooseFromMore(page: Page, name: string): Promise<void> {
-  await more(page).click();
-  await entry(page, name).click();
-  await expect(overflow(page)).toHaveCount(0);
-}
 
 // Opens the note drawer from 更多 and waits until focus sits in its note field.
 async function openNote(page: Page): Promise<void> {

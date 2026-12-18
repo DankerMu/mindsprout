@@ -6,6 +6,7 @@ import { boxOf } from './support/context-menu';
 import { bringToTop, openSeeded, region, ROOT, select, selectedIds } from './support/drawer';
 import { collectExpectedResponses } from './support/expected-responses';
 import { holdAi } from './support/hold-ai';
+import { entry, more, overflow } from './support/overflow-menu';
 import { test } from './support/session';
 import { expectContainedTab } from './support/tab-walk';
 import { seedTheme } from './support/theme';
@@ -38,10 +39,6 @@ function mapOf(id: string): MindMap {
 }
 
 const banner = (page: Page) => page.getByRole('banner');
-const more = (page: Page) => page.getByRole('button', { name: '更多', exact: true });
-const overflow = (page: Page) => page.getByRole('menu', { name: '更多', exact: true });
-const entry = (page: Page, name: string) =>
-  overflow(page).getByRole('menuitem', { name, exact: true });
 const drawer = (page: Page) => page.getByRole('dialog', { name: '对话', exact: true });
 const docked = (page: Page) => page.getByRole('complementary', { name: '对话', exact: true });
 const closeChat = (page: Page) => drawer(page).getByRole('button', { name: '关闭对话' });
