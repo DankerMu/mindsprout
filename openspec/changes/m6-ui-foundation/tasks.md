@@ -274,7 +274,7 @@ Minimal mergeable slice: 5.1 - the restyle merges alone; 5.2 adds the reuse rule
     - the live specs' notice probe, imported from `e2e/support/` and evaluated in the page, matches the overlay at each of the three levels, and matches nothing before a notice is shown and after 关闭提示. This runs in the default mock `pnpm e2e`, so it needs no paid key.
   - Verify (e2e): `e2e/node-grow.spec.ts`, `e2e/topic-generation.spec.ts` and the session-expiry scenarios of `e2e/m2-acceptance.spec.ts` pass unchanged; evidence of the three levels in both themes.
   - Verify (live specs, keyless, local): CI never collects `e2e/ai-live.spec.ts` and `e2e/ai-live-user-provider.spec.ts` (decision 0039), so the PR records one rehearsal of each: `AI_PROVIDER=mock pnpm e2e:live`, and `AI_PROVIDER=mock pnpm e2e:live:user` with any values for the three `E2E_LIVE_USER_*` variables (`ai-live-acceptance` "Keyless platform rehearsal" and "Rehearsal"). The rehearsals prove that the two revised files still run; their walk raises no notice, so the probe's proof is the mock scenario above.
-- [ ] 6.8 Confirm leaving with unsaved changes (design D10).
+- [x] 6.8 Confirm leaving with unsaved changes (design D10).
   - While the save state is `saving` or `failed` the page registers the browser's leave confirmation (`beforeunload`); in `saved` it registers none. The flush on page hide and on unmount stays. 返回导图列表 unloads nothing and asks nothing.
   - README Known Limitations: the immediate-reload sentence names the leave confirmation; the limitation stays disclosed, as `map-library` "Published canvas limitations" requires.
   - Existing e2e specs unload an editor document in three ways, and each way triggers the confirmation:
