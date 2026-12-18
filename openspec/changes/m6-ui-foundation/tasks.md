@@ -393,7 +393,7 @@ Minimal mergeable slice: 9.1 - the switch is green alone once every surface uses
 - [ ] 10.1 Make the pages fit a 390 px viewport (design D13).
   - Sign-in, registration, library, settings, admin, the not-found page and the status pages do not scroll horizontally at 390 px. The editor is 10.2's.
   - Verify (e2e): one new spec at a 390 px viewport asserts no horizontal overflow on each of those pages, the status pages being an unknown route, an unknown map, an unreadable map, `/admin` as a non-administrator and a library whose list cannot be read; evidence.
-- [ ] 10.2 Collapse the editor header below 640 px (design D13).
+- [x] 10.2 Collapse the editor header below 640 px (design D13).
   - The back link, the truncated title, the save status and one overflow menu holding every other header control: 对话 and the session menu's entries, which are 模型设置, the theme switch, 退出登录 and, for the administrator, 管理后台. 停止生成 stays in the header row while an AI session runs. Adds the vendored dropdown menu if the header is its first consumer.
   - 备注 joins the overflow menu in 10.3, which completes `responsive-viewing` "Overflow menu contents".
   - Verify (unit, jsdom): the overflow menu lists every moved control and each works, the theme switch included; 停止生成 is outside the menu during a session.

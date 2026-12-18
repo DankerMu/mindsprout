@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { EditorSession } from '../../../components/editor/EditorSession';
-import { EditorView } from '../../../components/editor/EditorView';
+import { EditorView, type EditorHeaderSlots } from '../../../components/editor/EditorView';
 import {
   StorageUnauthorizedError,
   UnsupportedSchemaVersionError,
@@ -24,12 +24,12 @@ function statusOf(error: unknown): MapStatusKind {
 function StoredMap({
   id,
   repository,
-  header,
+  slots,
   ...source
 }: {
   id: string;
   repository: MapRepository;
-  header?: ReactNode;
+  slots: EditorHeaderSlots;
   generateSource?: AiSource;
   chatHistory?: ChatHistory;
 }) {
@@ -67,12 +67,12 @@ function StoredMap({
   if (loaded.status !== 'ready') return <MapStatus kind={loaded.status} />;
   return (
     <EditorSession map={loaded.map} repository={repository} {...source}>
-      <EditorView header={header} />
+      <EditorView {...slots} />
     </EditorSession>
   );
 }
 
-export function MapEditor({ id, header }: { id: string; header?: ReactNode }) {
+export function MapEditor({ id, ...slots }: { id: string } & EditorHeaderSlots) {
   const repository = useMapRepository();
   if (repository.status === 'opening') return <MapStatus kind="loading" />;
   if (repository.status === 'failed') return <MapStatus kind="error" />;
@@ -83,7 +83,7 @@ export function MapEditor({ id, header }: { id: string; header?: ReactNode }) {
       key={id}
       id={id}
       repository={repository.repository}
-      header={header}
+      slots={slots}
       {...(generateSource === undefined ? {} : { generateSource })}
       {...(chatHistory === undefined ? {} : { chatHistory })}
     />
