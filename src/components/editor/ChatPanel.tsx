@@ -3,10 +3,11 @@ import type { ChatPanelEntry, ChatPending } from '../../contexts/map/application
 import type { EditorState } from '../../contexts/map/application/editor-store/editor-store';
 import type { ChatChanges, ChatTurnStatus } from '../../contexts/map/domain/chat-history';
 import { Markdown } from '../Markdown';
+import { Alert, AlertDescription } from '../ui/alert';
 import { ConfirmDialog } from '../ui/alert-dialog';
 import { Button } from '../ui/button';
 import { Textarea } from '../ui/textarea';
-import { EditorDrawer, PanelHeader } from './EditorDrawer';
+import { drawerEntry, EditorDrawer, PanelHeader } from './EditorDrawer';
 import { useEditorStore, useEditorStoreApi } from './EditorSession';
 
 // The chat panel (design D12, "#583 triage" Revision 1), docked or, below 640 px, a drawer. Every piece of its state lives in
@@ -218,6 +219,32 @@ function Composer({ panel }: { panel: RefObject<HTMLElement | null> }) {
   );
 }
 
+// A chat failure that happened while the panel was open (design D7), above the composer on the
+// vendored alert. It carries no data-level: that marks the editor notice alone. 关闭提示 unmounts
+// under focus, so focus moves to the input, or to 关闭对话 while a session disables it
+// (drawerEntry); in the drawer Escape then still closes it.
+function FailureNotice({ panel }: { panel: RefObject<HTMLElement | null> }) {
+  const store = useEditorStoreApi();
+  const notice = useEditorStore((state) => state.chatPanelNotice);
+  if (notice === null) return null;
+  return (
+    <div className="flex-none px-3 py-1">
+      <Alert variant="error" className="flex flex-wrap items-center gap-2 py-1.5">
+        <AlertDescription className="min-w-40 flex-1">{notice}</AlertDescription>
+        <Button
+          aria-label="关闭提示"
+          onClick={() => {
+            store.getState().dismissChatPanelNotice();
+            drawerEntry(panel.current)?.focus();
+          }}
+        >
+          关闭
+        </Button>
+      </Alert>
+    </div>
+  );
+}
+
 // The shared confirmation (design D14): 取消 and Escape return focus to 清空对话; 清空 stays
 // disabled under the same busy refusals if a session starts while the dialog is open.
 function ClearControl() {
@@ -256,6 +283,7 @@ function ChatPanelBody({ panel }: { panel: RefObject<HTMLElement | null> }) {
         </p>
       )}
       <ClearControl />
+      <FailureNotice panel={panel} />
       <Composer panel={panel} />
     </>
   );

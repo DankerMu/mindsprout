@@ -28,6 +28,8 @@ import { NEW_MAP_TITLE } from '../untouched-map';
 export interface AiSessionFlags extends ChatFlags, Partial<NoticeSlice> {
   readonly generating?: boolean;
   readonly aiUnavailable?: boolean;
+  // A chat failure that happened while the panel was open (design D7); the panel shows it.
+  readonly chatPanelNotice?: string | null;
 }
 
 // What 撤销并重试 restores after a Generate session failed past its first op (design D9): the
@@ -45,6 +47,8 @@ interface AiSessionHost {
   setFlags(flags: AiSessionFlags): void;
   rename(title: string): void;
   currentNotice(): string | null;
+  // The chat panel's open flag at this moment: where a chat failure shows is read from it.
+  chatOpen(): boolean;
   // The chat flags that settle the pending turn, read against the live entries at the end.
   settleChat(turn: ChatSettling, outcome: ChatOutcome): ChatFlags;
   // Called after the session's group closed and before the notice is published.
@@ -180,6 +184,21 @@ export function createAiSession(host: AiSessionHost) {
     });
   };
 
+  // Where a failure shows (design D7, chat-panel "Where the notice shows"), decided when it happens:
+  // `raised`, the editor flags it would publish, unless it is a chat failure while the panel is
+  // open. Then the text goes to the panel instead, and ai-unavailable shows only the panel's
+  // unavailable state. Session expiry is always the editor notice. Panel flags carry no `notice`,
+  // so the editor notice and aiNoticeShown are left as they are.
+  const placedFailure = (
+    active: AiSession,
+    code: GenerateErrorCode,
+    text: string | null,
+    raised: AiSessionFlags = failedNotice(code, text),
+  ): AiSessionFlags => {
+    if (active.mode !== 'chat' || code === 'unauthenticated' || !host.chatOpen()) return raised;
+    return code === 'ai-unavailable' ? {} : { chatPanelNotice: text };
+  };
+
   // History has already reverted and closed the group, so no endGroup. Abort first: the loop
   // leaves (and the source's return() runs) only after this returns. A rolled-back chat turn reads
   // the fixed 对话失败 text even though text or ops arrived, and its reply is listed as stopped.
@@ -195,12 +214,9 @@ export function createAiSession(host: AiSessionHost) {
       active.mode === 'chat'
         ? chatNotice('invalid-output', false)
         : active.failureNotice('invalid-output', 0);
-    aiNoticeShown = text;
-    host.setFlags({
-      generating: false,
-      ...failedNotice('invalid-output', text),
-      ...settle(active, STOPPED),
-    });
+    const flags = placedFailure(active, 'invalid-output', text);
+    if (flags.notice !== undefined) aiNoticeShown = flags.notice;
+    host.setFlags({ generating: false, ...flags, ...settle(active, STOPPED) });
   };
 
   // Replaces the default title (metadata, not an undo step) and records it for rejectSession.
@@ -257,7 +273,8 @@ export function createAiSession(host: AiSessionHost) {
       throw error;
     }
     if (error.code === 'ai-unavailable') {
-      endSession(active, { aiUnavailable: true, ...active.unavailableFlags }, FAILED);
+      const flags = placedFailure(active, error.code, null, active.unavailableFlags);
+      endSession(active, { aiUnavailable: true, ...flags }, FAILED);
       return;
     }
     const text = active.failureNotice(error.code, active.opsApplied, error.source);
@@ -267,7 +284,7 @@ export function createAiSession(host: AiSessionHost) {
       endSession(active, raisedNotice(text, 'error', UNDO_RETRY), FAILED, retry);
       return;
     }
-    endSession(active, failedNotice(error.code, text), FAILED);
+    endSession(active, placedFailure(active, error.code, text), FAILED);
   };
 
   const completionFlags = (active: AiSession): AiSessionFlags => {
@@ -406,9 +423,11 @@ export function createAiSession(host: AiSessionHost) {
         reply: '',
         arrived: false,
       };
+      // Sending clears the panel's failure notice in the publication that starts the turn.
       return start(map, active, source, {
         chatPending: { message: input.message, reply: '' },
         chatDraft: '',
+        chatPanelNotice: null,
       });
     },
 

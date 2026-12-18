@@ -332,7 +332,7 @@ describe('the composer', () => {
       source.chatRun(0).fail(new GenerateError('provider-error'));
     });
     expect(itemTexts()).toStrictEqual(['问一半已中断']);
-    expect(screen.getByText('对话中断：AI 服务出错，请稍后重试')).toBeTruthy();
+    expect(inPanel().getByText('对话中断：AI 服务出错，请稍后重试')).toBeTruthy();
   });
 
   it('locks the composer and 清空对话 during a Grow session and offers no panel 停止', async () => {
@@ -371,14 +371,15 @@ describe('the composer', () => {
     expect(items()).toHaveLength(1);
   });
 
-  it('after a chat answered ai-unavailable shows the notice, AI 未配置 and the message back', async () => {
+  it('after a chat answered ai-unavailable in the open panel shows only AI 未配置 and the message back', async () => {
     const { history, source } = setup();
     await openWith(history, []);
     await send('你好');
     await during(() => {
       source.chatRun(0).fail(new GenerateError('ai-unavailable'));
     });
-    expect(screen.getByRole('alert').textContent).toContain('对话失败：AI 未配置');
+    const alerts = screen.queryAllByRole('alert').map((alert) => alert.textContent);
+    expect(alerts.filter((text) => text.includes('对话失败：AI 未配置'))).toStrictEqual([]);
     expect(inPanel().getByText('AI 未配置')).toBeTruthy();
     expect(message().value).toBe('你好');
     expect(sendButton().disabled).toBe(true);
@@ -616,7 +617,7 @@ describe('focus when a session ends', () => {
         await during(() => {
           run.fail(new GenerateError('provider-error'));
         });
-        expect(screen.getByRole('alert').textContent).toContain('对话中断');
+        expect(inPanel().getByRole('alert').textContent).toContain('对话中断');
       },
     ],
     [
