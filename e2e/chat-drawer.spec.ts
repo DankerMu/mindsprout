@@ -278,7 +278,15 @@ test.describe('chat-drawer', () => {
     await openSeeded(page, mapOf('drawer-chat-failure'));
     await openDrawer(page);
     await composer(page).fill('mock:refused');
+    // This can be the run's first chat request, which pays the route's cold compile under
+    // `next dev`; waiting for the response leaves that to the test timeout, not the 5 s expect.
+    const responded = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === '/api/ai/chat' &&
+        response.request().method() === 'POST',
+    );
     await drawer(page).getByRole('button', { name: '发送', exact: true }).click();
+    await responded;
     const failure = drawer(page).getByRole('alert');
     await expect(failure.getByText('对话失败：AI 拒绝了这个请求，请换个说法')).toBeVisible();
     await expect(notice(page)).toHaveCount(0);
