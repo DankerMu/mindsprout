@@ -20,6 +20,7 @@ import {
   undo,
 } from './support/context-menu';
 import { collectExpectedResponses } from './support/expected-responses';
+import { waitForSaved } from './support/save-status';
 import { readRecord } from './support/seed';
 import { test } from './support/session';
 
@@ -143,6 +144,7 @@ test.describe('text-import', () => {
     expect(record.map.title).toBe(TITLE);
     expect(record.map.roots.map(outline)).toEqual([{ text: TITLE, children: IMPORTED }]);
     await capture(page, 'map-complete');
+    await waitForSaved(page);
     await page.reload();
     await expect(page.getByTestId('map-editor-ready')).toBeVisible();
     await expect(nodes(page)).toHaveCount(COMPLETE);
@@ -360,6 +362,7 @@ test.describe('text-import', () => {
     await fillPaste(page);
     await importFromForm(page);
     await firstLevel(page);
+    // No wait: 新建导图 routes client-side, so goBack() unloads no document; the import must still run.
     await page.goBack();
     await expect(page.getByRole('listitem').getByRole('link')).toHaveText([TITLE]);
     await page.getByRole('link', { name: TITLE, exact: true }).click();

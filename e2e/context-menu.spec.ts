@@ -27,6 +27,7 @@ import {
   roots,
   undo,
 } from './support/context-menu';
+import { waitForSaved } from './support/save-status';
 import { envelopeOf, readRecord } from './support/seed';
 
 const EVIDENCE = '.run/ui-evidence';
@@ -210,6 +211,7 @@ test.describe('node context menu', () => {
     await expect(undo(page)).toBeDisabled();
     await redo(page).click();
     await expect.poll(() => roots(page)).toEqual(annotated);
+    await waitForSaved(page);
     await page.reload();
     await page.getByRole('button', { name: '适应画布' }).click();
     await expect(nodeAt(page, 'a').getByRole('img', { name: '有备注' })).toBeVisible();
@@ -232,6 +234,7 @@ test.describe('node context menu', () => {
     await expect(undo(page)).toBeDisabled();
     await redo(page).click();
     await expect.poll(() => roots(page)).toEqual(MAP.roots);
+    await waitForSaved(page);
     await page.reload();
     await page.getByRole('button', { name: '适应画布' }).click();
     await nodeAt(page, 'a').click();

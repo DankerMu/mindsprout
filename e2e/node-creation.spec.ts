@@ -1,6 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { test } from './support/session';
 import * as fs from 'node:fs';
+import { waitForSaved } from './support/save-status';
 import { envelopeOf, readRecord, seedRecords } from './support/seed';
 import { edgeGeometry, expectEdgesOnHandles } from './support/canvas-geometry';
 
@@ -266,6 +267,7 @@ test.describe('keyboard node creation', () => {
     };
     await expect.poll(() => readRecord(page, MAP.id)).toMatchObject(expected);
     const saved = await readRecord(page, MAP.id);
+    await waitForSaved(page);
     await page.reload();
     await expect(page.getByTestId('map-editor-ready')).toBeVisible();
     for (const [id, text] of [

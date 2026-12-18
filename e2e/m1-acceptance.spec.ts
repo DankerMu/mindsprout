@@ -3,6 +3,7 @@ import { test } from './support/session';
 import * as fs from 'node:fs';
 import type { MindMap, MindNode } from '../src/contexts/map/domain/types';
 import { edgeGeometry, expectEdgesOnHandles } from './support/canvas-geometry';
+import { waitForSaved } from './support/save-status';
 import { readRecord, seedRecords } from './support/seed';
 
 const EVIDENCE = '.run/ui-evidence';
@@ -187,6 +188,7 @@ test('M1 acceptance — create, edit, reparent, detach and reload a complete map
   await expect(undo).toBeEnabled();
   await page.screenshot({ path: `${EVIDENCE}/m1-acceptance-detached.png`, fullPage: true });
 
+  await waitForSaved(page);
   await page.reload();
   await expect(page.getByTestId('map-editor-ready')).toBeVisible();
   const afterReload = await readRecord(page, mapId);

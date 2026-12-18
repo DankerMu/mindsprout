@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { collectExpectedResponses } from './support/expected-responses';
+import { waitForSaved } from './support/save-status';
 import { test } from './support/session';
 import { seedTheme } from './support/theme';
 
@@ -159,6 +160,7 @@ test.describe('provider-settings', () => {
     await generateOnEmptyMap(page);
     await page.screenshot({ path: `${EVIDENCE}/provider-settings-generated.png`, fullPage: true });
 
+    await waitForSaved(page);
     await page.goto('/settings');
     await expect(page.getByTestId('settings-ready')).toBeVisible();
     await expect(page.getByText('当前使用：自定义模型', { exact: true })).toBeVisible();

@@ -1,6 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { test } from './support/session';
 import * as fs from 'node:fs';
+import { waitForSaved } from './support/save-status';
 import { envelopeOf, readRecord, seedRecords } from './support/seed';
 
 const EVIDENCE = '.run/ui-evidence';
@@ -147,6 +148,7 @@ test.describe('canvas history affordances', () => {
     ];
     await expect.poll(() => readRecord(page, MAP.id)).toMatchObject({ map: { roots } });
     const saved = await readRecord(page, MAP.id);
+    await waitForSaved(page);
     await page.reload();
     await expect(page.getByTestId('map-editor-ready')).toBeVisible();
     await expect(nodeAt(page, id)).toHaveText('保留的想法');

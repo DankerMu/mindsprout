@@ -7,6 +7,7 @@ import {
 } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { createMindMap } from '../src/contexts/map/domain/create-mind-map';
+import { waitForSaved } from './support/save-status';
 import { envelopeOf, readRecord, seedRecords } from './support/seed';
 import { submitCredentials } from './support/credential-hydration';
 import { collectExpectedResponses } from './support/expected-responses';
@@ -641,6 +642,7 @@ for (const transition of ['same-document', 'new-tab'] as const) {
       expect(await readRecord(loginPage, ownId)).toMatchObject({
         map: { roots: [{ text: 'Bob independent legacy recovery map' }] },
       });
+      await waitForSaved(loginPage);
       await loginPage.reload();
       await expect(loginPage.getByTestId('map-editor-ready')).toBeVisible();
       await expect(loginPage.locator('.react-flow__node').first()).toContainText(

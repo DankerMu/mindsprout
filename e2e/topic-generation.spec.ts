@@ -1,6 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { collectExpectedResponses } from './support/expected-responses';
+import { waitForSaved } from './support/save-status';
 import { test } from './support/session';
 
 // The mock generation walk ("Issue #311 Fixture Triage"). scripts/e2e-server.mjs forces the mock:
@@ -205,6 +206,7 @@ test.describe('topic-generation', () => {
     await submit(page, TOPIC);
     await firstOp(page);
     const left = Date.now();
+    // No wait: 新建导图 routes client-side, so goBack() unloads no document; the generation must still run.
     await page.goBack();
     const abortedAt = await aborted;
     process.stdout.write(`leave-to-abort: ${String(abortedAt - left)} ms\n`);
@@ -228,6 +230,7 @@ test.describe('topic-generation', () => {
     await page.getByRole('textbox', { name: '主题' }).press('Enter');
     await expectComplete(page);
     expect((await saved).ok()).toBe(true);
+    await waitForSaved(page);
     await page.reload();
     await expect(page.getByTestId('map-editor-ready')).toBeVisible();
     await expectComplete(page);
