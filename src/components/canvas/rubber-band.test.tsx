@@ -1,9 +1,10 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useStore } from 'zustand';
 import { failOnConsoleNoise, nodeWrapper, renderedPosition } from '../../../tests/support/canvas';
 import { mapOf, node } from '../../../tests/support/map-domain';
 import { RecordingRepository } from '../../../tests/support/map-repository-stub';
+import { systemScheme } from '../../../tests/support/system-scheme';
 import { createEditorStore } from '../../contexts/map/application/editor-store/editor-store';
 import { MindMapCanvas } from './MindMapCanvas';
 
@@ -262,5 +263,52 @@ describe('canvas rubber band', () => {
     expect(store.getState().map).toBe(MAP);
     expect(store.getState().canUndo).toBe(false);
     expect(store.getState().canRedo).toBe(false);
+  });
+});
+
+// Task 10.4 (design D13, fixture #703 Revision 1): the same pan and selection configuration on
+// either side of the 640 px breakpoint. React Flow pans a touch drag on the pane by itself; the
+// left mouse button never pans and stays the rubber band's.
+describe('canvas pan and selection on either side of 640 px', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    { width: 390, narrow: true },
+    { width: 1024, narrow: false },
+  ])('at $width px a left drag does not pan and a touch drag draws no band', ({ narrow }) => {
+    systemScheme('light', narrow);
+    const { store, region, pane } = setup();
+    // React Flow marks the pane `draggable` exactly when panOnDrag includes the left button.
+    expect(pane.classList.contains('draggable')).toBe(false);
+    fireEvent.click(nodeWrapper('f'));
+    const a = renderedPosition('a');
+    const c = renderedPosition('c');
+    const end = { pointerId: 1, clientX: c.x + 100, clientY: c.y + 40 };
+    pointerDown(pane, {
+      pointerType: 'touch',
+      button: 0,
+      pointerId: 1,
+      clientX: a.x - 5,
+      clientY: a.y - 5,
+    });
+    fireEvent.pointerMove(region, end);
+    expect(region.querySelector(':scope > [aria-hidden="true"]')).toBeNull();
+    fireEvent.pointerUp(region, end);
+    expect(store.getState().selectedIds).toEqual(['f']);
+  });
+
+  it('at 390 px a mouse drag still rubber-band selects', () => {
+    systemScheme('light', true);
+    const { store, region, pane } = setup();
+    const a = renderedPosition('a');
+    const c = renderedPosition('c');
+    const end = { pointerId: 1, clientX: c.x + 100, clientY: c.y + 40 };
+    pointerDown(pane, { button: 0, pointerId: 1, clientX: a.x - 5, clientY: a.y - 5 });
+    fireEvent.pointerMove(region, end);
+    expect(region.querySelector(':scope > [aria-hidden="true"]')).not.toBeNull();
+    fireEvent.pointerUp(region, end);
+    expect(store.getState().selectedIds).toEqual(['a', 'b', 'c']);
   });
 });

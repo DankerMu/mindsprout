@@ -4,6 +4,7 @@ import * as fs from 'node:fs';
 import { envelopeOf, readRecord, seedRecords } from './support/seed';
 import type { MindMap } from '../src/contexts/map/domain/types';
 import { panAcrossCanvas } from './support/canvas-geometry';
+import { viewportOf } from './support/viewport';
 
 const EVIDENCE = '.run/ui-evidence';
 fs.mkdirSync(EVIDENCE, { recursive: true });
@@ -50,13 +51,6 @@ const RECORD = envelopeOf(MAP);
 
 const nodeAt = (page: Page, id: string) => page.locator(`.react-flow__node[data-id="${id}"]`);
 const canvasAt = (page: Page) => page.getByRole('region', { name: '思维导图画布' });
-
-function viewportOf(page: Page) {
-  return page.locator('.react-flow__viewport').evaluate((element) => {
-    const matrix = new DOMMatrixReadOnly(getComputedStyle(element).transform);
-    return { x: matrix.e, y: matrix.f, zoom: matrix.a };
-  });
-}
 
 async function expectInsideCanvas(nodes: Locator, count: number) {
   await expect(nodes).toHaveCount(count);

@@ -427,7 +427,7 @@ Minimal mergeable slice: 9.1 - the switch is green alone once every surface uses
     - a note typed in the drawer is committed as one undo step on each close path;
     - selecting a node opens no drawer.
   - Verify (e2e): at 768 px and at 1280 px both panels stay docked and `e2e/chat-panel.spec.ts` passes unchanged; evidence.
-- [ ] 10.4 Pan and zoom the canvas by touch below 640 px (design D13).
+- [x] 10.4 Pan and zoom the canvas by touch below 640 px (design D13).
   - A one-finger drag on blank canvas pans and a pinch zooms, within the existing zoom limits. A touch drag never rubber-band selects. Mouse behaviour is unchanged at every width.
   - Verify (unit, jsdom): the canvas's pan and selection configuration below and above the breakpoint.
   - Verify (e2e): new scenarios at 390 px with touch input:
