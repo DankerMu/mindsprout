@@ -44,8 +44,23 @@ describe('MapLibraryClient composition', () => {
       await Promise.resolve();
     });
     expect(screen.getByTestId('app-ready')).toBeTruthy();
-    expect(screen.getByRole('alert').textContent).toBe('无法读取导图列表');
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('无法读取导图列表');
+    expect(screen.getByText('请检查网络后重试。')).toBeTruthy();
     expect(screen.queryByText('还没有导图')).toBeNull();
+  });
+
+  // The rejected open stays cached for the document, so 重试 asks for a fresh document.
+  it('reloads the document when 重试 follows a failed open', async () => {
+    const opening = heldResult<MapRepository>();
+    renderHome(() => opening.promise);
+    await act(async () => {
+      opening.reject(new Error('open failed'));
+      await Promise.resolve();
+    });
+    const reload = vi.fn();
+    vi.stubGlobal('location', { pathname: '/', reload });
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 
   it('preserves app-ready while list is pending and when list fails', async () => {
@@ -66,7 +81,8 @@ describe('MapLibraryClient composition', () => {
       await Promise.resolve();
     });
     expect(screen.getByTestId('app-ready')).toBeTruthy();
-    expect(screen.getByRole('alert').textContent).toBe('无法读取导图列表');
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('无法读取导图列表');
+    expect(screen.getByRole('button', { name: '重试' })).toBeTruthy();
   });
 
   it('opens the saved map through the app router without replacing the session repository', async () => {

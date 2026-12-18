@@ -20,6 +20,7 @@ import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import { Spinner } from '../ui/spinner';
 import { cn } from '../ui/utils';
+import { ListFailure } from './ListFailure';
 
 // The inline rename form and delete confirmation: a static, in-flow block on its own line inside the
 // row (the UA's absolute dialog position and Canvas colours are reset).
@@ -260,6 +261,8 @@ export function MapLibrary({
 }) {
   const { captureEpoch, canRedirectOnExpiry } = useSessionNavigation();
   const [loaded, setLoaded] = useState<LibraryState | null>(null);
+  // 重试 bumps it: the load effect runs again with a fresh lifetime and session epoch.
+  const [listAttempt, setListAttempt] = useState(0);
   const activeLifetime = useRef<LibraryLifetime | null>(null);
   const [creation, setCreation] = useState<{
     lifetime: LibraryLifetime;
@@ -299,7 +302,7 @@ export function MapLibrary({
     return () => {
       lifetime.cancelled = true;
     };
-  }, [repository, captureEpoch, canRedirectOnExpiry]);
+  }, [repository, captureEpoch, canRedirectOnExpiry, listAttempt]);
   async function create(listed: MapSummary[]) {
     const lifetime = activeLifetime.current;
     if (lifetime === null || isCancelled(lifetime) || lifetime.pending) return;
@@ -412,9 +415,13 @@ export function MapLibrary({
   if (loaded?.repository !== repository) return <Spinner>正在加载导图…</Spinner>;
   if (loaded.status === 'error')
     return (
-      <p role="alert" className="text-sm text-destructive">
-        无法读取导图列表
-      </p>
+      <ListFailure
+        onRetry={() => {
+          // Back to loading first: the spinner replaces 重试, so a second click sends no read.
+          setLoaded(null);
+          setListAttempt((attempt) => attempt + 1);
+        }}
+      />
     );
   const creationStatus = creation?.lifetime === loaded.lifetime ? creation.status : 'idle';
   const pending = loaded.lifetime.pending;

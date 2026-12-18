@@ -1,6 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
+import { ListFailure } from '../components/library/ListFailure';
 import { MapLibrary } from '../components/library/MapLibrary';
 import { Spinner } from '../components/ui/spinner';
 import { useMapRepository } from './providers/MapRepositoryProvider';
@@ -9,11 +10,14 @@ export function MapLibraryClient() {
   const state = useMapRepository();
   const router = useRouter();
   if (state.status === 'opening') return <Spinner>正在加载导图…</Spinner>;
+  // A failed open stays cached for the document (MapRepositoryProvider), so 重试 reloads it.
   if (state.status === 'failed')
     return (
-      <p role="alert" className="text-sm text-destructive">
-        无法读取导图列表
-      </p>
+      <ListFailure
+        onRetry={() => {
+          window.location.reload();
+        }}
+      />
     );
   return (
     <MapLibrary

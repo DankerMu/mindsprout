@@ -272,7 +272,10 @@ describe('MapLibrary', () => {
       pending.reject(new Error('read failed'));
       await Promise.resolve();
     });
-    expect(screen.getByRole('alert').textContent).toBe('无法读取导图列表');
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('无法读取导图列表');
+    expect(screen.getByText('请检查网络后重试。').tagName).toBe('P');
+    expect(screen.getByRole('button', { name: '重试' })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByText('还没有导图')).toBeNull();
     expect(screen.queryByRole('status')).toBeNull();
   });
@@ -301,7 +304,7 @@ describe('MapLibrary', () => {
       });
       expect(screen.getByRole('link', { name: 'Live' })).toBeTruthy();
       expect(screen.queryByText('还没有导图')).toBeNull();
-      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.queryByText('无法读取导图列表')).toBeNull();
     },
   );
 
@@ -509,7 +512,7 @@ describe('library load session expiry', () => {
       expect(assign.mock.calls).toEqual([['/login?next=%2F']]);
     });
     expect(server.requests).toMatchObject([{ input: '/api/maps', init: { method: 'GET' } }]);
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText('无法读取导图列表')).toBeNull();
   });
 
   it.each(['HTTP 500', 'network failure'])('does not redirect on %s', async (failure) => {
@@ -521,7 +524,8 @@ describe('library load session expiry', () => {
       return new Response(null, { status: 500 });
     });
     render(<MapLibrary repository={httpRepository(server)} navigate={vi.fn()} />);
-    expect((await screen.findByRole('alert')).textContent).toBe('无法读取导图列表');
+    expect((await screen.findByRole('heading', { level: 2 })).textContent).toBe('无法读取导图列表');
+    expect(screen.getByRole('button', { name: '重试' })).toBeTruthy();
     expect(assign).not.toHaveBeenCalled();
   });
 
@@ -543,6 +547,78 @@ describe('library load session expiry', () => {
     expect(server.requests).toHaveLength(2);
     expect(assign).not.toHaveBeenCalled();
     expect(screen.getByText('还没有导图')).toBeTruthy();
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText('无法读取导图列表')).toBeNull();
+  });
+});
+
+// Spec page-states "Status pages share one layout": 重试 reads the map list again. The first read
+// answers HTTP 500; what the second read answers is each case's outcome.
+describe('library list retry', () => {
+  async function failedLibrary(server: MapFetch) {
+    server.respondNext(() => new Response(null, { status: 500 }));
+    render(<MapLibrary repository={httpRepository(server)} navigate={vi.fn()} />);
+    return screen.findByRole('button', { name: '重试' });
+  }
+  function listReads(server: MapFetch) {
+    return server.requests.filter(
+      ({ input, init }) => input === '/api/maps' && init?.method === 'GET',
+    );
+  }
+
+  it('lists the maps when the retried read succeeds', async () => {
+    const server = new MapFetch();
+    await httpRepository(server).put(stored('a', 'Readable map', EARLY));
+    const retry = await failedLibrary(server);
+    fireEvent.click(retry);
+    expect(screen.getByRole('status').textContent).toBe('正在加载导图…');
+    expect((await screen.findByRole('link', { name: 'Readable map' })).getAttribute('href')).toBe(
+      '/maps/a',
+    );
+    expect(listReads(server)).toHaveLength(2);
+    expect(screen.queryByText('无法读取导图列表')).toBeNull();
+  });
+
+  it('shows the same failure page after exactly one more read when the retry fails again', async () => {
+    const server = new MapFetch();
+    const retry = await failedLibrary(server);
+    server.respondNext(() => {
+      throw new TypeError('network disconnected');
+    });
+    fireEvent.click(retry);
+    const again = await screen.findByRole('button', { name: '重试' });
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('无法读取导图列表');
+    expect(screen.getByText('请检查网络后重试。')).toBeTruthy();
+    expect(again).toBeTruthy();
+    expect(listReads(server)).toHaveLength(2);
+  });
+
+  it('redirects to login when the retry is refused for an expired session', async () => {
+    const assign = vi.fn();
+    vi.stubGlobal('location', { pathname: '/', assign });
+    const server = new MapFetch();
+    const retry = await failedLibrary(server);
+    server.respondNext(() => new Response(null, { status: 401 }));
+    fireEvent.click(retry);
+    await waitFor(() => {
+      expect(assign.mock.calls).toEqual([['/login?next=%2F']]);
+    });
+    expect(listReads(server)).toHaveLength(2);
+  });
+
+  it('sends one read for a double click on 重试', async () => {
+    const server = new MapFetch();
+    const retry = await failedLibrary(server);
+    const pending = heldResult<Response>();
+    server.respondNext(() => pending.promise);
+    fireEvent.click(retry);
+    fireEvent.click(retry);
+    expect(screen.queryByRole('button', { name: '重试' })).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe('正在加载导图…');
+    await act(async () => {
+      pending.resolve(Response.json([]));
+      await pending.promise;
+    });
+    expect(await screen.findByText('还没有导图')).toBeTruthy();
+    expect(listReads(server)).toHaveLength(2);
   });
 });

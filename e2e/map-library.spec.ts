@@ -3,8 +3,11 @@ import { test } from './support/session';
 import * as fs from 'node:fs';
 import { envelopeOf, readRecord, seedRecords } from './support/seed';
 import { collectExpectedResponses } from './support/expected-responses';
+import { fail } from './support/route-get';
+import { seedTheme } from './support/theme';
 
 const EVIDENCE = '.run/ui-evidence';
+const LIST_PATH = '/api/maps';
 const NOW = '2026-11-06T12:34:56.789Z';
 const EARLY = '2026-11-05T00:30:00.000Z';
 const LATE = '2026-11-05T01:30:00.000Z';
@@ -239,6 +242,37 @@ test.describe('map-library', () => {
     expect(await storedKinds()).toEqual(['turn', 'turn']);
     expect(noise).toEqual([]);
   });
+
+  // Spec page-states "List failure offers a retry" and "Retry reads the list again": 重试 reads
+  // the list in the same document. Development StrictMode sends the first read twice.
+  for (const theme of ['light', 'dark'] as const) {
+    test(`List failure offers a retry (${theme})`, async ({ page }) => {
+      const expected = collectExpectedResponses(page, [{ url: LIST_PATH, status: 500 }]);
+      await seedTheme(page, theme);
+      await seedRecords(page, [envelopeOf(PEER)]);
+      const restore = await fail(page, LIST_PATH);
+      await page.goto('/');
+      await expect(page.locator('html')).toHaveClass(theme);
+      const failure = page.getByRole('heading', { name: '无法读取导图列表', exact: true });
+      await expect(failure).toBeVisible();
+      await expect(page.getByText('请检查网络后重试。', { exact: true })).toBeVisible();
+      const retry = page.getByRole('button', { name: '重试', exact: true });
+      await expect(retry).toBeVisible();
+      // The evidence shows the page shell with its session menu, which arrives on its own read.
+      await expect(page.getByRole('button', { name: '退出登录', exact: true })).toBeVisible();
+      await page.screenshot({ path: `${EVIDENCE}/709-list-failure-${theme}.png`, fullPage: true });
+      const documents = watchDocuments(page);
+
+      await restore();
+      await retry.click();
+      const links = page.getByRole('listitem').getByRole('link');
+      await expect(links).toHaveText(['新导图']);
+      await expect(links).toHaveAttribute('href', '/maps/B');
+      await expect(failure).toHaveCount(0);
+      expect(documents).toEqual([]);
+      expect(await expected.noise()).toEqual([]);
+    });
+  }
 
   test('Ordering', async ({ page }) => {
     const noise = watchConsole(page);

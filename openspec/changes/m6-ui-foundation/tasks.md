@@ -189,7 +189,7 @@ Minimal mergeable slice: 4.1 - the two public forms restyle alone and bring the 
 
 ## 5. Library
 
-- [ ] 5.1 Restyle the library list, label the row time and give the list failure a retry (design D12, D14).
+- [x] 5.1 Restyle the library list, label the row time and give the list failure a retry (design D12, D14).
   - Rows show `更新于 <time>` and keep the machine-readable timestamp. A failed list read shows the status layout with 重试, which reads the list again.
   - `list-page.module.css` is deleted. The library page is its last importer: 4.3 and 4.5 moved the settings and admin page shells off it.
   - Verify (unit, jsdom): the row label; the failure state; a retry that succeeds; a retry that fails again shows the same page; a retry refused for an expired session follows the `account-auth` redirect.
