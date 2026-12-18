@@ -57,6 +57,20 @@ export function EditorSession({
       leave();
     };
   }, [store]);
+  // Design D10: while the map is saving or failed, unloading the document asks first (the browser's
+  // own wording). The selector flips only between saved and unsaved, so this re-renders rarely and
+  // the unchanged children bail out. Client-side navigation unloads nothing and asks nothing.
+  const unsaved = useStore(store, (state) => state.saveState !== 'saved');
+  useEffect(() => {
+    if (!unsaved) return;
+    const confirmLeave = (event: BeforeUnloadEvent): void => {
+      event.preventDefault();
+    };
+    window.addEventListener('beforeunload', confirmLeave);
+    return () => {
+      window.removeEventListener('beforeunload', confirmLeave);
+    };
+  }, [unsaved]);
   return <EditorStoreContext value={store}>{children}</EditorStoreContext>;
 }
 

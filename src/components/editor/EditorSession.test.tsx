@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 import { failOnConsoleNoise } from '../../../tests/support/canvas';
 import { FakeChatHistory } from '../../../tests/support/chat-history';
@@ -342,6 +342,172 @@ describe('leaving during Grow', () => {
       expect(repository.puts).toStrictEqual([{ ...PARTIAL, updatedAt: FLUSHED_AT }]);
     },
   );
+});
+
+// Task 6.8b (design D10; map-persistence delta "Leaving with unsaved changes asks for
+// confirmation"): a beforeunload listener that cancels the event exists exactly while the save
+// state is saving or failed. Client-side navigation away (返回导图列表) is an unmount: it leaves no
+// listener and keeps the unmount flush. The spies see every beforeunload listener added or removed.
+describe('the leave confirmation', () => {
+  let add: MockInstance<typeof window.addEventListener>;
+  let remove: MockInstance<typeof window.removeEventListener>;
+
+  beforeEach(() => {
+    add = vi.spyOn(window, 'addEventListener');
+    remove = vi.spyOn(window, 'removeEventListener');
+  });
+
+  afterEach(() => {
+    add.mockRestore();
+    remove.mockRestore();
+  });
+
+  function beforeunloadListeners(spy: MockInstance<typeof window.addEventListener>): unknown[] {
+    return spy.mock.calls
+      .filter(([type]) => type === 'beforeunload')
+      .map(([, listener]) => listener);
+  }
+
+  // Added listeners not removed since, by reference.
+  function liveListeners(): unknown[] {
+    const removed = beforeunloadListeners(remove);
+    return beforeunloadListeners(add).filter((listener) => !removed.includes(listener));
+  }
+
+  // True when a dispatched beforeunload is cancelled, which is what makes the browser ask.
+  function leaveAsks(): boolean {
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  }
+
+  function renderWithStore() {
+    const repository = new RecordingRepository();
+    const source = new FakeAiSource();
+    let store!: StoreApi<EditorState>;
+    function Probe() {
+      store = useEditorStoreApi();
+      return null;
+    }
+    const view = render(
+      <EditorSession map={sampleMap()} repository={repository} generateSource={source}>
+        <Probe />
+      </EditorSession>,
+    );
+    return { store, repository, source, unmount: view.unmount };
+  }
+
+  async function failedSave() {
+    const session = renderWithStore();
+    session.repository.rejectNext(new Error('dropped connection'));
+    act(() => {
+      session.store.getState().dispatch(RENAME_A);
+    });
+    await act(() => vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS));
+    expect(session.store.getState().saveState).toBe('failed');
+    return session;
+  }
+
+  it('registers no listener while the map is saved', async () => {
+    renderWithStore();
+    await act(() => vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS * 2));
+
+    expect(beforeunloadListeners(add)).toStrictEqual([]);
+    expect(leaveAsks()).toBe(false);
+  });
+
+  it('asks through the save delay and the held write, and stops once saved', async () => {
+    const { store, repository } = renderWithStore();
+    const held = repository.holdNext();
+
+    act(() => {
+      store.getState().dispatch(RENAME_A);
+    });
+    expect(store.getState().saveState).toBe('saving');
+    expect(leaveAsks()).toBe(true);
+    await act(() => vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS));
+    expect(repository.puts).toHaveLength(1);
+    expect(leaveAsks()).toBe(true);
+
+    held.resolve();
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(store.getState().saveState).toBe('saved');
+    expect(leaveAsks()).toBe(false);
+    expect(beforeunloadListeners(add)).toHaveLength(1);
+    expect(liveListeners()).toStrictEqual([]);
+  });
+
+  it('asks after a failed save and stops after a successful 重试', async () => {
+    const { store, repository } = await failedSave();
+    expect(leaveAsks()).toBe(true);
+
+    await act(() => store.getState().retrySave());
+    expect(repository.puts).toHaveLength(2);
+    expect(store.getState().saveState).toBe('saved');
+    expect(leaveAsks()).toBe(false);
+    expect(liveListeners()).toStrictEqual([]);
+  });
+
+  it('keeps asking when an edit follows a failure, through its delay and its write', async () => {
+    const { store, repository } = await failedSave();
+    const held = repository.holdNext();
+
+    act(() => {
+      store.getState().dispatch(ADD_Q);
+    });
+    await act(() => vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS - 1));
+    expect(store.getState().saveState).toBe('failed');
+    expect(leaveAsks()).toBe(true);
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(repository.puts).toHaveLength(2);
+    expect(store.getState().saveState).toBe('saving');
+    expect(leaveAsks()).toBe(true);
+
+    held.resolve();
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(store.getState().saveState).toBe('saved');
+    expect(leaveAsks()).toBe(false);
+  });
+
+  it('asks while a generation is running and until its result is stored', async () => {
+    const { store, repository, source } = renderWithStore();
+    let done!: Promise<void>;
+    act(() => {
+      done = store.getState().grow('expand', 'r');
+    });
+    const run = source.growRun(0);
+    await act(() => run.push(ADD_Q));
+    expect(store.getState()).toMatchObject({ generating: true, saveState: 'saving' });
+    await act(() => vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS * 2));
+    expect(repository.puts).toStrictEqual([]);
+    expect(leaveAsks()).toBe(true);
+
+    run.finish();
+    await act(() => done);
+    expect(leaveAsks()).toBe(true);
+    await act(() => vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS));
+    expect(repository.puts).toHaveLength(1);
+    expect(store.getState().saveState).toBe('saved');
+    expect(leaveAsks()).toBe(false);
+  });
+
+  it('leaves no listener and flushes once on unmount after a failed save (返回导图列表)', async () => {
+    const { repository, unmount } = await failedSave();
+    const held = repository.holdNext();
+    expect(liveListeners()).toHaveLength(1);
+
+    unmount();
+    expect(repository.puts).toHaveLength(2);
+    expect(repository.puts[1]?.roots).toStrictEqual(RENAMED_ROOTS);
+    expect(liveListeners()).toStrictEqual([]);
+    expect(leaveAsks()).toBe(false);
+
+    held.resolve();
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(repository.puts).toHaveLength(2);
+    expect(liveListeners()).toStrictEqual([]);
+    expect(leaveAsks()).toBe(false);
+  });
 });
 
 describe('selectMap', () => {

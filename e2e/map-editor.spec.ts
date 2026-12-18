@@ -9,6 +9,7 @@ import {
   type Box,
 } from './support/canvas-geometry';
 import { collectExpectedResponses } from './support/expected-responses';
+import { controlWrites } from './support/save-status';
 
 // The /maps/[id] editor route against `pnpm dev` (design "Fixture — issue #16"). Maps are seeded
 // through the signed-in map API; every scenario rejects unexpected console errors,
@@ -178,29 +179,6 @@ async function wheelUntilStable(page: Page, deltaY: number): Promise<number> {
     previous = current;
   }
   throw new Error(`the scale never settled (last ${String(previous)})`);
-}
-
-// Task 6.3 (design D10): the map's PUTs pass through this control. A write is counted when it
-// reaches the route; `hold` keeps it there, `status` answers it instead of the server.
-interface WriteControl {
-  writes: number;
-  status: number | null;
-  hold: Promise<void> | null;
-}
-
-async function controlWrites(page: Page, id: string): Promise<WriteControl> {
-  const control: WriteControl = { writes: 0, status: null, hold: null };
-  await page.route(`**/api/maps/${id}`, async (route) => {
-    if (route.request().method() !== 'PUT') {
-      await route.continue();
-      return;
-    }
-    control.writes += 1;
-    if (control.hold !== null) await control.hold;
-    if (control.status === null) await route.continue();
-    else await route.fulfill({ status: control.status, body: '' });
-  });
-  return control;
 }
 
 const saveStatus = (page: Page) => page.getByTestId('save-status');
