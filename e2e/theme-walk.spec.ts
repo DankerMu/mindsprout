@@ -4,6 +4,7 @@ import type { MindMap } from '../src/contexts/map/domain/types';
 import { item, loadMap, nodeAt, open } from './support/context-menu';
 import { openSeeded, ROOT, select, selectedIds } from './support/drawer';
 import { collectExpectedResponses } from './support/expected-responses';
+import { chooseFromMore, more, overflow } from './support/overflow-menu';
 import { test } from './support/session';
 import { declaredColor, seedTheme } from './support/theme';
 
@@ -40,15 +41,6 @@ async function expectCanvas(page: Page, theme: Theme) {
   );
   expect.soft(modes).toStrictEqual([theme]);
   await expect.soft(flow).toHaveCSS('background-color', declaredColor(theme, 'background'));
-}
-
-const more = (page: Page) => page.getByRole('button', { name: '更多', exact: true });
-const overflow = (page: Page) => page.getByRole('menu', { name: '更多', exact: true });
-
-async function chooseFromMore(page: Page, name: string) {
-  await more(page).click();
-  await overflow(page).getByRole('menuitem', { name, exact: true }).click();
-  await expect(overflow(page)).toHaveCount(0);
 }
 
 // A drawer paints on its popup (drawer.tsx, `drawer-popup`); its `drawer-content` holds the text.
