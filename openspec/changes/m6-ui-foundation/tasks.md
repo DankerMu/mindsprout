@@ -381,7 +381,7 @@ Minimal mergeable slice: 8.1 - the import dialog is independent of the chat pane
     - with 深色 stored on a light system, `/login`, `/no-such-page` and `/maps/does-not-exist` are dark and show no switch;
     - with no stored choice under an emulated dark system, `/register` is dark and shows no switch;
     - a fresh browser context follows the system.
-- [ ] 9.2 Add the theme walk.
+- [x] 9.2 Add the theme walk.
   - One e2e spec that visits every page and the editor's panels, menu and dialogs in both themes and asserts the page background and foreground come from the tokens.
   - Verify (e2e): the spec passes; its screenshots are the change's dark-mode evidence.
 
