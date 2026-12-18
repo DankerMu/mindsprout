@@ -375,3 +375,231 @@ describe('a rejected chat op rolls the turn back', () => {
     await second.done;
   });
 });
+
+// chat-panel "Where the notice shows", "The notice inside the panel" and "Two exceptions" (task 8.3,
+// design D7, fixture #696 Revision 1): the place is read from chatOpen when the failure happens.
+const EXPIRED = '登录已过期，请在新标签页重新登录后继续编辑';
+const UNAVAILABLE = '对话失败：AI 未配置';
+const REFUSED = '对话失败：AI 拒绝了这个请求，请换个说法';
+const TOO_LARGE = '对话失败：导图太大，无法发送给 AI';
+
+function openPanel(store: Store): void {
+  store.getState().setChatOpen(true);
+}
+
+// The editor notice and the panel notice after a failure, as [notice, chatPanelNotice].
+function placed(store: Store): [string | null, string | null] {
+  const { notice, chatPanelNotice } = store.getState();
+  return [notice, chatPanelNotice];
+}
+
+async function failWith(chatting: Chatting, error: GenerateError): Promise<void> {
+  const { done, run } = send(chatting);
+  run.fail(error);
+  await done;
+}
+
+describe('where a chat failure shows', () => {
+  const CODES: [string, GenerateError, string][] = [
+    ...GENERIC.map(([code, [failed]]): [string, GenerateError, string] => [
+      code,
+      new GenerateError(code),
+      failed,
+    ]),
+    [
+      'provider-error (user)',
+      new GenerateError('provider-error', 'user'),
+      '对话失败：AI 服务出错，请稍后重试（使用的是你在设置页配置的模型，请检查设置）',
+    ],
+    [
+      'provider-settings-unavailable',
+      new GenerateError('provider-settings-unavailable'),
+      '对话失败：自定义模型配置无法使用，请到设置页重新填写 Key 或清除配置',
+    ],
+  ];
+
+  it.each(CODES)('%s with the panel open shows in the panel only', async (_code, error, text) => {
+    const chatting = setup();
+    openPanel(chatting.store);
+    await failWith(chatting, error);
+    expect(placed(chatting.store)).toStrictEqual([null, text]);
+    expect(chatting.store.getState().noticeLevel).toBeNull();
+  });
+
+  it.each(CODES)(
+    '%s with the panel closed is an editor notice only',
+    async (_code, error, text) => {
+      const chatting = setup();
+      await failWith(chatting, error);
+      expect(placed(chatting.store)).toStrictEqual([text, null]);
+      expect(chatting.store.getState().noticeLevel).toBe('error');
+    },
+  );
+
+  it.each([true, false])('a rejected op (panel open: %s) reads the 对话失败 text', async (open) => {
+    const chatting = setup();
+    if (open) openPanel(chatting.store);
+    const { done, run } = send(chatting);
+    await run.push(ADD_N);
+    await run.push(MISSING);
+    await done;
+    expect(placed(chatting.store)).toStrictEqual(open ? [null, REJECTED] : [REJECTED, null]);
+  });
+
+  it.each([true, false])('a failure after one op (panel open: %s) reads 对话中断', async (open) => {
+    const chatting = setup();
+    if (open) openPanel(chatting.store);
+    const { done, run } = send(chatting);
+    await run.push(ADD_N);
+    run.fail(new GenerateError('provider-error'));
+    await done;
+    const interrupted = '对话中断：AI 服务出错，请稍后重试';
+    expect(placed(chatting.store)).toStrictEqual(open ? [null, interrupted] : [interrupted, null]);
+    expect(chatting.store.getState().chatEntries).toStrictEqual([turn('', 'failed')]);
+  });
+
+  it('session expiry with the panel open is the editor notice', async () => {
+    const chatting = setup();
+    openPanel(chatting.store);
+    await failWith(chatting, new GenerateError('unauthenticated'));
+    expect(placed(chatting.store)).toStrictEqual([EXPIRED, null]);
+    expect(chatting.store.getState().noticeAction).toStrictEqual({ kind: 'relogin' });
+  });
+
+  it('ai-unavailable with the panel open sets only the unavailable flag', async () => {
+    const chatting = setup();
+    openPanel(chatting.store);
+    await failWith(chatting, new GenerateError('ai-unavailable'));
+    expect(placed(chatting.store)).toStrictEqual([null, null]);
+    expect(chatting.store.getState()).toMatchObject({ aiUnavailable: true, chatDraft: MESSAGE });
+  });
+
+  it('ai-unavailable with the panel closed is the editor notice', async () => {
+    const chatting = setup();
+    await failWith(chatting, new GenerateError('ai-unavailable'));
+    expect(placed(chatting.store)).toStrictEqual([UNAVAILABLE, null]);
+    expect(chatting.store.getState().aiUnavailable).toBe(true);
+  });
+
+  it('a panel closed at send and open at the failure shows it in the panel', async () => {
+    const chatting = setup();
+    const { done, run } = send(chatting);
+    openPanel(chatting.store);
+    run.fail(new GenerateError('refused'));
+    await done;
+    expect(placed(chatting.store)).toStrictEqual([null, REFUSED]);
+  });
+
+  it('a failure with the panel closed stays an editor notice when the panel opens', async () => {
+    const chatting = setup();
+    await failWith(chatting, new GenerateError('refused'));
+    openPanel(chatting.store);
+    expect(placed(chatting.store)).toStrictEqual([REFUSED, null]);
+  });
+
+  // A refusal ends through endSession, a rejected op through rejectSession.
+  it.each([
+    ['a refusal', REFUSED],
+    ['a rejected op', REJECTED],
+  ])(
+    '%s in the panel leaves an editor notice no AI session raised, also for the next session',
+    async (_end, text) => {
+      const chatting = setup();
+      const { store } = chatting;
+      openPanel(store);
+      store.getState().select('r');
+      store.getState().deleteSelection();
+      const raised = { notice: '主根不能删除', noticeLevel: 'warning', noticeAction: null };
+      expect(store.getState()).toMatchObject(raised);
+      const failed = send(chatting);
+      if (text === REFUSED) failed.run.fail(new GenerateError('refused'));
+      else await failed.run.push(MISSING);
+      await failed.done;
+      expect(store.getState()).toMatchObject({ ...raised, chatPanelNotice: text });
+      const next = send(chatting);
+      expect(store.getState()).toMatchObject(raised);
+      await next.run.pushEvent({ type: 'changes', changes: NONE });
+      await next.done;
+      expect(store.getState()).toMatchObject(raised);
+    },
+  );
+
+  it.each([
+    ['grow', 'provider-error', '生长失败：AI 服务出错，请稍后重试'],
+    ['grow', 'ai-unavailable', '生长失败：AI 未配置'],
+    ['import', 'provider-error', '导入失败：AI 服务出错，请稍后重试'],
+    ['import', 'ai-unavailable', '导入失败：AI 未配置'],
+  ] as const)(
+    'a %s %s failure with the panel open stays an editor notice',
+    async (mode, code, text) => {
+      const chatting = setup();
+      const { store, source } = chatting;
+      openPanel(store);
+      await failWith(chatting, new GenerateError('refused'));
+      const done =
+        mode === 'grow'
+          ? store.getState().grow('expand', 'a')
+          : store.getState().importText('正文', 'node', 'a');
+      const run = mode === 'grow' ? source.growRun(0) : source.importRun(0);
+      run.fail(new GenerateError(code));
+      await done;
+      expect(placed(store)).toStrictEqual([text, REFUSED]);
+    },
+  );
+});
+
+describe('the notice inside the panel', () => {
+  async function shown(): Promise<Chatting> {
+    const chatting = setup();
+    openPanel(chatting.store);
+    await failWith(chatting, new GenerateError('refused'));
+    expect(placed(chatting.store)).toStrictEqual([null, REFUSED]);
+    return chatting;
+  }
+
+  it('is cleared by dismissChatPanelNotice', async () => {
+    const { store } = await shown();
+    store.getState().dismissChatPanelNotice();
+    expect(placed(store)).toStrictEqual([null, null]);
+  });
+
+  it('is replaced by a newer chat failure', async () => {
+    const chatting = await shown();
+    await failWith(chatting, new GenerateError('too-large'));
+    expect(placed(chatting.store)).toStrictEqual([null, TOO_LARGE]);
+  });
+
+  it('is cleared in the publication that starts the next turn, before the stream answers', async () => {
+    const chatting = await shown();
+    const { store } = chatting;
+    const published: [boolean, string | null][] = [];
+    const unsubscribe = store.subscribe(({ chatPending, chatPanelNotice }) => {
+      published.push([chatPending !== null, chatPanelNotice]);
+    });
+    const { done, run } = send(chatting);
+    expect(published).toStrictEqual([
+      [false, REFUSED],
+      [true, null],
+    ]);
+    unsubscribe();
+    await run.pushEvent({ type: 'changes', changes: NONE });
+    await done;
+    expect(placed(store)).toStrictEqual([null, null]);
+  });
+
+  it('stays across closing and reopening the panel, with no editor notice', async () => {
+    const { store } = await shown();
+    store.getState().setChatOpen(false);
+    expect(placed(store)).toStrictEqual([null, REFUSED]);
+    openPanel(store);
+    expect(placed(store)).toStrictEqual([null, REFUSED]);
+  });
+
+  it('belongs to the loaded map: load clears it', async () => {
+    const chatting = await shown();
+    chatting.unwatch();
+    chatting.store.getState().load(mapOf(node('x')));
+    watchLockstep(chatting.store);
+    expect(placed(chatting.store)).toStrictEqual([null, null]);
+  });
+});

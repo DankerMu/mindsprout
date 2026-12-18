@@ -94,6 +94,9 @@ export interface EditorState extends SelectionSlice, StoredChatSlice, NoticeSlic
   readonly chatEntries: readonly ChatPanelEntry[];
   readonly chatPending: ChatPending | null;
   readonly chatDraft: string;
+  // A chat failure raised while the panel was open (design D7): shown above the input until
+  // dismissed, replaced by a newer one or cleared by the next send; closing the panel keeps it.
+  readonly chatPanelNotice: string | null;
   // The topic form's input text, filled by undoAndRetry.
   readonly topicDraft: string;
   readonly saveState: SaveState;
@@ -135,6 +138,8 @@ export interface EditorState extends SelectionSlice, StoredChatSlice, NoticeSlic
   // Opening reads the stored history when it is unread or failed (stored-chat.ts).
   setChatOpen(open: boolean): void;
   setChatDraft(text: string): void;
+  // The panel notice's 关闭提示.
+  dismissChatPanelNotice(): void;
   setTopicDraft(text: string): void;
   // Inert without a live offer or while a group is open; sends nothing.
   undoAndRetry(): void;
@@ -406,6 +411,7 @@ export function createEditorStore(
         get().rename(title);
       },
       currentNotice: () => get().notice,
+      chatOpen: () => get().chatOpen,
       offerRetry: (offer) => {
         retryOffer = { ...offer, entry: history.lastEntry };
       },
@@ -467,6 +473,7 @@ export function createEditorStore(
       chatEntries: [],
       chatPending: null,
       chatDraft: '',
+      chatPanelNotice: null,
       topicDraft: '',
       saveState: 'saved',
       ...STORED_CHAT_RESET,
@@ -474,9 +481,9 @@ export function createEditorStore(
 
       // Not an edit: a pending save of the previous map starts first, then map is the baseline.
       // A running AI session is aborted and left inactive; aiUnavailable and chatOpen are kept, the
-      // chat entries, pending turn, draft and stored history belong to the previous map. An open
-      // panel reads the new map's history on its next opening, not here: the app makes one store
-      // per map (EditorSession), so only tests load a second map.
+      // chat entries, pending turn, draft, panel notice and stored history belong to the previous
+      // map. An open panel reads the new map's history on its next opening, not here: the app makes
+      // one store per map (EditorSession), so only tests load a second map.
       load(map) {
         aiSession.invalidate();
         storedChat.forget();
@@ -493,6 +500,7 @@ export function createEditorStore(
           chatEntries: [],
           chatPending: null,
           chatDraft: '',
+          chatPanelNotice: null,
           topicDraft: '',
           ...STORED_CHAT_RESET,
           ...EMPTY_SLICE,
@@ -731,6 +739,10 @@ export function createEditorStore(
 
       setChatDraft(text) {
         set({ chatDraft: text });
+      },
+
+      dismissChatPanelNotice() {
+        set({ chatPanelNotice: null });
       },
 
       setTopicDraft(text) {

@@ -362,7 +362,7 @@ Minimal mergeable slice: 7.1 - the constant and the estimate are pure and green 
     - during a chat session 关闭对话 closes the panel, the session keeps running and the header Stop control stays visible;
     - 清空对话 opens the shared dialog and sends nothing; 取消 and Escape close it, send nothing and return focus to 清空对话; a press outside keeps it open; 清空 clears the list.
   - Verify (e2e): the spec's existing clearing scenarios pass with their confirmation step revised to the dialog; evidence in both themes.
-- [ ] 8.3 Show chat failures inside the open panel (design D7).
+- [x] 8.3 Show chat failures inside the open panel (design D7).
   - Where a failure shows is fixed when it happens: above the input with the panel open, an editor notice with it closed. The texts are unchanged. The in-panel failure is built on the vendored alert, has a 关闭提示 control and is cleared by the next sent message. Session expiry stays an editor notice; `ai-unavailable` with the panel open shows only the unavailable state.
   - Verify (unit, fake `AiSource`): each failure code with the panel open and closed; dismissal; replacement by a newer chat failure; clearing on the next send; persistence across closing and reopening; the two exceptions.
   - Verify (e2e): a mock chat failure with the panel open shows in the panel and raises no editor notice.

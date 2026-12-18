@@ -270,6 +270,25 @@ test.describe('chat-drawer', () => {
     await quietEnd();
   });
 
+  // Task 8.3 (fixture #696 Revision 1): 关闭提示 unmounts under focus; focus moves to the composer,
+  // so Escape still closes the drawer.
+  test('a chat failure shows in the drawer, and after its 关闭提示 Escape still closes it', async ({
+    page,
+  }) => {
+    await openSeeded(page, mapOf('drawer-chat-failure'));
+    await openDrawer(page);
+    await composer(page).fill('mock:refused');
+    await drawer(page).getByRole('button', { name: '发送', exact: true }).click();
+    const failure = drawer(page).getByRole('alert');
+    await expect(failure.getByText('对话失败：AI 拒绝了这个请求，请换个说法')).toBeVisible();
+    await expect(notice(page)).toHaveCount(0);
+    await failure.getByRole('button', { name: '关闭提示', exact: true }).click();
+    await expect(failure).toHaveCount(0);
+    await expect(composer(page)).toBeFocused();
+    await expectEscapeFromDrawer(page);
+    await quietEnd();
+  });
+
   test.describe('on a touch screen', () => {
     test.use({ hasTouch: true });
 
