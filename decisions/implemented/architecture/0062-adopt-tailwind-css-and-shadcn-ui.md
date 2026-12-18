@@ -2,7 +2,7 @@
 id: 0062
 title: Adopt Tailwind CSS and shadcn/ui
 kind: architecture
-status: proposed
+status: implemented
 date: 2026-12-12
 ---
 
@@ -62,3 +62,4 @@ Two repository rules stand in the way of a gradual migration. `AGENTS.md` Code C
 - A vendored control keeps the behaviour an earlier decision pins, for example the native field values of [decision 0032](../../implemented/bug-fix/0032-native-credential-input-ownership.md) on the sign-in and registration forms.
 - No active decision record is superseded. The supersession search for this change found no record about styling, CSS Modules, themes or component libraries.
 - The links to this record from `docs/TECH.md` and `AGENTS.md` are updated when task 11.2 moves it to `decisions/implemented/`; the link from `typescript-rules.md` goes with its note at 11.1.
+- Implemented in [M6 UI Epic #659](https://github.com/DankerMu/mindsprout/issues/659): the records in [#801](https://github.com/DankerMu/mindsprout/pull/801); Tailwind CSS and the tokens in [#802](https://github.com/DankerMu/mindsprout/pull/802); shadcn/ui with the Base UI flavour (`components.json` `style`: `base-nova`) in [#806](https://github.com/DankerMu/mindsprout/pull/806). The cutover exception ran from [#802](https://github.com/DankerMu/mindsprout/pull/802) to [#858](https://github.com/DankerMu/mindsprout/pull/858), which bans CSS Modules under `src/` in the naming guard; the guard reads the rule from `constraints.yaml` and treats a broken entry as a configuration error.

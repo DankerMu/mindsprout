@@ -451,7 +451,7 @@ Minimal mergeable slice: 10.1 - the page fixes touch no editor file and are gree
   - The PR flags the `.git-hooks/` and `constraints.yaml` edits.
   - Verify (guardrails): `pnpm test:guardrails` with cases that a staged `src/x.module.css` is rejected, that writing one is rejected at write time, that a stylesheet outside `src/` and `src/app/globals.css` are accepted, and that the guard takes the rule from `constraints.yaml`; `find src -name '*.module.css'` prints nothing.
   - Verify: `pnpm docs:check` and `pnpm anti-drift` pass; the PR names the edited lines of `constraints.yaml`, `AGENTS.md`, the enforcement index and `typescript-rules.md`.
-- [ ] 11.2 Implement the decision records, close the docs and archive the change.
+- [x] 11.2 Implement the decision records, close the docs and archive the change.
   - Move the three records to `decisions/implemented/`. README Known Limitations: remove the items this change fixes; add that editing is not supported at phone width. TECH §2 states the final flavour.
   - Edit the Purpose lines a delta cannot change: `chat-panel` (the panel is a drawer below 640 px) and `naming-guard` (CSS Modules under `src/`).
   - Verify: `pnpm decisions:check` and `pnpm docs:check` pass; README states that editing is not supported at phone width (`responsive-viewing` "Phone width guarantees viewing only"); `openspec validate --specs --strict` passes after `openspec archive m6-ui-foundation --yes`; a grep for hex, `rgb(` and `hsl(` colour literals in non-test `.ts` and `.tsx` files under `src/` prints nothing, the one concrete check behind `ui-foundation` "Raw colour in a component".

@@ -2,7 +2,7 @@
 id: 0063
 title: Full-site dark mode with a three-state switch
 kind: feature
-status: proposed
+status: implemented
 date: 2026-12-12
 ---
 
@@ -35,3 +35,4 @@ With the system in dark mode only the map nodes turn dark: `MindNodeView.module.
 - Each surface task of the migration shows its surface in both themes; the theme walk (task 9.2) visits every page and the editor's panels, menu and dialogs in both.
 - No active decision record is superseded; no record covered theming before this one.
 - The editor menu, panels and dialogs rebuilt on vendored components ([decision 0064](../architecture/0064-replace-hand-written-components-with-shadcn-ui.md)) are among the surfaces this record darkens.
+- Implemented in [M6 UI Epic #659](https://github.com/DankerMu/mindsprout/issues/659): the theme provider in [#807](https://github.com/DankerMu/mindsprout/pull/807); the class-based node tokens in [#818](https://github.com/DankerMu/mindsprout/pull/818); the three-state switch in [#840](https://github.com/DankerMu/mindsprout/pull/840); the theme walk of every page and the editor's panels, menu and dialogs in both themes in [#845](https://github.com/DankerMu/mindsprout/pull/845).
