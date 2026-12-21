@@ -1,8 +1,8 @@
 ## ADDED Requirements
 
-### Requirement: Late server reads in browser tests do not depend on an idle keep-alive socket
+### Requirement: The provider-settings late server read does not depend on an idle keep-alive socket
 
-A browser test that reads server state through an `APIRequestContext` after the context has been idle for seconds SHALL NOT fail because the server closed or reset that idle connection at the moment it was reused. The test SHALL keep its server-state assertions, and the suite SHALL NOT absorb the failure with global retries or a longer test timeout.
+The provider-settings browser test that reads `/api/settings/provider` after its page's request context has been idle for seconds SHALL read through a request context that reuses no idle keep-alive socket, so it SHALL NOT fail because the server closed or reset that idle connection at the moment it was reused. The test SHALL keep its server-state assertions, and the suite SHALL NOT absorb the failure with global retries or a longer test timeout.
 
 #### Scenario: Provider settings read after a long idle
 

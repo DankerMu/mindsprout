@@ -22,7 +22,7 @@ The issue doubted A's timing, and the sources resolve the doubt:
 
 - Playwright 1.64.1 builds its agent as `new http.Agent({ keepAlive: true })` with no `timeout` (`playwright-core/lib/coreBundle.js`, `_ensureAgent`). Node's `Agent.keepSocketAlive` applies the server's `Keep-Alive: timeout=5` hint only when it is below the agent's own timeout, which is 0 here. So the client keeps the idle socket until the server closes it.
 - The server closes an idle socket at `keepAliveTimeout + keepAliveTimeoutBuffer` = 5000 + 1000 = 6000 ms (the buffer exists since Node 22.19.0; CI runs 22.23.4, local 24.13.1).
-- The observed idle was about 6.0 s (register response ended about 19:21:36.077, the GET started 19:21:42.097). That is the server's close edge, so A is reachable.
+- The observed idle was about 6.0 s (register response ended about 19:21:36.077, the GET started 19:21:42.097). That is the server's close edge, so A is reachable. The local reproduction shows A reachable at the edge; the CI idle measured about 6020 ms by trace timestamps, so attributing that one CI event to A also assumes event-loop lag under load moved the close edge, which was not measured.
 
 Deadline 2027-01-04 (14-day flaky rule).
 
@@ -40,7 +40,7 @@ The work is diagnosis first, because the mechanism is not established and the tw
    - **Expected signatures:** A means resets fall only within milliseconds of the measured close time and never at the controls. B means resets that do not track the idle time.
 2. **Guard (task 1.2).** A deterministic red for the diagnosed mechanism, recorded on the unchanged code. Where the mechanism allows, it stays in the suite as a regression guard. If a deterministic red needs a wall-clock idle at the server's timeout edge, which is itself flaky, the PR records the reproduction runs instead and says so.
 3. **Fix (task 1.3).** If A: the `:171` read no longer reuses an idle socket. The issue's recommendation is a fresh context, `playwright.request.newContext({ baseURL, storageState: await page.context().storageState() })` disposed after use, which does not hide B. If B or another cause: the fix follows the evidence. A `maxRetries` on the request is allowed only if the evidence shows A and the PR records why a fresh context is worse; it is never used on a non-idempotent request.
-4. **Siblings (task 1.4).** The other late `page.request` / `context.request` calls that reuse the fixture's context, `e2e/chat-panel.spec.ts:133` and `e2e/account-admin.spec.ts:396` among them, are assessed. Where they share the mechanism, the fix moves into one e2e helper rather than spreading per spec. Otherwise the PR states why each is not exposed.
+4. **Siblings (task 1.4).** The other late `page.request` / `context.request` calls that reuse the fixture's context are assessed by measuring each reuse's idle over a full `pnpm e2e`. Outcome: every reuse idle for 1.5 s or more goes through the shared helper `e2e/support/seed.ts` (`readRecord`, `seedRecords`), which shares the mechanism. A fix there is the "one e2e helper adopted by the call sites" that raises the level, so it moves to #896 (expanded) and is not part of this change. The measured direct `page.request` calls are not exposed. `e2e/ai-live-user-provider.spec.ts:190` runs only under `pnpm e2e:live:user` and was not measured; it is added to #896's scope.
 5. **Exit.** If the budget of item 1 (2,000 attempts, 60 minutes) gives no mechanism, the work stops: the PR (if any) says `Refs #892` with the run evidence, the owner is told, and the deadline stays.
 
 ## Must preserve
