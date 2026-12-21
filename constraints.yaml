@@ -412,6 +412,6 @@ iteration_gates:
 
 environments:
   local: "full"
-  staging: "deploy-via-ci, read-logs"
-  prod: "none"
-  enforced_by: "credential scoping + AGENTS.md Environment tiers"
+  staging: "acceptance server: deployment via pnpm deploy:* and the runbook, under the owner's standing authorisation until m6-intranet-release is archived, then on the owner's order"
+  prod: "owner-ordered deployment on site via the offline bundle and its document; no access from the development machine"
+  enforced_by: "the owner's order or standing authorisation + the deploy commands + AGENTS.md Servers (review-only)"

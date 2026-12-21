@@ -34,6 +34,7 @@ Detail relocated from `AGENTS.md ## Enforcement Index`, which keeps the strictne
 | Function length (200 lines)                             | `constraints.yaml` (`size_limits.max_function_lines`)                      | reviewer agent                                                     | review-only     |
 | Installed dependency licenses                           | `constraints.yaml` (`dependencies.allowed_licenses`)                       | `pnpm licenses:check` + anti-drift + CI layer4                     | block           |
 | Critical-path cross-review protocol                     | `## Critical Paths` + `risk-adaptive-cross-review` skill                   | reviewer + verifier subagents                                      | review-only     |
+| Rules for servers (deployment order, authorisation)     | `AGENTS.md`, `CONTEXT.md`, `constraints.yaml`, `agent-operating-rules.md`  | no machine check enforces the order or the standing authorisation  | review-only     |
 
 ## Known blind spots (handed to review)
 

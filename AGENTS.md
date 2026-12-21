@@ -112,7 +112,7 @@ All commands route through `package.json` scripts. Do not invent ad-hoc commands
 ### Environment
 
 - `.env.example` lists required variables. Copy to `.env` before running; `src/shared/env.ts` validates and throws on invalid values.
-- Secrets are loaded from deployment platform settings in non-local environments. Local services: `docker compose up -d` (Postgres 16 on 5432, user/db `app`).
+- A server's secrets come from its secrets file, written only through the `secrets` command ([secrets handling](docs/engineering/agent-operating-rules.md#secrets-handling)). Local services: `docker compose up -d` (Postgres 16 on 5432, user/db `app`).
 
 ## Verification Matrix
 
@@ -235,14 +235,31 @@ Providers path: paid keys only via `pnpm e2e:live` or `pnpm e2e:live:user`, at t
 
 ### What agents may do
 
-- Commit to feature branches (`agent/<issue>-<slug>`); open PRs targeting `main`; run every script in `package.json`; propose updates to `AGENTS.md` (owner acceptance before merge).
+- Commit to feature branches (`agent/<issue>-<slug>`); open PRs targeting `main`; run every script in `package.json`, but a `deploy:*` command that reaches a server
+  only on the owner's order or, until `m6-intranet-release` is archived, under the standing authorisation ([Servers](#servers)); propose updates to `AGENTS.md` (owner acceptance before merge).
 
 ### What agents may not do
 
-- Push to `main`; force-push any shared branch; use `--no-verify`; run destructive database operations against any non-local environment; deploy to production.
+- Push to `main`; force-push any shared branch; use `--no-verify`; run destructive database operations against any non-local environment.
 - Upgrade dependencies inside a feature PR (Renovate only); modify CI/hooks/`constraints.yaml` without flagging it in the PR and running `pnpm test:guardrails`.
 - 不得改弱门禁来让自己通过 — lowering a threshold, adding `eslint-disable`, skipping a test, or editing a gate to fit a change needs its own decision record first.
 - Paid AI keys in tests/CI/local checks: only owner-opted `pnpm e2e:live` (one test + one generation + one 展开 + one import + one chat turn) or `pnpm e2e:live:user` (one test + one connection probe + one generation; normal single pre-first-op retry only) for local acceptance evidence (decision 0039).
+
+### Servers
+
+- **Production** (the intranet server, decision 0059): an agent deploys only on the owner's order in that session, and only by the operator's document and the bundle's commands. That agent is the one on site; an agent of the development machine has no access to production and does nothing there.
+- Every bundle command run in production needs the order, `preflight`, `status` and `ca` included; the owner may order one alone. An order covers one deployment; a later one needs a new order. A key update (`secrets set` and the `up` that applies it) and going back to an earlier tag are deployments.
+- **The acceptance server** (the owner's VPS): until `m6-intranet-release` is archived, the owner's standing authorisation lets an agent deploy there by the runbook and the `deploy:*` commands without an order for each deployment; key updates, going back and the read-only commands are covered.
+- The authorisation takes effect only when decision 0059 says: tasks 1.1, 1.3, 1.4a and 1.4b merged and the owner's preconditions ticked. Until then no `deploy:*` command reaches the acceptance server, the read-only ones included.
+- From the archive of `m6-intranet-release` on, a deployment to the acceptance server needs the owner's order, as in production. The authorisation, which ends at that archive, does not cover spending the platform key: an agent makes no AI request on the acceptance server.
+- **Loopback**: the acceptance server's stack listens on loopback only. An agent never sets another `LISTEN` there and never publishes a port of the stack by other means. This rule has no end.
+- Within a deployment an agent may ship the bundle or, on site, create the deployment directory and unpack the bundle by the operator's document; load it; write the secrets file through `secrets`; take the dump; run forward migrations; start the stack; on the acceptance server, run the acceptance walk.
+- `deploy:build`, `deploy:bundle`, the `test:deploy` script and anything on the `local` transport reach no server and need neither an order nor the authorisation.
+- Every other `deploy:*` command on the `ssh` transport, `deploy:ship` and `deploy:tunnel` included, needs the owner's order or, until `m6-intranet-release` is archived, the standing authorisation.
+- **Databases**: whatever the order or authorisation, an agent never restores a dump and never writes to a server's database directly; using the app as a user is not a direct write.
+- A forward migration is a committed migration under `db/migrations` that `up` applies after the dump, whatever statement it holds; an agent drops or truncates nothing on a server in any other way.
+- **On a server** an agent opens no interactive shell for anything the commands do not cover, and changes only the deployment directory and this Compose project's images, containers, volumes and network. The acceptance server holds other things of the owner's; an agent touches none of them.
+- **After a command fails** against a server, the agent runs `status`, reports its output and the failed command's line, and runs nothing else there until the owner says how to go on. Reading a server's logs is the owner's, by hand, from the operator's document.
 
 ### Commit attribution, skills, memory
 
@@ -271,9 +288,11 @@ Providers path: paid keys only via `pnpm e2e:live` or `pnpm e2e:live:user`, at t
 
 ### Protocols kept in full elsewhere
 
-- Binding protocols in `docs/engineering/agent-operating-rules.md`: debugging CI failures (layer classification, reproduce-locally rule), environment tiers (local full / staging via CI / prod none), concurrency (separate worktrees, rebase, lockfile merges).
+- Binding protocols in `docs/engineering/agent-operating-rules.md`: debugging CI failures (layer classification, reproduce-locally rule), environment tiers (below), concurrency (separate worktrees, rebase, lockfile merges).
+- Environment tiers: local full; the acceptance server under the owner's standing authorisation until `m6-intranet-release` is archived, then on the owner's order; production on site, on the owner's order ([Servers](#servers)).
 - Same file: generated artifacts and the incident-to-constraint ratchet.
 - Secrets: never read, cat, or print `.env*` files; `.env.example` is the only secrets-adjacent file agents open; reference secrets by variable name only. Deny list in `.claude/settings.json`.
+  A server's secrets file is written only through the `secrets` command and never read or printed by an agent ([full rules](docs/engineering/agent-operating-rules.md#secrets-handling)).
 
 ## Enforcement Index
 
