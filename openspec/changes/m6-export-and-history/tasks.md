@@ -59,7 +59,7 @@ Every surface task verifies with unit, e2e and evidence, and reports zero consol
 
 ## 1. Decisions
 
-- [ ] 1.1 Add the four proposed decision records (design D12).
+- [x] 1.1 Add the four proposed decision records (design D12).
   - Under `decisions/proposed/`, with the next free numbers: export; version history; accounts before the release (amends decision 0023); chat history paging and AI signals (closes the item decision 0055 deferred).
   - The accounts record also states the outcome of the reassessment decision 0023 asked for: a forgotten administrator password stays a limitation, with its revive condition. The chat record closes all three parts of decision 0055's deferred item: paging built, a retention cap not built, two-tab chat locking not built, each with its revive condition (design D12).
   - The version history record states that a restore is a document replacement outside the TreeOp stream with a server-stamped `updatedAt`, and cites decision 0003 without amending it.
