@@ -101,6 +101,7 @@ Boundaries enforced by `dependency-cruiser` (`.dependency-cruiser.cjs`, `pnpm bo
 | Anti-drift / docs gate / decisions gate                                | `pnpm anti-drift` / `pnpm docs:check` / `pnpm decisions:check`                     |
 | License audit / contract tests                                         | `pnpm licenses:check` / `pnpm test:licenses`                                       |
 | Dependency patch / native lockfile regressions                         | `pnpm test:stryker-patch` / `pnpm test:native-lockfile`                            |
+| Deployment script tests (bundle commands and wrappers, no Docker)      | `pnpm test:deploy`                                                                 |
 | Build / change inventory                                               | `pnpm build` / `pnpm change-scope <base-ref>`                                      |
 | Live AI acceptance (owner key, local only, 0039; [run sizes][live-ai]) | `pnpm e2e:live` / `pnpm e2e:live:user`                                             |
 

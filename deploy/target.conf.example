@@ -1,0 +1,6 @@
+# Copy to deploy/target.conf, which git ignores, and set DEPLOY_SSH to the acceptance server's SSH
+# destination. KEY=value lines; the values here are made up. The file holds no secret (design D7).
+DEPLOY_SSH=ops@acceptance.example
+DEPLOY_DIR=/opt/mindsprout
+DEPLOY_TRANSPORT=ssh
+DEPLOY_TUNNEL_PORT=8443

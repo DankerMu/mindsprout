@@ -1,0 +1,8 @@
+#!/bin/sh
+# deploy/bundle/deploy: the bundle command of design D3 and D7, run on the server from the unpacked bundle.
+# One case arm per subcommand: the standing tests of scripts/deploy/ read the arms.
+set -eu
+for lib in "$(dirname "$0")"/lib/*.sh; do . "$lib"; done
+case "${1:-}" in
+  *) echo "deploy: unknown subcommand: ${1:-none given}" >&2 && exit 2 ;;
+esac
