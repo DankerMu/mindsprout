@@ -40,6 +40,29 @@ export async function registerNativeProbeUser(context, origin) {
   return username;
 }
 
+// `warmup` matches no stored map (ids are 21-char nanoids). Paying the first compile here keeps
+// it out of setup's 5000 ms readiness budget; restarted servers are never warmed (decision 0065).
+const SETUP_WARMUP_PATHS = ['/', '/maps/warmup'];
+
+export async function warmSetupRoutes(context, origin) {
+  const records = [];
+  for (const route of SETUP_WARMUP_PATHS) {
+    const begin = performance.now();
+    let response;
+    try {
+      // Server-startup scale: a cold compile may exceed the 5000 ms context default.
+      response = await context.request.get(origin + route, { maxRedirects: 0, timeout: 30000 });
+    } catch {
+      throw new Error(`Native setup warm-up GET ${route} request failed`);
+    }
+    const status = response.status();
+    if (status !== 200)
+      throw new Error(`Native setup warm-up GET ${route} must return 200, received ${status}`);
+    records.push({ path: route, status, elapsedMs: Math.round(performance.now() - begin) });
+  }
+  return records;
+}
+
 export function deadline(promise, ms, label) {
   let timer;
   return Promise.race([
