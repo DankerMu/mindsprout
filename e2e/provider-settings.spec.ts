@@ -146,7 +146,8 @@ test.describe('provider-settings', () => {
     expect(await noise()).toEqual([]);
   });
 
-  test('Save, test and clear', async ({ page }) => {
+  test('Save, test and clear', async ({ page, playwright, baseURL }) => {
+    if (baseURL === undefined) throw new Error('Missing Playwright baseURL');
     await page.goto('/settings');
     await expect(page.getByTestId('settings-ready')).toBeVisible();
     await fillSettings(page, 'sk-e2e-settings', 'e2e-model');
@@ -168,9 +169,19 @@ test.describe('provider-settings', () => {
     await expect(form(page).getByRole('status')).toHaveText('已清除，将使用平台默认模型');
     await expect(page.getByText('当前使用：平台默认模型', { exact: true })).toBeVisible();
 
-    const response = await page.request.get('/api/settings/provider');
-    expect(response.status()).toBe(200);
-    expect(await response.json()).toEqual({ available: true, settings: null });
+    // A fresh context with the page's session: page.request's keep-alive socket has idled since
+    // the fixture's register, and reused at the server's 6 s idle close it resets (#892).
+    const reader = await playwright.request.newContext({
+      baseURL,
+      storageState: await page.context().storageState(),
+    });
+    try {
+      const response = await reader.get('/api/settings/provider');
+      expect(response.status()).toBe(200);
+      expect(await response.json()).toEqual({ available: true, settings: null });
+    } finally {
+      await reader.dispose();
+    }
     await page.screenshot({
       path: `${EVIDENCE}/provider-settings-save-test-clear.png`,
       fullPage: true,
