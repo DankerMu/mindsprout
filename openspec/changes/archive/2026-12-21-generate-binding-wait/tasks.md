@@ -16,4 +16,4 @@
 
 ## 2. Close
 
-- [ ] 2.1 Archive the change after merge. Verify: `openspec validate --specs --strict`.
+- [x] 2.1 Archive the change after merge. Verify: `openspec validate --specs --strict`.
