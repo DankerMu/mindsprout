@@ -49,10 +49,10 @@ test_scripts_name_no_host_but_loopback_and_made_up_example_names() {
 
 test_tracked_files_hold_no_forbidden_step() {
   local w='([^a-z0-9_]|$)' b='(^|[^a-z0-9_])'
-  none "$b(a[p]t(-get)?|y[u]m|d[n]f|z[y]pper|a[p]k|b[r]ew|p[i]p3?|n[p]m|p[n]pm|y[a]rn|s[n]ap)([[:space:]]+-[^[:space:]]+)*[[:space:]]+(install|add)$w" deploy scripts/deploy
+  none "$b(a[p]t(-get)?|y[u]m|d[n]f|z[y]pper|a[p]k|b[r]ew|p[i]p3?|n[p]m|p[n]pm|y[a]rn|s[n]ap)([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+(install|add)$w" deploy scripts/deploy
   none "g[e]t\.docker\.com|$b(c[u]rl|w[g]et)${w}[^|]*\|[[:space:]]*(sudo[[:space:]]+)?(ba|z|da)?sh$w" deploy scripts/deploy
   none "p[g]_restore|$b(d[r]op|t[r]uncate)[[:space:]]+(table|schema|database|index|view|role|user|owned|sequence|type|function|extension)$w" deploy scripts/deploy
-  none "$b(t[r]uncate[[:space:]]+[a-z_\".,[:space:]]+;|d[e]lete[[:space:]]+from[[:space:]]+(\"?[a-z_]+\"?\.)?\"?s[c]hema_migrations)" deploy scripts/deploy
+  none "$b(t[r]uncate[[:space:]]+((only|table)[[:space:]]+)?\"?[a-z_]|d[e]lete[[:space:]]+from[[:space:]]+(\"?[a-z_]+\"?\.)?\"?s[c]hema_migrations)" deploy scripts/deploy
   none "$b(c[r]on|c[r]ontab|s[y]stemd-run|O[n]Calendar)$w|\.t[i]mer$w" deploy scripts/deploy
   local send="$b([s]sh|[s]cp|[r]sync|[s]ftp|[c]url)$w" dump='(d[u]mp|b[a]ckups/)'
   none "$dump.*$send|$send.*$dump" deploy scripts/deploy
@@ -67,14 +67,18 @@ test_scripts_and_subcommands_are_only_those_of_design_d7() {
     grep -vxE 'deploy:(build|bundle|ship|preflight|secrets|load|up|status|ca|tunnel)')
   [ -z "$bad" ] || fail "package.json scripts outside design D7: $bad"
   # Each label of each arm of the top-level case: the first line after `case ... in` or after an arm's `;;`.
+  # An arm on the `case ... in` line itself is reported, and so is a case that yields no label at all.
   bad=$(awk '/^[[:space:]]*(#|$)/ { next }
     d == 1 && arm && !/^[[:space:]]*esac/ { arm = 0; l = $0; sub(/^[[:space:]]*\(?/, "", l); sub(/\).*/, "", l)
-      gsub(/[[:space:]]/, "", l); n = split(l, a, "|"); for (i = 1; i <= n; i++) print a[i] }
+      gsub(/[[:space:]]/, "", l); n = split(l, a, "|"); for (i = 1; i <= n; i++) { k++; print a[i] } }
     { l = " " $0 " "; o = gsub(/[[:space:];(|&]case[[:space:]]+[^[:space:]]+[[:space:]]+in[[:space:]]/, "", l)
-      c = gsub(/[[:space:];]esac[[:space:];)]/, "", l); if (d == 0 && o) arm = 1; d += o - c; l = $0; gsub(/;;[[:space:]]*esac/, "", l) }
+      c = gsub(/[[:space:];]esac[[:space:];)]/, "", l); r = " " $0 " "
+      if (d == 0 && o && match(r, /[[:space:];(|&]case[[:space:]]+[^[:space:]]+[[:space:]]+in[[:space:]]/) &&
+        substr(r, RSTART + RLENGTH) ~ /^[[:space:]]*[^[:space:]#]/) print "an arm on the case line"
+      if (d == 0 && o) arm = 1; d += o - c; l = $0; gsub(/;;[[:space:]]*esac/, "", l) }
     d == 1 && l ~ /;;[[:space:]]*[^[:space:]#]/ { print "two arms on one line" }
     d == 1 && l ~ /;;[[:space:]]*(#.*)?$/ { arm = 1 }
-    END { if (d) print "an unbalanced case" }' "$REPO/deploy/bundle/deploy" | grep -vxE 'preflight|secrets|load|up|status|ca|\*')
+    END { if (d) print "an unbalanced case"; if (!k) print "no arm parsed" }' "$REPO/deploy/bundle/deploy" | grep -vxE 'preflight|secrets|load|up|status|ca|\*')
   [ -z "$bad" ] || fail "deploy subcommands outside design D7: $bad"
 }
 

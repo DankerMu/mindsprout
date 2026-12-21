@@ -62,8 +62,9 @@ test_docker_clears_the_environment_under_a_utf8_locale() {
   run "LC_ALL=$loc" "ODD=made-up-$(printf '\377')" "ODD NAME=made-up" "MULTI=made-up$(printf "\n=")line" OPENAI_API_KEY=made-up-shell-4711 sh -c "$LIB"'docker_cleared -- compose version'
   same "$rc|$(LC_ALL=C sed 's/=.*//' "$CALLS/docker.1.env" | LC_ALL=C sort | tr '\n' ' ')" "0|HOME PATH " "exit status and names"
   lacks "$CALLS" made-up-shell-4711
-  for code in 0 4; do # a sed that lists nothing, then one that fails
-    rm "$HB/sed" && printf '%s\n' '#!/bin/sh' "exit $code" >"$HB/sed" && chmod +x "$HB/sed"
+  # A sed that lists nothing, then one that lists a kept name and fails: only the exit status refuses it.
+  for body in 'exit 0' "printf 'PATH\\n'; exit 4"; do
+    rm "$HB/sed" && printf '%s\n' '#!/bin/sh' "$body" >"$HB/sed" && chmod +x "$HB/sed"
     run sh -c "$LIB"'docker_cleared -- compose version' && refused environment
   done
   same "$(calls docker)" 1 "docker calls"
