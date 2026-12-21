@@ -24,7 +24,7 @@ Postgres 16（RLS：app.user_id）
 
 | 层     | 选型                                                                                                                                                                                                                | 理由                                                       |
 | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| 框架   | Next.js 16 (App Router) + TypeScript                                                                                                                                                                                | 全栈一体，Vercel 零配置部署，SSE 流式支持好                |
+| 框架   | Next.js 16 (App Router) + TypeScript                                                                                                                                                                                | 全栈一体，SSE 流式支持好                                   |
 | 画布   | React Flow (@xyflow/react) + d3-hierarchy                                                                                                                                                                           | 节点是 React 组件，交互全自定义；d3 做树形布局             |
 | 状态   | Zustand；undo/redo 用 reducer 返回的逆操作栈（决策 0004 的 change `m1-canvas` design D3）                                                                                                                           | 一条 TreeOp 一步撤销，AI 会话可分组，不存整树快照          |
 | 样式   | Tailwind CSS + shadcn/ui；全站只用一种组件 flavour：Base UI（`components.json` 的 `style` 为 `base-nova`），不得混用（[决策 0062](../decisions/implemented/architecture/0062-adopt-tailwind-css-and-shadcn-ui.md)） | 快速出 UI，组件可控                                        |
@@ -32,7 +32,7 @@ Postgres 16（RLS：app.user_id）
 | 认证   | 自建：用户名 + 密码（scrypt，`node:crypto`）+ 服务端会话（HttpOnly cookie）+ Session binding                                                                                                                        | 零新依赖；延迟写按账号绑定并 fail-closed（决策 0023/0028） |
 | AI     | Vercel AI SDK (`ai`) 做提供方抽象；Claude 走 `@anthropic-ai/sdk` 直连以用全特性                                                                                                                                     | 一套接口接 Claude、OpenAI、任意 OpenAI 兼容端点和 Ollama   |
 | 导出   | html-to-image (PNG/SVG)，自写 Markdown/OPML 序列化                                                                                                                                                                  | 树到文本是纯函数，容易测                                   |
-| 部署   | Vercel + 托管 Postgres（M2 只做本地验收，不含部署）                                                                                                                                                                 | 零运维                                                     |
+| 部署   | 一台服务器上的一个 Docker Compose 项目：应用、Postgres 16 与 Caddy，以离线包部署（决策 0058）                                                                                                                       | 生产服务器在内网、无外网，数据留在内网                     |
 | 测试   | Vitest (单元) + Playwright (端到端)                                                                                                                                                                                 | 树操作和序列化用单元测试覆盖                               |
 
 ## 3. 数据模型
@@ -102,7 +102,7 @@ Password replacement and conditional issuance hold the same user-row `FOR UPDATE
 
 #### Known Limitations
 
-Map payload validation belongs to the route boundary, not the store. Password migration/rehashing, expired-session purging and whole-operation timing equalisation are not provided. Login throttling is deferred until the first public deployment; see [decision 0023](../decisions/implemented/architecture/0023-self-hosted-accounts-on-postgres-rls.md).
+Map payload validation belongs to the route boundary, not the store. Password migration/rehashing, expired-session purging and whole-operation timing equalisation are not provided. Login throttling is not built (decision 0061).
 
 ## 4. 树操作协议（AI 与画布的唯一接口）
 
@@ -212,7 +212,7 @@ interface Provider {
 - Generate 确认循环的历史：`tool-calls` 后若继续请求下一轮，先追加 SDK 返回的 assistant 消息（保留 reasoning 部分，DeepSeek 思考模式的 `reasoning_content` 因此能回传），再追加一条 `role: 'tool'` 消息，按顺序给每次调用一个内容为 `ok` 的结果
 - Grow 只缓冲并判定一个模型轮次：`maxTurns` 为 1，`tool-calls` 后停止，不追加 assistant 或 `tool` 确认消息，也不发起第二轮
 - 开源小模型容易多生成或格式漂移，服务端做三道防线：Zod 校验、超出层数或节点数截断、失败重试一次后向用户报错。仅支持可调用工具的模型
-- Ollama 以 OpenAI 兼容配置接入，Key 可省略；默认自托管地址 `http://localhost:11434/v1`。线上部署不支持连接用户的本地 Ollama；只有 MindSprout 本身自托管在该机器上时才能使用
+- Ollama 以 OpenAI 兼容配置接入，Key 可省略；默认自托管地址 `http://localhost:11434/v1`。请求由服务端发出，base URL 须填部署服务器能访问到的地址
 
 ### 5.4 上下文策略
 
@@ -323,17 +323,17 @@ docs/                           PRD、技术与工程文档
 - 节点生长（`POST /api/ai/grow`）复用主题生成的会话绑定、提供方解析、SSE 与客户端中止边界，不读写已存导图。请求体严格限定为 `action`、`targetId`、`title`、`roots`，节点仅含 `id`、`text`、`children`；全森林节点 id 必须唯一且目标必须存在，精简目标的直接子节点至少为两个。符合规则的嵌套深度不限；未知字段（包括 `note`）与其他无效输入均返回 400。成功与失败日志不含标题、节点文本或 Key
 - 全文导入（`POST /api/ai/import`）复用主题生成的会话绑定、提供方解析、SSE 与客户端中止边界，不读写已存导图，粘贴文本不落库。请求体严格限定为 `text`、`scope`、`targetId`、`title`、`roots`：`text` 去除首尾空白后不得为空，除请求体字节上限与上下文检查外不限长度；`scope` 为 `map` 或 `node`；节点规则同节点生长，全森林节点 id 必须唯一且目标必须存在；`map` 作用域的目标必须是唯一且没有子节点的根。符合规则的嵌套深度不限；未知字段（包括 `note`）与其他无效输入均返回 400。成功与失败日志不含粘贴文本、标题或节点文本。请求放不下提供方上下文长度（比例 1，见 §5.4）时在调用提供方前以 SSE `error` `context-too-large` 结束
 - 地图对话（`POST /api/ai/chat`）复用主题生成的会话绑定、提供方解析、SSE 与客户端中止边界，依次以 415、401、413、400、404 `not-found`（`mapId` 不是当前用户已存的导图）与提供方解析（503）检查，随后读取一次该导图的对话历史（模型视图与校准数），读取失败返回 500 `internal` JSON 且不调用提供方。请求体严格限定为 `mapId`、`message`、`title`、`roots`、`selectedIds`：`message` 去除首尾空白后不得为空；节点仅含 `id`、`text`、`children` 与可选的 `note`、颜色令牌 `color`，不接受折叠状态或位置；全森林节点 id 必须唯一，`selectedIds` 每项须指向森林中的节点，可为空。符合规则的嵌套深度不限。路由只读取导图做归属检查，从不写入已存导图，改动只经客户端应用的 op 落到导图；最新摘要放在用户消息开头，其后的轮次经 `renderHistory` 作为先前消息；请求放不下提供方上下文长度（按校准比例，见 §5.4）时，流内在调用对话提供方之前按固定顺序压缩（决策 [0056](../decisions/implemented/architecture/0056-context-length-compaction-and-idle-limit.md)）：先在完整备注下、再在隐藏未选中节点备注后尝试，仅当去掉先前消息就能放下时才经 `generate()` 请求一次摘要（失败只按其规则重试一次，路由不另加重试），每次请求至多一次摘要；摘要作为一条摘要记录写入历史，从不发给客户端，写入后用手中的摘要文本重建请求而不再读历史。压缩后仍放不下时以 SSE `error` `context-too-large` 结束，摘要失败或写入失败时以 `summary-failed` 结束，两者都不调用对话提供方、不写入轮次；摘要写入失败另记一条不含内容的 `warn`（`ai.chat.summary.store.failed`）。流结束时最多追加一条对话轮次（含消息、已发送的回复文本、已发送 op 的改动计数、所发请求的估算与首个上报的输入 token 数）：以 `done` 结束记为 `completed`；客户端中途断开记为 `stopped`、以 `error` 结束记为 `failed`，两者都仅在已发送过 `text` 或 `op` 事件时写入，否则不写。以 `done` 或 `error` 结束时轮次先写入再发终止事件；写入失败只记一条不含内容的 `warn`（`ai.chat.store.failed`），终止事件照发。日志不含消息、回复、先前对话与摘要、标题、节点文本或备注
-- 平台 AI 请求不设应用内计数或配额：主题生成、节点生长与全文导入依次通过 415、401、413、400 与提供方解析（503）检查后即打开 SSE，地图对话在 400 与 503 之间多一步导图归属检查（404），同一用户的连续请求不会因次数被拒，四条路由都不返回 429。平台支出由提供方侧消费上限约束：首次部署前必须在提供方控制台为平台 Key 设置消费上限（决策 0053）
+- 平台 AI 请求不设应用内计数或配额：主题生成、节点生长与全文导入依次通过 415、401、413、400 与提供方解析（503）检查后即打开 SSE，地图对话在 400 与 503 之间多一步导图归属检查（404），同一用户的连续请求不会因次数被拒，四条路由都不返回 429。平台 Key 属于按量计费的提供方时，平台支出由提供方侧消费上限约束：部署前必须在提供方控制台为该 Key 设置消费上限（决策 0053）
 - JSON 请求体按 Content-Length 和实际读取字节数限长：提供方设置保存与连接测试为 8 KiB，主题生成、注册和登录为 16 KiB，节点生长、全文导入、地图对话与导图写入为 1 MiB；超限返回 413 `too-large`
 - 导图读写全部走 RLS，服务端也不绕过
 - 对话历史读取与清除（`GET` / `DELETE /api/maps/{id}/chat`）均要求有效登录会话并校验 Session binding；GET 依次以 401、404 拒绝，成功返回按时间从旧到新的 `{ entries }`，摘要只以 `{ id, kind: "summary", createdAt }` 标记出现，摘要原文与校准用的 token 数永不返回；DELETE 依次以 401、415、404 拒绝，不读取请求体，删除该导图的全部对话与摘要但不改动导图本身，历史已为空时仍返回无响应体的 204；导图不存在或属于其他用户时两者都返回 404 `not-found`
-- 密码只存 scrypt 哈希；会话为服务端记录，cookie 为 httpOnly；登录限流推迟到首次公网部署前（决策 0023）
+- 密码只存 scrypt 哈希；会话为服务端记录，cookie 为 httpOnly；不提供登录限流（决策 0061）
 - 用户自定义提供方 Key 仅以 AES-256-GCM 密文存储：每次加密使用新的 12 字节 IV 和 16 字节认证标签，用户 ID 的 UTF-8 字节作为 AAD 绑定所有者；存储格式为 `aes-256-gcm$<iv>$<tag>$<ct>`，IV、标签和密文均为规范填充的标准 Base64；不支持加密密钥轮换
 - 提供方设置读取、保存与清除（`GET` / `PUT` / `DELETE /api/settings/provider`）均要求有效登录会话并校验 Session binding；GET 与成功 PUT 返回 `{ available, settings }`，其中 `settings` 为 `null` 或仅含 `protocol`、`baseUrl`、`model`、`hasKey`、`contextTokens` 的视图，`contextTokens` 为保存的上下文长度或 `null`，Key 永不返回；DELETE 先检查 JSON Content-Type 再校验会话，重复清除仍返回无响应体的 204
 - PUT 按 JSON Content-Type、会话、请求体限长、输入校验、加密可用性的顺序执行检查，依次以 415、401、413、400、503 拒绝；未配置加密密钥时 `available` 为 `false`，有效保存返回 503 `settings-unavailable`，无效输入仍返回 400 `invalid-input`，GET 与 DELETE 仍可用。可选的 `contextTokens` 为 1000 至 10000000 的 JSON 整数或 `null`，字符串、小数与越界值返回 400 `invalid-input`；每次保存都替换已存值，不带该字段或为 `null` 的保存清除它，未保存时 AI 请求按 500000 计
 - 连接测试（`POST /api/settings/provider/test`）采用相同的 415、401、413、400 检查顺序与同一输入校验（含 `contextTokens`），探测忽略上下文长度；mock 平台不解密且不访问网络，非 mock 平台按保存规则解析一次配置但不保存，缺少加密密钥或所选存储 Key 无法解密分别返回 503 `settings-unavailable` / `provider-settings-unavailable`；响应仅含固定 `result` 与 `http-error` 的 `status`，日志仅含 `event`、`protocol`、`result` 和可选 `status`
-- 本地-only 阶段服务端可按用户填写的任意 HTTP(S) base URL 发起请求，不限制内网或元数据地址；首次部署前必须加入 SSRF 防护，并与平台 Key 的提供方侧消费上限同为上线前置条件（决策 0044）
-- 用户自配提供方响应在 SDK 缓冲前按条限长：每个 2xx 生成响应最多 8 MiB，非 2xx 生成与连接探测响应继续最多 64 KiB；声明长度和实际流字节均计数，低于上限逐块转发，超限取消原响应体并以固定 `provider-error` 失败且不回退平台。该响应上限与 SSRF 防护、平台 Key 的提供方侧消费上限同为首次部署前置条件（决策 0046）
+- 服务端可按用户填写的任意 HTTP(S) base URL 发起请求，不限制内网或元数据地址（决策 0044）；不提供 SSRF 防护，任何已登录用户都能让服务端请求它可达的任意地址（决策 0060）
+- 用户自配提供方响应在 SDK 缓冲前按条限长：每个 2xx 生成响应最多 8 MiB，非 2xx 生成与连接探测响应继续最多 64 KiB；声明长度和实际流字节均计数，低于上限逐块转发，超限取消原响应体并以固定 `provider-error` 失败且不回退平台（决策 0046）
 
 ## 9. 里程碑与技术任务
 
