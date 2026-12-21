@@ -135,6 +135,8 @@ const CHAT_TEXT_ONLY: MockStep = { type: 'text', delta: '这是一条只用文�
 
 // The default replies and adds one child under the first selected node in outline order, or
 // under the primary root; edit-all needs three first-level nodes and otherwise plays the default.
+// wait-after-1 replies, adds one child under the primary root's first first-level node (or the
+// primary root), then waits for the request's signal to abort, so its attempt never ends normally.
 function chatScript(subject: string, user: string, aliases: readonly string[]): MockScript {
   if (subject === 'mock:text-only') return scriptOf([{ steps: [CHAT_TEXT_ONLY], end: 'natural' }]);
   const { target, firstLevel } = chatOutline(user, subject, aliases.length);
@@ -144,6 +146,10 @@ function chatScript(subject: string, user: string, aliases: readonly string[]): 
     return scriptOf([{ steps: [add(target), transportFailure()], end: 'tool-use' }]);
   }
   const [first, second, third] = firstLevel;
+  if (subject === 'mock:wait-after-1') {
+    const wait: MockStep = { type: 'wait', onWait: () => undefined };
+    return scriptOf([{ steps: [CHAT_REPLY, add(first ?? 'n1'), wait], end: 'tool-use' }]);
+  }
   const steps =
     subject === 'mock:edit-all' && third !== undefined
       ? [
