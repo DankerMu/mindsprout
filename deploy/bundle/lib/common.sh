@@ -24,12 +24,14 @@ docker_cleared() (
   shift && set -- docker "$@"
   # Listed in the byte locale, where sed takes any value, one name per line; a failed listing starts nothing.
   { names=$(env | LC_ALL=C sed -n 's/^\([^=]*\)=.*/\1/p') && [ -n "$names" ]; } || { echo "deploy: cannot list the environment" >&2 && exit 2; }
-  IFS='
-'
-  for name in $names; do
+  # One name per line from a here-document: no global IFS, and no pipeline subshell, so `set --`
+  # accumulates in this shell. An empty line (a value line starting with =) names nothing.
+  while IFS= read -r name; do
     case "$keep" in *" $name "*) continue ;; esac
-    case $name in DOCKER_*) continue ;; esac
+    case $name in '' | DOCKER_*) continue ;; esac
     set -- -u "$name" "$@"
-  done
+  done <<EOF
+$names
+EOF
   exec env "$@"
 )
