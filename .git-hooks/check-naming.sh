@@ -47,7 +47,7 @@ yaml_get() {
       sed -n '/^code_canonicality:/,/^size_limits:/p' "$file" \
         | sed -n '/^  forbidden_suffixes:/,/^  scratchpad_directories:/p' \
         | grep -E '^[[:space:]]*-[[:space:]]*' \
-        | sed -E "s/^[[:space:]]*-[[:space:]]*//; s/[[:space:]]*$//; s/^[\\\"']//; s/[\\\"']$//"
+        | sed -E "s/^[[:space:]]*-[[:space:]]*//; s/(^|[[:space:]]+)#.*\$//; s/[[:space:]]*$//; s/^[\\\"']//; s/[\\\"']$//"
       ;;
     code_canonicality.scratchpad_directories.paths | code_canonicality.scratchpad_directories.exempt_prefixes)
       local key="${path##*.}"
