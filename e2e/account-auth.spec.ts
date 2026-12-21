@@ -228,19 +228,31 @@ test('account-auth: Sign out survives a protected link interrupting login', asyn
     await page.getByRole('button', { name: '退出登录' }).click();
     expect((await logout).status()).toBe(204);
     await loginArrived.promise;
-    const denied = ['/api/maps', '/api/auth/session'].map((path) =>
-      page.waitForResponse(
-        (response) => new URL(response.url()).pathname === path && response.status() === 401,
-        { timeout: 5_000 },
-      ),
+    // Holds StrictMode's second, queued GET /api/maps (MapLibrary's load effect runs twice under
+    // next dev; HttpMapRepository queues the second list) past any /login commit (#870).
+    const QUEUED_LIST_HOLD_MS = 1_000;
+    let listRequests = 0;
+    await page.route(
+      (url) => url.pathname === '/api/maps',
+      async (route) => {
+        if (++listRequests === 2) await new Promise((go) => setTimeout(go, QUEUED_LIST_HOLD_MS));
+        // Swallows only the error of a request the /login document already cancelled.
+        await route.continue().catch(() => undefined);
+      },
     );
+    // Every 401 the old document makes: two library lists (the StrictMode pair) and one session read.
+    const paired = { '/api/maps': pairs(2), '/api/auth/session': pairs(1) };
+    const pairing = pairingCounter(page, Object.keys(paired));
     await returnLink.click();
     await rootCommit;
-    await Promise.all(denied);
+    // Replacing the document drops a 401 still in flight or not yet console-logged.
+    await pairing.settled(paired);
+    const atRelease = pairing.snapshot();
     heldDocument.release();
     await expect(page).toHaveURL('/login');
     await expect(page.getByTestId('login-ready')).toBeVisible();
     expect(expiryNavigations).toEqual([]);
+    expect(atRelease, '401s paired when the /login document was released').toEqual(paired);
     await page.screenshot({
       path: '.run/ui-evidence/account-signout-interrupted.png',
       caret: 'initial',
@@ -271,12 +283,11 @@ for (const surface of ['library', 'admin list', 'admin reset'] as const) {
     const document = page.waitForRequest(
       (request) => request.isNavigationRequest() && new URL(request.url()).pathname === '/login',
     );
-    if (surface !== 'admin reset') {
-      await page.route(`**${listUrl}`, async (route) => {
-        await pendingList.promise;
-        await route.continue();
-      });
-    }
+    const held = await holdListExpiry(
+      page,
+      surface === 'admin reset' ? undefined : listUrl,
+      pendingList.promise,
+    );
     try {
       await page.goto(path, { waitUntil: 'domcontentloaded' });
       await expect(page.getByTestId('session-username')).toHaveText(account.username);
@@ -304,6 +315,7 @@ for (const surface of ['library', 'admin list', 'admin reset'] as const) {
         pendingList.release();
       }
       expect((await denied).status()).toBe(401);
+      await held.releaseDocument();
       const expected = `/login?next=${encodeURIComponent(path)}`;
       expect(new URL((await document).url()).search).toBe(new URL(expected, page.url()).search);
       await expect(page).toHaveURL(expected);
@@ -315,6 +327,7 @@ for (const surface of ['library', 'admin list', 'admin reset'] as const) {
       expect(await observed.noise()).toEqual([]);
     } finally {
       pendingList.release();
+      held.release();
       await page.unrouteAll({ behavior: 'ignoreErrors' });
     }
   });
@@ -400,6 +413,74 @@ for (const mode of ['login', 'register'] as const) {
     expect(session.status()).toBe(200);
     expect(await session.json()).toMatchObject({ username });
   });
+}
+
+/**
+ * Holds a list surface's requests until `pendingList`, and its /login document until both
+ * StrictMode list 401s are paired: admin's pair runs in parallel, so the product can start the
+ * document while the other 401 is in flight (#870). The reset surface (no list) makes one request.
+ */
+async function holdListExpiry(page: Page, listUrl: string | undefined, pendingList: Promise<void>) {
+  if (listUrl === undefined)
+    return { releaseDocument: () => Promise.resolve(), release: () => undefined };
+  const heldDocument = gate();
+  const pairing = pairingCounter(page, [listUrl]);
+  await page.route(`**${listUrl}`, async (route) => {
+    await pendingList;
+    await route.continue();
+  });
+  await page.route(
+    (url) => url.pathname === '/login',
+    async (route) => {
+      if (route.request().isNavigationRequest()) await heldDocument.promise;
+      await route.continue();
+    },
+  );
+  return {
+    async releaseDocument() {
+      await pairing.settled({ [listUrl]: pairs(2) });
+      heldDocument.release();
+    },
+    release: heldDocument.release,
+  };
+}
+
+// Well under the 30 s test timeout: a run short of the derived request count fails with its counts.
+const PAIRING_TIMEOUT_MS = 10_000;
+const DENIED = 'Failed to load resource: the server responded with a status of 401 ';
+const pairs = (count: number) => ({ issued: count, responded: count, consoleLogged: count });
+
+/** Counts each path's requests, 401 responses and 401 resource-error console events. */
+function pairingCounter(page: Page, paths: readonly string[]) {
+  const counts = new Map(paths.map((path) => [path, pairs(0)]));
+  const countOf = (url: string) => counts.get(new URL(url).pathname);
+  page.on('request', (request) => {
+    const count = countOf(request.url());
+    if (count) count.issued += 1;
+  });
+  page.on('response', (response) => {
+    const count = countOf(response.url());
+    if (count && response.status() === 401) count.responded += 1;
+  });
+  page.on('console', (message) => {
+    const { url } = message.location();
+    const count = url ? countOf(url) : undefined;
+    if (count && message.type() === 'error' && message.text().startsWith(DENIED))
+      count.consoleLogged += 1;
+  });
+  const snapshot = () =>
+    Object.fromEntries([...counts].map(([path, count]) => [path, { ...count }]));
+  return {
+    snapshot,
+    /** Waits until the counts equal `expected`, the derived per-path totals. */
+    settled: (expected: ReturnType<typeof snapshot>) =>
+      expect
+        .poll(snapshot, {
+          message: '401s paired before the /login document',
+          timeout: PAIRING_TIMEOUT_MS,
+        })
+        .toEqual(expected),
+  };
 }
 
 // ES2022 lacks Promise.withResolvers; each gate is released by the scenario's finally.
