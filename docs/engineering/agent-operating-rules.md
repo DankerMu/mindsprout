@@ -37,11 +37,11 @@ Hurl download-transport failures use the incident-scoped authorization, same-hea
 
 ## Environment tiers
 
-| Tier    | Agents may                                                       |
-| ------- | ---------------------------------------------------------------- |
-| Local   | Everything within the rules                                      |
-| Staging | Deploy only via CI; read logs                                    |
-| Prod    | Nothing — no access (`constraints.yaml environments.prod: none`) |
+| Tier    | Agents may                                                                                                                                                                                                                         |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Local   | Everything within the rules                                                                                                                                                                                                        |
+| Staging | The acceptance server: deploy by the runbook and the `pnpm deploy:*` commands, under the owner's standing authorisation until `m6-intranet-release` is archived, then on the owner's order ([rules](../../AGENTS.md#servers))      |
+| Prod    | Only the agent on site, on the owner's order in that session, one order per deployment, by the operator's document and the bundle's commands; an agent of the development machine has no access ([rules](../../AGENTS.md#servers)) |
 
 ## Concurrency model
 
@@ -65,3 +65,8 @@ Hurl download-transport failures use the incident-scoped authorization, same-hea
 
 - Never read, cat, or print `.env*` files; `.env.example` is the only secrets-adjacent file agents open. Claude Code denies `.env`, `.env.local`, `.env.development`, `.env.test`, `.env.production` by name (`.claude/settings.json`) so the example stays readable.
 - Need a variable's existence confirmed? Check key names in `.env.example`, never values. Never paste secret values into PRs, commits, logs, or chat; reference secrets by variable name only.
+- A server's secrets file (`secrets.env` in the deployment directory): an agent writes it only through the `secrets` command (`pnpm deploy:secrets` for the acceptance server, `./deploy secrets` on site) and may update a key under the rule of that server ([Servers](../../AGENTS.md#servers)). It never reads or prints the file or a secret value of it; `secrets list`, which prints key names, is not a read.
+- An agent never puts a secret value into a command, never asks for one in the conversation, and never prints or expands a variable that holds one.
+- A secret value reaches `secrets set` only by `--from-env <NAME>` on the development machine, which names a variable and no value (`pnpm deploy:secrets set OPENAI_API_KEY --from-env DMXAPI_KEY`); by `DEPLOY_SECRET_<KEY>`, exported before the agent's session; or at the command's prompt, which does not echo.
+- A plain setting may be said in the conversation and written in a command, as the value argument of `secrets set`; a secret key never is. The secret keys are the five generated values and the two keys that end in `_API_KEY`; every other key is a plain setting (decision 0059).
+- The owner's copy of production's `PROVIDER_KEY_ENCRYPTION_SECRET` outside the server is made by the owner, by hand; an agent never makes it.
