@@ -1110,7 +1110,7 @@ The following SHALL be the same as for Generate: abort handling, refusal handlin
 For the same request, the mock provider SHALL produce the same events, with fresh ids each run. Its ops SHALL pass through the same validation and id replacement as real providers. For every task, the mock SHALL emit an `activity` event before each op and each text delta it yields and one `usage` event with a fixed input token count per model turn.
 
 - **Import.** The subject SHALL be the first line of the pasted text. The default script SHALL, in scope `map`, set a title, and in either scope add a tree three levels deep below the target over two model turns. In scope `node`, no Import script, default or reserved, SHALL call `set_title`.
-- **Chat.** The subject SHALL be the message. The default script SHALL reply with fixed text and add one child under the first node marked `<<SELECTED>>` in outline order, or under the primary root when nothing is selected. `mock:text-only` SHALL reply with fixed text and call no tool. `mock:edit-all` SHALL emit one `add_children`, one `update_node`, one `delete_node` and one `move_node`, each acting on a first-level node.
+- **Chat.** The subject SHALL be the message. The default script SHALL reply with fixed text and add one child under the first node marked `<<SELECTED>>` in outline order, or under the primary root when nothing is selected. `mock:text-only` SHALL reply with fixed text and call no tool. `mock:edit-all` SHALL emit one `add_children`, one `update_node`, one `delete_node` and one `move_node`, each acting on a first-level node. `mock:wait-after-1` SHALL reply with fixed text, emit one `add_children` of one child under the primary root's first first-level node (under the primary root when it has none), and then emit nothing until the request's signal aborts; its attempt SHALL NOT end normally.
 - **Summary.** The script SHALL reply with a fixed summary text. When any condensed turn's user text is `mock:summary-fails`, every attempt SHALL fail with a transport error before any text. When any condensed turn's user text is `mock:summary-fails-late`, every attempt SHALL emit one text delta and then fail with a transport error.
 
 For Import and Chat, these reserved subjects SHALL override the script:
@@ -1173,6 +1173,11 @@ For Import and Chat, these reserved subjects SHALL override the script:
 
 - **WHEN** the mock answers `mock:edit-all` on a map whose primary root has three first-level nodes
 - **THEN** it emits exactly one op of each of the four kinds, each acting on a first-level node
+
+#### Scenario: Mock chat waits for the abort after one op
+
+- **WHEN** the mock answers `mock:wait-after-1` on a map whose primary root has a first-level node
+- **THEN** it emits the reply text and exactly one `add_children` op under that node, and then emits nothing and does not end until the request's signal aborts, when it rejects with the signal's abort reason
 
 #### Scenario: Mock chat error after one op
 
