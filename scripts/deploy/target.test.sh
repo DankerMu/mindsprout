@@ -49,3 +49,7 @@ test_target_defaults_and_accepted_values() {
   cp "$REPO/deploy/target.conf.example" deploy/target.conf
   read_target_prints "ops@acceptance.example|/opt/mindsprout|ssh|8443"
 }
+
+test_probe_774_must_fail() {
+  fail "probe for #774: a failing script test must fail CI"
+}
