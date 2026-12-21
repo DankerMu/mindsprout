@@ -274,8 +274,22 @@ expect_accept --what "$archive_ok" "scratchpad exemption (l) commented exempt_pr
 comment_repo "$tmp/naming-chash" 's/^    paths:.*$/    paths: ["#wip"] # comment/'
 expect_reject "scratchpad exemption (l) a # inside a token is kept: #wip/x" "naming violation (write-time)" \
   in_dir "$tmp/naming-chash" bash .git-hooks/check-naming.sh "#wip/x"
+# The same holds for the first forbidden_suffixes pattern line (#884). The fallback regex covers
+# the same suffixes, so the write-time case also asserts the patterns came from constraints.yaml.
+comment_repo "$tmp/naming-csuffix" 's/^(      - "\(_v.*)$/\1 # comment/'
+expect_reject --line "check-naming.sh: FORBIDDEN_SUFFIX_RE source: constraints.yaml" \
+  "forbidden suffix (l) commented pattern, write-time: foo_v2.ts" "naming violation (write-time)" \
+  in_dir "$tmp/naming-csuffix" bash .git-hooks/check-naming.sh foo_v2.ts
+in_dir "$tmp/naming-csuffix" probe_staged foo_v2.ts
+expect_reject --line "  forbidden naming suffix: foo_v2.ts" "forbidden suffix (l) commented pattern, staged: foo_v2.ts" \
+  "forbidden naming suffix" in_dir "$tmp/naming-csuffix" bash .git-hooks/check-naming.sh
+expect_reject "forbidden suffix (l) uncommented pattern, write-time: fooV2.ts" "naming violation (write-time)" \
+  in_dir "$tmp/naming-csuffix" bash .git-hooks/check-naming.sh fooV2.ts
+comment_repo "$tmp/naming-csuffixhash" 's/^      - "\(_v.*$/      - "(_wip#x)$" # comment/'
+expect_reject "forbidden suffix (l) a # inside a pattern is kept: a_wip#x.ts" "naming violation (write-time)" \
+  in_dir "$tmp/naming-csuffixhash" bash .git-hooks/check-naming.sh "a_wip#x.ts"
 rm -rf "$tmp/naming-invalid" "$tmp/naming-nokey" "$tmp/naming-nofile" "$tmp/naming-cpaths" "$tmp/naming-cexempt" \
-  "$tmp/naming-chash"
+  "$tmp/naming-chash" "$tmp/naming-csuffix" "$tmp/naming-csuffixhash"
 
 # 2b. Staged paths are judged by their real bytes (#61): without -z, git C-quotes a path that
 # holds non-ASCII or control bytes, and the quoted form slips past both anchored regexes.
