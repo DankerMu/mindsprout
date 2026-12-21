@@ -36,8 +36,8 @@
   | 373              | zero noise on every page of the scenario                                                                                                                       |
 
 - [x] 1.2 Each new test passes alone. Verify: `pnpm verify-ui "two devices and pending-edit recovery"`, `pnpm verify-ui "owner-only maps for another user"`, `pnpm verify-ui "owner-only maps for the administrator"`: each exits 0 and reports exactly `1 passed`.
-- [ ] 1.3 Full run and durations. Verify: full `pnpm e2e` exits 0 with zero skips; `pnpm duplicate-code` is green (it scans `src/` only, so duplication inside `e2e/` is a review item). Record in the PR the three tests' durations from the list-reporter lines `(NN.Ns)` of the PR's CI "E2E (Playwright)" job: scenario 1 ≤ 20 s and scenarios 2 and 3 ≤ 10 s each, so each keeps at least 10 s of the 30 s budget. Basis: the issue's screenshot offsets on run 49057980091 put scenario 1 at about 18–20 s, scenario 2 at 6–8 s and scenario 3 at about 4 s in the slowest sample. A test above its bound is reported in the PR, not hidden.
+- [x] 1.3 Full run and durations. Verify: full `pnpm e2e` exits 0 with zero skips; `pnpm duplicate-code` is green (it scans `src/` only, so duplication inside `e2e/` is a review item). Record in the PR the three tests' durations from the list-reporter lines `(NN.Ns)` of the PR's CI "E2E (Playwright)" job: scenario 1 ≤ 20 s and scenarios 2 and 3 ≤ 10 s each, so each keeps at least 10 s of the 30 s budget. Basis: the issue's screenshot offsets on run 49057980091 put scenario 1 at about 18–20 s, scenario 2 at 6–8 s and scenario 3 at about 4 s in the slowest sample. A test above its bound is reported in the PR, not hidden.
 
 ## 2. Close
 
-- [ ] 2.1 Archive the change after merge. Verify: `openspec validate --specs --strict`.
+- [x] 2.1 Archive the change after merge. Verify: `openspec validate --specs --strict`.
