@@ -1,4 +1,11 @@
-import { test, expect, type Page, type BrowserContext, type Route } from '@playwright/test';
+import {
+  test,
+  expect,
+  type Browser,
+  type BrowserContext,
+  type Page,
+  type Route,
+} from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import type { MindMap } from '../src/contexts/map/domain/types';
@@ -9,7 +16,7 @@ import {
   waitForCredentialHydrationWakeup,
 } from './support/credential-hydration';
 import { collectExpectedResponses, type ExpectedResponse } from './support/expected-responses';
-import { envelopeOf, readRecord } from './support/seed';
+import { envelopeOf, readRecord, seedRecords } from './support/seed';
 import { E2E_ADMIN_USERNAME, E2E_ADMIN_PASSWORD } from './support/session';
 
 const EVIDENCE = '.run/ui-evidence';
@@ -235,10 +242,23 @@ async function notFound(page: Page, id: string, evidence: string) {
   await screenshot(page, evidence);
 }
 
-test('M2 acceptance — two devices, pending-edit recovery and owner-only maps', async ({
-  browser,
-  baseURL,
-}) => {
+interface Walk {
+  readonly contextA: BrowserContext;
+  readonly contextB: BrowserContext;
+  readonly observe: (page: Page, declarations?: readonly ExpectedResponse[]) => void;
+  readonly newPage: (
+    context: BrowserContext,
+    declarations?: readonly ExpectedResponse[],
+  ) => Promise<Page>;
+}
+
+// Each scenario gets two fresh browser contexts and ends by asserting zero noise on every page it
+// observed, so no scenario shares a user, a context or a collector with another (#804).
+async function walk(
+  browser: Browser,
+  baseURL: string | undefined,
+  scenario: (walk: Walk) => Promise<void>,
+) {
   if (baseURL === undefined) throw new Error('Missing Playwright baseURL');
   mkdirSync(EVIDENCE, { recursive: true });
   const contextA = await browser.newContext({ baseURL });
@@ -257,122 +277,186 @@ test('M2 acceptance — two devices, pending-edit recovery and owner-only maps',
     return page;
   };
   try {
-    const alice = `alice-${randomUUID()}`;
-    const aliceLibrary = await newPage(contextA);
-    await aliceLibrary.goto('/register');
-    await authenticate(aliceLibrary, alice, '注册');
-    const map = await createAliceMap(aliceLibrary);
-    await aliceLibrary.goto('/');
-    const editor = await newPage(contextA, [{ url: `/api/maps/${map.id}`, status: 401 }]);
-    await editor.clock.setFixedTime(new Date(NOW));
-    await editor.goto(`/maps/${map.id}`);
-    await expectMapUi(editor, map);
-
-    const deviceB = await newPage(contextB);
-    await deviceB.goto('/login');
-    await authenticate(deviceB, alice);
-    await expect(deviceB.getByRole('listitem').getByRole('link')).toHaveText([map.title]);
-    await expect(deviceB.getByRole('link', { name: map.title, exact: true })).toHaveAttribute(
-      'href',
-      `/maps/${map.id}`,
-    );
-    await deviceB.getByRole('link', { name: map.title, exact: true }).click();
-    await expectMapUi(deviceB, map);
-    expect(await readRecord(deviceB, map.id)).toStrictEqual(envelopeOf(map).value);
-    await screenshot(deviceB, 'second-device');
-    await deviceB.goto('/');
-
-    const document = await editor.evaluateHandle(() => window.document);
-    await signOut(aliceLibrary);
-    const first = map.roots[0]?.children[0];
-    const second = map.roots[0]?.children[1];
-    if (!first || !second) throw new Error('recovery requires two distinct children');
-    const denied = mapResponse(editor, map.id, 'PUT');
-    await rename(editor, first.id, '登录前保留的修改');
-    expect((await denied).status()).toBe(401);
-    const sessionNotice = editor.getByText('登录已过期，请在新标签页重新登录后继续编辑', {
-      exact: true,
-    });
-    await expect(sessionNotice).toBeVisible();
-    expect(await readRecord(deviceB, map.id)).toStrictEqual(envelopeOf(map).value);
-    const link = editor.getByRole('link', { name: '重新登录', exact: true });
-    await expect(link).toHaveAttribute('href', '/login?next=%2F');
-    await expect(link).toHaveAttribute('target', '_blank');
-    contextA.once('page', (page) => {
-      observe(page);
-    });
-    const popup = contextA.waitForEvent('page');
-    await link.click();
-    const login = await popup;
-    await expect(login).toHaveURL('/login?next=%2F');
-    await authenticate(login, alice);
-    await expect(login.getByTestId('map-editor-ready')).toHaveCount(0);
-    await screenshot(login, 'relogin-library');
-    expect(await document.evaluate((original) => original === window.document)).toBe(true);
-    await expect(editor).toHaveURL(`/maps/${map.id}`);
-    const saved = mapResponse(editor, map.id, 'PUT');
-    await rename(editor, second.id, '登录后继续的修改');
-    expect((await saved).status()).toBe(204);
-    await expect(sessionNotice).toHaveCount(0);
-    await expect(link).toHaveCount(0);
-    expect(await document.evaluate((original) => original === window.document)).toBe(true);
-    first.text = '登录前保留的修改';
-    second.text = '登录后继续的修改';
-    const recovered = envelopeOf(map).value;
-    expect(await readRecord(editor, map.id)).toStrictEqual(recovered);
-    await editor.keyboard.press('Escape');
-    await expectMapUi(editor, map);
-    await screenshot(editor, 'relogin-recovered');
-    await document.dispose();
-    await editor.reload();
-    await expectMapUi(editor, map);
-
-    await signOut(deviceB);
-    const bob = await newPage(contextB, [{ url: `/api/maps/${map.id}`, status: 404 }]);
-    await bob.goto('/register');
-    await authenticate(bob, `bob-${randomUUID()}`, '注册');
-    const own = await createMap(bob);
-    expect(own.id).not.toBe(map.id);
-    await bob.goto('/');
-    await bob.getByRole('button', { name: '重命名 新导图', exact: true }).click();
-    await bob.getByRole('textbox', { name: '标题', exact: true }).fill('Bob 的私有导图');
-    await bob.getByRole('button', { name: '保存', exact: true }).click();
-    await expect(bob.getByRole('listitem').getByRole('link')).toHaveText(['Bob 的私有导图']);
-    await expect(bob.getByRole('link', { name: 'Bob 的私有导图', exact: true })).toHaveAttribute(
-      'href',
-      `/maps/${own.id}`,
-    );
-    await expect(bob.locator(`a[href="/maps/${map.id}"]`)).toHaveCount(0);
-    await screenshot(bob, 'bob-library');
-    await login.reload();
-    await expect(login.getByRole('listitem').getByRole('link')).toHaveText([map.title]);
-    await expect(login.locator(`a[href="/maps/${own.id}"]`)).toHaveCount(0);
-    await notFound(bob, map.id, 'bob-not-found');
-    expect(await readRecord(editor, map.id)).toStrictEqual(recovered);
-    const isMapList = (url: URL) => url.pathname === '/api/maps';
-    const delayMapList = async (route: Route) => {
-      if (route.request().method() !== 'GET') return route.fallback();
-      await new Promise((resolve) => setTimeout(resolve, LIST_DELAY_MS));
-      await route.continue();
-    };
-    await bob.route(isMapList, delayMapList);
-    await bob.getByRole('link', { name: '返回导图列表' }).click();
-    await expect(bob).toHaveURL('/');
-    await expect(bob.getByRole('listitem').getByRole('link')).toHaveText(['Bob 的私有导图']);
-    await bob.unroute(isMapList, delayMapList);
-    await signOut(bob);
-
-    const admin = await newPage(contextB, [{ url: `/api/maps/${map.id}`, status: 404 }]);
-    await admin.goto('/login');
-    await authenticate(admin, E2E_ADMIN_USERNAME, '登录', E2E_ADMIN_PASSWORD);
-    const session = await admin.request.get('/api/auth/session');
-    expect(session.status()).toBe(200);
-    expect(await session.json()).toEqual({ username: E2E_ADMIN_USERNAME, isAdmin: true });
-    await notFound(admin, map.id, 'admin-not-found');
-    expect(await readRecord(editor, map.id)).toStrictEqual(recovered);
+    await scenario({ contextA, contextB, observe, newPage });
     for (const noise of collectors) expect(await noise()).toEqual([]);
   } finally {
     await contextB.close();
     await contextA.close();
   }
+}
+
+// The map the two-devices scenario builds through the UI, seeded through the API instead.
+function seededAliceMap(): MindMap {
+  return {
+    id: randomUUID(),
+    title: '新导图',
+    createdAt: NOW,
+    updatedAt: NOW,
+    roots: [
+      {
+        id: 'root',
+        text: '新导图',
+        children: CHILDREN.map((text, index) => ({
+          id: `child-${String(index)}`,
+          text,
+          children: [],
+        })),
+      },
+      { id: 'floating', text: '浮动的想法', position: { x: 120, y: 480 }, children: [] },
+    ],
+  };
+}
+
+async function seedAlice({ contextA, newPage }: Walk) {
+  const register = await contextA.request.post('/api/auth/register', {
+    data: { username: `alice-${randomUUID()}`, password: 'pw' },
+  });
+  expect(register.status()).toBe(201);
+  const alice = await newPage(contextA);
+  const map = seededAliceMap();
+  await seedRecords(alice, [envelopeOf(map)]);
+  expect(await readRecord(alice, map.id)).toStrictEqual(envelopeOf(map).value);
+  return { alice, map };
+}
+
+test.describe('M2 acceptance', () => {
+  test('two devices and pending-edit recovery', async ({ browser, baseURL }) => {
+    await walk(browser, baseURL, async ({ contextA, contextB, observe, newPage }) => {
+      const alice = `alice-${randomUUID()}`;
+      const aliceLibrary = await newPage(contextA);
+      await aliceLibrary.goto('/register');
+      await authenticate(aliceLibrary, alice, '注册');
+      const map = await createAliceMap(aliceLibrary);
+      await aliceLibrary.goto('/');
+      const editor = await newPage(contextA, [{ url: `/api/maps/${map.id}`, status: 401 }]);
+      await editor.clock.setFixedTime(new Date(NOW));
+      await editor.goto(`/maps/${map.id}`);
+      await expectMapUi(editor, map);
+
+      const deviceB = await newPage(contextB);
+      await deviceB.goto('/login');
+      await authenticate(deviceB, alice);
+      await expect(deviceB.getByRole('listitem').getByRole('link')).toHaveText([map.title]);
+      await expect(deviceB.getByRole('link', { name: map.title, exact: true })).toHaveAttribute(
+        'href',
+        `/maps/${map.id}`,
+      );
+      await deviceB.getByRole('link', { name: map.title, exact: true }).click();
+      await expectMapUi(deviceB, map);
+      expect(await readRecord(deviceB, map.id)).toStrictEqual(envelopeOf(map).value);
+      await screenshot(deviceB, 'second-device');
+      await deviceB.goto('/');
+
+      const document = await editor.evaluateHandle(() => window.document);
+      await signOut(aliceLibrary);
+      const first = map.roots[0]?.children[0];
+      const second = map.roots[0]?.children[1];
+      if (!first || !second) throw new Error('recovery requires two distinct children');
+      const denied = mapResponse(editor, map.id, 'PUT');
+      await rename(editor, first.id, '登录前保留的修改');
+      expect((await denied).status()).toBe(401);
+      const sessionNotice = editor.getByText('登录已过期，请在新标签页重新登录后继续编辑', {
+        exact: true,
+      });
+      await expect(sessionNotice).toBeVisible();
+      expect(await readRecord(deviceB, map.id)).toStrictEqual(envelopeOf(map).value);
+      const link = editor.getByRole('link', { name: '重新登录', exact: true });
+      await expect(link).toHaveAttribute('href', '/login?next=%2F');
+      await expect(link).toHaveAttribute('target', '_blank');
+      contextA.once('page', (page) => {
+        observe(page);
+      });
+      const popup = contextA.waitForEvent('page');
+      await link.click();
+      const login = await popup;
+      await expect(login).toHaveURL('/login?next=%2F');
+      await authenticate(login, alice);
+      await expect(login.getByTestId('map-editor-ready')).toHaveCount(0);
+      await screenshot(login, 'relogin-library');
+      expect(await document.evaluate((original) => original === window.document)).toBe(true);
+      await expect(editor).toHaveURL(`/maps/${map.id}`);
+      const saved = mapResponse(editor, map.id, 'PUT');
+      await rename(editor, second.id, '登录后继续的修改');
+      expect((await saved).status()).toBe(204);
+      await expect(sessionNotice).toHaveCount(0);
+      await expect(link).toHaveCount(0);
+      expect(await document.evaluate((original) => original === window.document)).toBe(true);
+      first.text = '登录前保留的修改';
+      second.text = '登录后继续的修改';
+      expect(await readRecord(editor, map.id)).toStrictEqual(envelopeOf(map).value);
+      await editor.keyboard.press('Escape');
+      await expectMapUi(editor, map);
+      await screenshot(editor, 'relogin-recovered');
+      await document.dispose();
+      await editor.reload();
+      await expectMapUi(editor, map);
+    });
+  });
+
+  test('owner-only maps for another user', async ({ browser, baseURL }) => {
+    await walk(browser, baseURL, async (scenario) => {
+      const { alice, map } = await seedAlice(scenario);
+      await alice.goto('/');
+      const bob = await scenario.newPage(scenario.contextB, [
+        { url: `/api/maps/${map.id}`, status: 404 },
+      ]);
+      await bob.goto('/register');
+      await authenticate(bob, `bob-${randomUUID()}`, '注册');
+      const own = await createMap(bob);
+      expect(own.id).not.toBe(map.id);
+      await bob.goto('/');
+      await bob.getByRole('button', { name: '重命名 新导图', exact: true }).click();
+      await bob.getByRole('textbox', { name: '标题', exact: true }).fill('Bob 的私有导图');
+      await bob.getByRole('button', { name: '保存', exact: true }).click();
+      await expect(bob.getByRole('listitem').getByRole('link')).toHaveText(['Bob 的私有导图']);
+      await expect(bob.getByRole('link', { name: 'Bob 的私有导图', exact: true })).toHaveAttribute(
+        'href',
+        `/maps/${own.id}`,
+      );
+      await expect(bob.locator(`a[href="/maps/${map.id}"]`)).toHaveCount(0);
+      await screenshot(bob, 'bob-library');
+      await alice.reload();
+      await expect(alice.getByRole('listitem').getByRole('link')).toHaveText([map.title]);
+      await expect(alice.locator(`a[href="/maps/${own.id}"]`)).toHaveCount(0);
+      await notFound(bob, map.id, 'bob-not-found');
+      expect(await readRecord(alice, map.id)).toStrictEqual(envelopeOf(map).value);
+      const isMapList = (url: URL) => url.pathname === '/api/maps';
+      const held: Promise<number | undefined>[] = [];
+      const delayMapList = async (route: Route) => {
+        if (route.request().method() !== 'GET') return route.fallback();
+        const release = (async () => {
+          await new Promise((resolve) => setTimeout(resolve, LIST_DELAY_MS));
+          await route.continue();
+          return (await route.request().response())?.status();
+        })();
+        held.push(release);
+        await release;
+      };
+      await bob.route(isMapList, delayMapList);
+      await bob.getByRole('link', { name: '返回导图列表' }).click();
+      await expect(bob).toHaveURL('/');
+      await expect(bob.getByRole('listitem').getByRole('link')).toHaveText(['Bob 的私有导图']);
+      await bob.unroute(isMapList, delayMapList);
+      await signOut(bob);
+      // The scenario ends right after this sign-out, before a held list load released after it
+      // could reach the noise read, so the guard waits for every held load to return 200 (#342).
+      for (const status of await Promise.all(held)) expect(status).toBe(200);
+    });
+  });
+
+  test('owner-only maps for the administrator', async ({ browser, baseURL }) => {
+    await walk(browser, baseURL, async (scenario) => {
+      const { alice, map } = await seedAlice(scenario);
+      const admin = await scenario.newPage(scenario.contextB, [
+        { url: `/api/maps/${map.id}`, status: 404 },
+      ]);
+      await admin.goto('/login');
+      await authenticate(admin, E2E_ADMIN_USERNAME, '登录', E2E_ADMIN_PASSWORD);
+      const session = await admin.request.get('/api/auth/session');
+      expect(session.status()).toBe(200);
+      expect(await session.json()).toEqual({ username: E2E_ADMIN_USERNAME, isAdmin: true });
+      await notFound(admin, map.id, 'admin-not-found');
+      expect(await readRecord(alice, map.id)).toStrictEqual(envelopeOf(map).value);
+    });
+  });
 });
