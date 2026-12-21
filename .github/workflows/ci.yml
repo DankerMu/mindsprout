@@ -46,6 +46,9 @@ jobs:
       - name: coverage-gate
         run: pnpm test:unit
       - run: pnpm test:contract
+      # #774: without it a bundle command or a wrapper merges with a failing script test (design D14).
+      - name: Deploy script tests
+        run: pnpm test:deploy
 
   layer3-integration-tests:
     name: Integration tests + API smoke
