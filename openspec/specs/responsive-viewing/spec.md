@@ -91,7 +91,7 @@ Below 640 px the chat panel and the note panel SHALL each be a drawer that spans
 - The header row ("The narrow editor header collapses into an overflow menu") SHALL stay visible and operable: the 返回导图列表 link, the save status with its 重试 control, the overflow menu and, while an AI session runs, 停止生成.
 - The editor notice (`notices`) SHALL stay visible above the drawer, and its controls SHALL stay operable.
 
-**Focus.** When a drawer opens, keyboard focus SHALL move into it. While it is open, Tab and Shift+Tab SHALL move focus among the drawer, the header row and the notice only.
+**Focus.** When a drawer opens, keyboard focus SHALL move into it. While it is open, Tab and Shift+Tab SHALL move focus among the drawer, the header row and the notice only, with one exception: in each pass through the tab order, in either direction, focus MAY stop at most once on the invisible, `aria-hidden` focus guard that the drawer's component library places at the drawer's edge.
 
 **Closing.** Each drawer SHALL have a close control: 关闭对话 in the chat drawer (`chat-panel`), and a control whose accessible name is 关闭备注 in the note drawer. A drawer SHALL close in each of these ways, and in no other except the one "The note drawer opens only on request" adds for a removed node:
 
@@ -121,7 +121,7 @@ After a close by the close control, by Escape or by a press outside, keyboard fo
 #### Scenario: Focus moves into the drawer and stays off the canvas
 
 - **WHEN** the chat drawer is opened at a viewport 390 px wide and the user presses Tab until focus has passed every focusable control once
-- **THEN** focus is inside the drawer right after it opens, and afterwards rests only on controls of the drawer and of the header row, never on the canvas or a node
+- **THEN** focus is inside the drawer right after it opens, and afterwards rests only on controls of the drawer and of the header row, apart from at most one stop on the invisible focus guard, and never on the canvas or a node
 
 #### Scenario: The header row stays operable
 
