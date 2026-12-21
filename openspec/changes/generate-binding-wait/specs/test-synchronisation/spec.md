@@ -1,0 +1,10 @@
+## ADDED Requirements
+
+### Requirement: A form test waits for the submit control before it submits
+
+A test that changes a form's fields and then activates the form's submit control SHALL wait until that control is enabled before activating it, so that a click made before the form has re-rendered from the change is not silently ignored. When the test then asserts a request the submission sends, it SHALL wait for the recorded request rather than only for a UI state that also holds before the request starts.
+
+#### Scenario: The form re-renders late
+
+- **WHEN** the form re-renders from the change only after the test's first query for the form has returned
+- **THEN** the test waits for the submit control to be enabled, the submission sends its request, and the test asserts the recorded request
