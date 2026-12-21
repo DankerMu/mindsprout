@@ -1,8 +1,8 @@
 import { registerOTel } from '@vercel/otel';
 
 // OpenTelemetry init (Next.js instrumentation hook). Trace context propagates via W3C headers;
-// the exporter endpoint comes from OTEL_EXPORTER_OTLP_ENDPOINT. Metrics are deferred until a
-// deployment target exists (constraints.yaml).
+// the exporter endpoint comes from OTEL_EXPORTER_OTLP_ENDPOINT. Metrics are not built; the
+// downgrade is recorded in constraints.yaml.
 // On Node.js it then validates the environment once, log-only: an invalid env is reported by
 // variable name and boot continues (decision 0042).
 export async function register(): Promise<void> {
