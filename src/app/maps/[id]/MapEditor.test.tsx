@@ -513,7 +513,14 @@ describe('editor composition', () => {
     fireEvent.change(await screen.findByRole('textbox', { name: '主题' }), {
       target: { value: '组合' },
     });
+    // #851: the form subscribes to the store in a passive effect that may run after findBy returns.
+    await waitFor(() => {
+      expect(screen.getByRole<HTMLButtonElement>('button', { name: '生成' }).disabled).toBe(false);
+    });
     fireEvent.click(screen.getByRole('button', { name: '生成' }));
+    await waitFor(() => {
+      expect(generate).toHaveLength(1);
+    });
     await waitFor(() => {
       expect(screen.queryByRole('button', { name: '停止生成' })).toBeNull();
     });
