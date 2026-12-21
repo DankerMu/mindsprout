@@ -8,7 +8,7 @@ import {
   ROOT_ID,
 } from '../../../../../tests/support/provider-transport';
 import type { TreeOp } from '../../acl/map';
-import { CHAT_TOOL_DEFINITIONS } from '../../application/chat-prompt';
+import { CHAT_TOOL_DEFINITIONS, type ChatTaskInput } from '../../application/chat-prompt';
 import { GenerationError, generate } from '../../application/generate';
 import type { AiTask } from '../../application/provider';
 import type { ChatNode } from '../../domain/chat-tool';
@@ -182,13 +182,94 @@ describe('mock provider: reserved Chat subjects', () => {
   });
 
   it('every Chat script names only Chat tools', () => {
-    const subjects = ['普通消息', 'mock:text-only', 'mock:edit-all', 'mock:invalid-first'];
-    for (const message of [...subjects, 'mock:refused', 'mock:error-after-1', 'mock:keep-all']) {
+    const subjects = ['普通消息', 'mock:text-only', 'mock:edit-all', 'mock:wait-after-1'];
+    const failing = ['mock:invalid-first', 'mock:refused', 'mock:error-after-1'];
+    for (const message of [...subjects, ...failing, 'mock:keep-all']) {
       const script = mockScriptFor(chatRequest(message)[0]);
       const steps = [1, 2, 3].flatMap((turn) => script(turn).steps);
       for (const step of steps)
         if (step.type === 'tool-input') expect(CHAT_TOOLS).toContain(step.name);
     }
+  });
+});
+
+describe('mock provider: mock:wait-after-1 ends only on the abort', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const PENDING = Symbol('pending');
+  const ACTIVITY = { type: 'activity' };
+
+  // Lets `promise` settle as far as microtasks and timers can take it: its value, `{ rejected }`
+  // with its error, or PENDING if it still waits.
+  async function settledOrPending<T>(
+    promise: Promise<T>,
+  ): Promise<T | { rejected: unknown } | typeof PENDING> {
+    let outcome: T | { rejected: unknown } | typeof PENDING = PENDING;
+    promise.then(
+      (value) => {
+        outcome = value;
+      },
+      (error: unknown) => {
+        outcome = { rejected: error };
+      },
+    );
+    await vi.runAllTimersAsync();
+    return outcome;
+  }
+
+  // Plays the subject straight through streamEvents on its own signal, pulling the five events
+  // before the wait one at a time.
+  async function waitAfterOne(input: Partial<ChatTaskInput> = {}) {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    const provider = createMockProvider({ idFactory: counterIds('id-'), delayMs: 0 });
+    const request = chatRequest('mock:wait-after-1', { ...input, signal: controller.signal });
+    const events = provider.streamEvents(...request)[Symbol.asyncIterator]();
+    const emitted = [];
+    for (let index = 0; index < 5; index += 1) emitted.push(await settledOrPending(events.next()));
+    return { controller, events, emitted };
+  }
+
+  function sequence(parentId: string) {
+    return [USAGE, ACTIVITY, REPLY, ACTIVITY, added(parentId)].map((value) => ({
+      value,
+      done: false,
+    }));
+  }
+
+  it('Mock chat waits for the abort after one op: reply, one child under the first first-level node, then nothing', async () => {
+    const { controller, events, emitted } = await waitAfterOne();
+
+    expect(emitted).toStrictEqual(sequence('chat-a'));
+    expect(await settledOrPending(events.next())).toBe(PENDING);
+    controller.abort(new Error('test cleanup'));
+  });
+
+  it('an abort while the next event is pending rejects it with the same reason and ends the stream', async () => {
+    const { controller, events } = await waitAfterOne();
+    const pending = events.next();
+    expect(await settledOrPending(pending)).toBe(PENDING);
+    const reason = { why: 'client stopped' };
+
+    controller.abort(reason);
+
+    await expect(pending).rejects.toBe(reason);
+    await expect(events.next()).resolves.toStrictEqual({ value: undefined, done: true });
+  });
+
+  it('adds under the primary root when it has no first-level node, even with a floating node selected', async () => {
+    const roots: ChatNode[] = [
+      { id: ROOT_ID, text: '根', children: [] },
+      { id: 'chat-f', text: '浮动节点', children: [] },
+    ];
+
+    const { controller, events, emitted } = await waitAfterOne({ roots, selectedIds: ['chat-f'] });
+
+    expect(emitted).toStrictEqual(sequence(ROOT_ID));
+    expect(await settledOrPending(events.next())).toBe(PENDING);
+    controller.abort(new Error('test cleanup'));
   });
 });
 

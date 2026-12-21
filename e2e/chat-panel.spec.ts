@@ -434,7 +434,7 @@ test.describe('chat-panel', () => {
     await openEditor(page, map);
     await openPanel(page, map.id);
     const applied = firstOp(page);
-    await send(page, 'mock:edit-all');
+    await send(page, 'mock:wait-after-1');
     await applied;
     await panel(page).getByRole('button', { name: '停止', exact: true }).click();
 
