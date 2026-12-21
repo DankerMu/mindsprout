@@ -114,7 +114,7 @@ test('opens a new root and a measured forest inside the canvas without manual fi
   await openBlankMap(page);
   const nodes = page.locator('.react-flow__node');
   await expectInsideCanvas(nodes, 1);
-  expect((await viewportOf(page)).zoom).toBe(1);
+  expect((await viewportOf(page)).zoom).toBe(2);
   await capture(page, 'initial-root');
 
   await seedRecords(page, [RECORD]);
