@@ -10,7 +10,7 @@
 
 The trace, the failure screenshot and `error-context.md` were written to `test-results/`, but `.github/workflows/ci.yml` uploads only `.run/ui-evidence/`, so nothing survived.
 
-Since then, `e2e-route-warmup` (c7cf971, owner decision of 2026-12-20) requests every route once before any test. That removes the cold compiles behind causes 1 and 2, which #800 had listed as out of scope. No failure of this test has been seen since: the failed CI runs from 2026-12-20 on are the m2-acceptance timeout fixed by #868, and one unrelated account-auth noise failure.
+Since then, `e2e-route-warmup` (c7cf971, owner decision of 2026-12-20) requests every route once before any test. It targets the cold compiles behind causes 1 and 2, which #800 had listed as out of scope; whether it removes this failure is inferred, not shown. The test did not recur in the 24 failed E2E attempts of 2026-12-13 to 2026-12-19, before the warm-up, so its absence from the few hours of runs since the warm-up says nothing about the cause.
 
 ## What Changes
 
