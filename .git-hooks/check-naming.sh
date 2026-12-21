@@ -155,6 +155,20 @@ EOF2
   fi
 fi
 
+# require_regex <name> <regex>: `=~` returns 2 on a regex that does not compile, and `if` reads
+# that as "no match", so the rule would accept every path. Test-compile it once with the same
+# engine and fail closed before any path is checked (#888).
+require_regex() {
+  local rc=0
+  [[ "" =~ $2 ]] || rc=$?
+  if [ "$rc" -eq 2 ]; then
+    echo "check-naming.sh: invalid $1: $2" >&2
+    exit 2
+  fi
+}
+require_regex FORBIDDEN_SUFFIX_RE "$FORBIDDEN_SUFFIX_RE"
+require_regex SCRATCH_DIR_RE "$SCRATCH_DIR_RE"
+
 echo "check-naming.sh: FORBIDDEN_SUFFIX_RE source: $forbidden_source" >&2
 echo "check-naming.sh: SCRATCH_DIR_RE source:    $scratch_source" >&2
 if [ "${#SCRATCH_EXEMPT_PREFIXES[@]}" -gt 0 ]; then

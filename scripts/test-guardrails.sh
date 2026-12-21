@@ -288,8 +288,34 @@ expect_reject "forbidden suffix (l) uncommented pattern, write-time: fooV2.ts" "
 comment_repo "$tmp/naming-csuffixhash" 's/^      - "\(_v.*$/      - "(_wip#x)$" # comment/'
 expect_reject "forbidden suffix (l) a # inside a pattern is kept: a_wip#x.ts" "naming violation (write-time)" \
   in_dir "$tmp/naming-csuffixhash" bash .git-hooks/check-naming.sh "a_wip#x.ts"
+
+# (m) A joined regex that does not compile fails closed before any source line (#888): bash `=~`
+# returns 2 on a bad regex, which `if` reads as "no match", so every path was accepted.
+invalid_re() { # invalid_re <dir> <name> <reason> <exact line> <args...>
+  re_dir="$1" re_name="$2" re_reason="$3" re_line="$4"
+  shift 4
+  expect_reject --rc 2 --line "$re_line" --absent "FORBIDDEN_SUFFIX_RE source:" --absent "SCRATCH_DIR_RE source:" \
+    "$re_name" "$re_reason" in_dir "$re_dir" bash .git-hooks/check-naming.sh "$@"
+}
+bad_suffix_line='check-naming.sh: invalid FORBIDDEN_SUFFIX_RE: ((_v[0-9]+|(V[0-9]+|New|Old|Legacy|Deprecated|Backup))(\.|/|$)'
+comment_repo "$tmp/naming-badsuffix" 's/^      - "\(_v.*$/      - "(_v[0-9]+$"/'
+invalid_re "$tmp/naming-badsuffix" "forbidden suffix (m) unbalanced pattern, write-time: foo_v2.ts" \
+  "invalid FORBIDDEN_SUFFIX_RE" "$bad_suffix_line" foo_v2.ts
+in_dir "$tmp/naming-badsuffix" probe_staged foo_v2.ts
+invalid_re "$tmp/naming-badsuffix" "forbidden suffix (m) unbalanced pattern, staged: foo_v2.ts" \
+  "invalid FORBIDDEN_SUFFIX_RE" "$bad_suffix_line"
+# Whitespace before `#` inside the quotes is cut as an inline comment (#887; the known limit of
+# #884), leaving `(_v[0-9]+`, so the line is the same as for the unbalanced pattern.
+comment_repo "$tmp/naming-badsuffixhash" 's/^      - "\(_v.*$/      - "(_v[0-9]+ #x)$"/'
+invalid_re "$tmp/naming-badsuffixhash" "forbidden suffix (m) pattern cut at ' #', write-time: foo_v2.ts" \
+  "invalid FORBIDDEN_SUFFIX_RE" "$bad_suffix_line" foo_v2.ts
+# `wip` is listed too, so an exit 0 on wip/x.ts can only come from the failed compile.
+comment_repo "$tmp/naming-badscratch" 's/^    paths:.*$/    paths: ["(tmp", "wip"]/'
+invalid_re "$tmp/naming-badscratch" "scratchpad (m) uncompilable paths entry, write-time: wip/x.ts" \
+  "invalid SCRATCH_DIR_RE" 'check-naming.sh: invalid SCRATCH_DIR_RE: (^|/)((tmp|wip)(/|$)' wip/x.ts
 rm -rf "$tmp/naming-invalid" "$tmp/naming-nokey" "$tmp/naming-nofile" "$tmp/naming-cpaths" "$tmp/naming-cexempt" \
-  "$tmp/naming-chash" "$tmp/naming-csuffix" "$tmp/naming-csuffixhash"
+  "$tmp/naming-chash" "$tmp/naming-csuffix" "$tmp/naming-csuffixhash" "$tmp/naming-badsuffix" \
+  "$tmp/naming-badsuffixhash" "$tmp/naming-badscratch"
 
 # 2b. Staged paths are judged by their real bytes (#61): without -z, git C-quotes a path that
 # holds non-ASCII or control bytes, and the quoted form slips past both anchored regexes.
