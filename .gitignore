@@ -13,6 +13,9 @@ out/
 .env
 .env.*
 !.env.example
+# deployment target (names the acceptance server) and bundles (design D7, D3)
+deploy/target.conf
+deploy/out/
 
 # logs
 *.log

@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# scripts/deploy/test.sh: pnpm test:deploy (design D14). Runs each test_* of the *.test.sh files beside it
+# in a subshell in its own temporary directory $T. $HB is a PATH of core utilities and stub.sh as docker,
+# curl and ssh, without node, pnpm and git; the stubs record calls in $CALLS. $TARGET is a deployment
+# directory whose bundle/ is the tree's deploy/bundle/. Nothing is written outside the run's directory.
+set -u
+REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
+ROOT=$(mktemp -d "${TMPDIR:-/tmp}/test-deploy.XXXXXX") && ROOT=$(cd "$ROOT" && pwd -P) || exit 1
+trap 'rm -rf "$ROOT"' EXIT
+TOOLS="awk bash cat chmod cp cut dirname env grep head ls mkdir mktemp rm sed sh sort tail tr wc"
+WRAPPER=$REPO/scripts/deploy/wrapper.sh
+
+# run [NAME=value]... CMD...: CMD with the harness PATH from an otherwise empty environment; sets rc.
+run() { env -i PATH="$HB" HOME="$T/home" TMPDIR="$T" "$@" >"$T/out" 2>"$T/err"; rc=$?; }
+fail() { printf '%s\n' "$*" && exit 1; }
+same() { [ "$1" = "$2" ] || fail "$3: expected [$2], got [$1]"; }
+has() { grep -qF -- "$2" "$1" || fail "$1 lacks [$2]"; }
+lacks() { ! grep -rqF -- "$2" "$1" || fail "$1 holds [$2]"; }
+calls() { find "$CALLS" -name "$1.*.args" | wc -l | tr -d ' '; }
+# refused NAME: the last run exited non-zero with nothing on stdout and one line on stderr naming NAME.
+refused() {
+  [ "$rc" -ne 0 ] || fail "$1: exit 0, expected a refusal"
+  [ ! -s "$T/out" ] || fail "$1: stdout not empty: $(cat "$T/out")"
+  same "$(wc -l <"$T/err" | tr -d ' ')" 1 "$1: lines on stderr ($(cat "$T/err"))"
+  has "$T/err" "$1"
+}
+target() { mkdir -p deploy && printf '%s\n' "$@" >deploy/target.conf; }
+# recording_bundle: the staged ./deploy records its directory, arguments and environment, then exits 7.
+recording_bundle() {
+  printf '%s\n' '#!/bin/sh' "{ pwd; printf '%s\n' \"\$@\"; } >'$T/record.args'" "env >'$T/record.env'" \
+    'echo recorded-out; echo recorded-err >&2; exit 7' >"$TARGET/bundle/deploy"
+}
+
+for f in "$REPO"/scripts/deploy/*.test.sh; do . "$f"; done
+pass=0 failed=0
+before=$(git -C "$REPO" status --porcelain --untracked-files=all)
+for t in $(declare -F | awk '$3 ~ /^test_/ { print $3 }'); do
+  T=$(mktemp -d "$ROOT/t.XXXXXX") HB=$T/bin CALLS=$T/calls TARGET="$T/deploy target"
+  mkdir -p "$HB" "$CALLS" "$T/home" "$TARGET"
+  for tool in $TOOLS; do ln -s "$(command -v "$tool")" "$HB/$tool"; done
+  for tool in docker curl ssh; do ln -s "$REPO/scripts/deploy/stub.sh" "$HB/$tool"; done
+  cp -R "$REPO/deploy/bundle" "$TARGET/bundle" 2>"$T/log"
+  if (cd "$T" && "$t") >>"$T/log" 2>&1; then pass=$((pass + 1)) && echo "ok   $t"; else
+    failed=$((failed + 1)) && echo "FAIL $t" && sed 's/^/     /' "$T/log"; fi
+done
+[ "$before" = "$(git -C "$REPO" status --porcelain --untracked-files=all)" ] ||
+  { failed=$((failed + 1)) && echo "FAIL the run changed the working tree"; }
+echo "$pass passed, $failed failed"
+[ "$pass" -gt 0 ] && [ "$failed" -eq 0 ]
