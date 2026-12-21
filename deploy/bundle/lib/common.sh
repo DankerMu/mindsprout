@@ -22,7 +22,11 @@ docker_cleared() (
   while [ $# -gt 0 ] && [ "$1" != -- ]; do export "${1?}" && keep="$keep$1 " && shift; done
   [ $# -gt 0 ] || { echo "deploy: docker_cleared takes -- before the docker arguments" >&2 && exit 2; }
   shift && set -- docker "$@"
-  for name in $(env | sed -n 's/^\([^=]*\)=.*/\1/p'); do
+  # Listed in the byte locale, where sed takes any value, one name per line; a failed listing starts nothing.
+  { names=$(env | LC_ALL=C sed -n 's/^\([^=]*\)=.*/\1/p') && [ -n "$names" ]; } || { echo "deploy: cannot list the environment" >&2 && exit 2; }
+  IFS='
+'
+  for name in $names; do
     case "$keep" in *" $name "*) continue ;; esac
     case $name in DOCKER_*) continue ;; esac
     set -- -u "$name" "$@"

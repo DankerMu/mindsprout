@@ -5,7 +5,7 @@
 refuse_case() {
   rm -rf deploy "$T/record.args" "${CALLS:?}"/*
   [ $# -eq 1 ] || target "${@:2}"
-  run bash "$WRAPPER" status
+  run DEPLOY_SSH=made-up@elsewhere.example bash "$WRAPPER" status
   refused "$1"
   [ "$1" != deploy/target.conf ] || lacks "$T/err" DEPLOY_
   same "$(calls ssh)" 0 "$1: ssh calls"
@@ -19,6 +19,7 @@ test_target_refusals_name_the_file_or_the_key() {
   refuse_case DEPLOY_SSH "DEPLOY_DIR=$TARGET"
   refuse_case DEPLOY_SSH DEPLOY_SSH= "DEPLOY_DIR=$TARGET"
   refuse_case DEPLOY_PORT $ssh "DEPLOY_DIR=$TARGET" DEPLOY_PORT=2222
+  refuse_case DEPLOY_DIR DEPLOY_TRANSPORT=local DEPLOY_DIR=rel
   refuse_case DEPLOY_TRANSPORT $ssh "DEPLOY_DIR=$TARGET" DEPLOY_TRANSPORT=rsync
   for port in https 443 65536 1023 08443 '8443 x'; do
     refuse_case DEPLOY_TUNNEL_PORT $ssh "DEPLOY_DIR=$TARGET" "DEPLOY_TUNNEL_PORT=$port"
@@ -27,9 +28,9 @@ test_target_refusals_name_the_file_or_the_key() {
   refuse_case deploy/target.conf "DEPLOY_DIR=$TARGET" "DEPLOY_SSH = ops@acceptance.example"
 }
 
-# read_target_prints: read_target from a shell that exports other values for three of the keys.
+# read_target_prints: read_target from a shell that exports other values for the four keys.
 read_target_prints() {
-  run DEPLOY_DIR=/made-up/elsewhere DEPLOY_TRANSPORT=local DEPLOY_TUNNEL_PORT=9999 bash -c \
+  run DEPLOY_SSH=made-up@elsewhere.example DEPLOY_DIR=/made-up/elsewhere DEPLOY_TRANSPORT=local DEPLOY_TUNNEL_PORT=9999 bash -c \
     '. "$1" && read_target && echo "$DEPLOY_SSH|$DEPLOY_DIR|$DEPLOY_TRANSPORT|$DEPLOY_TUNNEL_PORT"' \
     _ "$REPO/scripts/deploy/target.sh"
   same "$rc" 0 "read_target exit ($(cat "$T/err"))"

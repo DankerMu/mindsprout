@@ -31,7 +31,7 @@ recording_bundle() {
     'echo recorded-out; echo recorded-err >&2; exit 7' >"$TARGET/bundle/deploy"
 }
 
-for f in "$REPO"/scripts/deploy/*.test.sh; do . "$f"; done
+for f in "$REPO"/scripts/deploy/*.test.sh; do . "$f" || { echo "FAIL loading $f" && exit 1; }; done
 pass=0 failed=0
 before=$(git -C "$REPO" status --porcelain --untracked-files=all)
 for t in $(declare -F | awk '$3 ~ /^test_/ { print $3 }'); do

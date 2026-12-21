@@ -21,6 +21,7 @@ test_ssh_transport_runs_the_command_in_the_bundle_directory_of_the_destination()
   same "$(calls ssh)" 1 "ssh calls"
   same "$(sed '3s/.*/CMD/' "$CALLS/ssh.1.args")" "$(printf '%s\n' -- ops@acceptance.example CMD)" "ssh arguments"
   lacks "$CALLS/ssh.1.env" DEPLOY_SECRET_
+  lacks "$CALLS/ssh.1.env" DEPLOY_EMULATED
 }
 
 test_local_transport_runs_the_command_in_the_bundle_directory() {

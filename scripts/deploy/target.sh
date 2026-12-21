@@ -16,6 +16,7 @@ read_target() {
     esac
   done <"$file"
   : "${DEPLOY_DIR:=/opt/mindsprout}" "${DEPLOY_TRANSPORT:=ssh}" "${DEPLOY_TUNNEL_PORT:=8443}"
+  [[ $DEPLOY_DIR == /* ]] || { echo "$file: DEPLOY_DIR must be an absolute path" >&2 && return 1; }
   case $DEPLOY_TRANSPORT in
     ssh | local) ;;
     *) echo "$file: DEPLOY_TRANSPORT must be ssh or local" >&2 && return 1 ;;
