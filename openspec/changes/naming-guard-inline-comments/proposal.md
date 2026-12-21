@@ -13,7 +13,7 @@ AGENTS.md asks for an inline comment on every non-default configuration value, s
 
 ## What Changes
 
-- The `scratchpad_directories` branch of `yaml_get` strips a trailing inline comment with the same expression the `css_modules` branch uses, `s/(^|[[:space:]]+)#.*$//`. The comment goes before the list is split. A value that is only a comment becomes empty, so the hook falls back to its defaults.
+- The `scratchpad_directories` branch of `yaml_get` strips a trailing inline comment with the same expression the `css_modules` branch uses, `s/(^|[[:space:]]+)#.*$//`. The comment goes before the list is split. A value that is only a comment becomes empty: `paths` then falls back to the hook's defaults, and `exempt_prefixes` exempts nothing, which is the existing rule for an empty value.
 - `scripts/test-guardrails.sh` gains cases on a `constraints.yaml` whose list line ends in an inline comment:
   - `paths`: `wip/x` is still rejected, and `comment/x` is not rejected;
   - `exempt_prefixes`: the OpenSpec archive path is still exempt, not refused with exit 2.
