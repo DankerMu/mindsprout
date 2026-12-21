@@ -19,6 +19,7 @@ import {
   nativeIdentity,
   publicMap,
   registerNativeProbeUser,
+  warmSetupRoutes,
   clock,
   editorChunkFile,
   editorUpdates,
@@ -173,7 +174,7 @@ async function startServer(value) {
       'Server TCP startup',
     ),
   );
-  // No page warmup: the single route handler must execute before reconnect.
+  // Restarts are not warmed: the single route handler must execute before reconnect.
   const begin = record('api-request', { url: '/api/healthz' });
   const response = await guard(
     fetch(origin + '/api/healthz', { signal: AbortSignal.timeout(10000) }),
@@ -651,6 +652,7 @@ async function startRuntime() {
   context.setDefaultTimeout(5000);
   context.setDefaultNavigationTimeout(5000);
   await registerNativeProbeUser(context, origin);
+  result.setupWarmup = await warmSetupRoutes(context, origin);
   retained = await attach(await context.newPage(), 'retained-editor');
   phase = 'public-map-setup';
   return context;
