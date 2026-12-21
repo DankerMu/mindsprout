@@ -188,7 +188,7 @@ rm -rf scratch
 # 2a. Scratchpad exemption — only OpenSpec's fixed archive prefix is exempt (decision 0007).
 # Like the diff guard, these cases run the hook under test from the repo root with the worktree
 # as cwd, and the worktree reads the repo root's constraints.yaml for this section (restored at
-# the end), so the uncommitted versions are the ones tested. Cases (i)–(k) use throwaway repos
+# the end), so the uncommitted versions are the ones tested. Cases (i)–(l) use throwaway repos
 # under $tmp with a copy of the hook and their own constraints.yaml (or none); the real one is
 # only ever read.
 naming_hook="$repo_root/.git-hooks/check-naming.sh"
@@ -256,7 +256,26 @@ expect_accept --what "$archive_ok without constraints.yaml" "scratchpad exemptio
   in_dir "$tmp/naming-nofile" bash .git-hooks/check-naming.sh "$archive_ok"
 expect_reject "scratchpad exemption (k) fallback src/archive/x.ts" "naming violation (write-time)" \
   in_dir "$tmp/naming-nofile" bash .git-hooks/check-naming.sh src/archive/x.ts
-rm -rf "$tmp/naming-invalid" "$tmp/naming-nokey" "$tmp/naming-nofile"
+
+# (l) A trailing inline comment on a list line changes neither list (#859); each repo comments
+# one line, so a case can only fail on its own list.
+comment_repo() { # comment_repo <dir> <sed -E expression applied to constraints.yaml>
+  naming_repo "$1" && sed -E "$2" "$repo_root/constraints.yaml" > "$1/constraints.yaml"
+}
+comment_repo "$tmp/naming-cpaths" 's/^(    paths:.*)$/\1 # comment/'
+in_dir "$tmp/naming-cpaths" probe_staged wip/x
+expect_reject --line "  scratchpad directory:    wip/x" "scratchpad exemption (l) commented paths: wip/x" \
+  "scratchpad directory" in_dir "$tmp/naming-cpaths" bash .git-hooks/check-naming.sh
+expect_accept --what "comment/x (a word of the comment)" "scratchpad exemption (l) commented paths: comment/x" \
+  in_dir "$tmp/naming-cpaths" bash .git-hooks/check-naming.sh comment/x
+comment_repo "$tmp/naming-cexempt" 's/^(    exempt_prefixes:.*)$/\1 # comment/'
+expect_accept --what "$archive_ok" "scratchpad exemption (l) commented exempt_prefixes: $archive_ok" \
+  in_dir "$tmp/naming-cexempt" bash .git-hooks/check-naming.sh "$archive_ok"
+comment_repo "$tmp/naming-chash" 's/^    paths:.*$/    paths: ["#wip"] # comment/'
+expect_reject "scratchpad exemption (l) a # inside a token is kept: #wip/x" "naming violation (write-time)" \
+  in_dir "$tmp/naming-chash" bash .git-hooks/check-naming.sh "#wip/x"
+rm -rf "$tmp/naming-invalid" "$tmp/naming-nokey" "$tmp/naming-nofile" "$tmp/naming-cpaths" "$tmp/naming-cexempt" \
+  "$tmp/naming-chash"
 
 # 2b. Staged paths are judged by their real bytes (#61): without -z, git C-quotes a path that
 # holds non-ASCII or control bytes, and the quoted form slips past both anchored regexes.

@@ -54,7 +54,7 @@ yaml_get() {
       sed -n '/^code_canonicality:/,/^size_limits:/p' "$file" \
         | sed -n '/^  scratchpad_directories:/,/^size_limits:/p' \
         | grep -m 1 -E "^[[:space:]]*${key}:" \
-        | sed -E "s/^[[:space:]]*${key}:[[:space:]]*//; s/[[:space:]]*\$//"
+        | sed -E "s/^[[:space:]]*${key}:[[:space:]]*//; s/(^|[[:space:]]+)#.*\$//; s/[[:space:]]*\$//"
       ;;
     code_canonicality.css_modules.root | code_canonicality.css_modules.suffix)
       local key="${path##*.}"
