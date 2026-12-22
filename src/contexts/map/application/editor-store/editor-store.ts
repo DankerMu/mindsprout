@@ -67,6 +67,7 @@ export type EditorStoreErrorCode =
   | 'already-editing'
   | 'not-editing'
   | 'generating'
+  | 'restoring'
   | 'not-empty'
   | 'invalid-topic'
   | 'not-condensable'
@@ -103,7 +104,8 @@ export interface EditorState extends SelectionSlice, StoredChatSlice, NoticeSlic
   // The topic form's input text, filled by undoAndRetry.
   readonly topicDraft: string;
   readonly saveState: SaveState;
-  // A version restore runs, from the invocation until it settles (design D8).
+  // A version restore runs, from the invocation until it settles (design D8). Meanwhile every
+  // action that changes the map, starts an AI session or clears the chat refuses with `restoring`.
   readonly restoring: boolean;
   load(map: MindMap): void;
   dispatch(op: TreeOp): void;
@@ -153,7 +155,8 @@ export interface EditorState extends SelectionSlice, StoredChatSlice, NoticeSlic
   // The one Stop of every AI session: the header control and the chat panel's 停止.
   stopGeneration(): void;
   // Flushes, posts and replaces the document (restore.ts); its outcome is the dialog's. Refusals
-  // throw synchronously; the returned promise never rejects.
+  // throw synchronously; the returned promise never rejects. A second invocation in flight is
+  // `ignored`; selection, menu, notice, panel and drafts, flush and load stay open meanwhile.
   restoreVersion(version: MapVersionSummary): Promise<RestoreOutcome>;
 }
 
@@ -259,11 +262,20 @@ export function createEditorStore(
       return map;
     };
 
-    // The generating lock: checked first in every tree-changing action (design D9).
+    // A change made during a restore would reach the server after it and undo it (design D8).
+    const requireNotRestoring = (action: string): void => {
+      if (get().restoring) {
+        throw new EditorStoreError('restoring', `${action} while a version restore runs`);
+      }
+    };
+
+    // The generating lock and the restoring lock: checked first in every tree-changing action
+    // (design D9, D8). restoreVersion takes it before it sets `restoring`.
     const requireNotGenerating = (action: string): void => {
       if (get().generating) {
         throw new EditorStoreError('generating', `${action} while a generation runs`);
       }
+      requireNotRestoring(action);
     };
 
     const requireIdle = (action: string): void => {
@@ -598,8 +610,10 @@ export function createEditorStore(
         }
       },
 
-      // Metadata, not tree state: no History entry, flags untouched (design D1).
+      // Metadata, not tree state: no History entry, flags untouched (design D1). Not the generating
+      // lock: a generation renames the map mid-session.
       rename(title) {
+        requireNotRestoring('rename');
         const renamed = renameMetadata(requireMap('rename'), title, now().toISOString());
         set({ map: renamed, saveState: saveStateFor(renamed) });
       },

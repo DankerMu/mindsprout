@@ -252,6 +252,125 @@ describe('restoreVersion: in flight', () => {
   });
 });
 
+// Design D8 "Restore in flight"; spec map-versions "Reload after a restore: the canvas shows the
+// restored content". A change made while the flush or the restore is held would reach the server
+// after the restore (a timed put, or the detached write of the replacement) and undo it there.
+describe('restoreVersion: map changes during the flight', () => {
+  const REFUSED: [string, (state: EditorState) => unknown][] = [
+    [
+      'dispatch',
+      (state) => {
+        state.dispatch(RENAME_A);
+      },
+    ],
+    [
+      'undo',
+      (state) => {
+        state.undo();
+      },
+    ],
+    [
+      'redo',
+      (state) => {
+        state.redo();
+      },
+    ],
+    [
+      'rename',
+      (state) => {
+        state.rename('新标题');
+      },
+    ],
+    ['createNode', (state) => state.createNode('a')],
+    [
+      'deleteSelection',
+      (state) => {
+        state.deleteSelection();
+      },
+    ],
+    [
+      'startEdit',
+      (state) => {
+        state.startEdit('a');
+      },
+    ],
+    ['generate', (state) => state.generate('主题')],
+    ['grow', (state) => state.grow('expand', 'a')],
+    ['importText', (state) => state.importText('文本', 'node', 'a')],
+    ['sendChat', (state) => state.sendChat()],
+  ];
+
+  describe.each(['flush', 'restore'])('while the %s is held', (phase) => {
+    it.each(REFUSED)('refuses %s; no put follows the restore', async (_, act) => {
+      const { store, repository, versions } = restoring({ generateSource: new FakeAiSource() });
+      const held = repository.holdNext();
+      edit(store);
+      const restored = store.getState().restoreVersion(VERSION);
+      await settle();
+      if (phase === 'flush') {
+        const error = expectUnchanged(store, (state) => void act(state));
+        expect(error).toBeInstanceOf(EditorStoreError);
+        expect(error).toHaveProperty('code', 'restoring');
+      }
+      held.resolve();
+      await settle();
+      expect(versions.restores).toHaveLength(1);
+      if (phase === 'restore') {
+        const error = expectUnchanged(store, (state) => void act(state));
+        expect(error).toBeInstanceOf(EditorStoreError);
+        expect(error).toHaveProperty('code', 'restoring');
+      }
+      // Route B: a timed put of a change would be queued behind the restore.
+      await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+      versions.call(0).resolve(ANSWER);
+
+      await expect(restored).resolves.toBe('restored');
+      // Route A: the replacement's detached write of a pending change.
+      await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+      expect(repository.puts).toHaveLength(1);
+      expect(store.getState()).toMatchObject({ map: ANSWER, saveState: 'saved', restoring: false });
+    });
+  });
+
+  it.each<[string, (call: HeldRestore) => void, string, string]>([
+    [
+      '200',
+      (call) => {
+        call.resolve(ANSWER);
+      },
+      'restored',
+      'v',
+    ],
+    [
+      '500',
+      (call) => {
+        call.reject(new Error('HTTP 500'));
+      },
+      'failed',
+      'p',
+    ],
+  ])('accepts changes again once the restore settled with %s', async (_, end, outcome, child) => {
+    const { store, repository, versions } = restoring({ generateSource: new FakeAiSource() });
+    const restored = store.getState().restoreVersion(VERSION);
+    await settle();
+    end(versions.call(0));
+    await expect(restored).resolves.toBe(outcome);
+    const state = store.getState();
+    state.rename('新标题');
+    state.dispatch({ op: 'update_node', id: 'r', text: 'R2' });
+    state.undo();
+    state.redo();
+    void state.grow('expand', child);
+
+    expect(store.getState()).toMatchObject({ generating: true, canUndo: true });
+    const changed = (map: MindMap | null | undefined) => [map?.title, map?.roots[0]?.text];
+    expect(changed(store.getState().map)).toStrictEqual(['新标题', 'R2']);
+    store.getState().stopGeneration();
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(changed(repository.puts.at(-1))).toStrictEqual(['新标题', 'R2']);
+  });
+});
+
 describe('restoreVersion: title and chat state', () => {
   const turn = {
     id: 't1',
