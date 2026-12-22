@@ -35,3 +35,37 @@ $names
 EOF
   exec env "$@"
 )
+
+# deploy_compose [NAME...] -- ARG...: runs `docker compose ARG...` as every bundle command runs Compose
+# (design D1, D6), through docker_cleared with the variables NAME... the step set. From LISTEN of the
+# secrets file it sets the published address HTTPS_PUBLISH and chooses the compose files of the
+# deployment directory; the secrets file is the --env-file:
+#   LISTEN absent           HTTPS_PUBLISH=443, every interface   -f compose.yaml -f compose.http.yaml
+#   LISTEN=loopback:<port>  HTTPS_PUBLISH=127.0.0.1:<port>       -f compose.yaml
+# secrets set writes no LISTEN of another shape and no empty one; either is refused with one line, and
+# nothing runs.
+deploy_compose() (
+  set -f
+  names=
+  while [ $# -gt 0 ] && [ "$1" != -- ]; do names="$names $1" && shift; done
+  [ $# -gt 0 ] || { echo "deploy: deploy_compose takes -- before the compose arguments" >&2 && exit 2; }
+  shift && set -- --env-file "$SECRETS_FILE" "$@"
+  listen=$(deploy_setting LISTEN) || exit 2
+  # A line whose text before its first #, = or : holds LISTEN in any case, read as bytes, must be the
+  # one line deploy_setting read, with a value: export, blanks, a BOM, quotes, a colon or a key that
+  # merely holds the word are refused below. A comment line and another key's value are not seen.
+  named=
+  [ ! -e "$SECRETS_FILE" ] || named=$(LC_ALL=C sed -n '/^[^#=:]*[Ll][Ii][Ss][Tt][Ee][Nn]/p' "$SECRETS_FILE") || exit 2
+  [ -z "$named" ] || { [ -n "$listen" ] && [ "$named" = "LISTEN='$listen'" ]; } || listen=unread
+  if [ -z "$listen" ]; then
+    HTTPS_PUBLISH=443 && set -- -f "$DEPLOY_DIR/compose.http.yaml" "$@"
+  else
+    port=${listen#loopback:}
+    case $port in '' | *[!0-9]* | 0* | ??????*) port=0 ;; esac
+    [ "$listen" = "loopback:$port" ] && [ "$port" -ge 1024 ] && [ "$port" -le 65535 ] ||
+      { echo "deploy: LISTEN is not 'loopback:<port>', single-quoted, with a port from 1024 to 65535" >&2 && exit 2; }
+    HTTPS_PUBLISH=127.0.0.1:$port
+  fi
+  # NAME... are variable names, one word each: split unquoted, with globbing off.
+  docker_cleared HTTPS_PUBLISH $names -- compose -f "$DEPLOY_DIR/compose.yaml" "$@"
+)
