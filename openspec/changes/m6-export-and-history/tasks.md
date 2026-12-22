@@ -322,7 +322,7 @@ Minimal mergeable slice: 6.1 - the flag merges alone; 6.5 is independent of it.
     - restoring the oldest of 20 keeps its content and drops it from the list; a failing step leaves the map and its versions unchanged;
     - a save invoked during a held restore takes effect after it and stores no version; a changed save one minute after a restore stores none.
   - Verify: the map and account rows of `CONTEXT.md` name the versions port; `pnpm docs:check` passes.
-- [ ] 7.4 Add the version routes (design D8).
+- [x] 7.4 Add the version routes (design D8).
   - `GET /api/maps/{id}/versions` and `POST /api/maps/{id}/versions/{versionId}/restore` with the check order and answers of design D8. The restore checks, in order: session (401), content type (415), the map (404), the stored schema version (409 `unsupported-schema-version`), the version id (404). `schemas/openapi.yaml`, its snapshot, `smoke/api.hurl` and the key-route inventory follow.
   - TECH §8 gains the two routes' line: session and Session binding, the check order of each, the body not inspected, the 409.
   - Verify (unit):

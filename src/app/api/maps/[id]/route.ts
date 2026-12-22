@@ -1,5 +1,5 @@
 import { mapsForUser, requireJson, requireUser } from '@/app/server/account-services';
-import { UnsupportedSchemaVersionError } from '@/contexts/account/acl/map';
+import { mapFailureResponse, mapResponse } from '@/app/server/map-response';
 import { parseMindMap } from '@/contexts/map/domain/parse-mind-map';
 import type { MindMap } from '@/contexts/map/domain/types';
 import { MAX_MAP_BODY_BYTES, readBoundedBody } from '@/app/server/request-body';
@@ -13,18 +13,9 @@ export async function GET(
     const user = await requireUser(request);
     if (user instanceof Response) return user;
     const { id } = await params;
-    const map = await mapsForUser(user.id).get(id);
-    if (map === undefined) return Response.json({ error: 'not-found' }, { status: 404 });
-    return Response.json({ schemaVersion: 1, map });
+    return mapResponse(await mapsForUser(user.id).get(id));
   } catch (error) {
-    if (error instanceof UnsupportedSchemaVersionError) {
-      return Response.json(
-        { error: 'unsupported-schema-version', found: error.found },
-        { status: 409 },
-      );
-    }
-    logFailure('map.get.failed', error);
-    return Response.json({ error: 'internal' }, { status: 500 });
+    return mapFailureResponse('map.get.failed', error);
   }
 }
 

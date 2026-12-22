@@ -1028,6 +1028,77 @@ paths:
                 $ref: "#/components/schemas/Error"
               example:
                 error: internal
+  /api/maps/{id}/versions/{versionId}/restore:
+    parameters:
+      - $ref: "#/components/parameters/SessionBinding"
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: versionId
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      summary: Restore a version of one of the current user's maps
+      requestBody:
+        description: Canonical empty object; the body is never read, so any other body restores as {} does
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+            example: {}
+      responses:
+        "200":
+          description: The version's roots replaced the map's after its current roots were stored as a version; the body GET /api/maps/{id} answers for the map afterwards
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MapEnvelope"
+        "401":
+          description: The session is missing or invalid, or the Session binding differs from the session; checked before media type
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: unauthenticated
+        "404":
+          description: The map is absent or held only by another user, or, checked after the schema version, the version id is not a decimal string, is out of range or names no version of that map; nothing changed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: not-found
+        "409":
+          description: The stored map has a newer schema version, whatever the version id; the answer GET /api/maps/{id} gives for it; nothing changed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnsupportedSchemaVersion"
+              example:
+                error: unsupported-schema-version
+                found: 2
+        "415":
+          description: Content-Type is not application/json; checked before the map; nothing changed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: unsupported-media-type
+        "500":
+          description: An unexpected internal failure; nothing changed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: internal
   /api/admin/users:
     get:
       summary: List accounts as the administrator

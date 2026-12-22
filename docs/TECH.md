@@ -285,7 +285,7 @@ src/
     api/ai/generate/            主题生成（SSE 流式 TreeOp）
     api/ai/import/              全文导入（SSE 流式 TreeOp）
     api/ai/chat/                地图对话（SSE 流式回复文本与 TreeOp）
-    api/maps/                   导图列表、读取、保存、删除、对话历史与版本列表
+    api/maps/                   导图列表、读取、保存、删除、对话历史、版本列表与版本恢复
     api/admin/users/            用户列表与密码重置
     api/healthz/                健康检查
   components/
@@ -327,7 +327,7 @@ docs/                           PRD、技术与工程文档
 - JSON 请求体按 Content-Length 和实际读取字节数限长：提供方设置保存与连接测试为 8 KiB，主题生成、注册和登录为 16 KiB，节点生长、全文导入、地图对话与导图写入为 1 MiB；超限返回 413 `too-large`
 - 导图读写全部走 RLS，服务端也不绕过
 - 对话历史读取与清除（`GET` / `DELETE /api/maps/{id}/chat`）均要求有效登录会话并校验 Session binding；GET 依次以 401、404 拒绝，成功返回按时间从旧到新的 `{ entries }`，摘要只以 `{ id, kind: "summary", createdAt }` 标记出现，摘要原文与校准用的 token 数永不返回；DELETE 依次以 401、415、404 拒绝，不读取请求体，删除该导图的全部对话与摘要但不改动导图本身，历史已为空时仍返回无响应体的 204；导图不存在或属于其他用户时两者都返回 404 `not-found`
-- 版本列表（`GET /api/maps/{id}/versions`）要求有效登录会话并校验 Session binding，依次以 401、404 拒绝（导图不存在或属于其他用户时返回 `not-found`，且不读取版本）；成功返回 `{ versions }`，按从新到旧排列，至多 20 个，每个版本只含 `id`（十进制字符串）、`createdAt` 与 `nodeCount`，从不返回版本的 `roots`；存储失败返回 500 `internal`
+- 版本列表（`GET /api/maps/{id}/versions`）与版本恢复（`POST /api/maps/{id}/versions/{versionId}/restore`）均要求有效登录会话并校验 Session binding，导图不存在或属于其他用户时都返回 404 `not-found`，存储失败都返回 500 `internal`。列表依次以 401、404 拒绝（404 时不读取版本）；成功返回 `{ versions }`，按从新到旧排列，至多 20 个，每个版本只含 `id`（十进制字符串）、`createdAt` 与 `nodeCount`，从不返回版本的 `roots`。恢复依次以 401、415、404（导图）、409、404（版本）拒绝，不读取请求体：导图存储的 schema 版本不是 1 时，无论版本 id 为何，都返回与 `GET /api/maps/{id}` 相同的 409 `unsupported-schema-version`（含 `found`）；版本 id 不是十进制字符串、超出范围或不属于该导图时返回 404 `not-found`；被拒绝的请求不改动导图或版本。成功时在一个事务内把当前 `roots` 存为一个版本、换上该版本的 `roots` 并由服务端设置 `updatedAt`，返回与 `GET /api/maps/{id}` 相同的响应体
 - 密码只存 scrypt 哈希；会话为服务端记录，cookie 为 httpOnly；不提供登录限流（决策 0061）
 - 用户自定义提供方 Key 仅以 AES-256-GCM 密文存储：每次加密使用新的 12 字节 IV 和 16 字节认证标签，用户 ID 的 UTF-8 字节作为 AAD 绑定所有者；存储格式为 `aes-256-gcm$<iv>$<tag>$<ct>`，IV、标签和密文均为规范填充的标准 Base64；不支持加密密钥轮换
 - 提供方设置读取、保存与清除（`GET` / `PUT` / `DELETE /api/settings/provider`）均要求有效登录会话并校验 Session binding；GET 与成功 PUT 返回 `{ available, settings }`，其中 `settings` 为 `null` 或仅含 `protocol`、`baseUrl`、`model`、`hasKey`、`contextTokens` 的视图，`contextTokens` 为保存的上下文长度或 `null`，Key 永不返回；DELETE 先检查 JSON Content-Type 再校验会话，重复清除仍返回无响应体的 204
