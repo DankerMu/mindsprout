@@ -472,6 +472,49 @@ expect_reject --rc 2 --line "$(css_source "fallback (src/*.module.css)")" \
 rm -rf "$css_repo" "$css_rule"
 git checkout --quiet -- constraints.yaml
 
+# 2e. The write-time hook reads the path of a PreToolUse payload: `file_path` (Edit, Write) or
+# `notebook_path` (NotebookEdit), with jq and with its dependency-free sed fallback (#895). The hook
+# under test runs from the repo root with the worktree as cwd; payload paths are repo-relative.
+# The no-jq PATH holds only links to the tools the hook and check-naming.sh call.
+write_hook="$repo_root/.claude/hooks/pre-write-naming.sh"
+nojq="$tmp/nojq"
+write_payload() { # write_payload <jq|no-jq> <payload>
+  if [ "$1" = no-jq ]; then
+    printf '%s' "$2" | env PATH="$nojq" CLAUDE_PROJECT_DIR="$repo_root" bash "$write_hook"
+  else
+    printf '%s' "$2" | CLAUDE_PROJECT_DIR="$repo_root" bash "$write_hook"
+  fi
+}
+write_payload_cases() { # write_payload_cases <jq|no-jq>
+  for c in "Write file_path src/foo_v2.ts" "NotebookEdit notebook_path src/foo_v2.ipynb" \
+    "NotebookEdit notebook_path wip/x.ipynb"; do
+    set -- "$1" $c
+    expect_reject --rc 2 --line "naming violation (write-time): $4 — see AGENTS.md § Code Canonicality" \
+      "write-time payload ($1) $3 $4" "naming violation (write-time)" \
+      write_payload "$1" "{\"tool_name\":\"$2\",\"tool_input\":{\"$3\":\"$4\"}}"
+  done
+  for c in "Write file_path src/clean.ts" "NotebookEdit notebook_path src/clean.ipynb"; do
+    set -- "$1" $c
+    expect_accept --what "$4" "write-time payload ($1) $3 $4" \
+      write_payload "$1" "{\"tool_name\":\"$2\",\"tool_input\":{\"$3\":\"$4\"}}"
+  done
+  expect_accept --what "a payload with no path key" "write-time payload ($1) no path key" \
+    write_payload "$1" '{"tool_name":"Write","tool_input":{}}'
+}
+if command -v jq >/dev/null 2>&1; then
+  write_payload_cases jq
+else
+  skip "write-time payload (jq)" "jq is not on PATH"
+fi
+mkdir -p "$nojq"
+for tool in bash cat sed head dirname grep git; do
+  tool_path="$(command -v "$tool")" && case "$tool_path" in /*) ln -s "$tool_path" "$nojq/$tool" ;; esac
+done
+expect_accept --what "a PATH without jq" "write-time payload (no-jq) PATH has every tool and no jq" \
+  env PATH="$nojq" bash -c '! command -v jq && for t in cat sed head dirname grep git; do command -v "$t" || exit 1; done'
+write_payload_cases no-jq
+rm -rf "$nojq"
+
 # 3. Secret guard — a credential-shaped token in a staged addition.
 printf 'const key = "sk-ant-%s";\n' "$(printf 'x%.0s' $(seq 1 40))" > leak.ts
 git add leak.ts
