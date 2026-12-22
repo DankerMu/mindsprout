@@ -1,0 +1,71 @@
+# deploy/compose.yaml: the stack on a server (design D1, D3, D6), run by the bundle commands only, through
+# the compose function of deploy/bundle/lib/common.sh: it names this file, adds compose.http.yaml in
+# production, sets HTTPS_PUBLISH and names the secrets file with --env-file.
+# Each service lists its own keys of the secrets file under environment:, filled by Compose from it.
+services:
+  db:
+    # The two pins below are the one home of the official images (design D3): the digest is that of the
+    # linux/amd64 platform manifest, not of the multi-arch index, so that the pulled image is one
+    # single-platform image. Found with (the entry whose platform is linux/amd64):
+    #   docker buildx imagetools inspect postgres:16 --format '{{json .Manifest}}'
+    #   docker buildx imagetools inspect caddy:2 --format '{{json .Manifest}}'
+    # pnpm deploy:build pulls each digest from the official repository and tags it as written here.
+    # Postgres 16.16 and Caddy 2.11.9, pinned on 2026-12-22.
+    image: mindsprout-postgres:sha256-73e58c1416f6a41db12def341b6ae0b2da6f279e7a8474c866ea7f81c5634986
+    pull_policy: never
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: mindsprout
+      POSTGRES_DB: mindsprout
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+    # Over TCP at the service's name: on a first start the image's initialisation runs a temporary
+    # server on the socket only, which a socket check takes as healthy. app and up wait on this health.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h db -U mindsprout -d mindsprout"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - db-data:/var/lib/postgresql/data
+  app:
+    # APP_TAG is the tag being deployed, set by the command that runs Compose. The image declares its
+    # own health check on /api/healthz.
+    image: mindsprout-app:${APP_TAG:-}
+    pull_policy: never
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-}
+      PROVIDER_KEY_ENCRYPTION_SECRET: ${PROVIDER_KEY_ENCRYPTION_SECRET:-}
+      NODE_ENV: ${NODE_ENV:-}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-}
+      AI_PROVIDER: ${AI_PROVIDER:-}
+      AI_MODEL: ${AI_MODEL:-}
+      ANTHROPIC_BASE_URL: ${ANTHROPIC_BASE_URL:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      AI_CONTEXT_TOKENS: ${AI_CONTEXT_TOKENS:-}
+      LOG_LEVEL: ${LOG_LEVEL:-}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+  proxy:
+    image: mindsprout-caddy:sha256-fc9cbc100585871d18d4e451cca7021785c90a7006087427ae5ceb3e4efe6424
+    pull_policy: never
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-}
+    # HTTPS only, at the address the compose function sets; compose.http.yaml adds port 80.
+    ports:
+      - "${HTTPS_PUBLISH:?}:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+
+volumes:
+  db-data:
+  caddy-data:

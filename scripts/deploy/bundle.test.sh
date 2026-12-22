@@ -69,3 +69,46 @@ test_docker_clears_the_environment_under_a_utf8_locale() {
   done
   same "$(calls docker)" 1 "docker calls"
 }
+
+# compose_ran SHELL FILE...: under SHELL, deploy_compose ran `docker compose -f FILE... --env-file
+# <secrets file> config` once, with the cleared environment plus APP_TAG and HTTPS_PUBLISH; prints the
+# HTTPS_PUBLISH it was given. A shell's HTTPS_PUBLISH and keys are not used.
+compose_ran() {
+  local shell=$1 f && shift
+  rm -f "$CALLS"/docker.*
+  run "DEPLOY_DIR=$TARGET" HTTPS_PUBLISH=made-up-shell-4712 OPENAI_API_KEY=made-up-shell-4711 \
+    "$shell" -c "$LIB"'APP_TAG=0123456789ab && deploy_compose APP_TAG -- config'
+  same "$rc|$(calls docker)" "0|1" "$shell: exit status and docker calls ($(cat "$T/err"))"
+  same "$(cat "$CALLS/docker.1.args")" "$(printf '%s\n' compose && for f; do printf '%s\n' -f "$TARGET/$f"; done &&
+    printf '%s\n' --env-file "$TARGET/secrets.env" config)" "$shell: arguments"
+  same "$(sed 's/=.*//' "$CALLS/docker.1.env" | LC_ALL=C sort | tr '\n' ' ')" "APP_TAG HOME HTTPS_PUBLISH PATH " "$shell: names"
+  has "$CALLS/docker.1.env" APP_TAG=0123456789ab
+  lacks "$CALLS" made-up && lacks "$T/out" made-up && lacks "$T/err" made-up
+  sed -n 's/^HTTPS_PUBLISH=//p' "$CALLS/docker.1.env"
+}
+
+test_compose_takes_the_address_and_the_files_from_listen_and_names_the_secrets_file() {
+  cd "$TARGET/bundle" || fail "no staged bundle"
+  local shells=(sh) shell v
+  [ ! -x /bin/dash ] || shells+=(/bin/dash)
+  for shell in "${shells[@]}"; do
+    printf '%s\n' "SITE_ADDRESS='localhost'" "POSTGRES_PASSWORD='made-up-value-4711'" >"$TARGET/secrets.env"
+    same "$(compose_ran "$shell" compose.yaml compose.http.yaml)" 443 "$shell: without LISTEN"
+    printf '%s\n' "LISTEN='loopback:8443'" >>"$TARGET/secrets.env"
+    same "$(compose_ran "$shell" compose.yaml)" 127.0.0.1:8443 "$shell: LISTEN=loopback:8443"
+    # secrets set writes no LISTEN of another shape (design D6): none is taken for either mode.
+    for v in public loopback:80 loopback:1023 loopback:65536 loopback:08443 loopback:8443x loopback:; do
+      printf '%s\n' "LISTEN='$v'" >"$TARGET/secrets.env" && rm -f "$CALLS"/docker.*
+      run "DEPLOY_DIR=$TARGET" "$shell" -c "$LIB"'deploy_compose -- config' && refused LISTEN
+      same "$(calls docker)" 0 "$shell: docker calls for LISTEN=$v"
+    done
+    # A LISTEN line deploy_setting cannot read, or an empty value, which secrets set never writes, is
+    # refused too: it is not the absent LISTEN of the public mode.
+    for v in LISTEN=loopback:8443 'LISTEN="loopback:8443"' "LISTEN=''"; do
+      printf '%s\n' "SITE_ADDRESS='localhost'" "$v" >"$TARGET/secrets.env" && rm -f "$CALLS"/docker.*
+      run "DEPLOY_DIR=$TARGET" "$shell" -c "$LIB"'deploy_compose -- config' && refused LISTEN
+      same "$(calls docker)" 0 "$shell: docker calls for the line $v"
+    done
+    run "DEPLOY_DIR=$TARGET" "$shell" -c "$LIB"'deploy_compose config' && refused deploy_compose
+  done
+}

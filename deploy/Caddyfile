@@ -1,0 +1,11 @@
+# deploy/Caddyfile: the proxy of the stack (design D4). The site address comes from the secrets file
+# through the proxy's environment and is the default SNI, for a client that connects by IP address and
+# sends no server name. Caddy's own CA signs the certificate; its automatic HTTPS stays on as it is.
+{
+	default_sni {$SITE_ADDRESS}
+}
+
+{$SITE_ADDRESS} {
+	tls internal
+	reverse_proxy app:3000
+}

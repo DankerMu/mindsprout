@@ -1,0 +1,6 @@
+# deploy/compose.http.yaml: added to deploy/compose.yaml in production only (design D1): HTTP on port 80
+# of every interface, which Caddy redirects to HTTPS. It defines no service of its own.
+services:
+  proxy:
+    ports:
+      - "80:80"

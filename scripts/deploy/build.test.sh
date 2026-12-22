@@ -2,25 +2,71 @@
 # development machine (run_host): git for the tree, node for the check, the docker stub for the build.
 BUILD=$REPO/scripts/deploy/build.sh
 
+# Made-up digests of the two pinned images: 64 lowercase hexadecimal characters each.
+PG_DIGEST=$(printf '0123456789abcdef%.0s' 1 2 3 4) CADDY_DIGEST=$(printf 'fedcba9876543210%.0s' 1 2 3 4)
+
 # repo [PINS...]: a committed repository in $T/repo, the current directory from then on, with the tree's
-# .gitignore and a .tool-versions of made-up pins (nodejs 9.8.7, pnpm 6.5.4 unless PINS are given).
+# .gitignore, the tree's deploy/compose.yaml with the made-up digests, and a .tool-versions of made-up
+# pins (nodejs 9.8.7, pnpm 6.5.4 unless PINS are given). The docker stub answers an image inspection
+# with linux/amd64.
 repo() {
-  mkdir "$T/repo" && cd "$T/repo" || fail "no repository directory"
-  local git=(git -c user.name=made-up -c user.email=made-up@build.example)
+  mkdir -p "$T/repo/deploy" && cd "$T/repo" || fail "no repository directory"
   [ $# -gt 0 ] || set -- 'nodejs 9.8.7' 'pnpm 6.5.4'
   cp "$REPO/.gitignore" .gitignore && printf '%s\n' "$@" >.tool-versions && printf 'x\n' >README
-  run_host "${git[@]}" init -q && run_host "${git[@]}" add -A && run_host "${git[@]}" commit -qm made-up
+  sed -E "s/(mindsprout-postgres:sha256-)[0-9a-f]{64}/\1$PG_DIGEST/; s/(mindsprout-caddy:sha256-)[0-9a-f]{64}/\1$CADDY_DIGEST/" \
+    "$REPO/deploy/compose.yaml" >deploy/compose.yaml
+  run_host git init -q && commit && inspect_answers linux/amd64
+}
+# commit: commits every change of the repository in the current directory.
+commit() {
+  run_host git -c user.name=made-up -c user.email=made-up@build.example add -A &&
+    run_host git -c user.name=made-up -c user.email=made-up@build.example commit -qm made-up
   same "$rc" 0 "committing the repository ($(cat "$T/err"))"
 }
+# inspect_answers PLATFORM: the docker stub prints PLATFORM for `docker image inspect`, nothing otherwise.
+inspect_answers() {
+  printf '%s\n' '#!/bin/sh' "[ \"\$1 \$2\" != 'image inspect' ] || echo $1" >"$CALLS/docker.reply" && chmod +x "$CALLS/docker.reply"
+}
+# pulled NAME REPOSITORY DIGEST: the docker argument lists that pull, inspect and tag one pinned image.
+pulled() {
+  printf '%s\n' pull --platform linux/amd64 "${2}@sha256:$3" image inspect --format '{{.Os}}/{{.Architecture}}' \
+    "${2}@sha256:$3" tag "${2}@sha256:$3" "$1:sha256-$3"
+}
 
-# builds_tag: the last run exited 0 after one docker call that built the commit's tag for linux/amd64.
+# builds_tag: the last run exited 0 after the docker calls that built the commit's tag for linux/amd64
+# and then pulled, inspected and tagged the two pinned images, in that order and no other.
 builds_tag() {
-  local commit
+  local commit n
   same "$rc" 0 "deploy:build exit ($(cat "$T/err"))"
   run_host git rev-parse HEAD && commit=$(cat "$T/out")
-  same "$(calls docker)" 1 "docker calls"
-  same "$(cat "$CALLS/docker.1.args")" "$(printf '%s\n' buildx build --platform linux/amd64 --provenance=false \
-    --build-arg NODE_VERSION=9.8.7 --build-arg PNPM_VERSION=6.5.4 --tag "mindsprout-app:${commit:0:12}" --load .)" "docker arguments"
+  same "$(calls docker)" 7 "docker calls"
+  same "$(for n in 1 2 3 4 5 6 7; do cat "$CALLS/docker.$n.args"; done)" "$(printf '%s\n' buildx build \
+    --platform linux/amd64 --provenance=false --build-arg NODE_VERSION=9.8.7 --build-arg PNPM_VERSION=6.5.4 \
+    --tag "mindsprout-app:${commit:0:12}" --load . && pulled mindsprout-postgres postgres "$PG_DIGEST" &&
+    pulled mindsprout-caddy caddy "$CADDY_DIGEST")" "docker arguments"
+}
+
+# A reference of each shape below is refused: the pins' shape is anchored at both ends, has exactly 64
+# lowercase hexadecimal characters and the local name of its own service.
+test_build_refuses_a_pinned_reference_of_another_shape_and_runs_no_docker() {
+  repo
+  local at=@ upper cases ref
+  upper=$(printf '%s' "$CADDY_DIGEST" | tr a-f A-F)
+  cases=("db|postgres:16" "db|mindsprout-caddy:sha256-$PG_DIGEST" "proxy|caddy${at}sha256:$CADDY_DIGEST"
+    "proxy|registry.example/mindsprout-caddy:sha256-$CADDY_DIGEST" "proxy|mindsprout-caddy:sha256-${CADDY_DIGEST:1}"
+    "proxy|mindsprout-caddy:sha256-${CADDY_DIGEST}0" "proxy|mindsprout-caddy:sha256-$upper")
+  for ref in "${cases[@]}"; do
+    sed -E "/^  ${ref%%|*}:/,/^    image:/ s#^    image: .*#    image: ${ref#*|}#" "$REPO/deploy/compose.yaml" >deploy/compose.yaml
+    commit && run_host bash "$BUILD" && refused "${ref#*|}"
+    same "$(calls docker)" 0 "docker calls for ${ref#*|}"
+  done
+}
+
+test_build_refuses_a_pinned_image_that_is_not_linux_amd64() {
+  repo && inspect_answers linux/arm64
+  run_host bash "$BUILD" && refused "mindsprout-postgres:sha256-$PG_DIGEST"
+  same "$(calls docker)" 3 "docker calls"
+  ! grep -qx tag "$CALLS"/docker.*.args || fail "an image not linux/amd64 was tagged"
 }
 
 test_build_refuses_a_modified_tracked_file_and_an_untracked_file() {
@@ -50,7 +96,7 @@ test_build_refuses_a_tool_versions_without_a_pin() {
 test_build_tags_the_commit_for_amd64_without_a_target_and_with_the_ignored_target_and_bundle() {
   repo
   run_host bash "$BUILD" && builds_tag
-  rm "$CALLS"/docker.*
+  rm "$CALLS"/docker.*.*
   target DEPLOY_SSH=ops@acceptance.example && mkdir deploy/out && printf 'bundle\n' >deploy/out/mindsprout-0123456789ab.tar
   run_host bash "$BUILD" && builds_tag
 }
