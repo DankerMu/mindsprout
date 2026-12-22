@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { test } from './support/session';
 import * as fs from 'node:fs';
-import { envelopeOf, readRecord, seedRecords } from './support/seed';
+import { envelopeOf, readRecord, seedRecords, withFreshRequest } from './support/seed';
 import { collectExpectedResponses } from './support/expected-responses';
 import { fail } from './support/route-get';
 import { seedTheme } from './support/theme';
@@ -207,11 +207,12 @@ test.describe('map-library', () => {
       const data = { mapId: id, message: 'mock:text-only', title, roots, selectedIds: [] };
       expect((await page.request.post('/api/ai/chat', { data })).status()).toBe(200);
     }
-    const storedKinds = async () => {
-      const response = await page.request.get('/api/maps/talked/chat');
-      const { entries } = (await response.json()) as { entries: { kind: string }[] };
-      return entries.map((entry) => entry.kind);
-    };
+    const storedKinds = () =>
+      withFreshRequest(page, async (reader) => {
+        const response = await reader.get('/api/maps/talked/chat');
+        const { entries } = (await response.json()) as { entries: { kind: string }[] };
+        return entries.map((entry) => entry.kind);
+      });
     await expect.poll(storedKinds).toEqual(['turn', 'turn']);
     expect(await readRecord(page, 'talked')).toStrictEqual(record);
 

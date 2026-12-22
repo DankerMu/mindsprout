@@ -2,6 +2,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { collectExpectedResponses } from './support/expected-responses';
 import { waitForSaved } from './support/save-status';
+import { withFreshRequest } from './support/seed';
 import { test } from './support/session';
 import { seedTheme } from './support/theme';
 
@@ -146,8 +147,7 @@ test.describe('provider-settings', () => {
     expect(await noise()).toEqual([]);
   });
 
-  test('Save, test and clear', async ({ page, playwright, baseURL }) => {
-    if (baseURL === undefined) throw new Error('Missing Playwright baseURL');
+  test('Save, test and clear', async ({ page }) => {
     await page.goto('/settings');
     await expect(page.getByTestId('settings-ready')).toBeVisible();
     await fillSettings(page, 'sk-e2e-settings', 'e2e-model');
@@ -169,19 +169,11 @@ test.describe('provider-settings', () => {
     await expect(form(page).getByRole('status')).toHaveText('已清除，将使用平台默认模型');
     await expect(page.getByText('当前使用：平台默认模型', { exact: true })).toBeVisible();
 
-    // A fresh context with the page's session: page.request's keep-alive socket has idled since
-    // the fixture's register, and reused at the server's 6 s idle close it resets (#892).
-    const reader = await playwright.request.newContext({
-      baseURL,
-      storageState: await page.context().storageState(),
-    });
-    try {
+    await withFreshRequest(page, async (reader) => {
       const response = await reader.get('/api/settings/provider');
       expect(response.status()).toBe(200);
       expect(await response.json()).toEqual({ available: true, settings: null });
-    } finally {
-      await reader.dispose();
-    }
+    });
     await page.screenshot({
       path: `${EVIDENCE}/provider-settings-save-test-clear.png`,
       fullPage: true,

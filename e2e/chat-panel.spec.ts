@@ -6,7 +6,7 @@ import { readRelay, relayChat } from './support/chat-relay';
 import { nodeAt, redo, undo } from './support/context-menu';
 import { collectExpectedResponses } from './support/expected-responses';
 import { waitForSaved } from './support/save-status';
-import { envelopeOf, readRoots, seedRecords } from './support/seed';
+import { envelopeOf, readRoots, seedRecords, withFreshRequest } from './support/seed';
 import { test } from './support/session';
 import { seedTheme } from './support/theme';
 
@@ -130,9 +130,11 @@ function historyRead(page: Page, mapId: string) {
 }
 
 async function storedEntries(page: Page, mapId: string): Promise<ChatEntry[]> {
-  const response = await page.request.get(`/api/maps/${mapId}/chat`);
-  expect(response.status()).toBe(200);
-  return ((await response.json()) as { entries: ChatEntry[] }).entries;
+  return withFreshRequest(page, async (reader) => {
+    const response = await reader.get(`/api/maps/${mapId}/chat`);
+    expect(response.status()).toBe(200);
+    return ((await response.json()) as { entries: ChatEntry[] }).entries;
+  });
 }
 
 async function openEditor(page: Page, map: MindMap) {
