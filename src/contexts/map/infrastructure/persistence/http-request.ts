@@ -1,5 +1,7 @@
+import { z } from 'zod';
 import { SESSION_BINDING_HEADER } from '@/shared/session-binding';
-import { StorageUnauthorizedError } from '../../domain/errors';
+import { StorageUnauthorizedError, UnsupportedSchemaVersionError } from '../../domain/errors';
+import { parseMindMap } from '../../domain/parse-mind-map';
 import type { MindMap } from '../../domain/types';
 
 // Request pieces shared by the browser adapters over /api/maps.
@@ -20,6 +22,34 @@ export async function readJson(response: Response, operation: string): Promise<u
     return await response.json();
   } catch (cause) {
     throw new Error(`${operation} returned invalid JSON (HTTP ${String(response.status)})`, {
+      cause,
+    });
+  }
+}
+
+const envelopeSchema = z.object({ schemaVersion: z.literal(1), map: z.unknown() });
+const unsupportedSchema = z.object({
+  error: z.literal('unsupported-schema-version'),
+  found: z.number(),
+});
+
+/**
+ * Reads an answer shaped as `GET /api/maps/{id}` answers: 404 resolves `undefined`, a 409
+ * `unsupported-schema-version` rejects with `UnsupportedSchemaVersionError`, and any other failure
+ * or an unreadable map rejects as a plain Error naming `operation`.
+ */
+export async function readMap(response: Response, operation: string): Promise<MindMap | undefined> {
+  if (response.status === 404) return undefined;
+  if (response.status === 409) {
+    const unsupported = unsupportedSchema.safeParse(await readJson(response, operation));
+    if (unsupported.success) throw new UnsupportedSchemaVersionError(unsupported.data.found, 1);
+  }
+  requireSuccess(response, operation);
+  try {
+    const envelope = envelopeSchema.parse(await readJson(response, operation));
+    return parseMindMap(envelope.map);
+  } catch (cause) {
+    throw new Error(`${operation} returned an unreadable map (HTTP ${String(response.status)})`, {
       cause,
     });
   }
