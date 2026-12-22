@@ -8,6 +8,7 @@
     "tests/**/*.{test,spec}.{ts,tsx}",
     "e2e/**/*.spec.ts",
     "scripts/*.mjs",
+    "scripts/deploy/prune-dev-dependencies.mjs",
     "playwright.config.ts",
     "vitest.config.ts",
     "vitest.integration.config.ts",
