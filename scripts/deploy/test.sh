@@ -2,8 +2,8 @@
 # scripts/deploy/test.sh: pnpm test:deploy (design D14). Runs each test_* of the *.test.sh files beside it
 # in a subshell in its own temporary directory $T. $HB is a PATH of core utilities and stub.sh as docker,
 # curl and ssh, without node, pnpm and git; the stubs record calls in $CALLS. $TARGET is a deployment
-# directory whose bundle/ is the tree's deploy/bundle/. $T/host holds this machine's git and node, which
-# only run_host adds to the PATH. Nothing is written outside the run's directory.
+# directory whose bundle/ is the tree's deploy/bundle/. $T/host holds this machine's git, node, mv, shasum
+# and tar, which only run_host adds to the PATH. Nothing is written outside the run's directory.
 set -u
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
 ROOT=$(mktemp -d "${TMPDIR:-/tmp}/test-deploy.XXXXXX") && ROOT=$(cd "$ROOT" && pwd -P) || exit 1
@@ -42,6 +42,7 @@ for t in $(declare -F | awk '$3 ~ /^test_/ { print $3 }'); do
   T=$(mktemp -d "$ROOT/t.XXXXXX") HB=$T/bin CALLS=$T/calls TARGET="$T/deploy target"
   mkdir -p "$HB" "$CALLS" "$T/home" "$TARGET" "$T/host"
   ln -s "$HOST_GIT" "$T/host/git" && ln -s "$HOST_NODE" "$T/host/node"
+  for tool in mv shasum tar; do ln -s "$(command -v "$tool")" "$T/host/$tool"; done
   for tool in $TOOLS; do ln -s "$(command -v "$tool")" "$HB/$tool"; done
   for tool in docker curl ssh; do ln -s "$REPO/scripts/deploy/stub.sh" "$HB/$tool"; done
   cp -R "$REPO/deploy/bundle" "$TARGET/bundle" 2>"$T/log"
