@@ -5,11 +5,12 @@
 set -u
 payload="$(cat)"
 if command -v jq >/dev/null 2>&1; then
-  file_path="$(printf '%s' "$payload" | jq -r '.tool_input.file_path // empty')"
+  file_path="$(printf '%s' "$payload" | jq -r '.tool_input.file_path // .tool_input.notebook_path // empty')"
 else
-  # Dependency-free fallback: first "file_path":"..." value in the payload.
+  # Dependency-free fallback: on the first line holding a "file_path" or "notebook_path" key
+  # (NotebookEdit sends the latter), the value of the last such key (the leading .* is greedy).
   file_path="$(printf '%s' "$payload" \
-    | sed -n 's/.*"file_path"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
+    | sed -nE 's/.*"(file|notebook)_path"[[:space:]]*:[[:space:]]*"([^"]*)".*/\2/p' | head -n 1)"
 fi
 [ -z "$file_path" ] && exit 0
 root="${CLAUDE_PROJECT_DIR:-$(cd "$(dirname "$0")/../.." && pwd)}"
