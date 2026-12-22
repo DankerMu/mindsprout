@@ -13,7 +13,7 @@ Risk packs:
   - Release, Docs: nothing user-visible or documented changes.
   - Config: `playwright.config.ts` and `scripts/e2e-server.mjs` are unchanged (checked in 1.1).
 
-- [ ] 1.1 Move `:374` and `:396` to `withFreshRequest`; keep `:366` on `page.request`. Verify:
+- [x] 1.1 Move `:374` and `:396` to `withFreshRequest`; keep `:366` on `page.request`. Verify:
   - `pnpm verify-ui "Reset signs the user out" --repeat-each=10` → 10/10 passed;
   - `pnpm verify-ui "account-admin"` passes;
   - one full `pnpm e2e` → 0 failures;
