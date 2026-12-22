@@ -12,9 +12,14 @@ bundle_repo() {
   for f in deploy/compose.http.yaml deploy/Caddyfile docs/engineering/deployment-operator.md; do
     { cat "$REPO/$f" && printf '# made-up line\n'; } >"$f" || fail "no $f"
   done
-  commit && answers none && rm "$T/host/git" && printf '%s\n' '#!/bin/sh' \
-    "[ \"\$*\" != 'rev-parse HEAD' ] || { echo 0123456789abcdef0123456789abcdef01234567 && exit 0; }" \
-    "exec '$HOST_GIT' \"\$@\"" >"$T/host/git" && chmod +x "$T/host/git"
+  commit && answers none && stand_in git \
+    "[ \"\$*\" != 'rev-parse HEAD' ] || { echo 0123456789abcdef0123456789abcdef01234567 && exit 0; }" 'exec "$real" "$@"'
+}
+# stand_in TOOL LINE...: $T/host/TOOL becomes a script of LINE..., in which $real is this machine's TOOL.
+stand_in() {
+  local real
+  real=$(readlink "$T/host/$1") && rm "$T/host/$1" && printf '%s\n' '#!/bin/sh' "real='$real'" "${@:2}" >"$T/host/$1" &&
+    chmod +x "$T/host/$1" || fail "no stand-in for $1"
 }
 # answers HOW: the docker stub's reply. `image inspect HOW` fails, printing on both streams; `save -o FILE`
 # writes made-up bytes to FILE and then, when HOW is fail or term, fails or sends TERM to its caller.
@@ -25,6 +30,12 @@ answers() {
 }
 # sha FILE: the SHA-256 of FILE, computed by node, not by the tool the command uses.
 sha() { node -p 'require("crypto").createHash("sha256").update(require("fs").readFileSync(process.argv[1])).digest("hex")' "$1"; }
+# headers FILE: per header of the tar FILE, name|type|magic and version in hex|uid|gid|uname|gname.
+headers() {
+  node -e 'const b = require("fs").readFileSync(process.argv[1]); const f = (o, n) => b.toString("latin1", o, o + n).replace(/\0.*$/s, "");
+    for (let o = 0; b[o]; o += 512 + Math.ceil(parseInt(f(o + 124, 12), 8) / 512) * 512) console.log([f(o, 100), f(o + 156, 1),
+      b.toString("hex", o + 257, o + 265), parseInt(f(o + 108, 8), 8), parseInt(f(o + 116, 8), 8), f(o + 265, 32), f(o + 297, 32)].join("|"))' "$1"
+}
 # unpacked: the bundle unpacked into $T/u, a directory in no git repository.
 unpacked() {
   mkdir "$T/u" && tar -xf "$OUT" -C "$T/u" || fail "cannot unpack $OUT"
@@ -34,6 +45,7 @@ unpacked() {
 test_bundle_holds_the_eight_entries_and_nothing_of_the_target_env_git_or_source() {
   bundle_repo && target DEPLOY_SSH=ops@acceptance.example DEPLOY_DIR=/made-up-target-4732 &&
     printf 'OPENAI_API_KEY=made-up-value-4733\n' >.env
+  umask 077 # the bundle's modes are its own, not the umask's
   run_host bash "$BUNDLE"
   same "$rc|$(cat "$T/out" "$T/err")" "0|" "deploy:bundle"
   same "$(ls -A deploy/out)" "$(printf '%s\n' "${OUT##*/}" "${OUT##*/}.sha256")" "deploy/out"
@@ -45,6 +57,9 @@ test_bundle_holds_the_eight_entries_and_nothing_of_the_target_env_git_or_source(
       printf -- '-rw-r--r-- 1 %s\n' "$e"
     done)
   same "$(tar -tvf "$OUT" | awk '{ print $1, ($2 == "0/0" || $3 $4 == "00"), $NF }')" "$expected" "the listing"
+  # The raw headers show what a listing hides (pax headers, AppleDouble ._ entries): only files and lib/, all
+  # ustar 00 (7573746172003030), owner 0:0 and no owner names.
+  same "$(headers "$OUT")" "$(awk '{ print $3 "|" ($3 == "lib/" ? 5 : 0) "|7573746172003030|0|0||" }' <<<"$expected")" "the headers"
   unpacked
   for e in compose.yaml compose.http.yaml Caddyfile; do cmp "deploy/$e" "$T/u/$e" || fail "$e is not deploy/$e"; done
   cmp docs/engineering/deployment-operator.md "$T/u/DEPLOY.md" || fail "DEPLOY.md is not the operator's document"
@@ -99,6 +114,23 @@ test_bundle_refuses_a_tag_whose_bundle_or_checksum_file_is_there_and_keeps_both(
       for f in $files; do echo "made-up $f"; done)" "deploy/out holding $files"
   done
   same "$(calls docker)" 0 "docker calls"
+}
+
+test_bundle_refuses_while_the_partial_directory_of_the_tag_is_there_and_keeps_it() {
+  local p=deploy/out/.mindsprout-0123456789ab.partial
+  bundle_repo && mkdir -p "$p" && printf 'made-up\n' >"$p/x"
+  run_host bash "$BUNDLE" && refused "$p exists"
+  same "$(ls -A deploy/out)|$(ls -A "$p")|$(cat "$p/x")" "${p#deploy/out/}|x|made-up" "deploy/out"
+  ! grep -qx save "$CALLS"/docker.*.args || fail "docker save called"
+}
+
+test_bundle_that_fails_after_the_first_rename_or_whose_tar_lacks_an_entry_leaves_no_file_of_the_tag() {
+  bundle_repo && stand_in mv "[ ! -e '$T/mv.once' ] || exit 1" ": >'$T/mv.once'" 'exec "$real" "$@"'
+  run_host bash "$BUNDLE"
+  same "$([ "$rc" -ne 0 ] && echo refused)|$(ls -A deploy/out)" "refused|" "a second rename that fails"
+  ln -sf "$(command -v mv)" "$T/host/mv" && stand_in tar 'for a; do shift && [ "$a" = images.tar ] || set -- "$@" "$a"; done' 'exec "$real" "$@"'
+  run_host bash "$BUNDLE" && refused "the bundle does not hold its entries"
+  same "$(ls -A deploy/out)" "" "deploy/out after a tar without images.tar"
 }
 
 test_bundle_that_fails_while_it_writes_leaves_no_file_of_the_tag() {

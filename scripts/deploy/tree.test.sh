@@ -85,6 +85,7 @@ test_scripts_and_subcommands_are_only_those_of_design_d7() {
 test_target_file_is_ignored_and_its_example_is_made_up() {
   (cd "$REPO" && git check-ignore -q deploy/target.conf) || fail "deploy/target.conf is not ignored"
   (cd "$REPO" && git check-ignore -q deploy/out/mindsprout-0123456789ab.tar) || fail "deploy/out/ is not ignored"
+  same "$(cd "$REPO" && git ls-files deploy/out)" "" "the tracked files under deploy/out/"
   ! files deploy | grep -qx deploy/target.conf || fail "deploy/target.conf would be committed"
   grep -qxE 'DEPLOY_SSH=[A-Za-z0-9._-]+@[A-Za-z0-9.-]+\.example' "$REPO/deploy/target.conf.example" ||
     fail "the example's DEPLOY_SSH is not a made-up destination under .example"

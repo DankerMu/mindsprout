@@ -31,17 +31,20 @@ stage() {
     "$1"/{images.tar,compose.yaml,compose.http.yaml,Caddyfile,MANIFEST,DEPLOY.md}
 }
 clean_tree && tag=$(commit_tag) && db=$(pinned mindsprout-postgres db) && proxy=$(pinned mindsprout-caddy proxy) &&
-  out=deploy/out/mindsprout-$tag.tar && absent "$out" && absent "$out.sha256" &&
-  loaded "mindsprout-app:$tag" && loaded "$db" && loaded "$proxy" &&
-  mkdir -p deploy/out && tmp=$(mktemp -d "deploy/out/.mindsprout-$tag.XXXXXX") || exit 1
-# Everything is written under $tmp, in deploy/out/ so that each rename stays on one file system. On an
-# exit before both renames, by a signal too, the trap removes $tmp and whichever of the two was renamed.
+  out=deploy/out/mindsprout-$tag.tar && absent "$out" && absent "$out.sha256" && tmp=deploy/out/.mindsprout-$tag.partial &&
+  { [ ! -e "$tmp" ] || { echo "$CMD: $tmp exists: a run of the tag is under way or was stopped; remove it if none is under way" >&2 && false; }; } &&
+  loaded "mindsprout-app:$tag" && loaded "$db" && loaded "$proxy" && mkdir -p deploy/out && mkdir "$tmp" || exit 1
+# $tmp, the one staging directory of the tag, is its lock: mkdir fails when another run made it. It is in
+# deploy/out/ so that each rename stays on one file system. On an exit before both renames, by a signal
+# too, the trap removes $tmp and whichever of the two was renamed.
 ok=
 trap '[ -n "$ok" ] || rm -f "$out" "$out.sha256"; rm -rf "$tmp"' EXIT
-# ustar holds no extended attribute and no pax header; numeric owner 0:0; COPYFILE_DISABLE keeps macOS
-# tar from adding AppleDouble ._ entries. The names are listed in the bundle's fixed order.
+# ustar holds no extended attribute and no pax header, so macOS tar adds no AppleDouble ._ entry either;
+# numeric owner 0:0; the names in the bundle's fixed order. A tar that drops an entry (bsdtar does, exit
+# 0, for a file over ustar's 8 GiB) is caught by the listing.
 stage "$tmp/b" "mindsprout-app:$tag" "$db" "$proxy" &&
-  (cd "$tmp/b" && COPYFILE_DISABLE=1 tar --format=ustar --owner=0 --group=0 --numeric-owner --no-recursion \
-    -cf ../bundle.tar deploy lib lib/*.sh images.tar compose.yaml compose.http.yaml Caddyfile MANIFEST DEPLOY.md) &&
+  (cd "$tmp/b" && set -- deploy lib/ lib/*.sh images.tar compose.yaml compose.http.yaml Caddyfile MANIFEST DEPLOY.md &&
+    tar --format=ustar --owner=0 --group=0 --numeric-owner --no-recursion -cf ../bundle.tar "$@" &&
+    { [ "$(tar -tf ../bundle.tar)" = "$(printf '%s\n' "$@")" ] || { echo "$CMD: the bundle does not hold its entries" >&2 && false; }; }) &&
   sum=$(sha256 "$tmp/bundle.tar") && printf '%s  %s\n' "$sum" "${out##*/}" >"$tmp/bundle.sha256" &&
   mv "$tmp/bundle.tar" "$out" && mv "$tmp/bundle.sha256" "$out.sha256" && ok=1
