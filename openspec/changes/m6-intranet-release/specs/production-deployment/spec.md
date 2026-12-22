@@ -741,7 +741,7 @@ Four of the keys of `app` are always in the file, because `init` writes them: `D
 
 Every value in the file SHALL be single-quoted, so that neither Compose nor a shell expands a `$` in it or cuts it at a `#`.
 
-Compose reads the file with its own parser, which takes a second statement from a line and reads a backslash before a closing quote as escaping it. So that Compose reads nothing the commands did not, a bundle command that reads the file SHALL first check it whole: every line SHALL be `KEY='value'`, with a key of capital letters, digits and underscores at the start of the line, a value that is not empty and holds no single quote, no backslash and no line break, and nothing after the closing quote; the file SHALL hold no other line, no carriage return, and no key twice. For a file of another shape the command SHALL exit non-zero with one line that names the number of the line and nothing of its content, and SHALL run no `docker` command.
+Compose reads the file with its own parser, which takes a second statement from a line and reads a backslash before a closing quote as escaping it. So that Compose reads nothing the commands did not, a bundle command that reads the file SHALL first check it whole: every line SHALL be `KEY='value'`, with a key of capital letters, digits and underscores at the start of the line that does not begin with a digit, a value that is not empty and holds no single quote, no backslash and no line break, and nothing after the closing quote; the file SHALL hold no other line, no carriage return, no NUL byte, and no key twice. For a file of another shape the command SHALL exit non-zero with one line that names the number of the line and nothing of its content, and SHALL run no `docker` command.
 
 The file SHALL be written only by `secrets init` and `secrets set`. It SHALL NOT be committed, it SHALL NOT travel in the bundle, and no command SHALL copy it off the server ("secrets list prints names only and no command discloses a value").
 
@@ -781,8 +781,8 @@ The file SHALL be written only by `secrets init` and `secrets set`. It SHALL NOT
 
 #### Scenario: Compose reads from an accepted file what the commands read
 
-- **WHEN** the secrets file passes the check, with values that hold `$`, `#`, `"`, `=`, `:`, blanks and bytes outside ASCII, and `docker compose config --environment` reads it through `--env-file`
-- **THEN** each key has there exactly the value between the quotes of its line
+- **WHEN** the secrets file passes the check, with values that hold `$`, `#`, `"`, `=`, `:`, blanks and bytes outside ASCII, and `docker compose config --environment` reads it through `--env-file` from an environment that holds none of its keys
+- **THEN** Compose reads from the file its keys and no other, each with exactly the value between the quotes of its line
 
 #### Scenario: A value with special characters reaches the app unchanged
 
@@ -947,7 +947,7 @@ No command SHALL send a generated value off the server, and none SHALL appear in
 `set` SHALL refuse a value it cannot write, with one line that names the key, a non-zero exit and an unchanged file. The line SHALL NOT hold the value of a secret key. Such a value is:
 
 - an empty value;
-- a value that holds a single quote, a backslash or a line break;
+- a value that holds a single quote, a backslash, a carriage return or a line break;
 - a `SITE_ADDRESS` that is not a host name or an IP address. A value with a scheme or a port is neither;
 - a `LISTEN` that is not `loopback:<port>` with a port from 1024 to 65535.
 
