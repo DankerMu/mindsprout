@@ -457,6 +457,88 @@ describe('ordered database migrations', () => {
     });
   });
 
+  it('Actual 0007: rolls back its table, policy, grants and record while retaining 0001–0006 and existing maps', async () => {
+    await withScratchDatabase(async ({ migrationDatabaseUrl }) => {
+      await fixture(async (_root, directory) => {
+        const earlier = [
+          '0001_accounts_and_maps.sql',
+          '0002_user_providers.sql',
+          '0003_ai_usage.sql',
+          '0004_drop_ai_usage.sql',
+          '0005_chat_turns.sql',
+          '0006_user_provider_context_tokens.sql',
+        ];
+        const seventh = '0007_map_versions.sql';
+        for (const name of earlier) {
+          await copyFile(resolve('db/migrations', name), join(directory, name));
+        }
+        const options = { migrationsDir: directory, databaseUrl: migrationDatabaseUrl };
+        await migrateDatabase(options);
+        const sql = postgres(migrationDatabaseUrl, { max: 1 });
+        const userId = randomUUID();
+        const state = async () => ({
+          records: await sql`select name from schema_migrations order by name`.values(),
+          table: await sql`select to_regclass('public.map_versions')::text`.values(),
+          policies: await sql`select policyname from pg_policies where schemaname = 'public'
+            and tablename = 'map_versions'`.values(),
+          grants: await sql`select privilege_type from information_schema.role_table_grants
+            where table_schema = 'public' and table_name = 'map_versions'
+              and grantee = 'mindsprout_app' order by privilege_type`.values(),
+          maps: await sql`select owner_id, id, map from maps`.values(),
+        });
+        try {
+          await sql`insert into users (id, username, password_hash) values (${userId}, ${userId}, 'hash')`;
+          await sql`insert into maps (owner_id, id, schema_version, map)
+            values (${userId}, 'M', 1, ${sql.json({ id: 'M', title: 'kept' })})`;
+          const maps = [[userId, 'M', { id: 'M', title: 'kept' }]];
+          await sql
+            .unsafe(
+              `
+            create function reject_0007_version_record() returns trigger
+            language plpgsql as $$
+            begin
+              if new.name = '0007_map_versions.sql' then
+                raise exception 'reject 0007 version record';
+              end if;
+              return new;
+            end;
+            $$;
+            create trigger reject_0007_version_record before insert on schema_migrations
+            for each row execute function reject_0007_version_record();
+          `,
+            )
+            .simple();
+          await copyFile(resolve('db/migrations', seventh), join(directory, seventh));
+          await expect(migrateDatabase(options)).rejects.toMatchObject({ code: 'P0001' });
+          expect(await state()).toEqual({
+            records: earlier.map((name) => [name]),
+            table: [[null]],
+            policies: [],
+            grants: [],
+            maps,
+          });
+          await sql`drop trigger reject_0007_version_record on schema_migrations`;
+          await sql`drop function reject_0007_version_record()`;
+          await migrateDatabase(options);
+          expect(await state()).toEqual({
+            records: [...earlier, seventh].map((name) => [name]),
+            table: [['map_versions']],
+            policies: [['map_versions_owner']],
+            grants: [['DELETE'], ['INSERT'], ['SELECT']],
+            maps,
+          });
+          const records = await sql`select name, applied_at from schema_migrations order by name`;
+          await migrateDatabase(options);
+          expect(await sql`select name, applied_at from schema_migrations order by name`).toEqual(
+            records,
+          );
+        } finally {
+          await sql.end();
+        }
+      });
+    });
+  });
+
   it.each(['missing', 'empty'])(
     '%s migration directory exits zero with only metadata',
     async (kind) => {
