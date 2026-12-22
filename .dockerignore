@@ -1,0 +1,32 @@
+# .dockerignore: what stays out of the app image's build context (design D2). pnpm deploy:build builds
+# only a clean tree, so every other file is tracked; these are git's own directory and what .gitignore
+# ignores: secrets, the deployment target and bundles, installs, build and test output, local state.
+.git
+**/.env*
+deploy/target.conf
+deploy/out
+**/node_modules
+.pnpm-store
+.next
+.next-e2e
+next-env.d.ts
+*.tsbuildinfo
+dist
+build
+out
+coverage
+playwright-report
+test-results
+reports
+.stryker-tmp
+.run
+.workplans
+.my-agents
+.claude
+.omp
+.vercel
+**/*.log
+**/.DS_Store
+.worktree-guard.json
+.review-gate.json
+**/__pycache__

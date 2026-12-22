@@ -2,7 +2,8 @@
 # scripts/deploy/test.sh: pnpm test:deploy (design D14). Runs each test_* of the *.test.sh files beside it
 # in a subshell in its own temporary directory $T. $HB is a PATH of core utilities and stub.sh as docker,
 # curl and ssh, without node, pnpm and git; the stubs record calls in $CALLS. $TARGET is a deployment
-# directory whose bundle/ is the tree's deploy/bundle/. Nothing is written outside the run's directory.
+# directory whose bundle/ is the tree's deploy/bundle/. $T/host holds this machine's git and node, which
+# only run_host adds to the PATH. Nothing is written outside the run's directory.
 set -u
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
 ROOT=$(mktemp -d "${TMPDIR:-/tmp}/test-deploy.XXXXXX") && ROOT=$(cd "$ROOT" && pwd -P) || exit 1
@@ -12,6 +13,9 @@ WRAPPER=$REPO/scripts/deploy/wrapper.sh
 
 # run [NAME=value]... CMD...: CMD with the harness PATH from an otherwise empty environment; sets rc.
 run() { env -i PATH="$HB" HOME="$T/home" TMPDIR="$T" "$@" >"$T/out" 2>"$T/err"; rc=$?; }
+# run_host [NAME=value]... CMD...: run with $T/host after the harness PATH, for the commands of the
+# development machine (pnpm deploy:build, the environment check's build); the stubs still come first.
+run_host() { HB="$HB:$T/host" run "$@"; }
 fail() { printf '%s\n' "$*" && exit 1; }
 same() { [ "$1" = "$2" ] || fail "$3: expected [$2], got [$1]"; }
 has() { grep -qF -- "$2" "$1" || fail "$1 lacks [$2]"; }
@@ -32,11 +36,12 @@ recording_bundle() {
 }
 
 for f in "$REPO"/scripts/deploy/*.test.sh; do . "$f" || { echo "FAIL loading $f" && exit 1; }; done
-pass=0 failed=0
+pass=0 failed=0 HOST_GIT=$(command -v git) HOST_NODE=$(node -p process.execPath)
 before=$(git -C "$REPO" status --porcelain --untracked-files=all)
 for t in $(declare -F | awk '$3 ~ /^test_/ { print $3 }'); do
   T=$(mktemp -d "$ROOT/t.XXXXXX") HB=$T/bin CALLS=$T/calls TARGET="$T/deploy target"
-  mkdir -p "$HB" "$CALLS" "$T/home" "$TARGET"
+  mkdir -p "$HB" "$CALLS" "$T/home" "$TARGET" "$T/host"
+  ln -s "$HOST_GIT" "$T/host/git" && ln -s "$HOST_NODE" "$T/host/node"
   for tool in $TOOLS; do ln -s "$(command -v "$tool")" "$HB/$tool"; done
   for tool in docker curl ssh; do ln -s "$REPO/scripts/deploy/stub.sh" "$HB/$tool"; done
   cp -R "$REPO/deploy/bundle" "$TARGET/bundle" 2>"$T/log"
