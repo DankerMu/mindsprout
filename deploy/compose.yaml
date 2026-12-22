@@ -2,6 +2,9 @@
 # the compose function of deploy/bundle/lib/common.sh: it names this file, adds compose.http.yaml in
 # production, sets HTTPS_PUBLISH and names the secrets file with --env-file.
 # Each service lists its own keys of the secrets file under environment:, filled by Compose from it.
+# The project name is fixed: one project whatever the deployment directory is called, and not the name
+# of the repository's local project (docker-compose.yml). Its network is mindsprout-stack_default.
+name: mindsprout-stack
 services:
   db:
     # The two pins below are the one home of the official images (design D3): the digest is that of the
@@ -24,7 +27,8 @@ services:
       test: ["CMD-SHELL", "pg_isready -h db -U mindsprout -d mindsprout"]
       interval: 5s
       timeout: 5s
-      retries: 10
+      # 24 x 5 s: healthy within the 120 s that up waits for db (design D7, step 4).
+      retries: 24
     volumes:
       - db-data:/var/lib/postgresql/data
   app:

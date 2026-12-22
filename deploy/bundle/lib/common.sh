@@ -51,8 +51,12 @@ deploy_compose() (
   [ $# -gt 0 ] || { echo "deploy: deploy_compose takes -- before the compose arguments" >&2 && exit 2; }
   shift && set -- --env-file "$SECRETS_FILE" "$@"
   listen=$(deploy_setting LISTEN) || exit 2
-  # A LISTEN line read as empty (unquoted, double-quoted, '') is no absent LISTEN: refused as below.
-  [ -n "$listen" ] || [ ! -e "$SECRETS_FILE" ] || [ -z "$(sed -n '/^LISTEN=/p' "$SECRETS_FILE")" ] || listen=unread
+  # Every line Compose reads as LISTEN (also with export, blanks or a quote other than '') must be the
+  # one line deploy_setting read, with a value: any other is refused as below, never taken as absent.
+  named=
+  [ ! -e "$SECRETS_FILE" ] ||
+    named=$(sed -n '/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}LISTEN[[:space:]]*=/p' "$SECRETS_FILE") || exit 2
+  [ -z "$named" ] || { [ -n "$listen" ] && [ "$named" = "LISTEN='$listen'" ]; } || listen=unread
   if [ -z "$listen" ]; then
     HTTPS_PUBLISH=443 && set -- -f "$DEPLOY_DIR/compose.http.yaml" "$@"
   else
