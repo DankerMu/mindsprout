@@ -7,7 +7,7 @@ import { createMindMap } from '../src/contexts/map/domain/create-mind-map';
 import { test } from './support/session';
 import { submitCredentials } from './support/credential-hydration';
 import { collectExpectedResponses } from './support/expected-responses';
-import { envelopeOf, seedRecords } from './support/seed';
+import { envelopeOf, seedRecords, withFreshRequest } from './support/seed';
 
 // Automatic traces/screenshots could persist the temporary password on failure.
 test.use({ trace: 'off', screenshot: 'off', timezoneId: 'America/Los_Angeles' });
@@ -371,9 +371,11 @@ test.describe('account-admin: one-time reset credential', () => {
           await expect(page.getByTestId('app-ready')).toBeVisible();
           await expect(page.getByTestId('session-username')).toHaveText(username);
         }
-        const accountsResponse = await adminPage.request.get('/api/admin/users');
-        expect(accountsResponse.status()).toBe(200);
-        const accounts = (await accountsResponse.json()) as { id: string; username: string }[];
+        const accounts = await withFreshRequest(adminPage, async (context) => {
+          const accountsResponse = await context.get('/api/admin/users');
+          expect(accountsResponse.status()).toBe(200);
+          return (await accountsResponse.json()) as { id: string; username: string }[];
+        });
         const target = accounts.find((account) => account.username === username);
         if (!target) throw new Error('Missing reset account');
         await adminPage.goto('/admin');
@@ -393,7 +395,9 @@ test.describe('account-admin: one-time reset credential', () => {
         await expect(resetButton).toBeEnabled();
         await expect(adminPage.getByRole('dialog')).toHaveCount(0);
         for (const page of [oldPasswordPage, otherPage]) {
-          expect((await page.request.get('/api/auth/session')).status()).toBe(200);
+          await withFreshRequest(page, async (context) => {
+            expect((await context.get('/api/auth/session')).status()).toBe(200);
+          });
         }
         expect(resetRequests).toEqual([]);
         await row.screenshot({ path: '.run/ui-evidence/account-admin-reset-target.png' });
