@@ -28,6 +28,13 @@ function statement(call: [TemplateStringsArray, ...unknown[]] | undefined): stri
 }
 
 const MAP = mapOf(node('root'));
+const LOCK = 'select 1 from maps where id = ? for update';
+const SNAPSHOT =
+  "insert into map_versions (owner_id, map_id, roots, node_count) select m.owner_id, m.id, m.map->'roots', ( with recursive nodes(node) as ( select jsonb_array_elements(m.map->'roots') union all select jsonb_array_elements(node->'children') from nodes ) select count(*) from nodes ) from maps m where m.id = ? and m.schema_version = 1 and m.map->'roots' <> (?::jsonb)->'roots' and coalesce(( select v.created_at <= now() - interval '10 minutes' from map_versions v where v.owner_id = m.owner_id and v.map_id = m.id order by v.id desc limit 1 ), true) returning id";
+const TRIM =
+  'delete from map_versions where id in ( select id from map_versions where map_id = ? order by id desc offset 20 )';
+const UPSERT =
+  'insert into maps (owner_id, id, schema_version, map) values (?, ?, 1, ?) on conflict (owner_id, id) do update set schema_version = excluded.schema_version, map = excluded.map';
 const operations: [string, (repository: MapRepository) => Promise<unknown>][] = [
   ['list', (repository) => repository.list()],
   ['get', (repository) => repository.get('m1')],
@@ -56,18 +63,19 @@ describe('PostgresMapStore', () => {
       expect(db.transaction.mock.calls[0]?.slice(1)).toEqual(['alice']);
       resolve([]);
       await pending;
+      const perCall = db.transaction.mock.calls.length;
       await run(alice);
       await run(store.forUser('bob'));
       expect(db.begin).toHaveBeenCalledTimes(3);
-      expect(db.transaction).toHaveBeenCalledTimes(6);
-      expect(statement(db.transaction.mock.calls[2])).toBe(
+      expect(db.transaction).toHaveBeenCalledTimes(3 * perCall);
+      expect(statement(db.transaction.mock.calls[perCall])).toBe(
         "select set_config('app.user_id', ?, true)",
       );
-      expect(db.transaction.mock.calls[2]?.slice(1)).toEqual(['alice']);
-      expect(statement(db.transaction.mock.calls[4])).toBe(
+      expect(db.transaction.mock.calls[perCall]?.slice(1)).toEqual(['alice']);
+      expect(statement(db.transaction.mock.calls[2 * perCall])).toBe(
         "select set_config('app.user_id', ?, true)",
       );
-      expect(db.transaction.mock.calls[4]?.slice(1)).toEqual(['bob']);
+      expect(db.transaction.mock.calls[2 * perCall]?.slice(1)).toEqual(['bob']);
       expect(db.query).not.toHaveBeenCalled();
     },
   );
@@ -77,14 +85,30 @@ describe('PostgresMapStore', () => {
     const input = { ...MAP, ownerId: 'untrusted-owner' };
     await expect(new PostgresMapStore(db.sql).forUser('alice').put(input)).resolves.toBeUndefined();
     expect(db.json).toHaveBeenCalledExactlyOnceWith(input);
-    expect(statement(db.transaction.mock.calls[1])).toBe(
-      'insert into maps (owner_id, id, schema_version, map) values (?, ?, 1, ?) on conflict (owner_id, id) do update set schema_version = excluded.schema_version, map = excluded.map',
-    );
-    expect(db.transaction.mock.calls[1]?.slice(1)).toEqual([
+    expect(db.transaction.mock.calls.map(statement).slice(1)).toEqual([LOCK, UPSERT]);
+    expect(db.transaction.mock.calls[1]?.slice(1)).toEqual(['m1']);
+    expect(db.transaction.mock.calls[2]?.slice(1)).toEqual([
       'alice',
       'm1',
       { serialized: JSON.stringify(input) },
     ]);
+  });
+
+  it.each([
+    ['stores no version', [], [LOCK, SNAPSHOT, UPSERT]],
+    ['trims after storing a version', [{ id: '7' }], [LOCK, SNAPSHOT, TRIM, UPSERT]],
+  ])('over a stored row %s, all before the upsert', async (_, inserted, statements) => {
+    const db = database();
+    db.transaction
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ '?column?': 1 }])
+      .mockResolvedValueOnce(inserted);
+    await new PostgresMapStore(db.sql).forUser('alice').put(MAP);
+    expect(db.transaction.mock.calls.map(statement).slice(1)).toEqual(statements);
+    const document = { serialized: JSON.stringify(MAP) };
+    expect(db.transaction.mock.calls[2]?.slice(1)).toEqual(['m1', document]);
+    if (inserted.length) expect(db.transaction.mock.calls[3]?.slice(1)).toEqual(['m1']);
+    expect(db.transaction.mock.calls.at(-1)?.slice(1)).toEqual(['alice', 'm1', document]);
   });
 
   it('gets stored JSON and reports absence without translating errors', async () => {
