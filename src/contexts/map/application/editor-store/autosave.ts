@@ -10,6 +10,9 @@ import { createSaveTracker, DETACHED_WRITE, type SaveState } from './save-state'
 // Spec "Autosave after every change": a map is persisted within 500 ms of the last change.
 export const AUTOSAVE_DELAY_MS = 500;
 
+// How the write a flush waited for ended; `saved` also when there was none to wait for.
+export type FlushOutcome = 'saved' | 'failed' | 'unauthorized';
+
 interface AutosaveOptions {
   readonly repository: MapRepository;
   readonly now: () => Date;
@@ -25,8 +28,9 @@ export interface Autosave {
   observe(map: MindMap): void;
   // load: start the write of a pending map, then take `map` as the unwritten-but-saved baseline.
   rebase(map: MindMap): void;
-  // Write a pending map now; resolves once that write settles and never rejects.
-  flush(): Promise<void>;
+  // Write a pending map now, or else wait for the write of this baseline still in flight; resolves
+  // once that write settles and never rejects.
+  flush(): Promise<FlushOutcome>;
   // The save state of the editor's map against the writes so far (save-state.ts).
   stateOf(map: MindMap | null): SaveState;
 }
@@ -39,6 +43,8 @@ export function createAutosave(options: AutosaveOptions): Autosave {
   let stable: MindMap | null = null;
   let written: MindMap | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  // The newest write since the last rebase, until it settles.
+  let inFlight: Promise<FlushOutcome> | undefined;
 
   const clearTimer = (): void => {
     clearTimeout(timer);
@@ -65,7 +71,7 @@ export function createAutosave(options: AutosaveOptions): Autosave {
   // count never makes a stored stable map pending again. A newer change or a load is never
   // overwritten by a retry. A success of the stable map in the current epoch always counts
   // (save-state.ts) and marks it written; a detached or previous-epoch success leaves `written`.
-  const write = async (sent: MindMap, seq: number): Promise<void> => {
+  const write = async (sent: MindMap, seq: number): Promise<FlushOutcome> => {
     clearTimer();
     written = sent;
     onProgress?.();
@@ -74,17 +80,23 @@ export function createAutosave(options: AutosaveOptions): Autosave {
     } catch (error) {
       failed(sent, seq, error);
       onProgress?.();
-      return;
+      return error instanceof StorageUnauthorizedError ? 'unauthorized' : 'failed';
     }
     succeeded(sent, seq);
     onProgress?.();
+    return 'saved';
   };
 
   const pending = (): MindMap | null => (stable !== null && stable !== written ? stable : null);
 
-  const writePending = (): Promise<void> => {
+  const writePending = (): Promise<FlushOutcome> => {
     const map = pending();
-    return map === null ? Promise.resolve() : write(map, tracker.start());
+    if (map === null) return inFlight ?? Promise.resolve('saved');
+    const running = write(map, tracker.start()).finally(() => {
+      if (inFlight === running) inFlight = undefined;
+    });
+    inFlight = running;
+    return running;
   };
 
   return {
@@ -100,6 +112,7 @@ export function createAutosave(options: AutosaveOptions): Autosave {
       const previous = pending();
       if (previous !== null) void write(previous, DETACHED_WRITE);
       clearTimer();
+      inFlight = undefined;
       stable = map;
       written = map;
       tracker.rebase(map);

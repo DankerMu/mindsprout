@@ -1,4 +1,5 @@
 import type { MapRepository } from '../../src/contexts/map/domain/map-repository';
+import type { MapVersions } from '../../src/contexts/map/domain/map-versions';
 import { HttpMapRepository } from '../../src/contexts/map/infrastructure/persistence/http-map-repository';
 import { InMemoryMapRepository } from './in-memory-map-repository';
 import { parseMindMap } from '../../src/contexts/map/domain/parse-mind-map';
@@ -101,4 +102,13 @@ export class MapFetch {
 
 export function httpRepository(server: MapFetch): MapRepository {
   return new HttpMapRepository(server.fetch);
+}
+
+// The session's two map ports as the provider composes them: one queue, one Session binding.
+export function sessionPorts(
+  fetchMap: typeof fetch,
+  binding: string,
+): { repository: MapRepository; versions: MapVersions } {
+  const repository = new HttpMapRepository(fetchMap, binding);
+  return { repository, versions: repository.versions };
 }

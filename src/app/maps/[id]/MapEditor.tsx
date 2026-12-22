@@ -10,6 +10,7 @@ import {
 import type { ChatHistory } from '../../../contexts/map/domain/chat-history';
 import type { AiSource } from '../../../contexts/map/domain/generate-source';
 import type { MapRepository } from '../../../contexts/map/domain/map-repository';
+import type { MapVersions } from '../../../contexts/map/domain/map-versions';
 import type { MindMap } from '../../../contexts/map/domain/types';
 import { useMapRepository } from '../../providers/MapRepositoryProvider';
 import { MapStatus, type MapStatusKind } from './MapStatus';
@@ -32,6 +33,7 @@ function StoredMap({
   slots: EditorHeaderSlots;
   generateSource?: AiSource;
   chatHistory?: ChatHistory;
+  versions?: MapVersions;
 }) {
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' });
   useEffect(() => {
@@ -76,8 +78,8 @@ export function MapEditor({ id, ...slots }: { id: string } & EditorHeaderSlots) 
   const repository = useMapRepository();
   if (repository.status === 'opening') return <MapStatus kind="loading" />;
   if (repository.status === 'failed') return <MapStatus kind="error" />;
-  // The session's generate source and chat history, read once when the editor store is created.
-  const { generateSource, chatHistory } = repository;
+  // The session's other ports, read once when the editor store is created.
+  const { generateSource, chatHistory, versions } = repository;
   return (
     <StoredMap
       key={id}
@@ -86,6 +88,7 @@ export function MapEditor({ id, ...slots }: { id: string } & EditorHeaderSlots) 
       slots={slots}
       {...(generateSource === undefined ? {} : { generateSource })}
       {...(chatHistory === undefined ? {} : { chatHistory })}
+      {...(versions === undefined ? {} : { versions })}
     />
   );
 }

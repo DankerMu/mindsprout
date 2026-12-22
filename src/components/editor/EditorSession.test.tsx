@@ -12,6 +12,7 @@ import {
   type EditorState,
 } from '../../contexts/map/application/editor-store/editor-store';
 import type { TreeOp } from '../../contexts/map/domain/tree-op';
+import type { MapVersions } from '../../contexts/map/domain/map-versions';
 import type { MindMap } from '../../contexts/map/domain/types';
 import { EditorSession, selectMap, useEditorStore, useEditorStoreApi } from './EditorSession';
 import { EditorView } from './EditorView';
@@ -184,6 +185,35 @@ describe('EditorSession', () => {
     });
 
     expect(history.lists.map(({ mapId }) => mapId)).toStrictEqual(['held']);
+  });
+
+  it('gives the store the versions it is handed', async () => {
+    const restores: string[] = [];
+    const versions: MapVersions = {
+      list: () => Promise.resolve([]),
+      restore: (mapId, versionId) => {
+        restores.push(`${mapId}/${versionId}`);
+        return Promise.resolve(undefined);
+      },
+    };
+    let store!: StoreApi<EditorState>;
+    function Probe() {
+      store = useEditorStoreApi();
+      return null;
+    }
+    render(
+      <EditorSession
+        map={{ ...mapOf(node('r')), id: 'held' }}
+        repository={new RecordingRepository()}
+        versions={versions}
+      >
+        <Probe />
+      </EditorSession>,
+    );
+    const version = { id: '7', createdAt: '2026-12-20T10:00:00.000Z', nodeCount: 1 };
+
+    await expect(act(() => store.getState().restoreVersion(version))).resolves.toBe('failed');
+    expect(restores).toStrictEqual(['held/7']);
   });
 
   it('throws when useEditorStore is used outside the session', () => {
