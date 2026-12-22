@@ -5,6 +5,7 @@ import { item, openFitted } from './support/context-menu';
 import { collectExpectedResponses } from './support/expected-responses';
 import { readyOrNotice } from './support/notice-probe';
 import { waitForSaved } from './support/save-status';
+import { withFreshRequest } from './support/seed';
 import { test } from './support/session';
 
 // The live acceptance run (decision 0039 as amended by 0049 and 0057): only `pnpm e2e:live`
@@ -222,11 +223,12 @@ async function importAndChat(page: Page): Promise<void> {
   // The server stores `completed` only on `done`; a stopped or failed turn would still show its
   // partial reply in the panel, so the stored history is the evidence. A first turn never
   // compacts (src/app/server/chat-fit.ts:84), so no summary entry may appear.
-  const stored = async (): Promise<ChatEntry[]> => {
-    const response = await page.request.get(`/api/maps/${mapId}/chat`);
-    expect(response.status()).toBe(200);
-    return ((await response.json()) as { entries: ChatEntry[] }).entries;
-  };
+  const stored = async (): Promise<ChatEntry[]> =>
+    withFreshRequest(page, async (reader) => {
+      const response = await reader.get(`/api/maps/${mapId}/chat`);
+      expect(response.status()).toBe(200);
+      return ((await response.json()) as { entries: ChatEntry[] }).entries;
+    });
   await expect.poll(async () => (await stored()).length, { timeout: 15_000 }).toBeGreaterThan(0);
   const entries = await stored();
   expect(entries).toHaveLength(1);
