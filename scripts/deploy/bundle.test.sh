@@ -96,10 +96,14 @@ test_compose_takes_the_address_and_the_files_from_listen_and_names_the_secrets_f
     same "$(compose_ran "$shell" compose.yaml compose.http.yaml)" 443 "$shell: without LISTEN"
     printf '%s\n' "#LISTEN='loopback:8443'" "# LISTEN='loopback:8443'" >>"$TARGET/secrets.env"
     same "$(compose_ran "$shell" compose.yaml compose.http.yaml)" 443 "$shell: LISTEN in comments only"
+    printf '%s\n' "SITE_ADDRESS='localhost'" "ADMIN_USERNAME='LISTEN'" >"$TARGET/secrets.env"
+    same "$(compose_ran "$shell" compose.yaml compose.http.yaml)" 443 "$shell: LISTEN in a value only"
     for v in 8443 1024 65535; do
       printf '%s\n' "SITE_ADDRESS='localhost'" "LISTEN='loopback:$v'" >"$TARGET/secrets.env"
       same "$(compose_ran "$shell" compose.yaml)" "127.0.0.1:$v" "$shell: LISTEN=loopback:$v"
     done
+    printf '%s\n' "SITE_ADDRESS='localhost'" "# LISTEN='public'" "LISTEN='loopback:8443'" >"$TARGET/secrets.env"
+    same "$(compose_ran "$shell" compose.yaml)" 127.0.0.1:8443 "$shell: LISTEN beside a comment naming it"
     # secrets set writes no LISTEN of another shape (design D6): none is taken for either mode.
     for v in public loopback:80 loopback:1023 loopback:65536 loopback:08443 loopback:8443x loopback:; do
       printf '%s\n' "LISTEN='$v'" >"$TARGET/secrets.env" && rm -f "$CALLS"/docker.*
@@ -109,11 +113,14 @@ test_compose_takes_the_address_and_the_files_from_listen_and_names_the_secrets_f
     # A line naming LISTEN that deploy_setting cannot read, an empty value, which secrets set never
     # writes, and a second line naming the key beside the one read are refused too: none is the absent
     # LISTEN of the public mode. Compose reads each of these lines.
-    local tab && tab=$(printf '\t')
+    # Each row is written first in the file, so that a byte order mark is where an editor puts it.
+    local tab bom nbsp && tab=$(printf '\t') bom=$(printf '\357\273\277') nbsp=$(printf '\302\240')
     for v in LISTEN=loopback:8443 'LISTEN="loopback:8443"' "LISTEN=''" "export LISTEN='loopback:8443'" \
       "  LISTEN='loopback:8443'" "${tab}LISTEN='loopback:8443'" "LISTEN ='loopback:8443'" \
-      "LISTEN='loopback:8443'|export LISTEN='public'" "LISTEN='loopback:8443'|LISTEN='loopback:8443'"; do
-      printf '%s\n' "SITE_ADDRESS='localhost'" "$v" | tr '|' '\n' >"$TARGET/secrets.env" && rm -f "$CALLS"/docker.*
+      "LISTEN='loopback:8443'|export LISTEN='public'" "LISTEN='loopback:8443'|LISTEN='loopback:8443'" \
+      "LISTEN: 'loopback:8443'" "LISTEN:'loopback:8443'" "export LISTEN: 'loopback:8443'" "listen='loopback:8443'" \
+      "\"LISTEN\"='loopback:8443'" "${bom}LISTEN='loopback:8443'" "${nbsp}LISTEN='loopback:8443'"; do
+      printf '%s\n' "$v" "SITE_ADDRESS='localhost'" | tr '|' '\n' >"$TARGET/secrets.env" && rm -f "$CALLS"/docker.*
       run "DEPLOY_DIR=$TARGET" "$shell" -c "$LIB"'deploy_compose -- config'
       [ "$rc" -ne 0 ] || fail "$shell: the line $v: exit 0, expected a refusal"
       refused LISTEN
