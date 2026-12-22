@@ -63,6 +63,10 @@ _Avoid_: Conversation, Assistant, Copilot
 Chat 历史里的一条记录：一条用户消息、流式返回的回复文本、本轮的节点变更计数（新增、修改、删除、移动），以及状态 `completed`、`stopped` 或 `failed`。按 MindMap 保存在服务端，只追加、不修改。总结标记只表示总结在历史中的位置，不是 ChatTurn。
 _Avoid_: Message（指整轮时）, Exchange, Round
 
+**Map version**（导图版本）:
+一张 MindMap 的 roots 被覆盖前的快照，连同其节点数与创建时间，按所有者与 MindMap id 保存在服务端；不含标题，写入后不修改，随 MindMap 删除。最新的版本是 id 最大的版本。
+_Avoid_: Revision, Backup, History（指单个版本时）
+
 **Context length**（上下文长度）:
 随模型配置的单次请求 token 上限：平台读 `AI_CONTEXT_TOKENS`，Provider settings 可选填写，默认都是 500 000。Import 与 Chat 调用 Provider 前按它检查请求是否放得下；Chat 放不下时先总结早期对话或隐藏未选中节点的备注，仍放不下则拒绝。
 _Avoid_: Context window, Token limit, Max tokens（指输出上限时）
