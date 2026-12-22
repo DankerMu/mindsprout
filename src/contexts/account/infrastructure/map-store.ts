@@ -1,4 +1,4 @@
-import type { Sql } from 'postgres';
+import type { Parameter, Sql, TransactionSql } from 'postgres';
 import {
   byRecency,
   type MapRepository,
@@ -10,6 +10,46 @@ import {
 
 type MapRow = { map: MindMap } & Record<'schema_version', number>;
 type VersionRow = { id: string } & Record<'created_at', Date> & Record<'node_count', number>;
+
+// Stores the map's current roots as a version; they never leave the database: compared and
+// counted where stored. Given a save's incoming document, it stores one only when the roots differ
+// and the newest version is at least 10 minutes old (design D7); without one it always stores.
+function snapshot(tx: TransactionSql, mapId: string, incoming?: Parameter) {
+  return tx`
+  insert into map_versions (owner_id, map_id, roots, node_count)
+  select m.owner_id, m.id, m.map->'roots', (
+    with recursive nodes(node) as (
+      select jsonb_array_elements(m.map->'roots')
+      union all
+      select jsonb_array_elements(node->'children') from nodes
+    )
+    select count(*) from nodes
+  )
+  from maps m
+  where m.id = ${mapId} and m.schema_version = 1 and (${incoming === undefined} or (
+    m.map->'roots' <> (${incoming ?? null}::jsonb)->'roots'
+    and coalesce((
+      select v.created_at <= now() - interval '10 minutes' from map_versions v
+      where v.owner_id = m.owner_id and v.map_id = m.id order by v.id desc limit 1
+    ), true)
+  ))
+  returning id
+`;
+}
+
+// A version id the bigint column can hold, checked before it reaches a cast that would fail.
+function storableVersionId(id: string): boolean {
+  return /^\d+$/.test(id) && BigInt(id) <= 9223372036854775807n;
+}
+
+// Retention: all but the map's newest 20 versions go; age expires none.
+function trim(tx: TransactionSql, mapId: string) {
+  return tx`
+  delete from map_versions where id in (
+    select id from map_versions where map_id = ${mapId} order by id desc offset 20
+  )
+`;
+}
 
 export class PostgresMapStore {
   constructor(private readonly sql: Sql) {}
@@ -42,34 +82,8 @@ export class PostgresMapStore {
           // Its own statement: a statement that waits for the lock keeps its pre-wait snapshot
           // of map_versions, so the snapshot below must start only after the lock is held.
           const stored = await tx`select 1 from maps where id = ${map.id} for update`;
-          // The overwritten roots never leave the database: compared and counted where stored.
-          const inserted = stored.length
-            ? await tx`
-          insert into map_versions (owner_id, map_id, roots, node_count)
-          select m.owner_id, m.id, m.map->'roots', (
-            with recursive nodes(node) as (
-              select jsonb_array_elements(m.map->'roots')
-              union all
-              select jsonb_array_elements(node->'children') from nodes
-            )
-            select count(*) from nodes
-          )
-          from maps m
-          where m.id = ${map.id} and m.schema_version = 1
-            and m.map->'roots' <> (${document}::jsonb)->'roots'
-            and coalesce((
-              select v.created_at <= now() - interval '10 minutes' from map_versions v
-              where v.owner_id = m.owner_id and v.map_id = m.id order by v.id desc limit 1
-            ), true)
-          returning id
-        `
-            : [];
-          if (inserted.length)
-            await tx`
-          delete from map_versions where id in (
-            select id from map_versions where map_id = ${map.id} order by id desc offset 20
-          )
-        `;
+          const inserted = stored.length ? await snapshot(tx, map.id, document) : [];
+          if (inserted.length) await trim(tx, map.id);
           await tx`
           insert into maps (owner_id, id, schema_version, map)
           values (${userId}, ${map.id}, 1, ${document})
@@ -102,6 +116,37 @@ export class PostgresMapStore {
             createdAt: row.created_at.toISOString(),
             nodeCount: row.node_count,
           }));
+        }),
+      restore: (mapId, versionId) =>
+        this.sql.begin(async (tx) => {
+          await tx`select set_config('app.user_id', ${userId}, true)`;
+          // Locked as put locks it, in its own statement, for put's reason.
+          const [locked] = await tx<Pick<MapRow, 'schema_version'>[]>`
+          select schema_version from maps where id = ${mapId} for update
+        `;
+          if (!locked) return undefined;
+          if (locked.schema_version !== 1)
+            throw new UnsupportedSchemaVersionError(locked.schema_version, 1);
+          if (!storableVersionId(versionId)) return undefined;
+          const found = await tx`
+          select 1 from map_versions where id = ${versionId} and map_id = ${mapId}
+        `;
+          if (!found.length) return undefined;
+          await snapshot(tx, mapId);
+          // Read before the trim, so the oldest of 20 is restored too. The stamp has the form of
+          // toISOString(), which every other writer of updatedAt uses and the map list sorts by.
+          const [restored] = await tx<[Pick<MapRow, 'map'>]>`
+          update maps m set map = m.map || jsonb_build_object(
+            'roots', v.roots,
+            'updatedAt', to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+          )
+          from map_versions v
+          where m.id = ${mapId} and v.id = ${versionId} and v.owner_id = m.owner_id
+            and v.map_id = m.id
+          returning m.map
+        `;
+          await trim(tx, mapId);
+          return restored.map;
         }),
     };
   }

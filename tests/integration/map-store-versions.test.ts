@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type * as AccountServices from '@/app/server/account-services';
 import { setupDatabase } from '../../scripts/db-setup.mjs';
 import { withScratchDatabase } from '../../scripts/test-database.mjs';
-import type { MindMap } from '../../src/contexts/account/acl/map';
+import { type MindMap, UnsupportedSchemaVersionError } from '../../src/contexts/account/acl/map';
 import { PostgresMapStore } from '../../src/contexts/account/infrastructure/map-store';
 import { mapOf, node } from '../support/map-domain';
 
@@ -35,6 +35,13 @@ const SIX = mapOf(
   node('f', [node('f1')], { position: { x: 300, y: 200 } }),
 );
 const ONE = mapOf(node('one'));
+// A floating root at (300, 200) with a collapsed, coloured child that carries a note.
+const FLOATING = mapOf(
+  node('p'),
+  node('f', [node('c', [node('c1')], { collapsed: true, color: 'green', note: '备注' })], {
+    position: { x: 300, y: 200 },
+  }),
+);
 const changed = (text: string): MindMap => mapOf(node(text));
 
 async function withDatabase(run: (database: Database) => Promise<void>) {
@@ -89,6 +96,12 @@ function versions({ owner, userId }: Database, mapId = 'm1') {
     select id, roots, node_count as "nodeCount" from map_versions
     where owner_id = ${userId} and map_id = ${mapId} order by id`;
 }
+
+const lockWaits = async ({ owner }: Database) =>
+  (
+    await owner`select pid from pg_stat_activity
+    where datname = current_database() and wait_event_type = 'Lock'`
+  ).length;
 
 const contents = async (database: Database, mapId = 'm1') =>
   (await versions(database, mapId)).map(({ roots, nodeCount }) => ({ roots, nodeCount }));
@@ -189,15 +202,7 @@ describe('PostgresMapStore stores the overwritten roots as a version on save', (
       const firstSave = new PostgresMapStore(first).forUser(database.userId).put(changed('first'));
       await holding;
       const secondSave = database.store.forUser(database.userId).put(SIX);
-      await expect
-        .poll(
-          async () =>
-            (
-              await database.owner`select pid from pg_stat_activity
-              where datname = current_database() and wait_event_type = 'Lock'`
-            ).length,
-        )
-        .toBe(1);
+      await expect.poll(() => lockWaits(database)).toBe(1);
       release();
       await Promise.all([firstSave, secondSave]);
       expect(await contents(database)).toEqual([{ roots: ONE.roots, nodeCount: 1 }]);
@@ -279,6 +284,171 @@ describe('PostgresMapStore lists the versions of a map', () => {
       expect((await versions(database)).map((row) => row.id)).toEqual(alices);
       const own = await database.store.versionsForUser(database.userId).list('m1');
       expect(own.map((version) => version.id)).toEqual(byIdDescending(alices));
+    });
+  });
+});
+
+describe('PostgresMapStore restores a version of a map', () => {
+  const restorer = (database: Database, sql: Sql = database.app) =>
+    new PostgresMapStore(sql).versionsForUser(database.userId);
+  // Every row of both tables, compared before and after a restore that must change nothing.
+  const everything = async ({ owner }: Database) => [
+    ...(await owner`select owner_id, id, schema_version, map from maps order by owner_id, id`),
+    ...(await owner`select * from map_versions order by id`),
+  ];
+  // Holds the restore right after its map-row lock statement until `pause` settles; restore
+  // issues only plain statements, so the transaction is replaced by a plain tag.
+  const pausedAfterLock = (sql: Sql, pause: () => Promise<void>) => {
+    const begin = (callback: (tx: TransactionSql) => Promise<unknown>) =>
+      sql.begin(async (tx) => {
+        const run = async (parts: TemplateStringsArray, ...values: never[]) => {
+          const rows = await tx(parts, ...values);
+          if (parts.join('?').includes('select schema_version from maps')) await pause();
+          return rows;
+        };
+        return callback(run as unknown as TransactionSql);
+      });
+    return { begin } as unknown as Sql;
+  };
+
+  it('restores roots without loss, the overwritten roots of a save included', async () => {
+    await withDatabase(async (database) => {
+      const maps = database.store.forUser(database.userId);
+      await maps.put(FLOATING);
+      await maps.put(SIX);
+      const [stored = { id: '' }] = await versions(database);
+      const restored = await restorer(database).restore('m1', stored.id);
+      expect(restored?.roots).toEqual(FLOATING.roots);
+      expect(await maps.get('m1')).toEqual(restored);
+    });
+  });
+
+  it('stores the current roots whatever the newest version and can be taken back', async () => {
+    await withDatabase(async (database) => {
+      await database.store.forUser(database.userId).put(SIX);
+      const [older = '', newer = ''] = await seed(database, 'm1', 2, '1 minute');
+      expect((await restorer(database).restore('m1', older))?.roots).toEqual(ONE.roots);
+      const listed = (await restorer(database).list('m1')).map((version) => version.id);
+      expect(listed.slice(1)).toEqual([newer, older]);
+      expect(await contents(database)).toContainEqual({ roots: SIX.roots, nodeCount: 6 });
+      expect((await restorer(database).restore('m1', listed[0] ?? ''))?.roots).toEqual(SIX.roots);
+      const [, , ofSix = { id: '' }] = await versions(database);
+      expect((await restorer(database).restore('m1', ofSix.id))?.roots).toEqual(SIX.roots);
+      expect((await contents(database)).slice(2)).toEqual([
+        { roots: SIX.roots, nodeCount: 6 },
+        { roots: ONE.roots, nodeCount: 1 },
+        { roots: SIX.roots, nodeCount: 6 },
+      ]);
+    });
+  });
+
+  it("keeps the title and sets updatedAt to the server's time, listing the map first", async () => {
+    await withDatabase(async (database) => {
+      const maps = database.store.forUser(database.userId);
+      await maps.put({ ...ONE, title: '旧标题' });
+      await maps.put({ ...SIX, title: '新标题' });
+      await maps.put({ ...ONE, id: 'm2', updatedAt: '2026-11-06T00:00:00.000Z' });
+      const [stored = { id: '' }] = await versions(database);
+      let clock = '';
+      const timed = hooked(database.app, async (tx) => {
+        const [row] = await tx<[{ now: Date }]>`select now()`;
+        clock = row.now.toISOString();
+      });
+      const restored = await restorer(database, timed).restore('m1', stored.id);
+      expect(restored).toEqual({ ...SIX, title: '新标题', roots: ONE.roots, updatedAt: clock });
+      expect(await maps.get('m1')).toEqual(restored);
+      expect((await maps.list()).map((summary) => summary.id)).toEqual(['m1', 'm2']);
+    });
+  });
+
+  it("restores nothing from a bad, unknown or foreign id, another user's map or schema 2", async () => {
+    await withDatabase(async (database) => {
+      const bob = randomUUID();
+      await database.owner`insert into users (id, username, password_hash) values (${bob}, ${bob}, 'h')`;
+      const maps = database.store.forUser(database.userId);
+      for (const id of ['m1', 'm2']) await maps.put({ ...ONE, id });
+      const [own = ''] = await seed(database, 'm1', 1, '0 minutes');
+      const [foreign = ''] = await seed(database, 'm2', 1, '0 minutes');
+      await database.owner`insert into maps (owner_id, id, schema_version, map)
+        values (${database.userId}, 'm3', 2, ${database.owner.json({ ...SIX, id: 'm3' })})`;
+      const [future = ''] = await seed(database, 'm3', 1, '0 minutes');
+      await database.store.forUser(bob).put({ ...ONE, id: 'm2' });
+      const before = await everything(database);
+      const bobs = restorer({ ...database, userId: bob });
+      expect([await bobs.restore('m1', own), await bobs.restore('m2', foreign)]).toEqual([
+        undefined,
+        undefined,
+      ]);
+      const bad = ['abc', '', '-1', '1.5', ' 1', '99999999999999999999999999'];
+      for (const id of [foreign, '9223372036854775807', '9223372036854775808', ...bad])
+        expect(await restorer(database).restore('m1', id)).toBeUndefined();
+      expect(await restorer(database).restore('unknown', own)).toBeUndefined();
+      for (const id of [future, 'abc', '9223372036854775807'])
+        await expect(restorer(database).restore('m3', id)).rejects.toEqual(
+          new UnsupportedSchemaVersionError(2, 1),
+        );
+      expect(await everything(database)).toEqual(before);
+    });
+  });
+
+  it('restores the oldest of 20 and drops it; a failing step changes nothing', async () => {
+    await withDatabase(async (database) => {
+      await database.store.forUser(database.userId).put(SIX);
+      const [oldest = '', ...rest] = await seed(database, 'm1', 20, '0 minutes');
+      await database.owner`update map_versions
+        set roots = ${database.owner.json(FLOATING.roots)} where id = ${oldest}`;
+      expect((await restorer(database).restore('m1', oldest))?.roots).toEqual(FLOATING.roots);
+      const kept = await versions(database);
+      expect(kept.map((row) => row.id).slice(0, 19)).toEqual(rest);
+      expect(kept.at(-1)).toMatchObject({ roots: SIX.roots, nodeCount: 6 });
+      const before = await everything(database);
+      await database.owner`create function refuse_map() returns trigger language plpgsql
+        as $$ begin raise exception 'map refused'; end $$`;
+      await database.owner`create trigger refuse_map before update on maps
+        for each row execute function refuse_map()`;
+      try {
+        await expect(restorer(database).restore('m1', rest[0] ?? '')).rejects.toMatchObject({
+          code: 'P0001',
+        });
+      } finally {
+        await database.owner`drop trigger refuse_map on maps`;
+      }
+      expect(await everything(database)).toEqual(before);
+    });
+  });
+
+  it('a save during a held restore waits and stores none, nor a changed save a minute later', async () => {
+    await withDatabase(async (database) => {
+      const maps = database.store.forUser(database.userId);
+      await maps.put(ONE);
+      await maps.put(SIX);
+      const [stored = { id: '' }] = await versions(database);
+      let held!: () => void;
+      let release!: () => void;
+      const holding = new Promise<void>((resolve) => (held = resolve));
+      const released = new Promise<void>((resolve) => (release = resolve));
+      const paused = pausedAfterLock(database.app, async () => {
+        held();
+        await released;
+      });
+      const restoring = restorer(database, paused).restore('m1', stored.id);
+      await holding;
+      const saving = maps.put(changed('during'));
+      try {
+        await expect.poll(() => lockWaits(database)).toBe(1);
+      } finally {
+        release();
+      }
+      expect((await restoring)?.roots).toEqual(ONE.roots);
+      await saving;
+      expect(await maps.get('m1')).toEqual(changed('during'));
+      const [, ofRestore = { id: '' }] = await versions(database);
+      expect(await contents(database)).toEqual([
+        { roots: ONE.roots, nodeCount: 1 },
+        { roots: SIX.roots, nodeCount: 6 },
+      ]);
+      await aged(database, { [ofRestore.id]: '1 minute' }).put(changed('later'));
+      expect(await contents(database)).toHaveLength(2);
     });
   });
 });

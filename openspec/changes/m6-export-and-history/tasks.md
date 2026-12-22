@@ -308,7 +308,7 @@ Minimal mergeable slice: 6.1 - the flag merges alone; 6.5 is independent of it.
     - a save refused with 400 `invalid-map` stores none; a failing version insert leaves the map unchanged and the route answers 500;
     - a save that stores a version answers 204 as before: the route's existing tests and smoke entries pass unchanged.
   - Verify: the `map-store.ts` paragraph of TECH §3.1 describes the snapshot; the 存储 line of PRD §5 says 20; PRD §9 no longer lists the retention question; `pnpm docs:check` passes.
-- [ ] 7.3 List and restore versions in the store (design D7, D8).
+- [x] 7.3 List and restore versions in the store (design D7, D8).
   - A versions port in `src/contexts/map/domain/` with `list(mapId)` and `restore(mapId, versionId)`, implemented in the account context.
   - Restore in one transaction: lock, store the current roots as a version regardless of the 10-minute rule, replace the roots, set `updatedAt`, trim. It builds on the snapshot and the retention 7.2 put into the store's transaction.
   - `CONTEXT.md`, the map row of the context table: its list of ports gains the versions port, implemented by the account context; the account row's "Integration boundary" names it beside `MapRepository`.

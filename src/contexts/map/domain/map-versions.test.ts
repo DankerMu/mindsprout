@@ -12,10 +12,13 @@ describe('map versions port', () => {
     }>();
   });
 
-  it('MapVersions exposes list keyed by the MindMap id', () => {
-    expectTypeOf<keyof MapVersions>().toEqualTypeOf<'list'>();
+  it('MapVersions exposes list and restore keyed by the MindMap id', () => {
+    expectTypeOf<keyof MapVersions>().toEqualTypeOf<'list' | 'restore'>();
     expectTypeOf<MapVersions['list']>().toEqualTypeOf<
       (mapId: MindMap['id']) => Promise<MapVersionSummary[]>
+    >();
+    expectTypeOf<MapVersions['restore']>().toEqualTypeOf<
+      (mapId: MindMap['id'], versionId: string) => Promise<MindMap | undefined>
     >();
   });
 });

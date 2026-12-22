@@ -27,7 +27,7 @@ Canonical terms and their prohibited aliases live in `openspec/glossary.md`. The
 ## Core Invariants
 
 - A MindMap is a forest with exactly one primary root (`roots[0]`), which is never deleted or moved; floating roots carry a canvas position, other nodes never do (decision 0004).
-- A MindMap's tree state (`roots`) is mutated only by applying a TreeOp through the map reducer; no code path writes tree state directly (decision 0003). Map metadata (`title`, `createdAt`, `updatedAt`) is set by the map application layer on save and rename, is never touched by the reducer, and is not an undo step.
+- A MindMap's tree state (`roots`) is mutated only by applying a TreeOp through the map reducer; no code path writes tree state directly (decision 0003). Map metadata (`title`, `createdAt`, `updatedAt`) is set by the map application layer on save and rename, except that the server also sets `updatedAt` on a version restore; it is never touched by the reducer and is not an undo step.
 - Every AI session is one undo unit: one undo restores the tree to its pre-session state.
 - A Provider's output is validated against the TreeOp schema before it touches the tree; invalid output is rejected, never "repaired" silently.
 - API keys (platform or user-supplied) exist in plaintext only in server memory for the duration of one request; never in the client bundle, logs, or database.
