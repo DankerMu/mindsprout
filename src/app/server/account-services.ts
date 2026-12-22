@@ -1,6 +1,6 @@
 import type { NextResponse } from 'next/server';
 import postgres from 'postgres';
-import type { MapRepository } from '@/contexts/account/acl/map';
+import type { MapRepository, MapVersions } from '@/contexts/account/acl/map';
 import { listUsers, resetPassword } from '@/contexts/account/application/admin';
 import { register, resolveSession, signIn, signOut } from '@/contexts/account/application/auth';
 import {
@@ -69,6 +69,10 @@ function accountResources(): AccountResources {
 
 export function mapsForUser(userId: string): MapRepository {
   return accountResources().maps.forUser(userId);
+}
+
+export function versionsForUser(userId: string): MapVersions {
+  return accountResources().maps.versionsForUser(userId);
 }
 
 export function chatHistoryForUser(userId: string) {

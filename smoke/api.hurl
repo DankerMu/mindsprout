@@ -77,6 +77,14 @@ HTTP 401
 body == "{\"error\":\"unauthenticated\"}"
 header "Set-Cookie" not exists
 
+# Map versions require a session before the map is looked up.
+GET {{base_url}}/api/maps/x/versions
+
+HTTP 401
+[Asserts]
+body == "{\"error\":\"unauthenticated\"}"
+header "Set-Cookie" not exists
+
 # Native form submission must stay signed out and return a relative Location.
 POST {{base_url}}/native-auth/login
 [Form]
@@ -217,6 +225,13 @@ HTTP 404
 body == "{\"error\":\"not-found\"}"
 header "Set-Cookie" not exists
 
+GET {{base_url}}/api/maps/absent-{{newUuid}}/versions
+
+HTTP 404
+[Asserts]
+body == "{\"error\":\"not-found\"}"
+header "Set-Cookie" not exists
+
 DELETE {{base_url}}/api/maps/absent-{{newUuid}}/chat
 Content-Type: application/json
 {}
@@ -302,6 +317,32 @@ Content-Type: application/json
 HTTP 204
 [Asserts]
 body == ""
+header "Set-Cookie" not exists
+
+# The first save stores no version; a save that changes the roots stores the overwritten 3 nodes.
+GET {{base_url}}/api/maps/{{username}}/versions
+
+HTTP 200
+[Asserts]
+body == "{\"versions\":[]}"
+header "Set-Cookie" not exists
+
+PUT {{base_url}}/api/maps/{{username}}
+Content-Type: application/json
+{"schemaVersion":1,"map":{"id":"{{username}}","title":"Smoke forest","createdAt":"2026-11-14T00:00:00.000Z","updatedAt":"2026-11-14T02:00:00.000Z","roots":[{"id":"primary","text":"Root","children":[]}]}}
+
+HTTP 204
+
+GET {{base_url}}/api/maps/{{username}}/versions
+
+HTTP 200
+[Asserts]
+jsonpath "$.*" count == 1
+jsonpath "$.versions" count == 1
+jsonpath "$.versions[0].*" count == 3
+jsonpath "$.versions[0].id" matches "^[0-9]+$"
+jsonpath "$.versions[0].createdAt" isIsoDate
+jsonpath "$.versions[0].nodeCount" == 3
 header "Set-Cookie" not exists
 
 DELETE {{base_url}}/api/maps/{{username}}

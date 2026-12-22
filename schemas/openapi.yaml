@@ -987,6 +987,47 @@ paths:
                 $ref: "#/components/schemas/Error"
               example:
                 error: internal
+  /api/maps/{id}/versions:
+    parameters:
+      - $ref: "#/components/parameters/SessionBinding"
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      summary: List the versions of one of the current user's maps
+      responses:
+        "200":
+          description: The map's versions, newest first, at most 20; empty when the map has none. A version's roots are never returned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MapVersionList"
+        "401":
+          description: The session is missing or invalid, or the Session binding differs from the session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: unauthenticated
+        "404":
+          description: The map is absent or held only by another user; no version is read
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: not-found
+        "500":
+          description: An unexpected internal failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: internal
   /api/admin/users:
     get:
       summary: List accounts as the administrator
@@ -1353,6 +1394,32 @@ components:
         found:
           type: integer
           minimum: 2
+    MapVersionList:
+      type: object
+      additionalProperties: false
+      required: [versions]
+      properties:
+        versions:
+          type: array
+          description: Newest first, at most 20
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/MapVersionSummary"
+    MapVersionSummary:
+      type: object
+      additionalProperties: false
+      required: [id, createdAt, nodeCount]
+      properties:
+        id:
+          type: string
+          description: Decimal string, unique among the map's versions
+          pattern: "^[0-9]+$"
+        createdAt:
+          type: string
+          format: date-time
+        nodeCount:
+          type: integer
+          minimum: 0
     ChatHistory:
       type: object
       additionalProperties: false
