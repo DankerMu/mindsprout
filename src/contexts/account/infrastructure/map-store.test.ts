@@ -30,13 +30,17 @@ function statement(call: [TemplateStringsArray, ...unknown[]] | undefined): stri
 const MAP = mapOf(node('root'));
 const LOCK = 'select 1 from maps where id = ? for update';
 const SNAPSHOT =
-  "insert into map_versions (owner_id, map_id, roots, node_count) select m.owner_id, m.id, m.map->'roots', ( with recursive nodes(node) as ( select jsonb_array_elements(m.map->'roots') union all select jsonb_array_elements(node->'children') from nodes ) select count(*) from nodes ) from maps m where m.id = ? and m.schema_version = 1 and m.map->'roots' <> (?::jsonb)->'roots' and coalesce(( select v.created_at <= now() - interval '10 minutes' from map_versions v where v.owner_id = m.owner_id and v.map_id = m.id order by v.id desc limit 1 ), true) returning id";
+  "insert into map_versions (owner_id, map_id, roots, node_count) select m.owner_id, m.id, m.map->'roots', ( with recursive nodes(node) as ( select jsonb_array_elements(m.map->'roots') union all select jsonb_array_elements(node->'children') from nodes ) select count(*) from nodes ) from maps m where m.id = ? and m.schema_version = 1 and (? or ( m.map->'roots' <> (?::jsonb)->'roots' and coalesce(( select v.created_at <= now() - interval '10 minutes' from map_versions v where v.owner_id = m.owner_id and v.map_id = m.id order by v.id desc limit 1 ), true) )) returning id";
 const TRIM =
   'delete from map_versions where id in ( select id from map_versions where map_id = ? order by id desc offset 20 )';
 const UPSERT =
   'insert into maps (owner_id, id, schema_version, map) values (?, ?, 1, ?) on conflict (owner_id, id) do update set schema_version = excluded.schema_version, map = excluded.map';
 const VERSIONS =
   'select id, created_at, node_count from map_versions where map_id = ? order by id desc limit 20';
+const RESTORE_LOCK = 'select schema_version from maps where id = ? for update';
+const VERSION = 'select 1 from map_versions where id = ? and map_id = ?';
+const RESTORE =
+  "update maps m set map = m.map || jsonb_build_object( 'roots', v.roots, 'updatedAt', to_char(now() at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') ) from map_versions v where m.id = ? and v.id = ? and v.owner_id = m.owner_id and v.map_id = m.id returning m.map";
 const facades = (store: PostgresMapStore, userId: string) => ({
   maps: store.forUser(userId),
   versions: store.versionsForUser(userId),
@@ -47,6 +51,7 @@ const operations: [string, (facade: ReturnType<typeof facades>) => Promise<unkno
   ['put', ({ maps }) => maps.put(MAP)],
   ['delete', ({ maps }) => maps.delete('m1')],
   ['versions list', ({ versions }) => versions.list('m1')],
+  ['versions restore', ({ versions }) => versions.restore('m1', '7')],
 ];
 
 describe('PostgresMapStore', () => {
@@ -113,7 +118,7 @@ describe('PostgresMapStore', () => {
     await new PostgresMapStore(db.sql).forUser('alice').put(MAP);
     expect(db.transaction.mock.calls.map(statement).slice(1)).toEqual(statements);
     const document = { serialized: JSON.stringify(MAP) };
-    expect(db.transaction.mock.calls[2]?.slice(1)).toEqual(['m1', document]);
+    expect(db.transaction.mock.calls[2]?.slice(1)).toEqual(['m1', false, document]);
     if (inserted.length) expect(db.transaction.mock.calls[3]?.slice(1)).toEqual(['m1']);
     expect(db.transaction.mock.calls.at(-1)?.slice(1)).toEqual(['alice', 'm1', document]);
   });
@@ -178,6 +183,68 @@ describe('PostgresMapStore', () => {
     expect(db.transaction).toHaveBeenCalledTimes(2);
     expect(await versions.list('missing')).toEqual([]);
   });
+
+  it('restores under the lock: version check, unconditional snapshot, replacement, then trim', async () => {
+    const db = database();
+    const restored = { ...MAP, updatedAt: '2026-12-22T00:00:00.000Z' };
+    db.transaction
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ schema_version: 1 }])
+      .mockResolvedValueOnce([{ '?column?': 1 }])
+      .mockResolvedValueOnce([{ id: '8' }])
+      .mockResolvedValueOnce([{ map: restored }]);
+    const versions = new PostgresMapStore(db.sql).versionsForUser('alice');
+    expect(await versions.restore('m1', '9223372036854775807')).toBe(restored);
+    expect(db.transaction.mock.calls.map(statement).slice(1)).toEqual([
+      RESTORE_LOCK,
+      VERSION,
+      SNAPSHOT,
+      RESTORE,
+      TRIM,
+    ]);
+    expect(db.transaction.mock.calls.slice(1).map((call) => call.slice(1))).toEqual([
+      ['m1'],
+      ['9223372036854775807', 'm1'],
+      ['m1', true, null],
+      ['m1', '9223372036854775807'],
+      ['m1'],
+    ]);
+  });
+
+  it.each([
+    ['an absent map', [], '7'],
+    ['a non-decimal id', [{ schema_version: 1 }], '7a'],
+    ['a signed id', [{ schema_version: 1 }], '+7'],
+    ['an empty id', [{ schema_version: 1 }], ''],
+    ['an id beyond bigint', [{ schema_version: 1 }], '9223372036854775808'],
+  ])('restores nothing and issues no version SQL for %s', async (_, locked, versionId) => {
+    const db = database();
+    db.transaction.mockResolvedValueOnce([]).mockResolvedValueOnce(locked);
+    const versions = new PostgresMapStore(db.sql).versionsForUser('alice');
+    expect(await versions.restore('m1', versionId)).toBeUndefined();
+    expect(db.transaction.mock.calls.map(statement).slice(1)).toEqual([RESTORE_LOCK]);
+  });
+
+  it('restores nothing for an id naming no version of the map', async () => {
+    const db = database();
+    db.transaction.mockResolvedValueOnce([]).mockResolvedValueOnce([{ schema_version: 1 }]);
+    const versions = new PostgresMapStore(db.sql).versionsForUser('alice');
+    expect(await versions.restore('m1', '0')).toBeUndefined();
+    expect(db.transaction.mock.calls.map(statement).slice(1)).toEqual([RESTORE_LOCK, VERSION]);
+  });
+
+  it.each([2, 0])(
+    'rejects a stored schema version %i before reading the version id',
+    async (found) => {
+      const db = database();
+      db.transaction.mockResolvedValueOnce([]).mockResolvedValueOnce([{ schema_version: found }]);
+      const versions = new PostgresMapStore(db.sql).versionsForUser('alice');
+      await expect(versions.restore('m1', 'abc')).rejects.toEqual(
+        new UnsupportedSchemaVersionError(found, 1),
+      );
+      expect(db.transaction).toHaveBeenCalledTimes(2);
+    },
+  );
 
   it('deletes only the requested id without reading its schema version', async () => {
     const db = database();
