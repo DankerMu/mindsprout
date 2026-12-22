@@ -9,6 +9,7 @@ import type {
   MapRepository as DomainRepository,
   MapSummary as DomainSummary,
 } from '../../map/domain/map-repository';
+import type { MapVersions as DomainVersions } from '../../map/domain/map-versions';
 import { byRecency as domainByRecency } from '../../map/domain/summary-order';
 import type { MindMap as DomainMap } from '../../map/domain/types';
 import {
@@ -18,6 +19,7 @@ import {
   type ChatTurnStatus,
   type MapRepository,
   type MapSummary,
+  type MapVersions,
   type MindMap,
   UnsupportedSchemaVersionError,
 } from './map';
@@ -38,4 +40,8 @@ it('exposes the chat history entry types through the account ACL', () => {
   expectTypeOf<ChatEntry>().toEqualTypeOf<DomainEntry>();
   expectTypeOf<ChatChanges>().toEqualTypeOf<DomainChanges>();
   expectTypeOf<ChatTurnStatus>().toEqualTypeOf<DomainStatus>();
+});
+
+it('exposes the map versions port through the account ACL', () => {
+  expectTypeOf<MapVersions>().toEqualTypeOf<DomainVersions>();
 });
