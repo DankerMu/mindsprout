@@ -3,11 +3,13 @@ import {
   byRecency,
   type MapRepository,
   type MapSummary,
+  type MapVersions,
   type MindMap,
   UnsupportedSchemaVersionError,
 } from '../acl/map';
 
 type MapRow = { map: MindMap } & Record<'schema_version', number>;
+type VersionRow = { id: string } & Record<'created_at', Date> & Record<'node_count', number>;
 
 export class PostgresMapStore {
   constructor(private readonly sql: Sql) {}
@@ -79,6 +81,27 @@ export class PostgresMapStore {
         this.sql.begin(async (tx) => {
           await tx`select set_config('app.user_id', ${userId}, true)`;
           await tx`delete from maps where id = ${id}`;
+        }),
+    };
+  }
+
+  // Under RLS a map the user does not have lists [] like a map without versions; the route
+  // tells the two apart by reading the map first (design D8).
+  versionsForUser(userId: string): MapVersions {
+    return {
+      list: (mapId) =>
+        this.sql.begin(async (tx) => {
+          await tx`select set_config('app.user_id', ${userId}, true)`;
+          // Ordered by the bigint id here: postgres.js returns it as a string, which sorts wrong.
+          const rows = await tx<VersionRow[]>`
+          select id, created_at, node_count from map_versions
+          where map_id = ${mapId} order by id desc limit 20
+        `;
+          return rows.map((row) => ({
+            id: row.id,
+            createdAt: row.created_at.toISOString(),
+            nodeCount: row.node_count,
+          }));
         }),
     };
   }

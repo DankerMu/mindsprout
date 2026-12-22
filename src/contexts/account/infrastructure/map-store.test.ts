@@ -1,7 +1,7 @@
 import type { Sql, TransactionSql } from 'postgres';
 import { describe, expect, it, vi } from 'vitest';
 import { mapOf, node } from '../../../../tests/support/map-domain';
-import { type MapRepository, UnsupportedSchemaVersionError } from '../acl/map';
+import { UnsupportedSchemaVersionError } from '../acl/map';
 import { PostgresMapStore } from './map-store';
 
 function database() {
@@ -35,11 +35,18 @@ const TRIM =
   'delete from map_versions where id in ( select id from map_versions where map_id = ? order by id desc offset 20 )';
 const UPSERT =
   'insert into maps (owner_id, id, schema_version, map) values (?, ?, 1, ?) on conflict (owner_id, id) do update set schema_version = excluded.schema_version, map = excluded.map';
-const operations: [string, (repository: MapRepository) => Promise<unknown>][] = [
-  ['list', (repository) => repository.list()],
-  ['get', (repository) => repository.get('m1')],
-  ['put', (repository) => repository.put(MAP)],
-  ['delete', (repository) => repository.delete('m1')],
+const VERSIONS =
+  'select id, created_at, node_count from map_versions where map_id = ? order by id desc limit 20';
+const facades = (store: PostgresMapStore, userId: string) => ({
+  maps: store.forUser(userId),
+  versions: store.versionsForUser(userId),
+});
+const operations: [string, (facade: ReturnType<typeof facades>) => Promise<unknown>][] = [
+  ['list', ({ maps }) => maps.list()],
+  ['get', ({ maps }) => maps.get('m1')],
+  ['put', ({ maps }) => maps.put(MAP)],
+  ['delete', ({ maps }) => maps.delete('m1')],
+  ['versions list', ({ versions }) => versions.list('m1')],
 ];
 
 describe('PostgresMapStore', () => {
@@ -48,7 +55,7 @@ describe('PostgresMapStore', () => {
     async (_, run) => {
       const db = database();
       const store = new PostgresMapStore(db.sql);
-      const alice = store.forUser('alice');
+      const alice = facades(store, 'alice');
       let resolve!: (rows: unknown[]) => void;
       db.transaction.mockReturnValueOnce(
         new Promise((release) => {
@@ -65,7 +72,7 @@ describe('PostgresMapStore', () => {
       await pending;
       const perCall = db.transaction.mock.calls.length;
       await run(alice);
-      await run(store.forUser('bob'));
+      await run(facades(store, 'bob'));
       expect(db.begin).toHaveBeenCalledTimes(3);
       expect(db.transaction).toHaveBeenCalledTimes(3 * perCall);
       expect(statement(db.transaction.mock.calls[perCall])).toBe(
@@ -155,6 +162,23 @@ describe('PostgresMapStore', () => {
     expect(await repository.list()).toEqual([]);
   });
 
+  it('lists the newest 20 versions of the map by id as id, ISO createdAt and node count', async () => {
+    const db = database();
+    db.transaction.mockResolvedValueOnce([]).mockResolvedValueOnce([
+      { id: '10', created_at: new Date('2026-01-01T00:00:00.000Z'), node_count: 5 },
+      { id: '9', created_at: new Date('2026-01-02T03:04:05.678Z'), node_count: 3 },
+    ]);
+    const versions = new PostgresMapStore(db.sql).versionsForUser('alice');
+    expect(await versions.list('m1')).toStrictEqual([
+      { id: '10', createdAt: '2026-01-01T00:00:00.000Z', nodeCount: 5 },
+      { id: '9', createdAt: '2026-01-02T03:04:05.678Z', nodeCount: 3 },
+    ]);
+    expect(statement(db.transaction.mock.calls[1])).toBe(VERSIONS);
+    expect(db.transaction.mock.calls[1]?.slice(1)).toEqual(['m1']);
+    expect(db.transaction).toHaveBeenCalledTimes(2);
+    expect(await versions.list('missing')).toEqual([]);
+  });
+
   it('deletes only the requested id without reading its schema version', async () => {
     const db = database();
     await expect(
@@ -169,7 +193,7 @@ describe('PostgresMapStore', () => {
     '%s propagates identity, query and transaction failures unchanged',
     async (_, run) => {
       const db = database();
-      const repository = new PostgresMapStore(db.sql).forUser('alice');
+      const repository = facades(new PostgresMapStore(db.sql), 'alice');
       const failure = new Error('database unavailable');
       db.transaction.mockRejectedValueOnce(failure);
       await expect(run(repository)).rejects.toBe(failure);

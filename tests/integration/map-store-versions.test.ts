@@ -224,6 +224,65 @@ describe('PostgresMapStore stores the overwritten roots as a version on save', (
   });
 });
 
+describe('PostgresMapStore lists the versions of a map', () => {
+  const byIdDescending = (ids: string[]) =>
+    [...ids].sort((a, b) => (BigInt(b) > BigInt(a) ? 1 : -1));
+
+  it('lists newest first by id whatever the creation times, each as only id, createdAt and nodeCount', async () => {
+    await withDatabase(async (database) => {
+      await database.store.forUser(database.userId).put(ONE);
+      const [lower = '', higher = ''] = await seed(database, 'm1', 2, '0 minutes');
+      await database.owner`update map_versions
+        set created_at = '2026-01-02T03:04:05.678Z' where id = ${lower}`;
+      await database.owner`update map_versions
+        set created_at = '2026-01-01T00:00:00.000Z' where id = ${higher}`;
+      const listed = await database.store.versionsForUser(database.userId).list('m1');
+      expect(listed).toStrictEqual([
+        { id: higher, createdAt: '2026-01-01T00:00:00.000Z', nodeCount: 2 },
+        { id: lower, createdAt: '2026-01-02T03:04:05.678Z', nodeCount: 1 },
+      ]);
+      for (const version of listed) expect(version.id).toMatch(/^[1-9]\d*$/);
+    });
+  });
+
+  it('lists only the 20 highest ids of that map, even when more rows are stored', async () => {
+    await withDatabase(async (database) => {
+      const maps = database.store.forUser(database.userId);
+      for (const id of ['m1', 'm2']) await maps.put({ ...ONE, id });
+      const stored = await seed(database, 'm1', 25, '0 minutes');
+      await seed(database, 'm2', 3, '0 minutes');
+      const listed = await database.store.versionsForUser(database.userId).list('m1');
+      expect(listed.map((version) => version.id)).toEqual(byIdDescending(stored).slice(0, 20));
+    });
+  });
+
+  it('lists none for a map without versions and for an unknown map', async () => {
+    await withDatabase(async (database) => {
+      await database.store.forUser(database.userId).put(ONE);
+      const versions = database.store.versionsForUser(database.userId);
+      expect(await versions.list('m1')).toEqual([]);
+      expect(await versions.list('unknown')).toEqual([]);
+    });
+  });
+
+  it("never lists another user's versions of the same map id", async () => {
+    await withDatabase(async (database) => {
+      const bob = randomUUID();
+      await database.owner`insert into users (id, username, password_hash) values (${bob}, ${bob}, 'h')`;
+      await database.store.forUser(database.userId).put(ONE);
+      const alices = await seed(database, 'm1', 2, '0 minutes');
+      expect(await database.store.versionsForUser(bob).list('m1')).toEqual([]);
+      await database.store.forUser(bob).put(SIX);
+      const [bobs = ''] = await seed({ ...database, userId: bob }, 'm1', 1, '0 minutes');
+      const listed = await database.store.versionsForUser(bob).list('m1');
+      expect(listed.map((version) => version.id)).toEqual([bobs]);
+      expect((await versions(database)).map((row) => row.id)).toEqual(alices);
+      const own = await database.store.versionsForUser(database.userId).list('m1');
+      expect(own.map((version) => version.id)).toEqual(byIdDescending(alices));
+    });
+  });
+});
+
 describe('PUT /api/maps/{id} over the real store keeps its contract', () => {
   it('a refused save stores none; a versioning save answers 204 with no body', async () => {
     await withDatabase(async (database) => {
