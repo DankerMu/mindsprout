@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs
 import { errors, expect, test, type Page, type Request } from '@playwright/test';
 import { readyOrNotice } from './support/notice-probe';
 import { waitForSaved } from './support/save-status';
+import { withFreshRequest } from './support/seed';
 
 // Module evaluation precedes every fixture and request, including the automatic session fixture used
 // by other e2e specs. Collection ignores this file outside E2E_AI_LIVE=user.
@@ -187,10 +188,12 @@ async function clearConfiguration(page: Page): Promise<void> {
   // 清除配置 asks through the shared confirmation dialog, portaled outside the form (design D14).
   await page.getByRole('alertdialog').getByRole('button', { name: '清除', exact: true }).click();
   await expect(form(page).getByRole('status')).toHaveText('已清除，将使用平台默认模型');
-  const response = await page.request.get('/api/settings/provider');
-  if (response.status() !== 200)
-    throw new Error(`cleanup GET: expected 200, received ${String(response.status())}`);
-  const view = JSON.parse(await response.text()) as { settings?: unknown };
+  const view = await withFreshRequest(page, async (reader) => {
+    const response = await reader.get('/api/settings/provider');
+    if (response.status() !== 200)
+      throw new Error(`cleanup GET: expected 200, received ${String(response.status())}`);
+    return JSON.parse(await response.text()) as { settings?: unknown };
+  });
   if (view.settings !== null) throw new Error('cleanup left provider settings configured');
   process.stdout.write('cleanup: settings null\n');
 }

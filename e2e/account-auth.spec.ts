@@ -8,7 +8,7 @@ import {
 import { randomUUID } from 'node:crypto';
 import { createMindMap } from '../src/contexts/map/domain/create-mind-map';
 import { waitForSaved } from './support/save-status';
-import { envelopeOf, readRecord, seedRecords } from './support/seed';
+import { envelopeOf, readRecord, seedRecords, withFreshRequest } from './support/seed';
 import { submitCredentials } from './support/credential-hydration';
 import { collectExpectedResponses } from './support/expected-responses';
 import { E2E_ADMIN_PASSWORD, E2E_ADMIN_USERNAME } from './support/session';
@@ -193,12 +193,14 @@ test('account-auth: Sign out survives a protected link interrupting login', asyn
     async (route) => {
       const headers = route.request().headers();
       expect(headers.rsc).toBe('1');
-      const library = await route.fetch({
-        headers: { ...headers, cookie: `${session.name}=${session.value}` },
-        maxRedirects: 0,
+      await withFreshRequest(page, async (reader) => {
+        const library = await reader.fetch(route.request(), {
+          headers: { ...headers, cookie: `${session.name}=${session.value}` },
+          maxRedirects: 0,
+        });
+        expect(library.status()).toBe(200);
+        await route.fulfill({ response: library });
       });
-      expect(library.status()).toBe(200);
-      await route.fulfill({ response: library });
     },
   );
 
@@ -506,6 +508,9 @@ async function holdNextPut(page: Page, path: string) {
   return { release: held.release, arrived: arrived.promise, writes: () => writes };
 }
 
+const mapList = (page: Page) =>
+  withFreshRequest(page, async (fresh): Promise<unknown> => (await fresh.get('/api/maps')).json());
+
 async function login(page: Page, username: string) {
   await submitCredentials(page, { action: '登录', username, password: 'pw' });
   await expect(page.getByTestId('session-username')).toHaveText(username);
@@ -595,8 +600,7 @@ for (const transition of ['same-document', 'new-tab'] as const) {
       for (const response of responses) await response.finished();
       expect.soft(await readRecord(loginPage, map.id)).toBeUndefined();
       expect(responses.map((response) => response.status())).toEqual([401, 401]);
-      const list = await loginPage.request.get('/api/maps');
-      expect(await list.json()).toEqual([]);
+      expect(await mapList(loginPage)).toEqual([]);
       await expect(loginPage.getByTestId('app-ready')).toBeVisible();
       await loginPage.getByRole('button', { name: '新建导图' }).click();
       await expect(loginPage.getByTestId('map-editor-ready')).toBeVisible();
@@ -710,7 +714,7 @@ for (const transition of ['same-document', 'new-tab'] as const) {
         await expect(page.getByRole('link', { name: '重新登录' })).toBeVisible();
       }
       expect(await readRecord(loginPage, map.id)).toBeUndefined();
-      expect(await (await loginPage.request.get('/api/maps')).json()).toEqual([]);
+      expect(await mapList(loginPage)).toEqual([]);
       await expect(loginPage.getByTestId('app-ready')).toBeVisible();
       await loginPage.getByRole('button', { name: '新建导图' }).click();
       await expect(loginPage.getByTestId('map-editor-ready')).toBeVisible();
