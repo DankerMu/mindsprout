@@ -14,7 +14,7 @@ Risk packs:
   - Config: `playwright.config.ts` and `scripts/e2e-server.mjs` are unchanged (checked in 1.1).
   - Billing: the paid run is not part of this change; only the keyless rehearsal runs (decision 0039).
 
-- [ ] 1.1 Move the `stored` reader to `withFreshRequest(page, …)`. Verify:
+- [x] 1.1 Move the `stored` reader to `withFreshRequest(page, …)`. Verify:
   - `AI_PROVIDER=mock pnpm e2e:live` → exit 0, `1 passed`, and stdout has `provider: mock … (rehearsal, not real-key evidence)` and a `chat stored:` line. The process-env `AI_PROVIDER=mock` wins over `.env` in the runner, the e2e server and `next dev`, so no request reaches a real provider (decision 0039). The evidence is the command line with its prefix plus that stdout line;
   - `pnpm lint`, `pnpm typecheck`, `pnpm fmt:check` pass;
   - structural: `grep -n "page\.request\." e2e/ai-live.spec.ts` prints nothing (on `origin/main` it prints `:226`);
