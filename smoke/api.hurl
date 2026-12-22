@@ -85,6 +85,15 @@ HTTP 401
 body == "{\"error\":\"unauthenticated\"}"
 header "Set-Cookie" not exists
 
+POST {{base_url}}/api/maps/x/versions/1/restore
+Content-Type: application/json
+{}
+
+HTTP 401
+[Asserts]
+body == "{\"error\":\"unauthenticated\"}"
+header "Set-Cookie" not exists
+
 # Native form submission must stay signed out and return a relative Location.
 POST {{base_url}}/native-auth/login
 [Form]
@@ -232,6 +241,15 @@ HTTP 404
 body == "{\"error\":\"not-found\"}"
 header "Set-Cookie" not exists
 
+POST {{base_url}}/api/maps/absent-{{newUuid}}/versions/1/restore
+Content-Type: application/json
+{}
+
+HTTP 404
+[Asserts]
+body == "{\"error\":\"not-found\"}"
+header "Set-Cookie" not exists
+
 DELETE {{base_url}}/api/maps/absent-{{newUuid}}/chat
 Content-Type: application/json
 {}
@@ -336,6 +354,8 @@ HTTP 204
 GET {{base_url}}/api/maps/{{username}}/versions
 
 HTTP 200
+[Captures]
+version_id: jsonpath "$.versions[0].id"
 [Asserts]
 jsonpath "$.*" count == 1
 jsonpath "$.versions" count == 1
@@ -344,6 +364,28 @@ jsonpath "$.versions[0].id" matches "^[0-9]+$"
 jsonpath "$.versions[0].createdAt" isIsoDate
 jsonpath "$.versions[0].nodeCount" == 3
 header "Set-Cookie" not exists
+
+# Restoring the 3-node version answers the map as a following GET does.
+POST {{base_url}}/api/maps/{{username}}/versions/{{version_id}}/restore
+Content-Type: application/json
+{}
+
+HTTP 200
+[Captures]
+restored: body
+[Asserts]
+jsonpath "$.schemaVersion" == 1
+jsonpath "$.map.title" == "Smoke forest"
+jsonpath "$.map.roots" count == 2
+jsonpath "$.map.roots[0].children[0].id" == "child"
+jsonpath "$.map.updatedAt" != "2026-11-14T02:00:00.000Z"
+header "Set-Cookie" not exists
+
+GET {{base_url}}/api/maps/{{username}}
+
+HTTP 200
+[Asserts]
+body == "{{restored}}"
 
 DELETE {{base_url}}/api/maps/{{username}}
 Content-Type: application/json

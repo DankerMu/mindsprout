@@ -301,6 +301,8 @@ verification:
       status: "covered by smoke/api.hurl"
     - path: "/api/maps/{id}/versions"
       status: "covered by smoke/api.hurl"
+    - path: "/api/maps/{id}/versions/{versionId}/restore"
+      status: "covered by smoke/api.hurl"
     - path: "/api/admin/*"
       status: "covered by smoke/api.hurl"
     - path: "/api/ai/grow"
