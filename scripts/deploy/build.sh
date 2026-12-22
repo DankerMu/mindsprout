@@ -7,7 +7,7 @@ set -u
 # clean_tree: returns 0 when git status prints nothing; otherwise prints one line and returns 1.
 clean_tree() {
   local status
-  status=$(git status --porcelain) || return 1
+  status=$(git status --porcelain --untracked-files=all) || return 1
   [ -z "$status" ] || { echo "deploy:build: the working tree is not clean; commit or stash first" >&2 && return 1; }
 }
 # pin TOOL: the version .tool-versions pins for TOOL, or one line naming TOOL and return 1.
@@ -21,7 +21,8 @@ pin() {
 build_app() {
   local commit node pnpm
   commit=$(git rev-parse HEAD) && node=$(pin nodejs) && pnpm=$(pin pnpm) || return 1
-  docker buildx build --platform linux/amd64 --build-arg "NODE_VERSION=$node" --build-arg "PNPM_VERSION=$pnpm" \
-    --tag "mindsprout-app:${commit:0:12}" --load .
+  # No provenance attestation: the tag is then one single-platform manifest whatever buildx's defaults.
+  docker buildx build --platform linux/amd64 --provenance=false --build-arg "NODE_VERSION=$node" \
+    --build-arg "PNPM_VERSION=$pnpm" --tag "mindsprout-app:${commit:0:12}" --load .
 }
 clean_tree && build_app

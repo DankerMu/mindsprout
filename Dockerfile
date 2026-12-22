@@ -37,12 +37,15 @@ RUN pnpm install --frozen-lockfile
 COPY . .
 RUN pnpm build && rm -rf .next/cache && sh scripts/deploy/env-check-build.sh env-check
 
-# runtime: the production dependencies, installed with lifecycle scripts disabled and verified by
-# pnpm native:installed, which fails the build when it fails; the build output; the migrations and
-# their runner; the environment check, run as `node env-check/scripts/deploy/env-check.js`.
+# runtime: the production dependencies, installed with lifecycle scripts disabled, cleared of the
+# development dependencies that production packages name as peers by prune-dev-dependencies.mjs (bound
+# for this step only, not kept), and verified by pnpm native:installed; either fails the build when it
+# fails. Then the build output; the migrations and their runner; the environment check, run as
+# `node env-check/scripts/deploy/env-check.js`.
 FROM inputs AS runtime
-RUN pnpm install --prod --frozen-lockfile --ignore-scripts --store-dir /tmp/pnpm-store \
-  && rm -rf /tmp/pnpm-store && pnpm native:installed
+RUN --mount=type=bind,source=scripts/deploy/prune-dev-dependencies.mjs,target=/tmp/prune.mjs \
+  pnpm install --prod --frozen-lockfile --ignore-scripts --store-dir /tmp/pnpm-store \
+  && rm -rf /tmp/pnpm-store && node /tmp/prune.mjs /app && pnpm native:installed
 RUN useradd --uid 10001 --create-home --shell /usr/sbin/nologin mindsprout
 COPY next.config.ts ./
 COPY db/migrations ./db/migrations

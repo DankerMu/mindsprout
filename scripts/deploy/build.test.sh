@@ -19,8 +19,8 @@ builds_tag() {
   same "$rc" 0 "deploy:build exit ($(cat "$T/err"))"
   run_host git rev-parse HEAD && commit=$(cat "$T/out")
   same "$(calls docker)" 1 "docker calls"
-  same "$(cat "$CALLS/docker.1.args")" "$(printf '%s\n' buildx build --platform linux/amd64 --build-arg NODE_VERSION=9.8.7 \
-    --build-arg PNPM_VERSION=6.5.4 --tag "mindsprout-app:${commit:0:12}" --load .)" "docker arguments"
+  same "$(cat "$CALLS/docker.1.args")" "$(printf '%s\n' buildx build --platform linux/amd64 --provenance=false \
+    --build-arg NODE_VERSION=9.8.7 --build-arg PNPM_VERSION=6.5.4 --tag "mindsprout-app:${commit:0:12}" --load .)" "docker arguments"
 }
 
 test_build_refuses_a_modified_tracked_file_and_an_untracked_file() {
@@ -32,6 +32,12 @@ test_build_refuses_a_modified_tracked_file_and_an_untracked_file() {
   rm notes.txt && mkdir "$T/plain" && cd "$T/plain" || fail "no directory"
   run_host "GIT_CEILING_DIRECTORIES=$T" bash "$BUILD"
   [ "$rc" -ne 0 ] || fail "deploy:build outside a repository: exit 0"
+  same "$(calls docker)" 0 "docker calls"
+}
+
+test_build_refuses_an_untracked_file_when_git_hides_untracked_files() {
+  repo && run_host git config status.showUntrackedFiles no && printf 'notes\n' >notes.txt
+  run_host bash "$BUILD" && refused "working tree is not clean"
   same "$(calls docker)" 0 "docker calls"
 }
 
