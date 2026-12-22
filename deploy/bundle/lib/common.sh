@@ -3,14 +3,31 @@
 DEPLOY_DIR=${DEPLOY_DIR:-/opt/mindsprout}
 SECRETS_FILE=$DEPLOY_DIR/secrets.env
 
+# secrets_checked: the secrets file, read as bytes, is in the one dialect of design D6, in which Compose
+# reads what the commands read. Every line is KEY='value', the value not empty and without a single quote
+# or a backslash; there is no other line, no carriage return, no NUL and no key twice. Otherwise one line
+# names the number of the first line that is not, and nothing of its content, and the status is 2.
+secrets_checked() (
+  [ -f "$SECRETS_FILE" ] && [ -r "$SECRETS_FILE" ] || { echo "deploy: cannot read the secrets file" >&2 && exit 2; }
+  # Some awks end a line at a NUL, so tr makes it a carriage return; a failed tr leaves one at the end.
+  why=$({ LC_ALL=C tr '\000' '\r' <"$SECRETS_FILE" 2>/dev/null || printf '\r'; } | LC_ALL=C awk -v q="'" '
+    BEGIN { re = "^[A-Z_][A-Z0-9_]*=" q "[^" q "\\\\]+" q "$" }
+    index($0, "\r") || $0 !~ re { print "line " NR " of the secrets file is not KEY=" q "value" q; exit 1 }
+    { k = substr($0, 1, index($0, "=") - 1) }
+    k in seen { print "line " NR " of the secrets file repeats the key of line " seen[k]; exit 1 }
+    { seen[k] = NR }') && exit 0
+  echo "deploy: ${why:-cannot check the secrets file}" >&2 && exit 2
+)
+
 # deploy_setting LISTEN|SITE_ADDRESS: prints that setting of the secrets file, nothing when the file or
-# the key is absent. It reads no other key: no command prints a value of a secret key.
+# the key is absent. It reads no other key: no command prints a value of a secret key. A file that
+# secrets_checked refuses is not read.
 deploy_setting() {
   case $1 in
     LISTEN | SITE_ADDRESS) ;;
     *) echo "deploy: $1 is not a setting the commands read" >&2 && return 2 ;;
   esac
-  [ ! -e "$SECRETS_FILE" ] || sed -n "s/^$1='\(.*\)'\$/\1/p" "$SECRETS_FILE"
+  [ ! -e "$SECRETS_FILE" ] || { secrets_checked && LC_ALL=C sed -n "s/^$1='\(.*\)'\$/\1/p" "$SECRETS_FILE"; }
 }
 
 # docker_cleared [NAME...] -- ARG...: runs `docker ARG...` with the cleared environment of design D6:
@@ -42,8 +59,8 @@ EOF
 # deployment directory; the secrets file is the --env-file:
 #   LISTEN absent           HTTPS_PUBLISH=443, every interface   -f compose.yaml -f compose.http.yaml
 #   LISTEN=loopback:<port>  HTTPS_PUBLISH=127.0.0.1:<port>       -f compose.yaml
-# secrets set writes no LISTEN of another shape and no empty one; either is refused with one line, and
-# nothing runs.
+# A secrets file that deploy_setting refuses and a LISTEN of another shape, which secrets set never
+# writes, are refused with one line, and nothing runs.
 deploy_compose() (
   set -f
   names=
@@ -51,12 +68,6 @@ deploy_compose() (
   [ $# -gt 0 ] || { echo "deploy: deploy_compose takes -- before the compose arguments" >&2 && exit 2; }
   shift && set -- --env-file "$SECRETS_FILE" "$@"
   listen=$(deploy_setting LISTEN) || exit 2
-  # A line whose text before its first #, = or : holds LISTEN in any case, read as bytes, must be the
-  # one line deploy_setting read, with a value: export, blanks, a BOM, quotes, a colon or a key that
-  # merely holds the word are refused below. A comment line and another key's value are not seen.
-  named=
-  [ ! -e "$SECRETS_FILE" ] || named=$(LC_ALL=C sed -n '/^[^#=:]*[Ll][Ii][Ss][Tt][Ee][Nn]/p' "$SECRETS_FILE") || exit 2
-  [ -z "$named" ] || { [ -n "$listen" ] && [ "$named" = "LISTEN='$listen'" ]; } || listen=unread
   if [ -z "$listen" ]; then
     HTTPS_PUBLISH=443 && set -- -f "$DEPLOY_DIR/compose.http.yaml" "$@"
   else

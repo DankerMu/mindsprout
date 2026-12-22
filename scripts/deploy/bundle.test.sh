@@ -70,13 +70,29 @@ test_docker_clears_the_environment_under_a_utf8_locale() {
   same "$(calls docker)" 1 "docker calls"
 }
 
-# compose_ran SHELL FILE...: under SHELL, deploy_compose ran `docker compose -f FILE... --env-file
-# <secrets file> config` once, with the cleared environment plus APP_TAG and HTTPS_PUBLISH; prints the
-# HTTPS_PUBLISH it was given. A shell's HTTPS_PUBLISH and keys are not used.
+# canonical [LINE...]: prints a secrets file of design D6's keys but LISTEN, in the one dialect, with
+# made-up values that hold $, #, ", =, :, blanks and bytes outside ASCII, then LINE...
+canonical() {
+  local odd && odd=$(printf '\344\270\255\377')
+  printf '%s\n' "POSTGRES_PASSWORD='made-up-0123456789abcdef'" "APP_DB_PASSWORD='made-up-fedcba9876543210'" \
+    "DATABASE_URL='postgres://mindsprout_app:made-up-1@localhost:5432/mindsprout'" \
+    "MIGRATION_DATABASE_URL='postgres://mindsprout:made-up-2@localhost:5432/mindsprout?a=1&b=\$2#f'" \
+    "PROVIDER_KEY_ENCRYPTION_SECRET='made-up/base64+value=='" \
+    "NODE_ENV='production'" "LOG_LEVEL='info'" "SITE_ADDRESS='localhost'" "ADMIN_USERNAME='made-up \"admin\" $odd'" \
+    "AI_PROVIDER='openai'" "AI_MODEL='made-up-model:latest'" "ANTHROPIC_BASE_URL='https://made-up.example/v1'" \
+    "ANTHROPIC_API_KEY='made-up\${KEY}4711'" "OPENAI_BASE_URL='http://localhost:4000/v1'" \
+    "OPENAI_API_KEY='made-up\$value#4711 a=b:c'" "AI_CONTEXT_TOKENS='128000'" \
+    "OTEL_EXPORTER_OTLP_ENDPOINT='http://localhost:4318'" "$@"
+}
+
+# compose_ran SHELL [LC_ALL=LOCALE] FILE...: under SHELL, deploy_compose ran `docker compose -f FILE...
+# --env-file <secrets file> config` once, with the cleared environment plus APP_TAG and HTTPS_PUBLISH;
+# prints the HTTPS_PUBLISH it was given. A shell's HTTPS_PUBLISH and keys are not used.
 compose_ran() {
-  local shell=$1 f && shift
+  local shell=$1 lc=LC_ALL=C f && shift
+  case $1 in LC_ALL=*) lc=$1 && shift ;; esac
   rm -f "$CALLS"/docker.*
-  run "DEPLOY_DIR=$TARGET" HTTPS_PUBLISH=made-up-shell-4712 OPENAI_API_KEY=made-up-shell-4711 \
+  run "DEPLOY_DIR=$TARGET" "$lc" HTTPS_PUBLISH=made-up-shell-4712 OPENAI_API_KEY=made-up-shell-4711 \
     "$shell" -c "$LIB"'APP_TAG=0123456789ab && deploy_compose APP_TAG -- config'
   same "$rc|$(calls docker)" "0|1" "$shell: exit status and docker calls ($(cat "$T/err"))"
   same "$(cat "$CALLS/docker.1.args")" "$(printf '%s\n' compose && for f; do printf '%s\n' -f "$TARGET/$f"; done &&
@@ -92,40 +108,121 @@ test_compose_takes_the_address_and_the_files_from_listen_and_names_the_secrets_f
   local shells=(sh) shell v
   [ ! -x /bin/dash ] || shells+=(/bin/dash)
   for shell in "${shells[@]}"; do
-    printf '%s\n' "SITE_ADDRESS='localhost'" "POSTGRES_PASSWORD='made-up-value-4711'" >"$TARGET/secrets.env"
+    canonical >"$TARGET/secrets.env"
     same "$(compose_ran "$shell" compose.yaml compose.http.yaml)" 443 "$shell: without LISTEN"
-    printf '%s\n' "#LISTEN='loopback:8443'" "# LISTEN='loopback:8443'" >>"$TARGET/secrets.env"
-    same "$(compose_ran "$shell" compose.yaml compose.http.yaml)" 443 "$shell: LISTEN in comments only"
+    printf '%s' "$(canonical)" >"$TARGET/secrets.env"
+    same "$(compose_ran "$shell" compose.yaml compose.http.yaml)" 443 "$shell: without LISTEN or a final newline"
     printf '%s\n' "SITE_ADDRESS='localhost'" "ADMIN_USERNAME='LISTEN'" >"$TARGET/secrets.env"
     same "$(compose_ran "$shell" compose.yaml compose.http.yaml)" 443 "$shell: LISTEN in a value only"
+    : >"$TARGET/secrets.env"
+    same "$(compose_ran "$shell" compose.yaml compose.http.yaml)" 443 "$shell: an empty secrets file"
+    rm "$TARGET/secrets.env"
+    same "$(compose_ran "$shell" compose.yaml compose.http.yaml)" 443 "$shell: no secrets file"
     for v in 8443 1024 65535; do
-      printf '%s\n' "SITE_ADDRESS='localhost'" "LISTEN='loopback:$v'" >"$TARGET/secrets.env"
+      canonical "LISTEN='loopback:$v'" >"$TARGET/secrets.env"
       same "$(compose_ran "$shell" compose.yaml)" "127.0.0.1:$v" "$shell: LISTEN=loopback:$v"
     done
-    printf '%s\n' "SITE_ADDRESS='localhost'" "# LISTEN='public'" "LISTEN='loopback:8443'" >"$TARGET/secrets.env"
-    same "$(compose_ran "$shell" compose.yaml)" 127.0.0.1:8443 "$shell: LISTEN beside a comment naming it"
+    printf '%s' "$(canonical "LISTEN='loopback:8443'")" >"$TARGET/secrets.env"
+    same "$(compose_ran "$shell" compose.yaml)" 127.0.0.1:8443 "$shell: LISTEN last, without a final newline"
+    for v in LISTEN=loopback:8443 SITE_ADDRESS=localhost; do
+      run "DEPLOY_DIR=$TARGET" "$shell" -c "$LIB"'deploy_setting "$1"' _ "${v%%=*}"
+      same "$rc|$(cat "$T/out")" "0|${v#*=}" "$shell: ${v%%=*} of the canonical file"
+    done
     # secrets set writes no LISTEN of another shape (design D6): none is taken for either mode.
     for v in public loopback:80 loopback:1023 loopback:65536 loopback:08443 loopback:8443x loopback:; do
       printf '%s\n' "LISTEN='$v'" >"$TARGET/secrets.env" && rm -f "$CALLS"/docker.*
       run "DEPLOY_DIR=$TARGET" "$shell" -c "$LIB"'deploy_compose -- config' && refused LISTEN
       same "$(calls docker)" 0 "$shell: docker calls for LISTEN=$v"
     done
-    # A line naming LISTEN that deploy_setting cannot read, an empty value, which secrets set never
-    # writes, and a second line naming the key beside the one read are refused too: none is the absent
-    # LISTEN of the public mode. Compose reads each of these lines.
-    # Each row is written first in the file, so that a byte order mark is where an editor puts it.
-    local tab bom nbsp && tab=$(printf '\t') bom=$(printf '\357\273\277') nbsp=$(printf '\302\240')
-    for v in LISTEN=loopback:8443 'LISTEN="loopback:8443"' "LISTEN=''" "export LISTEN='loopback:8443'" \
-      "  LISTEN='loopback:8443'" "${tab}LISTEN='loopback:8443'" "LISTEN ='loopback:8443'" \
-      "LISTEN='loopback:8443'|export LISTEN='public'" "LISTEN='loopback:8443'|LISTEN='loopback:8443'" \
-      "LISTEN: 'loopback:8443'" "LISTEN:'loopback:8443'" "export LISTEN: 'loopback:8443'" "listen='loopback:8443'" \
-      "\"LISTEN\"='loopback:8443'" "${bom}LISTEN='loopback:8443'" "${nbsp}LISTEN='loopback:8443'"; do
-      printf '%s\n' "$v" "SITE_ADDRESS='localhost'" | tr '|' '\n' >"$TARGET/secrets.env" && rm -f "$CALLS"/docker.*
-      run "DEPLOY_DIR=$TARGET" "$shell" -c "$LIB"'deploy_compose -- config'
-      [ "$rc" -ne 0 ] || fail "$shell: the line $v: exit 0, expected a refusal"
-      refused LISTEN
-      same "$(calls docker)" 0 "$shell: docker calls for the line $v"
-    done
     run "DEPLOY_DIR=$TARGET" "$shell" -c "$LIB"'deploy_compose config' && refused deploy_compose
+  done
+}
+
+# Secrets files outside the one dialect of design D6, as LINE|PRINTF-FORMAT: LINE is the number of the
+# line the refusal names. Compose reads several of them otherwise than the commands would: two statements
+# from one line, a statement after a carriage return, a backslash escaping the closing quote.
+SHAPES=(
+  "1|SITE_ADDRESS='localhost'LISTEN='loopback:8443'\n" "1|SITE_ADDRESS='localhost' LISTEN='loopback:8443'\n"
+  "1|POSTGRES_PASSWORD='made-up-value-4711'\rSITE_ADDRESS='localhost'\rLISTEN='loopback:8443'\r"
+  "1|LISTEN='loopback:8443'\r\nSITE_ADDRESS='localhost'\r\n" "2|SITE_ADDRESS='localhost'\nA='made-up\rloopback'\n"
+  "1|A='made-up\000value-4711'\nLISTEN='loopback:8443'\n" "1|LISTEN='loopback:8443'\000x\nSITE_ADDRESS='localhost'\n"
+  "1|LISTEN: 'loopback:8443'\n" "1|LISTEN:'loopback:8443'\n" "1|export LISTEN: 'loopback:8443'\n"
+  "1|export LISTEN='loopback:8443'\n" "2|LISTEN='loopback:8443'\nexport LISTEN='public'\n"
+  "1|  LISTEN='loopback:8443'\n" "1|\tLISTEN='loopback:8443'\n" "1|LISTEN ='loopback:8443'\n"
+  "1|listen='loopback:8443'\n" "1|\"LISTEN\"='loopback:8443'\n" "1|\357\273\277LISTEN='loopback:8443'\n"
+  "1|\302\240LISTEN='loopback:8443'\n" "1|\377LISTEN='loopback:8443'\n"
+  "1|LISTEN=loopback:8443\n" "1|LISTEN=\"loopback:8443\"\n" "1|LISTEN=''\n" "1|A='made-up's-4711'\n"
+  "1|OPENAI_API_KEY='made-up-value-4711\\\\'\nLISTEN='loopback:8443'\n" "1|A='made-up\\\\value-4711'\n"
+  "1|# LISTEN='loopback:8443'\nSITE_ADDRESS='localhost'\n" "2|SITE_ADDRESS='localhost'\n\nLISTEN='loopback:8443'\n"
+  "2|SITE_ADDRESS='localhost'\n \t\nLISTEN='loopback:8443'\n" "1|LISTEN='loopback:8443' \n"
+  "1|LISTEN='loopback:8443' # made-up-value-4711\n"
+  "2|LISTEN='loopback:8443'\nLISTEN='loopback:8443'\n" "3|LISTEN='loopback:8443'\nA='x'\nLISTEN='loopback:9443'\n"
+  "2|OPENAI_API_KEY='made-up-value-4711'\nOPENAI_API_KEY='made-up-value-4712'\n"
+  "2|SITE_ADDRESS='localhost'\nLISTEN=loopback:8443"
+  "3|SITE_ADDRESS='localhost'\nNODE_ENV='production'\n# made-up-value-4711\nLISTEN='loopback:8443'\n"
+  "5|SITE_ADDRESS='localhost'\nNODE_ENV='production'\nLOG_LEVEL='info'\nA='x'\nLISTEN: 'loopback:8443'\n"
+)
+
+# A file outside the dialect is refused whole, by deploy_compose and both settings, with exit status 2,
+# nothing on stdout and one line naming the line's number and nothing of the file; docker is not called.
+test_a_secrets_file_outside_the_dialect_is_refused_naming_only_a_line_number() {
+  cd "$TARGET/bundle" || fail "no staged bundle"
+  local shells=(sh) shell row cmd
+  [ ! -x /bin/dash ] || shells+=(/bin/dash)
+  for shell in "${shells[@]}"; do
+    for row in "${SHAPES[@]}"; do
+      printf "${row#*|}" >"$TARGET/secrets.env" && rm -f "$CALLS"/docker.*
+      for cmd in 'deploy_compose -- config' 'deploy_setting LISTEN' 'deploy_setting SITE_ADDRESS'; do
+        run "DEPLOY_DIR=$TARGET" "$shell" -c "$LIB$cmd"
+        file_refused "$shell: ${row#*|}: $cmd" "deploy: line ${row%%|*} of the secrets file "
+      done
+      same "$(calls docker)" 0 "$shell: ${row#*|}: docker calls"
+    done
+  done
+}
+
+# file_refused LABEL TEXT: the last run exited 2 with nothing on stdout and one line on stderr that starts
+# with TEXT and holds nothing of the secrets file.
+file_refused() {
+  local w
+  same "$rc|$(wc -c <"$T/out" | tr -d ' ')|$(wc -l <"$T/err" | tr -d ' ')" "2|0|1" \
+    "$1: exit status, bytes on stdout, lines on stderr ($(cat "$T/err"))"
+  grep -q "^$2" "$T/err" || fail "$1: $(cat "$T/err")"
+  for w in LISTEN SITE_ADDRESS loopback localhost made-up; do
+    ! grep -qF -- "$w" "$T/err" || fail "$1: the refusal prints [$w]"
+  done
+}
+
+# A secrets file the check cannot read or check is refused too: a directory, then a canonical file with a
+# tr that fails, saying so, and with an awk that fails and prints nothing.
+test_a_secrets_file_that_cannot_be_checked_is_refused() {
+  cd "$TARGET/bundle" || fail "no staged bundle"
+  local tool
+  mkdir "$TARGET/secrets.env"
+  run "DEPLOY_DIR=$TARGET" sh -c "$LIB"'deploy_compose -- config'
+  file_refused "a directory" "deploy: cannot read the secrets file$"
+  rmdir "$TARGET/secrets.env" && canonical "LISTEN='loopback:8443'" >"$TARGET/secrets.env"
+  for tool in "tr|echo made-up >&2|deploy: line 1 of the secrets file is not KEY='value'$" \
+    "awk|:|deploy: cannot check the secrets file$"; do
+    set -- "${tool%%|*}" "${tool#*|}" && set -- "$1" "${2%%|*}" "${2#*|}"
+    rm "$HB/$1" && printf '%s\n' '#!/bin/sh' "$2; exit 4" >"$HB/$1" && chmod +x "$HB/$1"
+    run "DEPLOY_DIR=$TARGET" sh -c "$LIB"'deploy_compose -- config'
+    file_refused "a failing $1" "$3"
+  done
+  same "$(calls docker)" 0 "docker calls"
+}
+
+# Read as bytes under a UTF-8 locale: a byte that is not UTF-8 in a value is accepted, and one in LISTEN
+# is the LISTEN of another shape, never the absent LISTEN of the public mode.
+test_compose_reads_the_secrets_file_as_bytes_under_a_utf8_locale() {
+  cd "$TARGET/bundle" || fail "no staged bundle"
+  local loc shells=(sh) shell && loc=$(locale -a | grep -m 1 -ixE 'c\.utf-?8|en_us\.utf-?8') || fail "no UTF-8 locale"
+  [ ! -x /bin/dash ] || shells+=(/bin/dash)
+  for shell in "${shells[@]}"; do
+    canonical "LISTEN='loopback:8443'" >"$TARGET/secrets.env"
+    same "$(compose_ran "$shell" "LC_ALL=$loc" compose.yaml)" 127.0.0.1:8443 "$shell: a byte that is not UTF-8 in a value"
+    printf '%s\n' "LISTEN='loopback:8443$(printf '\377')'" >"$TARGET/secrets.env" && rm -f "$CALLS"/docker.*
+    run "DEPLOY_DIR=$TARGET" "LC_ALL=$loc" "$shell" -c "$LIB"'deploy_compose -- config' && refused "LISTEN is not"
+    same "$(calls docker)" 0 "$shell: docker calls for a byte that is not UTF-8 in LISTEN"
   done
 }
