@@ -8,16 +8,18 @@ import type {
 } from '../../domain/generate-source';
 import type { ChatHistory } from '../../domain/chat-history';
 import type { MapRepository } from '../../domain/map-repository';
+import type { MapVersions, MapVersionSummary } from '../../domain/map-versions';
 import type { TreeOp } from '../../domain/tree-op';
 import type { MindMap, MindNode, NodeId } from '../../domain/types';
 import { GroupCancelledError, History, type HistoryEntry } from '../history/history';
 import { renameMetadata } from '../rename-map';
 import { createAiSession, type AiSessionFlags, type RetryOffer } from './ai-session';
-import { createAutosave, type Autosave } from './autosave';
+import { createAutosave, type Autosave, type FlushOutcome } from './autosave';
 import { createChat, settleChat, type ChatPanelEntry, type ChatPending } from './chat';
 import { SESSION_EXPIRED } from './generation-notice';
 import { createGrow } from './grow';
 import { createImport } from './import';
+import { createRestore, type RestoreOutcome } from './restore';
 import type { SaveState } from './save-state';
 import { NO_NOTICE, raisedNotice, SESSION_EXPIRED_NOTICE } from './notice';
 import type { NoticeAction, NoticeLevel, NoticeSlice } from './notice';
@@ -36,7 +38,8 @@ export { AUTOSAVE_DELAY_MS } from './autosave';
 export { SESSION_EXPIRED } from './generation-notice';
 
 // The editor store (design D3, D10; decision 0003): the map changes only through History.dispatch
-// → applyOp, metadata only through load and rename. The History is private to the store; its
+// → applyOp, metadata only through rename; load and a version restore replace the whole document
+// outside History (restore: design D8 of m6-export-and-history). The History is private; its
 // canUndo / canRedo / groupOpen are mirrored into state in the same set() as every map change.
 // Vanilla store only: the React binding (`useStore` from `zustand`) lives in src/components.
 // The selection / editing / menu slice (design D3, D5; "Fixture — issue #35") only ever references
@@ -64,6 +67,7 @@ export type EditorStoreErrorCode =
   | 'already-editing'
   | 'not-editing'
   | 'generating'
+  | 'restoring'
   | 'not-empty'
   | 'invalid-topic'
   | 'not-condensable'
@@ -100,6 +104,9 @@ export interface EditorState extends SelectionSlice, StoredChatSlice, NoticeSlic
   // The topic form's input text, filled by undoAndRetry.
   readonly topicDraft: string;
   readonly saveState: SaveState;
+  // A version restore runs, from the invocation until it settles (design D8). Meanwhile every
+  // action that changes the map, starts an AI session or clears the chat refuses with `restoring`.
+  readonly restoring: boolean;
   load(map: MindMap): void;
   dispatch(op: TreeOp): void;
   undo(): void;
@@ -147,6 +154,10 @@ export interface EditorState extends SelectionSlice, StoredChatSlice, NoticeSlic
   clearChat(): Promise<void>;
   // The one Stop of every AI session: the header control and the chat panel's 停止.
   stopGeneration(): void;
+  // Flushes, posts and replaces the document (restore.ts); its outcome is the dialog's. Refusals
+  // throw synchronously; the returned promise never rejects. A second invocation in flight is
+  // `ignored`; selection, menu, notice, panel and drafts, flush and load stay open meanwhile.
+  restoreVersion(version: MapVersionSummary): Promise<RestoreOutcome>;
 }
 
 type SelectionSnapshot = Pick<SelectionSlice, 'selectedIds' | 'primaryId'>;
@@ -156,6 +167,15 @@ const EMPTY_SLICE: SelectionSlice = Object.freeze({
   primaryId: null,
   editing: null,
   menuTargetId: null,
+});
+
+// The chat state of the open map: what opening another map resets and a version restore keeps.
+const CHAT_RESET = Object.freeze({
+  chatEntries: [],
+  chatPending: null,
+  chatDraft: '',
+  chatPanelNotice: null,
+  ...STORED_CHAT_RESET,
 });
 
 const CREATION_LABEL = 'add node';
@@ -209,6 +229,7 @@ export function createEditorStore(
     repository?: MapRepository;
     generateSource?: AiSource;
     chatHistory?: ChatHistory;
+    versions?: MapVersions;
   } = {},
 ): StoreApi<EditorState> {
   const now = options.now ?? (() => new Date());
@@ -241,11 +262,20 @@ export function createEditorStore(
       return map;
     };
 
-    // The generating lock: checked first in every tree-changing action (design D9).
+    // A change made during a restore would reach the server after it and undo it (design D8).
+    const requireNotRestoring = (action: string): void => {
+      if (get().restoring) {
+        throw new EditorStoreError('restoring', `${action} while a version restore runs`);
+      }
+    };
+
+    // The generating lock and the restoring lock: checked first in every tree-changing action
+    // (design D9, D8). restoreVersion takes it before it sets `restoring`.
     const requireNotGenerating = (action: string): void => {
       if (get().generating) {
         throw new EditorStoreError('generating', `${action} while a generation runs`);
       }
+      requireNotRestoring(action);
     };
 
     const requireIdle = (action: string): void => {
@@ -461,6 +491,41 @@ export function createEditorStore(
       refuse,
     });
 
+    // Not an edit: a pending save of the previous map starts first, then map is the baseline.
+    // A running AI session is aborted and left inactive; aiUnavailable and chatOpen are kept. On a
+    // load the chat state belongs to the previous map; a version restore keeps it (design D8).
+    const replaceDocument = (map: MindMap, keepChat: boolean, notice = NO_NOTICE): void => {
+      aiSession.invalidate();
+      if (!keepChat) storedChat.forget();
+      autosave?.rebase(map);
+      history = new History();
+      set({
+        map,
+        canUndo: history.canUndo,
+        canRedo: history.canRedo,
+        groupOpen: history.groupOpen,
+        saveState: saveStateFor(map),
+        ...notice,
+        generating: false,
+        topicDraft: '',
+        ...(keepChat ? {} : CHAT_RESET),
+        ...EMPTY_SLICE,
+      });
+    };
+    const restoreVersion = createRestore({
+      port: options.versions,
+      state: get,
+      set,
+      requireMap,
+      requireNotGenerating,
+      requireIdle,
+      refuse,
+      flush: () => autosave?.flush() ?? Promise.resolve<FlushOutcome>('saved'),
+      replace: (map, notice) => {
+        replaceDocument(map, true, notice);
+      },
+    });
+
     return {
       map: null,
       canUndo: false,
@@ -476,35 +541,14 @@ export function createEditorStore(
       chatPanelNotice: null,
       topicDraft: '',
       saveState: 'saved',
+      restoring: false,
       ...STORED_CHAT_RESET,
       ...EMPTY_SLICE,
 
-      // Not an edit: a pending save of the previous map starts first, then map is the baseline.
-      // A running AI session is aborted and left inactive; aiUnavailable and chatOpen are kept, the
-      // chat entries, pending turn, draft, panel notice and stored history belong to the previous
-      // map. An open panel reads the new map's history on its next opening, not here: the app makes
-      // one store per map (EditorSession), so only tests load a second map.
+      // An open panel reads the new map's history on its next opening, not here: the app makes one
+      // store per map (EditorSession), so only tests load a second map.
       load(map) {
-        aiSession.invalidate();
-        storedChat.forget();
-        autosave?.rebase(map);
-        history = new History();
-        set({
-          map,
-          canUndo: history.canUndo,
-          canRedo: history.canRedo,
-          groupOpen: history.groupOpen,
-          saveState: saveStateFor(map),
-          ...NO_NOTICE,
-          generating: false,
-          chatEntries: [],
-          chatPending: null,
-          chatDraft: '',
-          chatPanelNotice: null,
-          topicDraft: '',
-          ...STORED_CHAT_RESET,
-          ...EMPTY_SLICE,
-        });
+        replaceDocument(map, false);
       },
 
       // Refused while a new node is being named: the creation entry holds only its own ops, and
@@ -566,8 +610,10 @@ export function createEditorStore(
         }
       },
 
-      // Metadata, not tree state: no History entry, flags untouched (design D1).
+      // Metadata, not tree state: no History entry, flags untouched (design D1). Not the generating
+      // lock: a generation renames the map mid-session.
       rename(title) {
+        requireNotRestoring('rename');
         const renamed = renameMetadata(requireMap('rename'), title, now().toISOString());
         set({ map: renamed, saveState: saveStateFor(renamed) });
       },
@@ -706,8 +752,8 @@ export function createEditorStore(
         else set({ editing: null });
       },
 
-      flush() {
-        return autosave?.flush() ?? Promise.resolve();
+      async flush() {
+        await autosave?.flush();
       },
 
       retrySave() {
@@ -770,6 +816,10 @@ export function createEditorStore(
 
       stopGeneration() {
         aiSession.stop();
+      },
+
+      restoreVersion(version) {
+        return restoreVersion(version);
       },
     };
   });

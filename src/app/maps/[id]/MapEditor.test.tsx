@@ -8,11 +8,14 @@ import {
 } from '@testing-library/react';
 import { Component, StrictMode, type ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { StoreApi } from 'zustand/vanilla';
 import { failOnConsoleNoise, nodeWrapper } from '../../../../tests/support/canvas';
 import { mapOf, node } from '../../../../tests/support/map-domain';
 import { MapFetch } from '../../../../tests/support/map-fetch';
 import { ControlledLibrary, heldResult } from '../../../../tests/support/map-library';
 import { RecordingRepository } from '../../../../tests/support/map-repository-stub';
+import { useEditorStoreApi } from '../../../components/editor/EditorSession';
+import type { EditorState } from '../../../contexts/map/application/editor-store/editor-store';
 import { UnsupportedSchemaVersionError } from '../../../contexts/map/domain/errors';
 import type { MapRepository } from '../../../contexts/map/domain/map-repository';
 import type { MindMap } from '../../../contexts/map/domain/types';
@@ -555,5 +558,35 @@ describe('editor composition', () => {
     fireEvent.click(await screen.findByRole('button', { name: '对话' }));
     await settled();
     expect(reads).toStrictEqual([{ input: '/api/maps/fresh/chat', method: 'GET', binding }]);
+  });
+
+  it('hands the session versions to the editor, so a restore posts with the session binding', async () => {
+    const server = new MapFetch();
+    server.authenticateAs('Restorer');
+    const binding = Buffer.from('Restorer', 'utf8').toString('base64url');
+    // MapFetch serves only map routes; the restore requests are recorded here.
+    const restores: (string | null)[] = [];
+    vi.stubGlobal('fetch', async (...[input, init]: Parameters<typeof fetch>) => {
+      if (input !== '/api/maps/fresh/versions/7/restore') return server.fetch(input, init);
+      restores.push(new Headers(init?.headers).get('x-mindsprout-session-binding'));
+      return Response.json({ error: 'not-found' }, { status: 404 });
+    });
+    await new HttpMapRepository(server.fetch, binding).put({ ...mapOf(node('r')), id: 'fresh' });
+    document.cookie = `mindsprout_session_binding=${binding}; Path=/`;
+    let store!: StoreApi<EditorState>;
+    function Grab() {
+      store = useEditorStoreApi();
+      return null;
+    }
+    render(
+      <MapRepositoryProvider>
+        <MapEditor id="fresh" header={<Grab />} />
+      </MapRepositoryProvider>,
+    );
+    await screen.findByTestId('editor-title');
+    const version = { id: '7', createdAt: '2026-12-20T10:00:00.000Z', nodeCount: 1 };
+
+    await expect(act(() => store.getState().restoreVersion(version))).resolves.toBe('failed');
+    expect(restores).toStrictEqual([binding]);
   });
 });

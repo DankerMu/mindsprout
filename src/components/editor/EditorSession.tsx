@@ -10,6 +10,7 @@ import {
 import type { ChatHistory } from '../../contexts/map/domain/chat-history';
 import type { AiSource } from '../../contexts/map/domain/generate-source';
 import type { MapRepository } from '../../contexts/map/domain/map-repository';
+import type { MapVersions } from '../../contexts/map/domain/map-versions';
 import type { MindMap } from '../../contexts/map/domain/types';
 
 // One editor store per opened map (design D7, "Fixture — issue #16"): created on mount with the
@@ -27,12 +28,14 @@ export function EditorSession({
   repository,
   generateSource,
   chatHistory,
+  versions,
   children,
 }: {
   map: MindMap;
   repository: MapRepository;
   generateSource?: AiSource;
   chatHistory?: ChatHistory;
+  versions?: MapVersions;
   children: ReactNode;
 }) {
   const [store] = useState(() => {
@@ -40,6 +43,7 @@ export function EditorSession({
       repository,
       ...(generateSource === undefined ? {} : { generateSource }),
       ...(chatHistory === undefined ? {} : { chatHistory }),
+      ...(versions === undefined ? {} : { versions }),
     });
     created.getState().load(map);
     return created;

@@ -334,7 +334,7 @@ Minimal mergeable slice: 6.1 - the flag merges alone; 6.5 is independent of it.
     - the list returns only `id`, `createdAt` and `nodeCount`; the restore answers the body of `GET /api/maps/{id}`.
   - Verify (contract): the snapshot with every answer `map-versions` "Version routes published contract matches" lists, the restore's 409 with the `UnsupportedSchemaVersion` schema among them; smoke entries for the list, a restore, 401 and 404; the inventory lists both routes as covered by `smoke/api.hurl`; `pnpm test:guardrails`.
   - Verify: TECH §8 has the version routes' line; `pnpm docs:check` passes.
-- [ ] 7.5 Load and restore versions in the editor store (design D8).
+- [x] 7.5 Load and restore versions in the editor store (design D8).
   - The browser adapter of the port. The store's restore action: flush a pending save and wait; stop when it fails; post; then replace the document, clear the history and the selection, set the save status to saved without sending a save and raise `已恢复到 <time> 的版本` at level `info`. The restore goes through the in-session operation queue and account binding. A failure changes nothing and is reported to the dialog; a 401, of the flushed save or of the restore, closes the dialog and raises the session-expiry notice.
   - The replacement uses the store's existing document-load path, the one opening a map uses, and applies no TreeOp; unlike opening a map it keeps the chat state of the open map (design D8).
   - `CONTEXT.md` Core Invariants: the tree-state sentence says a version restore replaces the document without a TreeOp, as opening a map does.

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mapOf, node, UPDATED_AT } from '../../../../../tests/support/map-domain';
 import { RecordingRepository } from '../../../../../tests/support/map-repository-stub';
+import { StorageUnauthorizedError } from '../../domain/errors';
 import type { MindMap } from '../../domain/types';
 import { AUTOSAVE_DELAY_MS, createAutosave } from './autosave';
 
@@ -112,6 +113,54 @@ describe('createAutosave', () => {
     await autosave.flush();
     expect(repository.puts).toHaveLength(1);
     expect(onSaved).toHaveBeenCalledTimes(1);
+  });
+
+  it('resolves the outcome of the write it started, saved when nothing was pending', async () => {
+    const { repository, autosave } = setup();
+    autosave.rebase(version('0'));
+    await expect(autosave.flush()).resolves.toBe('saved');
+    const outcomes = [];
+    for (const error of [new Error('HTTP 500'), new StorageUnauthorizedError('HTTP 401'), null]) {
+      if (error !== null) repository.rejectNext(error);
+      autosave.observe(version(String(outcomes.length + 1)));
+      outcomes.push(await autosave.flush());
+    }
+    expect(outcomes).toStrictEqual(['failed', 'unauthorized', 'saved']);
+    expect(repository.puts).toHaveLength(3);
+  });
+
+  it.each([
+    ['resolves', 'saved'],
+    ['rejects', 'failed'],
+  ] as const)('waits for a write in flight that %s, writing nothing', async (end, outcome) => {
+    const { repository, autosave } = setup();
+    autosave.rebase(version('0'));
+    const held = repository.holdNext();
+    autosave.observe(version('1'));
+    vi.advanceTimersByTime(AUTOSAVE_DELAY_MS);
+    const settled: string[] = [];
+    const flushed = autosave.flush().then((result) => settled.push(result));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled).toStrictEqual([]);
+
+    if (end === 'resolves') held.resolve();
+    else held.reject(new Error('dropped connection'));
+    await flushed;
+    expect(settled).toStrictEqual([outcome]);
+    expect(repository.puts).toHaveLength(1);
+  });
+
+  it('does not wait for a write of the previous map after a rebase', async () => {
+    const { repository, autosave } = setup();
+    autosave.rebase(version('0'));
+    repository.holdNext();
+    autosave.observe(version('1'));
+    vi.advanceTimersByTime(AUTOSAVE_DELAY_MS);
+    autosave.rebase(version('other'));
+    const settled: string[] = [];
+    void autosave.flush().then((result) => settled.push(result));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled).toStrictEqual(['saved']);
   });
 
   it('leaves a failed write pending only while its map is still the current one', async () => {

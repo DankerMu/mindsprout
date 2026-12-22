@@ -297,7 +297,7 @@ src/
   contexts/
     map/
       domain/                   导图模型、TreeOp、MapRepository / ChatHistory / MapVersions 端口与错误
-      application/              编辑、历史、布局、菜单与自动保存用例
+      application/              编辑、历史、布局、菜单、自动保存与版本恢复用例
       infrastructure/
         persistence/            HTTP MapRepository、ChatHistory 与 MapVersions 适配器；版本请求走 MapRepository 的会话队列与绑定
     account/
