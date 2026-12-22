@@ -1,9 +1,11 @@
+import { setImmediate as drainMacrotask } from 'node:timers/promises';
 import { act, render, screen } from '@testing-library/react';
 import { StrictMode, type ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { failOnConsoleNoise } from '../../../tests/support/canvas';
 import { mapOf, node } from '../../../tests/support/map-domain';
 import { MapFetch } from '../../../tests/support/map-fetch';
+import { heldResult } from '../../../tests/support/map-library';
 import type { MapRepository } from '../../contexts/map/domain/map-repository';
 import { HttpAiSource } from '../../contexts/map/infrastructure/ai/http-generate-source';
 import { HttpChatHistory } from '../../contexts/map/infrastructure/persistence/http-chat-history';
@@ -200,5 +202,38 @@ describe('openSessionRepository', () => {
     await repository.put(map);
     expect(await repository.get('session-map')).toStrictEqual(map);
     expect(server.requests.map(({ init }) => init?.method)).toEqual(['PUT', 'GET']);
+  });
+
+  it('hands out versions that wait in the repository queue with its binding', async () => {
+    server.authenticateAs('Alice');
+    document.cookie = 'mindsprout_session_binding=QWxpY2U; Path=/';
+    const { repository, versions } = await openSessionRepository();
+    if (versions === undefined) throw new Error('the session has no versions adapter');
+    const map = { ...mapOf(node('r')), id: 'session-map' };
+    const held = heldResult<undefined>();
+    // The module-level session and server carry the requests of earlier tests.
+    const earlier = server.requests.length;
+    server.beforeNextMutation(() => held.promise);
+    const saving = repository.put(map);
+    server.respondNext(() => Response.json({ schemaVersion: 1, map }));
+    const restoring = versions.restore('session-map', '7');
+    await drainMacrotask();
+    const beforeRelease = server.requests.length - earlier;
+    held.resolve(undefined);
+
+    expect(await Promise.all([saving, restoring])).toStrictEqual([undefined, map]);
+    expect(beforeRelease).toBe(1);
+    expect(
+      server.requests
+        .slice(earlier)
+        .map(({ input, init }) => [
+          input,
+          init?.method,
+          new Headers(init?.headers).get('x-mindsprout-session-binding'),
+        ]),
+    ).toStrictEqual([
+      ['/api/maps/session-map', 'PUT', 'QWxpY2U'],
+      ['/api/maps/session-map/versions/7/restore', 'POST', 'QWxpY2U'],
+    ]);
   });
 });

@@ -279,7 +279,7 @@ src/
     login/  register/           登录与注册页面
     admin/                      管理员用户列表与密码重置页面
     maps/[id]/                  编辑器路由、导图加载与状态展示
-    providers/                  会话级 MapRepository 绑定与主题 provider（next-themes）
+    providers/                  会话级 MapRepository、ChatHistory 与 MapVersions 绑定，主题 provider（next-themes）
     server/                     账号、会话、Postgres 与 AI 服务组合
     api/auth/                   register、login、logout、session
     api/ai/generate/            主题生成（SSE 流式 TreeOp）
@@ -296,10 +296,10 @@ src/
     ui/                         shadcn/ui 生成的共享控件与类名合并助手
   contexts/
     map/
-      domain/                   导图模型、TreeOp、MapRepository 端口与错误
+      domain/                   导图模型、TreeOp、MapRepository / ChatHistory / MapVersions 端口与错误
       application/              编辑、历史、布局、菜单与自动保存用例
       infrastructure/
-        persistence/            HTTP MapRepository 适配器
+        persistence/            HTTP MapRepository、ChatHistory 与 MapVersions 适配器；版本请求走 MapRepository 的会话队列与绑定
     account/
       domain/                   账号、会话、错误与持久化端口
       application/              注册、登录、会话与管理员用例

@@ -1,9 +1,9 @@
 import { z } from 'zod';
-import { UnsupportedSchemaVersionError } from '../../domain/errors';
-import { parseMindMap } from '../../domain/parse-mind-map';
 import type { MapRepository, MapSummary } from '../../domain/map-repository';
+import type { MapVersions } from '../../domain/map-versions';
 import type { MindMap } from '../../domain/types';
-import { mapPath, readJson, requireSuccess, sendBound } from './http-request';
+import { HttpMapVersions } from './http-map-versions';
+import { mapPath, readJson, readMap, requireSuccess, sendBound } from './http-request';
 
 const summariesSchema = z.array(
   z.object({
@@ -12,14 +12,11 @@ const summariesSchema = z.array(
     updatedAt: z.string(),
   }),
 );
-const envelopeSchema = z.object({ schemaVersion: z.literal(1), map: z.unknown() });
-const unsupportedSchema = z.object({
-  error: z.literal('unsupported-schema-version'),
-  found: z.number(),
-});
 
 export class HttpMapRepository implements MapRepository {
   #tail: Promise<void> | undefined;
+  /** The session's versions adapter: its requests wait in this repository's queue, bound alike. */
+  readonly versions: MapVersions = new HttpMapVersions((path, init) => this.request(path, init));
 
   constructor(
     private readonly fetchMap: typeof fetch = globalThis.fetch.bind(globalThis),
@@ -39,22 +36,7 @@ export class HttpMapRepository implements MapRepository {
 
   async get(id: MindMap['id']): Promise<MindMap | undefined> {
     const path = mapPath(id, 'GET');
-    const operation = `GET ${path} (map "${id}")`;
-    const response = await this.request(path, { method: 'GET' });
-    if (response.status === 404) return undefined;
-    if (response.status === 409) {
-      const unsupported = unsupportedSchema.safeParse(await readJson(response, operation));
-      if (unsupported.success) throw new UnsupportedSchemaVersionError(unsupported.data.found, 1);
-    }
-    requireSuccess(response, operation);
-    try {
-      const envelope = envelopeSchema.parse(await readJson(response, operation));
-      return parseMindMap(envelope.map);
-    } catch (cause) {
-      throw new Error(`${operation} returned an unreadable map (HTTP ${String(response.status)})`, {
-        cause,
-      });
-    }
+    return readMap(await this.request(path, { method: 'GET' }), `GET ${path} (map "${id}")`);
   }
 
   async put(map: MindMap): Promise<void> {

@@ -18,16 +18,18 @@ import {
 import type { ChatHistory } from '../../contexts/map/domain/chat-history';
 import type { AiSource } from '../../contexts/map/domain/generate-source';
 import type { MapRepository } from '../../contexts/map/domain/map-repository';
+import type { MapVersions } from '../../contexts/map/domain/map-versions';
 import { HttpAiSource } from '../../contexts/map/infrastructure/ai/http-generate-source';
 import { HttpChatHistory } from '../../contexts/map/infrastructure/persistence/http-chat-history';
 import { HttpMapRepository } from '../../contexts/map/infrastructure/persistence/http-map-repository';
 import { readCookie, SESSION_BINDING_COOKIE } from '../../shared/session-binding';
 
-// The injected open path (tests) composes no generate source and no chat history.
+// The injected open path (tests) composes no generate source, chat history or versions.
 interface ReadyRepository {
   repository: MapRepository;
   generateSource?: AiSource;
   chatHistory?: ChatHistory;
+  versions?: MapVersions;
 }
 
 export type RepositoryState =
@@ -47,7 +49,8 @@ async function openRepository(open: () => Promise<MapRepository>): Promise<Ready
 
 // Effect-only open: SSR issues no request. Remounts share the repository until the account changes.
 // Every adapter carries the same binding, so an absent cookie fails closed for generation and chat
-// history too (decision 0028). The executor turns a throwing constructor into a failed open.
+// history too (decision 0028). The versions adapter is the repository's own, so a restore waits in
+// the repository's queue. The executor turns a throwing constructor into a failed open.
 export function openSessionRepository(): Promise<ReadyRepository> {
   const binding = documentBinding();
   if (!session || session.binding !== binding) {
@@ -55,10 +58,12 @@ export function openSessionRepository(): Promise<ReadyRepository> {
     session = {
       binding,
       promise: new Promise((resolve) => {
+        const repository = new HttpMapRepository(undefined, bound);
         resolve({
-          repository: new HttpMapRepository(undefined, bound),
+          repository,
           generateSource: new HttpAiSource(undefined, bound),
           chatHistory: new HttpChatHistory(undefined, bound),
+          versions: repository.versions,
         });
       }),
     };

@@ -16,7 +16,9 @@ export interface MapVersionSummary {
 /**
  * Reads and restores the Map versions of one MindMap of the signed-in user. `list` returns at most
  * 20 versions, the newest first, where the newest is the one with the highest id: a version's
- * creation time decides no order. A map with no version lists `[]`.
+ * creation time decides no order. A map with no version lists `[]`. For a map the user does not
+ * have, an adapter that cannot tell it from a map with no version lists `[]` (the server store,
+ * under RLS); an adapter that can rejects (the browser adapter, answered 404).
  *
  * `restore` puts the `roots` of version `versionId` back into map `mapId` (design D8) and resolves
  * the map as a read of it returns it afterwards: the version's `roots`, a fresh server-set
