@@ -65,7 +65,7 @@ Result: measured locally under heavy unrelated machine load (load average 18–3
   - `map-library.spec.ts:211` `storedKinds`: 18.7 ms to 2411.5 ms.
   - `account-auth.spec.ts:598` and `:713`, the `GET /api/maps` reads on `loginPage`: at most 8.6 ms to between 3399.5 and 5961.3 ms. Both now read through a local `mapList`.
   - `account-auth.spec.ts:198`, the `route.fetch` of the `/` route shell: 1429.6 ms to 2039.5 ms. Most of that rise was run-to-run noise (#892 measured 780.5 ms), but the call still counts as pushed, because its previous use changed from the seed PUT to the register. It now sends `reader.fetch(route.request(), …)` and fulfils the route inside the helper.
-- On the final code, the only reuses idle for 1.5 s or more are in `account-admin.spec.ts:331` (`page.request` `GET /api/auth/session` at `:396`, and `adminPage` `GET /api/admin/users` at `:374`). They were already at 1.5 s or more on `main` (2376.5, 2243.7 and 1522.8 ms) and use no seed helper, so this change did not push them. They go to a follow-up issue; #892 measured them at 894–1250 ms.
+- On the final code, the only reuses idle for 1.5 s or more are in `account-admin.spec.ts:331` (`page.request` `GET /api/auth/session` at `:396`, and `adminPage` `GET /api/admin/users` at `:374`). They were already at 1.5 s or more on `main` (2376.5, 2243.7 and 1522.8 ms) and use no seed helper, so this change did not push them. They go to the follow-up issue #902; #892 measured them at 894–1250 ms.
 
 ### D5. Cost
 
