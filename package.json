@@ -61,6 +61,7 @@
     "deploy:build": "bash scripts/deploy/build.sh",
     "deploy:bundle": "bash scripts/deploy/bundle.sh",
     "deploy:load": "bash scripts/deploy/wrapper.sh load",
+    "deploy:secrets": "bash scripts/deploy/secrets.sh",
     "mutation": "stryker run",
     "changeset": "changeset"
   },

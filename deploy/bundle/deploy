@@ -1,9 +1,11 @@
 #!/bin/sh
 # deploy/bundle/deploy: the bundle command of design D3 and D7, run on the server from the unpacked bundle.
 # One case arm per subcommand: the standing tests of scripts/deploy/ read the arms.
-set -eu
+set +x -eu # first: an exported SHELLOPTS=xtrace makes bash as sh print every assignment, values included
 for lib in "$(dirname "$0")"/lib/*.sh; do . "$lib"; done
 case "${1:-}" in
   load) [ $# -eq 1 ] || refuse 2 "load takes no argument"; deploy_load ;;
+  secrets) [ "${2:-}" = init ] || refuse 2 "secrets takes the subcommand init"
+    [ $# -eq 2 ] || refuse 2 "secrets init takes no argument"; deploy_secrets_init ;;
   *) refuse 2 "unknown subcommand: ${1:-none given}" ;;
 esac
