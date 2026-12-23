@@ -21,13 +21,14 @@ fresh() {
   for f in cp mv sha256sum; do ln -sf "$(command -v "$f")" "$HB/$f"; done
   daemon none
 }
-# daemon HOW: the docker stub's reply. `load -i` prints a Loaded image line per reference of tag B, or, when
-# HOW is fail, a line on stdout and two on stderr, exit 1. `image inspect REF` prints a made-up object, or,
-# when REF is HOW, `[]` on stdout and No such image on stderr, exit 1.
+# daemon HOW [LAST]: the docker stub's reply. `load -i` prints a Loaded image line per reference of tag B but
+# HOW, or, when HOW is fail, a line on stdout and on stderr two, the second LAST (unrecognized image format),
+# exit 1. `image inspect REF` prints a made-up object, or, when REF is HOW, `[]` and No such image, exit 1.
 daemon() {
-  printf '%s\n' '#!/bin/sh' 'case "$1 $2" in' \
-    "'load -i') [ '$1' != fail ] || { echo made-up-out; echo made-up-err >&2; echo 'unrecognized image format' >&2; exit 1; }" \
-    "  printf 'Loaded image: %s\n' '$APP_B' '$DB_B' '$PROXY_B' ;;" "'image inspect') [ \"\$3\" != '$1' ] ||" \
+  printf '%s\n' '#!/bin/sh' 'case "$1 $2" in' "'load -i') [ '$1' != fail ] ||" \
+    "  { echo made-up-out; echo made-up-err >&2; printf '%s\n' '${2:-unrecognized image format}' >&2; exit 1; }" \
+    "  for r in '$APP_B' '$DB_B' '$PROXY_B'; do [ \"\$r\" = '$1' ] || echo \"Loaded image: \$r\"; done ;;" \
+    "'image inspect') [ \"\$3\" != '$1' ] ||" \
     "  { echo '[]'; echo \"Error response from daemon: No such image: \$3\" >&2; exit 1; }; echo '[{\"Id\": \"made-up\"}]' ;;" \
     esac >"$CALLS/docker.reply" && chmod +x "$CALLS/docker.reply"
 }
@@ -39,8 +40,13 @@ edit() { grep -v "^$1=" MANIFEST >M; [ $# -lt 2 ] || printf '%s\n' "${@:2}" >>M;
 second_cp_fails() { tool cp "[ ! -e '$T/cp.once' ] || { echo made-up-x >&2; echo made-up-cp >&2; exit 1; }" ": >'$T/cp.once'" 'exec "$real" "$@"'; }
 # state: the deployment directory's listing and the cksum of each of its files.
 state() { (cd "$TARGET" && find . | LC_ALL=C sort && find . -type f -exec cksum {} + | LC_ALL=C sort -k 3); }
-# load_under SHELL [ARG...]: SHELL runs ./deploy load ARG... from a shell exporting made-up variables.
-load_under() { run "${LOAD_ENV[@]}" "DEPLOY_DIR=$TARGET" "$1" "$TARGET/bundle/deploy" load "${@:2}"; }
+# load_under SHELL [ARG...]: SHELL runs ./deploy load ARG... from a shell exporting made-up variables, with
+# DEPLOY_DIR=$DIR ($TARGET unless set) and, when CLOSE is set, stderr closed.
+load_under() {
+  run "${LOAD_ENV[@]}" "DEPLOY_DIR=${DIR:-$TARGET}" sh -c "exec \"\$@\"${CLOSE:+ 2>&-}" _ "$1" "$TARGET/bundle/deploy" load "${@:2}"
+}
+# no_leak: no made-up value of the caller's environment or of secrets.env is in the output or a docker call.
+no_leak() { local v && for v in made-up-shell made-up-value; do lacks "$T/out" "$v" && lacks "$T/err" "$v" && lacks "$CALLS" "$v"; done; }
 # rest: the state without the lines of the three stack files of the deployment directory.
 rest() { state | grep -vE '\./(compose\.yaml|compose\.http\.yaml|Caddyfile)$'; }
 
@@ -68,34 +74,46 @@ test_load_checks_loads_and_puts_the_stack_files_in_place_twice_with_the_cleared_
     fail "the wrapper with local: docker load did not read the bundle's images.tar"
 }
 
-# Each failure is DOCKER CALLS|TEXT OF THE ONE LINE|COMMAND, run in bundle/, that makes the step fail.
+# Each failure is DOCKER CALLS|THE ONE LINE, after "deploy: "|COMMAND, run in bundle/, that makes the step fail.
+# From tag A's stack files each also runs with stderr closed, under the last shell, and the four rows marked
+# with a final # under every shell. Either way the status is 1 and nothing changes.
 test_load_that_fails_a_step_names_it_and_leaves_the_stack_files_that_were_there() {
-  local shell start row n text cmd before x=IMAGES_SHA256 tab && tab=$(printf '\t')
-  local cases=("0|images.tar|rm MANIFEST" "0|images.tar|edit $x" "0|images.tar|edit $x $x=" "0|images.tar|edit $x $x=$SUM_B $x=${SUM_B//?/0}"
-    "0|images.tar|edit $x $x=$SUM_B $x=$SUM_B" "0|images.tar|edit $x $x=$(printf %s "$SUM_B" | tr a-f A-F)" "0|images.tar|edit $x $x=${SUM_B:1}"
-    "0|images.tar|edit $x $x=${SUM_B}0" "0|images.tar|rm images.tar" "0|images.tar|printf 'Made-up images of tag B\n' >images.tar"
-    "0|images.tar|tool sha256sum 'echo \"$SUM_B  -\"; exit 1'" "0|images.tar|tool sha256sum 'exit 0'"
-    "0|images.tar|edit $x $x= && tool sha256sum 'exit 0'" "0|images.tar|edit $x && tool sha256sum 'exit 0'"
-    "0|images.tar|edit $x $x=made-up && tool sha256sum 'echo \"made-up  -\"'"
-    "1|docker load of images.tar failed: unrecognized image format|daemon fail" "2|$APP_B|daemon $APP_B" "3|$DB_B|daemon $DB_B"
-    "4|$PROXY_B|daemon $PROXY_B" "4|renaming compose.yaml into place failed: made-up-mv|tool mv 'echo made-up-mv >&2; exit 1'"
+  local shell start row n text cmd before close modes label x=IMAGES_SHA256 tab && tab=$(printf '\t')
+  local h1="images.tar is not loaded: MANIFEST holds no one $x of 64 lowercase hexadecimal characters"
+  local h2="images.tar is not loaded: its SHA-256 is not the $x of MANIFEST" l="docker load of images.tar failed:"
+  local cases=("0|$h1|rm MANIFEST" "0|$h1|edit $x" "0|$h1|edit $x $x=" "0|$h1|edit $x $x=$SUM_B $x=${SUM_B//?/0}"
+    "0|$h1|edit $x $x=$SUM_B $x=$SUM_B" "0|$h1|edit $x $x=$(printf %s "$SUM_B" | tr a-f A-F)" "0|$h1|edit $x $x=${SUM_B:1}"
+    "0|$h1|edit $x $x=${SUM_B}0" "0|$h2|rm images.tar" "0|$h2|printf 'Made-up images of tag B\n' >images.tar" "0|$h2|printf X >>images.tar #"
+    "0|$h2|tool sha256sum 'echo \"$SUM_B  -\"; exit 1'" "0|$h2|tool sha256sum 'exit 0'"
+    "0|$h1|edit $x $x= && tool sha256sum 'exit 0'" "0|$h1|edit $x && tool sha256sum 'exit 0'"
+    "0|$h1|edit $x $x=made-up && tool sha256sum 'echo \"made-up  -\"'" "1|$l unrecognized image format|daemon fail"
+    "1|$l made-up\\nline|daemon fail 'made-up\\nline'" "1|$l made-up\\cline|daemon fail 'made-up\\cline'"
+    "2|the daemon does not list $APP_B after docker load|daemon $APP_B" "3|the daemon does not list $DB_B after docker load|daemon $DB_B"
+    "4|the daemon does not list $PROXY_B after docker load|daemon $PROXY_B"
+    "4|renaming compose.yaml into place failed: made-up-mv|tool mv 'echo made-up-mv >&2; exit 1'"
     "4|copying compose.http.yaml into the deployment directory failed: made-up-cp|second_cp_fails")
   for x in "APP_IMAGE=$APP_B" "DB_IMAGE=$DB_B" "PROXY_IMAGE=$PROXY_B"; do
-    n=${x%%=*} && cases+=("0|$n|edit $n" "0|$n|edit $n $n=" "0|$n|edit $n $x $x" "0|$n|edit $n $n=-${x#*=}" "0|$n|edit $n '$x made-up'"
-      "0|$n|edit $n '$x${tab}made-up'")
+    n=${x%%=*} && text="images.tar is not loaded: MANIFEST holds no one $n that is one word not starting with -"
+    cases+=("0|$text|edit $n" "0|$text|edit $n $n=" "0|$text|edit $n $x $x" "0|$text|edit $n $n=-${x#*=}" "0|$text|edit $n '$x made-up'"
+      "0|$text|edit $n '$x${tab}made-up'")
   done
+  cases+=("0|${text//PROXY/APP}|edit APP_IMAGE 'APP_IMAGE=--format={{.Id}}' #")
   # A target that is not a regular file: each a directory, then a symlink to a directory, a dangling one and one to a file.
   for x in "${STACK[@]}" "compose.yaml|ln -s backups" "compose.http.yaml|ln -s absent" "Caddyfile|ln -s secrets.env"; do
     n=${x%%|*} && cmd=${x#"$n"} && cmd=${cmd#|} && cmd=${cmd:+$cmd ../$n} &&
-      cases+=("4|deploy: $n in the deployment directory is not a regular file; nothing is copied|rm -f ../$n && ${cmd:-mkdir ../$n && : >../$n/made-up}")
+      cases+=("4|$n in the deployment directory is not a regular file; nothing is copied|rm -f ../$n && ${cmd:-mkdir ../$n && : >../$n/made-up}$([ "$x" != Caddyfile ] || echo ' #')")
   done
   for shell in "${SHELLS[@]}"; do
     for start in A none; do
       for row in "${cases[@]}"; do
-        IFS='|' read -r n text cmd <<<"$row" && fresh "$start" && (cd "$TARGET/bundle" && eval "$cmd") && before=$(state) ||
-          fail "cannot break the fixture: $row"
-        load_under "$shell" && refused "$text" && grep -q '^deploy: ' "$T/err" || fail "$shell from $start, $row: not deploy:"
-        same "$(calls docker)|$(state)" "$n|$before" "$shell from $start, $row: docker calls and the deployment directory"
+        IFS='|' read -r n text cmd <<<"$row" && modes=
+        [ "$start" = none ] || { [ "$shell" != "${SHELLS[*]: -1}" ] && [ "${cmd%#}" = "$cmd" ]; } || modes=closed
+        for close in "" $modes; do
+          fresh "$start" && (cd "$TARGET/bundle" && eval "$cmd") && before=$(state) || fail "cannot break the fixture: $row"
+          CLOSE=$close load_under "$shell" && label="$shell from $start${close:+, stderr closed}, $row" && no_leak
+          same "$rc|$(cat "$T/out")|$(wc -l <"$T/err" | tr -d ' ')|$(cat "$T/err")|$(calls docker)|$(state)" \
+            "1||$([ -n "$close" ] && echo "0|" || printf '1|deploy: %s' "$text")|$n|$before" "$label: status, output, docker calls, directory"
+        done
       done
     done
   done
@@ -111,13 +129,25 @@ test_load_stopped_by_a_signal_while_it_copies_leaves_no_temporary_file() {
   done
 }
 
+# With stderr open and closed alike: an argument is refused with status 2 and no docker call; an absent
+# deployment directory with status 1, after the four docker calls, and nothing is written in $T or elsewhere.
 test_load_refuses_an_argument_and_a_deployment_directory_that_is_not_there() {
-  local before
-  fresh A && before=$(state)
-  load_under sh --tag bbbbbbbbbbbb && refused "load takes no argument"
-  same "$(calls docker)|$(state)" "0|$before" "docker calls and the deployment directory after an argument"
-  run "DEPLOY_DIR=$T/absent" sh "$TARGET/bundle/deploy" load && refused "cannot make a temporary directory in the deployment directory $T/absent"
-  [ ! -e "$T/absent" ] || fail "load created the deployment directory"
+  local shell close arg before line
+  for shell in "${SHELLS[@]}"; do
+    for close in "" 1; do
+      for arg in made-up "--tag bbbbbbbbbbbb"; do
+        fresh A && before=$(state) && line=$([ -n "$close" ] || echo "deploy: load takes no argument")
+        CLOSE=$close load_under "$shell" $arg
+        same "$rc|$(cat "$T/out" "$T/err")|$(calls docker)|$(state)" "2|$line|0|$before" "$shell${close:+, stderr closed}: load $arg"
+      done
+      fresh A && tool cp 'for a; do :; done' "case \$a in '$T'/*) exec \"\$real\" \"\$@\" ;; esac" "echo \"\$a\" >>'$T/outside'; exit 1"
+      before=$(cd "$T" && find . -path ./calls -prune -o -print | grep -vxE '\./(out|err)' | LC_ALL=C sort)
+      line=$([ -n "$close" ] || echo "deploy: cannot make a temporary directory in the deployment directory $T/absent")
+      DIR=$T/absent CLOSE=$close load_under "$shell"
+      same "$rc|$(cat "$T/out" "$T/err")|$(calls docker)" "1|$line|4" "$shell${close:+, stderr closed}: an absent deployment directory"
+      same "$(cd "$T" && find . -path ./calls -prune -o -print | grep -vxE '\./(out|err)' | LC_ALL=C sort)" "$before" "$shell: \$T"
+    done
+  done
 }
 
 test_deploy_load_runs_load_once_over_ssh_on_the_destination_and_with_local_in_the_bundle_directory() {

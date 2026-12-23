@@ -4,6 +4,13 @@ DEPLOY_DIR=${DEPLOY_DIR:-/opt/mindsprout}
 SECRETS_FILE=$DEPLOY_DIR/secrets.env
 BUNDLE_DIR=$(dirname "$0") # the unpacked bundle: deploy, lib/, images.tar, the stack files, MANIFEST
 
+# refuse STATUS TEXT: writes the line "deploy: TEXT" on stderr, TEXT literal in every shell, and exits with
+# STATUS. The exit does not depend on the write: with stderr closed or full the status is STATUS too.
+refuse() {
+  printf 'deploy: %s\n' "$2" >&2 || :
+  exit "$1"
+}
+
 # manifest NAME: prints the value of the one line NAME=<value> of the bundle's MANIFEST. With no MANIFEST,
 # no such line, two of them or an empty value it prints nothing and returns non-zero: the caller names its step.
 manifest() {
