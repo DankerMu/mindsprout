@@ -1,0 +1,130 @@
+# scripts/deploy/load.test.sh: the bundle command load (design D3, D7) and pnpm deploy:load, run staged in
+# $TARGET/bundle/ under each shell, with the docker stub answering as the daemon does.
+STACK=(compose.yaml compose.http.yaml Caddyfile) SHELLS=(sh) LOAD_ENV=(OPENAI_API_KEY=made-up-shell-4741
+  MADE_UP=made-up-shell-4742 DOCKER_HOST=unix:///made-up/docker.sock)
+[ ! -x /bin/dash ] || SHELLS+=(/bin/dash)
+APP_B=mindsprout-app:bbbbbbbbbbbb DB_B=mindsprout-postgres:sha256-$PG_DIGEST PROXY_B=mindsprout-caddy:sha256-$CADDY_DIGEST
+SUM_B=$(printf 'made-up images of tag B\n' >"$ROOT/images-b" && sha "$ROOT/images-b")
+
+# fresh A|none: a new deployment directory with a secrets.env, a backups/ and, with A, made-up stack files
+# of tag A. Its bundle/ holds made-up images.tar and stack files of tag B and the MANIFEST bundle.sh writes,
+# whose IMAGES_SHA256 node computed. The harness's sha256sum, cp and mv; docker answers as the daemon.
+fresh() {
+  local f
+  rm -rf "$TARGET" "$CALLS"/docker.* "$T"/*.once && mkdir -p "$TARGET/backups" && cp -R "$REPO/deploy/bundle" "$TARGET/bundle" &&
+    printf 'made-up dump\n' >"$TARGET/backups/made-up.dump" && printf "OPENAI_API_KEY='made-up-value-4743'\n" >"$TARGET/secrets.env" &&
+    cp "$ROOT/images-b" "$TARGET/bundle/images.tar" && printf '%s\n' TAG=bbbbbbbbbbbb "APP_IMAGE=$APP_B" "DB_IMAGE=$DB_B" \
+    "PROXY_IMAGE=$PROXY_B" "IMAGES_SHA256=$SUM_B" >"$TARGET/bundle/MANIFEST" || fail "no fixture"
+  for f in "${STACK[@]}"; do
+    printf 'made-up %s of tag B\n' "$f" >"$TARGET/bundle/$f" && { [ "$1" = none ] || printf 'made-up %s of tag A\n' "$f" >"$TARGET/$f"; }
+  done
+  for f in cp mv sha256sum; do ln -sf "$(command -v "$f")" "$HB/$f"; done
+  daemon none
+}
+# daemon HOW: the docker stub's reply. `load -i` prints a Loaded image line per reference of tag B, or, when
+# HOW is fail, a line on stdout and two on stderr, exit 1. `image inspect REF` prints a made-up object, or,
+# when REF is HOW, `[]` on stdout and No such image on stderr, exit 1.
+daemon() {
+  printf '%s\n' '#!/bin/sh' 'case "$1 $2" in' \
+    "'load -i') [ '$1' != fail ] || { echo made-up-out; echo made-up-err >&2; echo 'unrecognized image format' >&2; exit 1; }" \
+    "  printf 'Loaded image: %s\n' '$APP_B' '$DB_B' '$PROXY_B' ;;" "'image inspect') [ \"\$3\" != '$1' ] ||" \
+    "  { echo '[]'; echo \"Error response from daemon: No such image: \$3\" >&2; exit 1; }; echo '[{\"Id\": \"made-up\"}]' ;;" \
+    esac >"$CALLS/docker.reply" && chmod +x "$CALLS/docker.reply"
+}
+# tool NAME LINE...: the harness's NAME becomes a script of LINE..., in which $real is this machine's NAME.
+tool() { rm "$HB/$1" && printf '%s\n' '#!/bin/sh' "real='$(command -v "$1")'" "${@:2}" >"$HB/$1" && chmod +x "$HB/$1"; }
+# edit NAME LINE...: in the current directory, MANIFEST without its lines NAME=..., then LINE...
+edit() { grep -v "^$1=" MANIFEST >M; [ $# -lt 2 ] || printf '%s\n' "${@:2}" >>M; mv M MANIFEST; }
+# second_cp_fails: from its second call on, the harness's cp prints two lines on stderr and exits 1.
+second_cp_fails() { tool cp "[ ! -e '$T/cp.once' ] || { echo made-up-x >&2; echo made-up-cp >&2; exit 1; }" ": >'$T/cp.once'" 'exec "$real" "$@"'; }
+# state: the deployment directory's listing and the cksum of each of its files.
+state() { (cd "$TARGET" && find . | LC_ALL=C sort && find . -type f -exec cksum {} + | LC_ALL=C sort -k 3); }
+# load_under SHELL [ARG...]: SHELL runs ./deploy load ARG... from a shell exporting made-up variables.
+load_under() { run "${LOAD_ENV[@]}" "DEPLOY_DIR=$TARGET" "$1" "$TARGET/bundle/deploy" load "${@:2}"; }
+# rest: the state without the lines of the three stack files of the deployment directory.
+rest() { state | grep -vE '\./(compose\.yaml|compose\.http\.yaml|Caddyfile)$'; }
+
+test_load_checks_loads_and_puts_the_stack_files_in_place_twice_with_the_cleared_environment() {
+  local shell start n f before
+  for shell in "${SHELLS[@]}"; do
+    for start in A none; do
+      fresh "$start" && before=$(rest)
+      for n in first second; do
+        rm -f "$CALLS"/docker.[0-9]* && load_under "$shell" && set -- "$shell from $start, $n run"
+        same "$rc|$(cat "$T/out" "$T/err")|$(calls docker)" "0||4" "$1: exit status, output and docker calls"
+        same "$(cat "$CALLS"/docker.{1,2,3,4}.args)" "$(printf '%s\n' load -i "$TARGET/bundle/images.tar" image inspect "$APP_B" \
+          image inspect "$DB_B" image inspect "$PROXY_B")" "$1: docker arguments"
+        for f in "$CALLS"/docker.*.env; do same "$(sed 's/=.*//' "$f" | LC_ALL=C sort | tr '\n' ' ')" "DOCKER_HOST HOME PATH " "$f"; done
+        has "$CALLS/docker.1.env" DOCKER_HOST=unix:///made-up/docker.sock && lacks "$CALLS" made-up-shell && lacks "$CALLS" made-up-value
+        for f in "${STACK[@]}"; do cmp "$TARGET/bundle/$f" "$TARGET/$f" || fail "$1: $f"; done
+        same "$(rest)" "$before" "$1: the rest of the deployment directory"
+      done
+    done
+  done
+  fresh A && target DEPLOY_TRANSPORT=local "DEPLOY_DIR=$TARGET" && run bash "$WRAPPER" load # as ./deploy load in bundle/
+  same "$rc|$(cat "$T/out" "$T/err")|$(cat "$TARGET"/{compose.yaml,compose.http.yaml,Caddyfile})" \
+    "0||$(cat "$TARGET"/bundle/{compose.yaml,compose.http.yaml,Caddyfile})" "the wrapper with local"
+  (cd "$TARGET/bundle" && [ "$(sed -n 1,2p "$CALLS/docker.1.args")" = "$(printf 'load\n-i')" ] && cmp "$(sed -n 3p "$CALLS/docker.1.args")" images.tar) ||
+    fail "the wrapper with local: docker load did not read the bundle's images.tar"
+}
+
+# Each failure is DOCKER CALLS|TEXT OF THE ONE LINE|COMMAND, run in bundle/, that makes the step fail.
+test_load_that_fails_a_step_names_it_and_leaves_the_stack_files_that_were_there() {
+  local shell start row n text cmd before x=IMAGES_SHA256 tab && tab=$(printf '\t')
+  local cases=("0|images.tar|rm MANIFEST" "0|images.tar|edit $x" "0|images.tar|edit $x $x=" "0|images.tar|edit $x $x=$SUM_B $x=${SUM_B//?/0}"
+    "0|images.tar|edit $x $x=$SUM_B $x=$SUM_B" "0|images.tar|edit $x $x=$(printf %s "$SUM_B" | tr a-f A-F)" "0|images.tar|edit $x $x=${SUM_B:1}"
+    "0|images.tar|edit $x $x=${SUM_B}0" "0|images.tar|rm images.tar" "0|images.tar|printf 'Made-up images of tag B\n' >images.tar"
+    "0|images.tar|tool sha256sum 'echo \"$SUM_B  -\"; exit 1'" "0|images.tar|tool sha256sum 'exit 0'"
+    "0|images.tar|edit $x $x= && tool sha256sum 'exit 0'" "0|images.tar|edit $x && tool sha256sum 'exit 0'"
+    "0|images.tar|edit $x $x=made-up && tool sha256sum 'echo \"made-up  -\"'"
+    "1|docker load of images.tar failed: unrecognized image format|daemon fail" "2|$APP_B|daemon $APP_B" "3|$DB_B|daemon $DB_B"
+    "4|$PROXY_B|daemon $PROXY_B" "4|renaming compose.yaml into place failed: made-up-mv|tool mv 'echo made-up-mv >&2; exit 1'"
+    "4|copying compose.http.yaml into the deployment directory failed: made-up-cp|second_cp_fails")
+  for x in "APP_IMAGE=$APP_B" "DB_IMAGE=$DB_B" "PROXY_IMAGE=$PROXY_B"; do
+    n=${x%%=*} && cases+=("0|$n|edit $n" "0|$n|edit $n $n=" "0|$n|edit $n $x $x" "0|$n|edit $n $n=-${x#*=}" "0|$n|edit $n '$x made-up'"
+      "0|$n|edit $n '$x${tab}made-up'")
+  done
+  # A target that is not a regular file: each a directory, then a symlink to a directory, a dangling one and one to a file.
+  for x in "${STACK[@]}" "compose.yaml|ln -s backups" "compose.http.yaml|ln -s absent" "Caddyfile|ln -s secrets.env"; do
+    n=${x%%|*} && cmd=${x#"$n"} && cmd=${cmd#|} && cmd=${cmd:+$cmd ../$n} &&
+      cases+=("4|deploy: $n in the deployment directory is not a regular file; nothing is copied|rm -f ../$n && ${cmd:-mkdir ../$n && : >../$n/made-up}")
+  done
+  for shell in "${SHELLS[@]}"; do
+    for start in A none; do
+      for row in "${cases[@]}"; do
+        IFS='|' read -r n text cmd <<<"$row" && fresh "$start" && (cd "$TARGET/bundle" && eval "$cmd") && before=$(state) ||
+          fail "cannot break the fixture: $row"
+        load_under "$shell" && refused "$text" && grep -q '^deploy: ' "$T/err" || fail "$shell from $start, $row: not deploy:"
+        same "$(calls docker)|$(state)" "$n|$before" "$shell from $start, $row: docker calls and the deployment directory"
+      done
+    done
+  done
+}
+
+test_load_stopped_by_a_signal_while_it_copies_leaves_no_temporary_file() {
+  local shell before
+  for shell in "${SHELLS[@]}"; do
+    fresh A && before=$(state) && tool cp ": >'$T/cp.once'" 'kill -TERM $PPID; exit 1'
+    load_under "$shell"
+    same "$([ "$rc" -ne 0 ] && [ -e "$T/cp.once" ] && echo stopped)|$(cat "$T/out")|$(calls docker)|$(state)" "stopped||4|$before" \
+      "$shell: exit status after the copy started, stdout, docker calls and directory"
+  done
+}
+
+test_load_refuses_an_argument_and_a_deployment_directory_that_is_not_there() {
+  local before
+  fresh A && before=$(state)
+  load_under sh --tag bbbbbbbbbbbb && refused "load takes no argument"
+  same "$(calls docker)|$(state)" "0|$before" "docker calls and the deployment directory after an argument"
+  run "DEPLOY_DIR=$T/absent" sh "$TARGET/bundle/deploy" load && refused "cannot make a temporary directory in the deployment directory $T/absent"
+  [ ! -e "$T/absent" ] || fail "load created the deployment directory"
+}
+
+test_deploy_load_runs_load_once_over_ssh_on_the_destination_and_with_local_in_the_bundle_directory() {
+  same "$(sed -n 's/^ *"deploy:load": "\(.*\)",*$/\1/p' "$REPO/package.json")" "bash scripts/deploy/wrapper.sh load" "deploy:load"
+  recording_bundle && target DEPLOY_SSH=ops@acceptance.example "DEPLOY_DIR=$TARGET" && run bash "$WRAPPER" load
+  same "$rc|$(calls ssh)|$(sed -n 2p "$CALLS/ssh.1.args")" "7|1|ops@acceptance.example" "exit status, ssh calls and destination"
+  same "$(cat "$T/record.args")" "$(printf '%s\n' "$TARGET/bundle" load)" "over ssh: directory and arguments"
+  rm "$T/record.args" && target DEPLOY_TRANSPORT=local "DEPLOY_DIR=$TARGET" && run bash "$WRAPPER" load
+  same "$rc|$(calls ssh)|$(cat "$T/record.args")" "7|1|$(printf '%s\n' "$TARGET/bundle" load)" "with local"
+}
