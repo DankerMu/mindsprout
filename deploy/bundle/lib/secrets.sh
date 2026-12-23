@@ -6,6 +6,7 @@ B64=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/
 # padded standard base64. The bytes pass through pipes only. A value of another shape, from a failed or missing od
 # or awk or a short read, is not printed, and the status is non-zero.
 random_value() (
+  unset hex b64 # an exported name keeps its export when assigned: tr and awk would get the value
   hex=$(LC_ALL=C od -A n -N 32 -t x1 -v /dev/urandom 2>/dev/null) && hex=$(printf '%s' "$hex" | LC_ALL=C tr -d ' \n') &&
     case $hex in *[!0123456789abcdef]*) false ;; esac && [ ${#hex} -eq 64 ] || exit 1
   [ "$1" = base64 ] || { printf '%s' "$hex" && exit 0; }
@@ -24,13 +25,14 @@ random_value() (
 # and the encryption secret come from random_value; each URL is built from the password of the file, there or just
 # added. No value is replaced, and a file of the seven is not rewritten: it only gets mode 600. Otherwise the whole
 # file is written to a temporary file, mode 600 from its creation, in the deployment directory, created with mode
-# 700 when absent, its missing parents too, and renamed into place. A value is no argument and no exported variable
-# of any process. Success prints nothing. A refusal is one line (refuse), and leaves the file as it was and no
-# temporary file: status 2 for a symlink or a file secrets_checked refuses; 1 for a URL without
-# its password key, which a new password would not match, a value random_value gives none of, and a failed mkdir,
-# mktemp, write, rename or chmod, named with the tool's last line.
+# 700 when absent (its parent is not), and renamed into place. A value is no argument and no exported variable of any
+# process: every name assigned here is unset first. Success prints nothing. A refusal is one line (refuse), and leaves
+# the file as it was and no temporary file: status 2 for a symlink or a file secrets_checked refuses; 1 for a URL
+# without its password key, which a new password would not match, a value random_value gives none of, and a failed
+# mkdir (a missing parent among the causes), mktemp, write, rename or chmod, named with the tool's last line.
 deploy_secrets_init() (
   umask 077
+  unset have old new pg ap nl line key value url out tmp
   [ ! -L "$SECRETS_FILE" ] || refuse 2 "the secrets file is a symlink; nothing is written"
   have=' ' old='' new='' pg='' ap='' nl='
 '
@@ -64,12 +66,12 @@ deploy_secrets_init() (
     out=$(chmod 600 "$SECRETS_FILE" 2>&1) || refuse 1 "giving the secrets file mode 600 failed: $(printf '%s\n' "$out" | tail -n 1)"
     exit 0
   fi
-  out=$(mkdir -p "$DEPLOY_DIR" 2>&1) ||
+  [ -d "$DEPLOY_DIR" ] || out=$(mkdir "$DEPLOY_DIR" 2>&1) ||
     refuse 1 "cannot create the deployment directory $DEPLOY_DIR: $(printf '%s\n' "$out" | tail -n 1)"
+  # Set before mktemp; tmp names a file to remove only once it holds a path of the template, not mktemp's message.
+  tmp='' && trap 'case $tmp in "$DEPLOY_DIR"/.secrets.?*) rm -f "$tmp" ;; esac' EXIT && trap 'exit 1' HUP INT TERM
   tmp=$(mktemp "$DEPLOY_DIR/.secrets.XXXXXX" 2>&1) ||
     refuse 1 "cannot make a temporary file in the deployment directory $DEPLOY_DIR: $(printf '%s\n' "$tmp" | tail -n 1)"
-  trap 'rm -f "$tmp"' EXIT
-  trap 'exit 1' HUP INT TERM
   out=$({ printf '%s%s' "$old" "$new" >"$tmp"; } 2>&1) ||
     refuse 1 "writing the secrets file failed: $(printf '%s\n' "$out" | tail -n 1)"
   out=$(mv -f "$tmp" "$SECRETS_FILE" 2>&1) || refuse 1 "renaming the secrets file into place failed: $(printf '%s\n' "$out" | tail -n 1)"
