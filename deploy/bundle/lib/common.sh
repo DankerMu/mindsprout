@@ -2,6 +2,21 @@
 # shellcheck shell=sh
 DEPLOY_DIR=${DEPLOY_DIR:-/opt/mindsprout}
 SECRETS_FILE=$DEPLOY_DIR/secrets.env
+BUNDLE_DIR=$(dirname "$0") # the unpacked bundle: deploy, lib/, images.tar, the stack files, MANIFEST
+
+# refuse STATUS TEXT: writes the line "deploy: TEXT" on stderr, TEXT literal in every shell, and exits with
+# STATUS. The exit does not depend on the write: with stderr closed or full the status is STATUS too.
+refuse() {
+  printf 'deploy: %s\n' "$2" >&2 || :
+  exit "$1"
+}
+
+# manifest NAME: prints the value of the one line NAME=<value> of the bundle's MANIFEST. With no MANIFEST,
+# no such line, two of them or an empty value it prints nothing and returns non-zero: the caller names its step.
+manifest() {
+  LC_ALL=C awk -v k="$1=" 'index($0, k) == 1 { n++; v = substr($0, length(k) + 1) }
+    END { if (n != 1 || v == "") exit 1; print v }' "$BUNDLE_DIR/MANIFEST" 2>/dev/null
+}
 
 # secrets_checked: the secrets file, read as bytes, is in the one dialect of design D6, in which Compose
 # reads what the commands read. Every line is KEY='value', the value not empty and without a single quote

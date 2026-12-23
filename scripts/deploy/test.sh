@@ -3,19 +3,20 @@
 # in a subshell in its own temporary directory $T. $HB is a PATH of core utilities and stub.sh as docker,
 # curl and ssh, without node, pnpm and git; the stubs record calls in $CALLS. $TARGET is a deployment
 # directory whose bundle/ is the tree's deploy/bundle/. $T/host holds this machine's git, node, mv, shasum
-# and tar, which only run_host adds to the PATH. Nothing is written outside the run's directory.
+# and tar, which only run_host puts in the PATH, before $HB, so that a test's stand-in there is the one
+# found. Nothing is written outside the run's directory.
 set -u
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
 ROOT=$(mktemp -d "${TMPDIR:-/tmp}/test-deploy.XXXXXX") && ROOT=$(cd "$ROOT" && pwd -P) || exit 1
 trap 'rm -rf "$ROOT"' EXIT
-TOOLS="awk bash cat chmod cp cut dirname env grep head ls mkdir mktemp rm sed sh sort tail tr wc"
+TOOLS="awk bash cat chmod cp cut dirname env grep head ls mkdir mktemp mv rm sed sh sha256sum sort tail tr wc"
 WRAPPER=$REPO/scripts/deploy/wrapper.sh
 
 # run [NAME=value]... CMD...: CMD with the harness PATH from an otherwise empty environment; sets rc.
 run() { env -i PATH="$HB" HOME="$T/home" TMPDIR="$T" "$@" >"$T/out" 2>"$T/err"; rc=$?; }
-# run_host [NAME=value]... CMD...: run with $T/host after the harness PATH, for the commands of the
-# development machine (pnpm deploy:build, the environment check's build); the stubs still come first.
-run_host() { HB="$HB:$T/host" run "$@"; }
+# run_host [NAME=value]... CMD...: run with $T/host before the harness PATH, for the commands of the
+# development machine (pnpm deploy:build, the environment check's build); $T/host holds no stub's name.
+run_host() { HB="$T/host:$HB" run "$@"; }
 fail() { printf '%s\n' "$*" && exit 1; }
 same() { [ "$1" = "$2" ] || fail "$3: expected [$2], got [$1]"; }
 has() { grep -qF -- "$2" "$1" || fail "$1 lacks [$2]"; }
