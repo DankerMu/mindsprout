@@ -6,12 +6,7 @@
 # that deploy/compose.yaml pins and gives each its local tag (design D3). It reads no target file and
 # reaches no server but the official image registry.
 set -u
-# clean_tree: returns 0 when git status prints nothing; otherwise prints one line and returns 1.
-clean_tree() {
-  local status
-  status=$(git status --porcelain --untracked-files=all) || return 1
-  [ -z "$status" ] || { echo "deploy:build: the working tree is not clean; commit or stash first" >&2 && return 1; }
-}
+CMD=deploy:build && . "$(dirname "${BASH_SOURCE[0]}")/commit.sh"
 # pin TOOL: the version .tool-versions pins for TOOL, or one line naming TOOL and return 1.
 pin() {
   local version
@@ -21,21 +16,11 @@ pin() {
 }
 # build_app: builds mindsprout-app:<tag> for linux/amd64 from the Dockerfile of the current directory.
 build_app() {
-  local commit node pnpm
-  commit=$(git rev-parse HEAD) && node=$(pin nodejs) && pnpm=$(pin pnpm) || return 1
+  local tag node pnpm
+  tag=$(commit_tag) && node=$(pin nodejs) && pnpm=$(pin pnpm) || return 1
   # No provenance attestation: the tag is then one single-platform manifest whatever buildx's defaults.
   docker buildx build --platform linux/amd64 --provenance=false --build-arg "NODE_VERSION=$node" \
-    --build-arg "PNPM_VERSION=$pnpm" --tag "mindsprout-app:${commit:0:12}" --load .
-}
-# pinned NAME SERVICE: the image of SERVICE in deploy/compose.yaml when it is NAME:sha256-<64 lowercase
-# hexadecimal characters>, the local tag of a pin; otherwise one line naming it, and return 1.
-pinned() {
-  local ref
-  ref=$(awk -v s="  $2:" '/^[^[:space:]#]/ { in_s = /^services:/ } in_s && /^  [^[:space:]#]/ { svc = $0 }
-    in_s && svc == s && $1 == "image:" { print $2 }' deploy/compose.yaml)
-  [[ $ref =~ ^$1:sha256-[0-9a-f]{64}$ ]] ||
-    { echo "deploy:build: the $2 image of deploy/compose.yaml is not $1:sha256-<digest>: ${ref:-none}" >&2 && return 1; }
-  echo "$ref"
+    --build-arg "PNPM_VERSION=$pnpm" --tag "mindsprout-app:$tag" --load .
 }
 # pull_pin REF REPOSITORY: pulls the digest of REF from REPOSITORY for linux/amd64 and tags it REF once
 # the pulled image is linux/amd64: a pin of the multi-arch index or of another platform is not, and

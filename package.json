@@ -59,6 +59,7 @@
     "test:guardrails": "bash scripts/test-guardrails.sh",
     "test:deploy": "bash scripts/deploy/test.sh",
     "deploy:build": "bash scripts/deploy/build.sh",
+    "deploy:bundle": "bash scripts/deploy/bundle.sh",
     "mutation": "stryker run",
     "changeset": "changeset"
   },

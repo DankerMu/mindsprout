@@ -103,6 +103,7 @@ Boundaries enforced by `dependency-cruiser` (`.dependency-cruiser.cjs`, `pnpm bo
 | Dependency patch / native lockfile regressions                         | `pnpm test:stryker-patch` / `pnpm test:native-lockfile`                            |
 | Deployment script tests (bundle commands and wrappers, no Docker)      | `pnpm test:deploy`                                                                 |
 | App image for linux/amd64, tagged by its commit (clean tree only)      | `pnpm deploy:build`                                                                |
+| Offline bundle of the built tag and its checksum file (`deploy/out/`)  | `pnpm deploy:bundle`                                                               |
 | Build / change inventory                                               | `pnpm build` / `pnpm change-scope <base-ref>`                                      |
 | Live AI acceptance (owner key, local only, 0039; [run sizes][live-ai]) | `pnpm e2e:live` / `pnpm e2e:live:user`                                             |
 
