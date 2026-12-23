@@ -8,9 +8,10 @@
 # regular file that is no symlink, and the bundle's are copied into a temporary directory there and
 # renamed over them. Each docker call has the cleared environment, and none pulls or touches a
 # container. Success prints nothing. A failed step prints one line that names it (refuse), with the
-# tool's last line of output for a load, a copy or a rename, and exits 1 there, whether or not the line
-# can be written; no temporary directory remains, and the stack files are those that were there, except
-# when a rename fails after an earlier one: the files renamed before it are then the bundle's.
+# tool's last line of output for a load, a copy or a rename, and exits 1 there, whether stderr is open,
+# closed, full or a pipe whose reader is gone; no temporary directory remains, and the stack files are
+# those that were there, except when a rename fails after an earlier one: the files renamed before it are
+# then the bundle's.
 deploy_load() (
   sum=$(manifest IMAGES_SHA256) && case $sum in *[!0123456789abcdef]*) false ;; esac && [ ${#sum} -eq 64 ] ||
     refuse 1 "images.tar is not loaded: MANIFEST holds no one IMAGES_SHA256 of 64 lowercase hexadecimal characters"

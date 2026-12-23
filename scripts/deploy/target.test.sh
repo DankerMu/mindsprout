@@ -1,7 +1,8 @@
 # scripts/deploy/target.test.sh: the target file of design D7.
 
 # refuse_case NAME [LINE...]: with that target file, or none, the wrapper prints one line naming NAME
-# (the file itself names no key) and runs nothing on any host.
+# (the file itself names no key) and runs nothing on any host. With stderr closed, read_target returns 1,
+# for a missing file before it sets a default, and the wrapper prints nothing and runs nothing.
 refuse_case() {
   rm -rf deploy "$T/record.args" "${CALLS:?}"/*
   [ $# -eq 1 ] || target "${@:2}"
@@ -10,6 +11,13 @@ refuse_case() {
   [ "$1" != deploy/target.conf ] || lacks "$T/err" DEPLOY_
   same "$(calls ssh)" 0 "$1: ssh calls"
   [ ! -e "$T/record.args" ] || fail "$1: a bundle command ran"
+  run_err closed DEPLOY_SSH=made-up@elsewhere.example bash -c \
+    '. "$1"; read_target; echo "$?|$DEPLOY_DIR|$DEPLOY_TRANSPORT|$DEPLOY_TUNNEL_PORT"' _ "$REPO/scripts/deploy/target.sh"
+  [[ $(cat "$T/out") == 1\|* ]] || fail "$1: read_target with stderr closed: $(cat "$T/out")"
+  [ $# -gt 1 ] || same "$(cat "$T/out")" "1|||" "a missing file with stderr closed: status and settings"
+  run_err closed DEPLOY_SSH=made-up@elsewhere.example bash "$WRAPPER" status
+  same "$([ "$rc" -ne 0 ] && echo refused)|$(cat "$T/out")|$(calls ssh)" "refused||0" "$1: the wrapper with stderr closed"
+  [ ! -e "$T/record.args" ] || fail "$1: a bundle command ran with stderr closed"
 }
 
 test_target_refusals_name_the_file_or_the_key() {

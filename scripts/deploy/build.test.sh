@@ -47,7 +47,8 @@ builds_tag() {
 }
 
 # A reference of each shape below is refused: the pins' shape is anchored at both ends, has exactly 64
-# lowercase hexadecimal characters and the local name of its own service.
+# lowercase hexadecimal characters and the local name of its own service. With stderr closed, pinned
+# prints nothing and returns 1.
 test_build_refuses_a_pinned_reference_of_another_shape_and_runs_no_docker() {
   repo
   local at=@ upper cases ref
@@ -59,6 +60,9 @@ test_build_refuses_a_pinned_reference_of_another_shape_and_runs_no_docker() {
     sed -E "/^  ${ref%%|*}:/,/^    image:/ s#^    image: .*#    image: ${ref#*|}#" "$REPO/deploy/compose.yaml" >deploy/compose.yaml
     commit && run_host bash "$BUILD" && refused "${ref#*|}"
     same "$(calls docker)" 0 "docker calls for ${ref#*|}"
+    run_err closed CMD=deploy:build bash -c '. "$1" && pinned "mindsprout-$2" "$3"' _ "$REPO/scripts/deploy/commit.sh" \
+      "$([ "${ref%%|*}" = db ] && echo postgres || echo caddy)" "${ref%%|*}"
+    same "$rc|$(cat "$T/out")" "1|" "pinned ${ref#*|} with stderr closed"
   done
 }
 
@@ -67,6 +71,9 @@ test_build_refuses_a_pinned_image_that_is_not_linux_amd64() {
   run_host bash "$BUILD" && refused "mindsprout-postgres:sha256-$PG_DIGEST"
   same "$(calls docker)" 3 "docker calls"
   ! grep -qx tag "$CALLS"/docker.*.args || fail "an image not linux/amd64 was tagged"
+  rm "$CALLS"/docker.*.* && HB="$T/host:$HB" run_err closed bash "$BUILD"
+  same "$([ "$rc" -ne 0 ] && echo refused)|$(calls docker)" "refused|3" "with stderr closed: status and docker calls"
+  ! grep -qx tag "$CALLS"/docker.*.args || fail "with stderr closed, an image not linux/amd64 was tagged"
 }
 
 test_build_refuses_a_modified_tracked_file_and_an_untracked_file() {
@@ -91,6 +98,8 @@ test_build_refuses_a_tool_versions_without_a_pin() {
   repo 'nodejs 9.8.7'
   run_host bash "$BUILD" && refused pnpm
   same "$(calls docker)" 0 "docker calls"
+  HB="$T/host:$HB" run_err closed bash "$BUILD"
+  same "$([ "$rc" -ne 0 ] && echo refused)|$(calls docker)" "refused|0" "with stderr closed: status and docker calls"
 }
 
 test_build_tags_the_commit_for_amd64_without_a_target_and_with_the_ignored_target_and_bundle() {

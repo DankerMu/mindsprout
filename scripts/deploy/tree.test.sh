@@ -47,6 +47,16 @@ test_scripts_name_no_host_but_loopback_and_made_up_example_names() {
   hosts 'localhost|127\.[0-9.]+|::1|\[::1\]|[A-Za-z0-9.-]+\.example' scripts/deploy
 }
 
+# A refusal of the bundle command goes through refuse: a write to stderr chained by && to exit or return,
+# on its line or the next, goes on when the write fails.
+test_bundle_holds_no_refusal_that_needs_its_line_written() {
+  local ere='[>]&2[[:space:]]*&&[[:space:]]*(exit|return|$)' s
+  for s in 'echo x >&2 && exit 2' 'echo x >&2 && return 2' 'echo x >&2 &&'; do
+    grep -qE -- "$ere" <<<"$s" || fail "[$ere] misses [$s]"
+  done
+  none "$ere" deploy/bundle
+}
+
 test_tracked_files_hold_no_forbidden_step() {
   local w='([^a-z0-9_]|$)' b='(^|[^a-z0-9_])'
   none "$b(a[p]t(-get)?|y[u]m|d[n]f|z[y]pper|a[p]k|b[r]ew|p[i]p3?|n[p]m|p[n]pm|y[a]rn|s[n]ap)([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+(install|add)$w" deploy scripts/deploy

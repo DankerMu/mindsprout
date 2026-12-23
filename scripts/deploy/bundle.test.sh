@@ -226,3 +226,32 @@ test_compose_reads_the_secrets_file_as_bytes_under_a_utf8_locale() {
     same "$(calls docker)" 0 "$shell: docker calls for a byte that is not UTF-8 in LISTEN"
   done
 }
+
+# Each refusal of the bundle command, with stderr closed or a broken pipe, under each shell, ends the command
+# there: status 2, nothing on stdout, no docker call, and no made-up value of the secrets file or the caller's
+# environment in the output or a docker call. Rows are SETUP|COMMAND, run in bundle/ from the canonical file;
+# COMMAND is ./deploy with its arguments or a function of lib/.
+test_each_refusal_of_the_bundle_command_ends_it_when_stderr_cannot_be_written() {
+  cd "$TARGET/bundle" || fail "no staged bundle"
+  local shells=(sh) shell how row v cmd null='rm ../secrets.env && ln -s /dev/null ../secrets.env'
+  local rows=("|./deploy frobnicate" "|./deploy" "$null|deploy_compose -- up -d" "$null|deploy_setting LISTEN"
+    "echo LISTEN=loopback:8443 >>../secrets.env|deploy_setting LISTEN" "|deploy_setting OPENAI_API_KEY"
+    "|docker_cleared compose version" "tool sed 'exit 1'|docker_cleared -- compose version" "|deploy_compose config")
+  for v in public loopback:80 loopback:1023 loopback:65536 loopback:08443 loopback:8443x loopback:; do
+    rows+=("canonical \"LISTEN='$v'\" >../secrets.env|deploy_compose -- config")
+  done
+  [ ! -x /bin/dash ] || shells+=(/bin/dash)
+  for shell in "${shells[@]}"; do
+    for how in closed broken; do
+      for row in "${rows[@]}"; do
+        rm -f "$TARGET/secrets.env" "$CALLS"/docker.* && ln -sf "$(command -v sed)" "$HB/sed" &&
+          canonical "LISTEN='loopback:8443'" >"$TARGET/secrets.env" && eval "${row%%|*}" || fail "no fixture: $row"
+        cmd=${row#*|} && case $cmd in ./deploy*) set -- $cmd ;; *) set -- -c "$LIB$cmd" ;; esac
+        run_err "$how" "DEPLOY_DIR=$TARGET" OPENAI_API_KEY=made-up-shell-4751 "$shell" "$@"
+        same "$rc|$(wc -c <"$T/out" | tr -d ' ')|$(calls docker)" "2|0|0" \
+          "$shell, stderr $how, $row: status, bytes on stdout, docker calls ($(cat "$CALLS"/docker.* 2>/dev/null | tr '\n' ' '))"
+        lacks "$T/out" made-up && lacks "$T/err" made-up && lacks "$CALLS" made-up
+      done
+    done
+  done
+}

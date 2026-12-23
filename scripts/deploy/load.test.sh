@@ -41,9 +41,9 @@ second_cp_fails() { tool cp "[ ! -e '$T/cp.once' ] || { echo made-up-x >&2; echo
 # state: the deployment directory's listing and the cksum of each of its files.
 state() { (cd "$TARGET" && find . | LC_ALL=C sort && find . -type f -exec cksum {} + | LC_ALL=C sort -k 3); }
 # load_under SHELL [ARG...]: SHELL runs ./deploy load ARG... from a shell exporting made-up variables, with
-# DEPLOY_DIR=$DIR ($TARGET unless set) and, when CLOSE is set, stderr closed.
+# DEPLOY_DIR=$DIR ($TARGET unless set) and stderr as run_err makes it for CLOSE (closed, broken or open).
 load_under() {
-  run "${LOAD_ENV[@]}" "DEPLOY_DIR=${DIR:-$TARGET}" sh -c "exec \"\$@\"${CLOSE:+ 2>&-}" _ "$1" "$TARGET/bundle/deploy" load "${@:2}"
+  run_err "${CLOSE:-}" "${LOAD_ENV[@]}" "DEPLOY_DIR=${DIR:-$TARGET}" "$1" "$TARGET/bundle/deploy" load "${@:2}"
 }
 # no_leak: no made-up value of the caller's environment or of secrets.env is in the output or a docker call.
 no_leak() { local v && for v in made-up-shell made-up-value; do lacks "$T/out" "$v" && lacks "$T/err" "$v" && lacks "$CALLS" "$v"; done; }
@@ -75,8 +75,8 @@ test_load_checks_loads_and_puts_the_stack_files_in_place_twice_with_the_cleared_
 }
 
 # Each failure is DOCKER CALLS|THE ONE LINE, after "deploy: "|COMMAND, run in bundle/, that makes the step fail.
-# From tag A's stack files each also runs with stderr closed, under the last shell, and the four rows marked
-# with a final # under every shell. Either way the status is 1 and nothing changes.
+# From tag A's stack files each also runs with stderr closed and a broken pipe, under the last shell, and the
+# four rows marked with a final # under every shell. Either way the status is 1 and nothing changes.
 test_load_that_fails_a_step_names_it_and_leaves_the_stack_files_that_were_there() {
   local shell start row n text cmd before close modes label x=IMAGES_SHA256 tab && tab=$(printf '\t')
   local h1="images.tar is not loaded: MANIFEST holds no one $x of 64 lowercase hexadecimal characters"
@@ -107,14 +107,29 @@ test_load_that_fails_a_step_names_it_and_leaves_the_stack_files_that_were_there(
     for start in A none; do
       for row in "${cases[@]}"; do
         IFS='|' read -r n text cmd <<<"$row" && modes=
-        [ "$start" = none ] || { [ "$shell" != "${SHELLS[*]: -1}" ] && [ "${cmd%#}" = "$cmd" ]; } || modes=closed
+        [ "$start" = none ] || { [ "$shell" != "${SHELLS[*]: -1}" ] && [ "${cmd%#}" = "$cmd" ]; } || modes="closed broken"
         for close in "" $modes; do
           fresh "$start" && (cd "$TARGET/bundle" && eval "$cmd") && before=$(state) || fail "cannot break the fixture: $row"
-          CLOSE=$close load_under "$shell" && label="$shell from $start${close:+, stderr closed}, $row" && no_leak
+          CLOSE=$close load_under "$shell" && label="$shell from $start${close:+, stderr $close}, $row" && no_leak
           same "$rc|$(cat "$T/out")|$(wc -l <"$T/err" | tr -d ' ')|$(cat "$T/err")|$(calls docker)|$(state)" \
             "1||$([ -n "$close" ] && echo "0|" || printf '1|deploy: %s' "$text")|$n|$before" "$label: status, output, docker calls, directory"
         done
       done
+    done
+  done
+}
+
+# With stderr a broken pipe, a failed copy and a failed rename each end load with status 1 and nothing changed,
+# and the EXIT trap's rm, started after the refusal, finds SIGPIPE at its default: a write of its own to that
+# pipe kills it (141).
+test_load_refused_on_a_broken_stderr_leaves_sigpipe_at_its_default_for_what_it_starts_after() {
+  local shell how before
+  for shell in "${SHELLS[@]}"; do
+    for how in second_cp_fails "tool mv 'echo made-up-mv >&2; exit 1'"; do
+      fresh A && before=$(state) && eval "$how" && rm -f "$T/rm.pipe"
+      tool rm '"$real" "$@"; s=$?; (echo made-up >&2)' "echo \$? >'$T/rm.pipe'; exit \$s"
+      CLOSE=broken load_under "$shell"
+      same "$rc|$(cat "$T/out")|$(cat "$T/rm.pipe")|$(state)" "1||141|$before" "$shell, $how: status, stdout, rm's write, directory"
     done
   done
 }
@@ -129,22 +144,23 @@ test_load_stopped_by_a_signal_while_it_copies_leaves_no_temporary_file() {
   done
 }
 
-# With stderr open and closed alike: an argument is refused with status 2 and no docker call; an absent
-# deployment directory with status 1, after the four docker calls, and nothing is written in $T or elsewhere.
+# With stderr open, closed or a broken pipe alike: an argument is refused with status 2 and no docker call;
+# an absent deployment directory with status 1, after the four docker calls, and nothing is written in $T or
+# elsewhere.
 test_load_refuses_an_argument_and_a_deployment_directory_that_is_not_there() {
   local shell close arg before line
   for shell in "${SHELLS[@]}"; do
-    for close in "" 1; do
+    for close in "" closed broken; do
       for arg in made-up "--tag bbbbbbbbbbbb"; do
         fresh A && before=$(state) && line=$([ -n "$close" ] || echo "deploy: load takes no argument")
         CLOSE=$close load_under "$shell" $arg
-        same "$rc|$(cat "$T/out" "$T/err")|$(calls docker)|$(state)" "2|$line|0|$before" "$shell${close:+, stderr closed}: load $arg"
+        same "$rc|$(cat "$T/out" "$T/err")|$(calls docker)|$(state)" "2|$line|0|$before" "$shell${close:+, stderr $close}: load $arg"
       done
       fresh A && tool cp 'for a; do :; done' "case \$a in '$T'/*) exec \"\$real\" \"\$@\" ;; esac" "echo \"\$a\" >>'$T/outside'; exit 1"
       before=$(cd "$T" && find . -path ./calls -prune -o -print | grep -vxE '\./(out|err)' | LC_ALL=C sort)
       line=$([ -n "$close" ] || echo "deploy: cannot make a temporary directory in the deployment directory $T/absent")
       DIR=$T/absent CLOSE=$close load_under "$shell"
-      same "$rc|$(cat "$T/out" "$T/err")|$(calls docker)" "1|$line|4" "$shell${close:+, stderr closed}: an absent deployment directory"
+      same "$rc|$(cat "$T/out" "$T/err")|$(calls docker)" "1|$line|4" "$shell${close:+, stderr $close}: an absent deployment directory"
       same "$(cd "$T" && find . -path ./calls -prune -o -print | grep -vxE '\./(out|err)' | LC_ALL=C sort)" "$before" "$shell: \$T"
     done
   done
