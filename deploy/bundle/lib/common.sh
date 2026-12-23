@@ -5,9 +5,12 @@ SECRETS_FILE=$DEPLOY_DIR/secrets.env
 BUNDLE_DIR=$(dirname "$0") # the unpacked bundle: deploy, lib/, images.tar, the stack files, MANIFEST
 
 # refuse STATUS TEXT: writes the line "deploy: TEXT" on stderr, TEXT literal in every shell, and exits with
-# STATUS. The exit does not depend on the write: with stderr closed or full the status is STATUS too.
+# STATUS. The exit does not depend on the write: with stderr closed, full or a pipe whose reader is gone,
+# the status is STATUS too and nothing goes to stdout. A subshell makes the write with SIGPIPE ignored, so
+# every command the caller starts finds SIGPIPE as the caller found it. The subshell's stdout is stderr:
+# bash 3.2 writes the line of a printf whose write failed once more, later, on the stdout it then holds.
 refuse() {
-  printf 'deploy: %s\n' "$2" >&2 || :
+  (trap '' PIPE; printf 'deploy: %s\n' "$2") >&2 || :
   exit "$1"
 }
 
@@ -23,7 +26,7 @@ manifest() {
 # or a backslash; there is no other line, no carriage return, no NUL and no key twice. Otherwise one line
 # names the number of the first line that is not, and nothing of its content, and the status is 2.
 secrets_checked() (
-  [ -f "$SECRETS_FILE" ] && [ -r "$SECRETS_FILE" ] || { echo "deploy: cannot read the secrets file" >&2 && exit 2; }
+  [ -f "$SECRETS_FILE" ] && [ -r "$SECRETS_FILE" ] || refuse 2 "cannot read the secrets file"
   # Some awks end a line at a NUL, so tr makes it a carriage return; a failed tr leaves one at the end.
   why=$({ LC_ALL=C tr '\000' '\r' <"$SECRETS_FILE" 2>/dev/null || printf '\r'; } | LC_ALL=C awk -v q="'" '
     BEGIN { re = "^[A-Z_][A-Z0-9_]*=" q "[^" q "\\\\]+" q "$" }
@@ -31,16 +34,16 @@ secrets_checked() (
     { k = substr($0, 1, index($0, "=") - 1) }
     k in seen { print "line " NR " of the secrets file repeats the key of line " seen[k]; exit 1 }
     { seen[k] = NR }') && exit 0
-  echo "deploy: ${why:-cannot check the secrets file}" >&2 && exit 2
+  refuse 2 "${why:-cannot check the secrets file}"
 )
 
 # deploy_setting LISTEN|SITE_ADDRESS: prints that setting of the secrets file, nothing when the file or
 # the key is absent. It reads no other key: no command prints a value of a secret key. A file that
-# secrets_checked refuses is not read.
+# secrets_checked refuses is not read. Any other NAME is refused: the shell that calls it exits 2.
 deploy_setting() {
   case $1 in
     LISTEN | SITE_ADDRESS) ;;
-    *) echo "deploy: $1 is not a setting the commands read" >&2 && return 2 ;;
+    *) refuse 2 "$1 is not a setting the commands read" ;;
   esac
   [ ! -e "$SECRETS_FILE" ] || { secrets_checked && LC_ALL=C sed -n "s/^$1='\(.*\)'\$/\1/p" "$SECRETS_FILE"; }
 }
@@ -52,10 +55,10 @@ docker_cleared() (
   set -f
   keep=" PATH HOME "
   while [ $# -gt 0 ] && [ "$1" != -- ]; do export "${1?}" && keep="$keep$1 " && shift; done
-  [ $# -gt 0 ] || { echo "deploy: docker_cleared takes -- before the docker arguments" >&2 && exit 2; }
+  [ $# -gt 0 ] || refuse 2 "docker_cleared takes -- before the docker arguments"
   shift && set -- docker "$@"
   # Listed in the byte locale, where sed takes any value, one name per line; a failed listing starts nothing.
-  { names=$(env | LC_ALL=C sed -n 's/^\([^=]*\)=.*/\1/p') && [ -n "$names" ]; } || { echo "deploy: cannot list the environment" >&2 && exit 2; }
+  { names=$(env | LC_ALL=C sed -n 's/^\([^=]*\)=.*/\1/p') && [ -n "$names" ]; } || refuse 2 "cannot list the environment"
   # One name per line from a here-document: no global IFS, and no pipeline subshell, so `set --`
   # accumulates in this shell. An empty line (a value line starting with =) names nothing.
   while IFS= read -r name; do
@@ -80,7 +83,7 @@ deploy_compose() (
   set -f
   names=
   while [ $# -gt 0 ] && [ "$1" != -- ]; do names="$names $1" && shift; done
-  [ $# -gt 0 ] || { echo "deploy: deploy_compose takes -- before the compose arguments" >&2 && exit 2; }
+  [ $# -gt 0 ] || refuse 2 "deploy_compose takes -- before the compose arguments"
   shift && set -- --env-file "$SECRETS_FILE" "$@"
   listen=$(deploy_setting LISTEN) || exit 2
   if [ -z "$listen" ]; then
@@ -89,7 +92,7 @@ deploy_compose() (
     port=${listen#loopback:}
     case $port in '' | *[!0-9]* | 0* | ??????*) port=0 ;; esac
     [ "$listen" = "loopback:$port" ] && [ "$port" -ge 1024 ] && [ "$port" -le 65535 ] ||
-      { echo "deploy: LISTEN is not 'loopback:<port>', single-quoted, with a port from 1024 to 65535" >&2 && exit 2; }
+      refuse 2 "LISTEN is not 'loopback:<port>', single-quoted, with a port from 1024 to 65535"
     HTTPS_PUBLISH=127.0.0.1:$port
   fi
   # NAME... are variable names, one word each: split unquoted, with globbing off.

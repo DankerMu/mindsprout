@@ -17,6 +17,19 @@ run() { env -i PATH="$HB" HOME="$T/home" TMPDIR="$T" "$@" >"$T/out" 2>"$T/err"; 
 # run_host [NAME=value]... CMD...: run with $T/host before the harness PATH, for the commands of the
 # development machine (pnpm deploy:build, the environment check's build); $T/host holds no stub's name.
 run_host() { HB="$T/host:$HB" run "$@"; }
+# run_err HOW [NAME=value]... CMD...: run with CMD's stderr open (HOW empty), closed (closed), or a pipe
+# with no reader (broken), so that every write to it raises SIGPIPE. The FIFO's write end is opened while
+# a read-write descriptor on it is open, which then closes: no open waits on another process.
+run_err() {
+  local how=$1 && shift
+  case $how in
+    closed) run sh -c 'exec env "$@" 2>&-' _ "$@" ;;
+    broken) rm -f "$T/fifo" && mkfifo "$T/fifo" && exec 9<>"$T/fifo" 8>"$T/fifo" 9>&- &&
+      ! (trap '' PIPE && printf x) >&8 2>/dev/null || fail "no broken pipe"
+      run sh -c 'exec env "$@" 2>&8 8>&-' _ "$@" && exec 8>&- && rm "$T/fifo" ;;
+    *) run "$@" ;;
+  esac
+}
 fail() { printf '%s\n' "$*" && exit 1; }
 same() { [ "$1" = "$2" ] || fail "$3: expected [$2], got [$1]"; }
 has() { grep -qF -- "$2" "$1" || fail "$1 lacks [$2]"; }

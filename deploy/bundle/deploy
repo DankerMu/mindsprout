@@ -5,5 +5,5 @@ set -eu
 for lib in "$(dirname "$0")"/lib/*.sh; do . "$lib"; done
 case "${1:-}" in
   load) [ $# -eq 1 ] || refuse 2 "load takes no argument"; deploy_load ;;
-  *) echo "deploy: unknown subcommand: ${1:-none given}" >&2 && exit 2 ;;
+  *) refuse 2 "unknown subcommand: ${1:-none given}" ;;
 esac
