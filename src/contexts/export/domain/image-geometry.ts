@@ -20,9 +20,9 @@ interface Geometry {
   minHeight: number;
 }
 
-type Measure = (text: string, bold: boolean) => number;
+export type Measure = (text: string, bold: boolean) => number;
 
-const LINE_HEIGHT = 20;
+export const LINE_HEIGHT = 20;
 const VERTICAL_PADDING = 12;
 const MARGIN = 24;
 
