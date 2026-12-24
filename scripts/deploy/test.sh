@@ -9,7 +9,7 @@ set -u
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
 ROOT=$(mktemp -d "${TMPDIR:-/tmp}/test-deploy.XXXXXX") && ROOT=$(cd "$ROOT" && pwd -P) || exit 1
 trap 'rm -rf "$ROOT"' EXIT
-TOOLS="awk bash cat chmod cmp cp cut dd dirname env grep head ls mkdir mktemp mv od rm sed sh sha256sum sort stty tail tr wc"
+TOOLS="awk bash cat chmod cmp cp cut date dd dirname env grep head ln ls mkdir mktemp mv od rm sed sh sha256sum sort stty tail tr wc"
 WRAPPER=$REPO/scripts/deploy/wrapper.sh
 
 # run [NAME=value]... CMD...: CMD with the harness PATH from an otherwise empty environment; sets rc.

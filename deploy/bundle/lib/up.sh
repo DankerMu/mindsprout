@@ -1,4 +1,4 @@
-# deploy/bundle/lib/up.sh: the checks that precede any service change (design D7).
+# deploy/bundle/lib/up.sh: the initial checks and database steps (design D7).
 # shellcheck shell=sh
 
 # Check presence by name, never from the caller's environment. Reject unknown names
@@ -83,6 +83,7 @@ deploy_up() (
   fi
   up_images
   up_environment
+  up_database
   [ -z "$notes" ] || diagnostic "$notes"
-  printf '%s\n' 'deploy: up stops after step 3 (environment check); no service was started or replaced'
+  printf '%s\n' 'deploy: up stops after step 8 (role login); app and proxy were not started or replaced'
 )

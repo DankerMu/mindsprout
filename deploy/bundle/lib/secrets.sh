@@ -20,6 +20,14 @@ random_value() (
     printf '%s' "$b64"
 )
 
+# init and up share these D6 identities. Both callers keep pg, ap and value unexported.
+database_url() {
+  case $1 in
+    DATABASE_URL) value=postgres://mindsprout_app:$ap@db:5432/mindsprout ;;
+    MIGRATION_DATABASE_URL) value=postgres://mindsprout:$pg@db:5432/mindsprout ;;
+  esac
+}
+
 # deploy_secrets_init: adds to the secrets file each of the seven keys of design D6 it lacks, in that order, as a line
 # KEY='value' after the lines that are there, which stay byte for byte, each ended by a newline. The two passwords
 # and the encryption secret come from random_value; each URL is built from the password of the file, there or just
@@ -53,8 +61,7 @@ deploy_secrets_init() (
     case $key in
       POSTGRES_PASSWORD) pg=$(random_value hex) && value=$pg ;;
       APP_DB_PASSWORD) ap=$(random_value hex) && value=$ap ;;
-      DATABASE_URL) value=postgres://mindsprout_app:$ap@db:5432/mindsprout ;;
-      MIGRATION_DATABASE_URL) value=postgres://mindsprout:$pg@db:5432/mindsprout ;;
+      DATABASE_URL | MIGRATION_DATABASE_URL) database_url "$key" ;;
       PROVIDER_KEY_ENCRYPTION_SECRET) value=$(random_value base64) ;;
       NODE_ENV) value=production ;;
       LOG_LEVEL) value=info ;;
