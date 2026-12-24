@@ -17,6 +17,12 @@ export interface OpAssembler {
   readonly accepted: number;
   // No further model turn is needed after the current one.
   readonly complete: boolean;
+  // Only Generate, Import and Grow report cap drops. Chat and Summary omit this field.
+  readonly truncated?: boolean;
+}
+
+export interface CappedAssembler extends OpAssembler {
+  readonly truncated: boolean;
 }
 
 interface OpAssemblerOptions {
@@ -33,7 +39,11 @@ interface EmittedNode {
 
 // Created per attempt (design D2). Every check runs before any state changes, so a rejected
 // call leaves the assembler as it was.
-export function createOpAssembler({ rootId, idFactory, caps }: OpAssemblerOptions): OpAssembler {
+export function createOpAssembler({
+  rootId,
+  idFactory,
+  caps,
+}: OpAssemblerOptions): CappedAssembler {
   const emitted = new Map<string, EmittedNode>([
     [ROOT_ALIAS, { serverId: rootId, depth: 0, childCount: 0 }],
   ]);
@@ -106,6 +116,9 @@ export function createOpAssembler({ rootId, idFactory, caps }: OpAssemblerOption
     },
     get accepted() {
       return accepted;
+    },
+    get truncated() {
+      return dropped.size > 0;
     },
     get complete() {
       const firstLevel = [...emitted.values()].filter((node) => node.depth === 1);

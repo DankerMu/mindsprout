@@ -123,6 +123,9 @@ describe('Grow child assemblers (ai-provider)', () => {
     expect(assembler.accepted).toBe(1);
     expect(assembler.complete).toBe(true);
     expect(issued()).toBe(7);
+    expect(assembler.raw.truncated).toBe(true);
+    expect(assembler.assemble(offeredChildren(1))).toStrictEqual([]);
+    expect(assembler.raw.truncated).toBe(true);
   });
 
   it('Examples truncate at four', () => {
@@ -136,6 +139,7 @@ describe('Grow child assemblers (ai-provider)', () => {
     expectTreeOps(ops);
     expect(assembler.accepted).toBe(1);
     expect(issued()).toBe(4);
+    expect(assembler.raw.truncated).toBe(true);
   });
 
   it('reframe replaces the target children with the first seven fresh-id children', () => {
@@ -149,6 +153,33 @@ describe('Grow child assemblers (ai-provider)', () => {
     expectTreeOps(ops);
     expect(assembler.accepted).toBe(1);
     expect(issued()).toBe(7);
+    expect(assembler.raw.truncated).toBe(true);
+  });
+
+  it.each([
+    ['expand', 7],
+    ['reframe', 7],
+    ['examples', 4],
+  ] as const)('%s accepts exactly %i children without truncation', (action, limit) => {
+    const { assembler } = setup(action);
+    expect(assembler.raw.truncated).toBe(false);
+    expect(assembler.assemble(offeredChildren(limit))).toStrictEqual([
+      {
+        op: action === 'reframe' ? 'replace_children' : 'add_children',
+        parentId: TARGET_ID,
+        children: newChildren(limit),
+      },
+    ]);
+    expect(assembler.raw.truncated).toBe(false);
+  });
+
+  it('ignores an overflowing second call without marking an in-bounds first call', () => {
+    const { assembler } = setup('expand');
+    expect(assembler.assemble(offeredChildren(3))).toStrictEqual([
+      { op: 'add_children', parentId: TARGET_ID, children: newChildren(3) },
+    ]);
+    expect(assembler.assemble(offeredChildren(9))).toStrictEqual([]);
+    expect(assembler.raw.truncated).toBe(false);
   });
 
   it('Short answer accepted', () => {
@@ -261,6 +292,7 @@ describe('Grow assembler malformed first calls', () => {
 
     expect(() => assembler.assemble({ children })).toThrow(ProviderOutputError);
     expect(assembler.accepted).toBe(0);
+    expect(assembler.raw.truncated).toBe(false);
     expect(issued()).toBe(0);
   });
 
@@ -289,6 +321,15 @@ describe('Grow assembler malformed first calls', () => {
 });
 
 describe('condense assembler (ai-provider)', () => {
+  it('deleting eight of nine children is not truncation', () => {
+    const current = newChildren(9);
+    const { assembler } = setup('condense', current);
+    expect(assembler.assemble({ keep: [{ id: 'c1' }] })).toStrictEqual(
+      current.slice(1).map(({ id }) => ({ op: 'delete_node', id })),
+    );
+    expect(assembler.raw.truncated).toBe(false);
+  });
+
   it('Condense ops follow current-child order regardless of model keep order', () => {
     const { assembler } = setup('condense');
 

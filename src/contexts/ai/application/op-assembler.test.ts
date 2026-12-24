@@ -1,8 +1,17 @@
 import { describe, expect, it } from 'vitest';
+import {
+  call as offerChildren,
+  counterIds,
+  type ToolCall,
+} from '../../../../tests/support/provider-transport';
 import { parseTreeOp, type TreeOp } from '../acl/map';
 import { ProviderOutputError } from '../domain/errors';
 import { type GenerationCaps, PRODUCTION_CAPS } from '../domain/generate-tool';
+import { generateTask } from './generate-prompt';
+import { importTask } from './import-prompt';
 import { createOpAssembler, type OpAssembler } from './op-assembler';
+import type { AiEvent, AiTask } from './provider';
+import { runTurnLoop, type TurnItem } from './turn-loop';
 
 const ROOT_ID = 'primary-root';
 
@@ -154,14 +163,40 @@ describe('op assembler: malformed tool input', () => {
 });
 
 describe('op assembler: truncation', () => {
+  it('keeps an in-bounds skeleton untruncated across five ops', () => {
+    const { assembler, offer } = setup();
+    const parents = ['a', 'b', 'c', 'd'];
+    const ops = [
+      ...offer('root', ...parents),
+      ...parents.flatMap((id) => offer(id, id + '1', id + '2', id + '3')),
+    ];
+
+    expect(ops).toHaveLength(5);
+    expect(assembler.complete).toBe(true);
+    expect(assembler.truncated).toBe(false);
+  });
+
+  it('counts only validated drops, and starts fresh with the next attempt', () => {
+    const { assembler, offer } = setup();
+    offer('root', 'a', 'b', 'c', 'd', 'e', 'f', 'g');
+    expect(() => offer('root', 'h', 'a')).toThrow(ProviderOutputError);
+    expect(assembler.truncated).toBe(false);
+    expect(offer('root', 'h')).toStrictEqual([]);
+    expect(assembler.truncated).toBe(true);
+    expect(setup().assembler.truncated).toBe(false);
+  });
+
   it('Third level dropped: children of a depth-2 parent emit no op and generation continues', () => {
     const { assembler, offer } = setup();
     offer('root', 'a');
     offer('a', 'b');
 
+    expect(assembler.truncated).toBe(false);
     expect(offer('b', 'c')).toStrictEqual([]);
+    expect(assembler.truncated).toBe(true);
     expect(assembler.accepted).toBe(3);
     expect(offer('a', 'd')).toStrictEqual([addChildren('s1', [['s3', 'text d']])]);
+    expect(assembler.truncated).toBe(true);
   });
 
   it('drops by the injected depth cap', () => {
@@ -172,7 +207,7 @@ describe('op assembler: truncation', () => {
   });
 
   it('Per-parent overflow truncated: of 9 root children across calls only the first 7 emit', () => {
-    const { offer } = setup();
+    const { assembler, offer } = setup();
 
     expect(offer('root', 'a', 'b', 'c', 'd', 'e')).toStrictEqual([
       addChildren(ROOT_ID, [
@@ -183,12 +218,14 @@ describe('op assembler: truncation', () => {
         ['s5', 'text e'],
       ]),
     ]);
+    expect(assembler.truncated).toBe(false);
     expect(offer('root', 'f', 'g', 'h', 'i')).toStrictEqual([
       addChildren(ROOT_ID, [
         ['s6', 'text f'],
         ['s7', 'text g'],
       ]),
     ]);
+    expect(assembler.truncated).toBe(true);
     expect(offer('root', 'j')).toStrictEqual([]);
   });
 
@@ -196,9 +233,11 @@ describe('op assembler: truncation', () => {
     const { assembler, offer } = setup();
     offer('root', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h');
 
+    expect(assembler.truncated).toBe(true);
     expect(offer('h', 'x')).toStrictEqual([]);
     expect(assembler.accepted).toBe(2);
     expect(offer('x', 'y')).toStrictEqual([]);
+    expect(assembler.truncated).toBe(true);
     expect(assembler.accepted).toBe(3);
     for (const parent of ['a', 'b', 'c', 'd', 'e', 'f', 'g']) {
       expect(offer(parent, `${parent}1`)).toHaveLength(1);
@@ -207,7 +246,7 @@ describe('op assembler: truncation', () => {
   });
 
   it('Total bound: with an injected total of 5, only the first 5 of 8 offered nodes emit', () => {
-    const { offer } = setup({ depth: 2, perParent: 7, total: 5 });
+    const { assembler, offer } = setup({ depth: 2, perParent: 7, total: 5 });
 
     const ops = [offer('root', 'a', 'b', 'c'), offer('a', 'd', 'e', 'f'), offer('b', 'g', 'h')];
 
@@ -227,7 +266,105 @@ describe('op assembler: truncation', () => {
       ],
       [],
     ]);
+    expect(assembler.truncated).toBe(true);
     expect(offer('f', 'z')).toStrictEqual([]);
+  });
+
+  it('reaching the total limit is not itself truncation', () => {
+    const { assembler, offer } = setup({ depth: 2, perParent: 7, total: 5 });
+    offer('root', 'a', 'b', 'c');
+    offer('a', 'd', 'e');
+    expect(assembler.truncated).toBe(false);
+    expect(offer('b', 'f')).toStrictEqual([]);
+    expect(assembler.truncated).toBe(true);
+  });
+});
+
+// Exercise each task's actual turn policy and observe the assembler outside the event stream.
+async function attempt(task: AiTask, offers: ToolCall[]) {
+  const idFactory = counterIds('s');
+  const assembler = task.createAssembler(idFactory);
+  const turns: number[] = [];
+  const events: AiEvent[] = [];
+  const stream = runTurnLoop({
+    ...task,
+    signal: new AbortController().signal,
+    idFactory,
+    createAssembler: () => assembler,
+    runTurn(turn) {
+      turns.push(turn);
+      const input = offers[turn - 1];
+      if (!input) throw Error('unexpected extra turn');
+      const items: TurnItem[] = [
+        { type: 'activity' },
+        { type: 'text', delta: 'discarded' },
+        { type: 'usage', inputTokens: 31 },
+        { type: 'tool-input', name: 'add_children', input },
+      ];
+      return {
+        next() {
+          const item = items.shift();
+          return Promise.resolve(
+            item ? { done: false, value: item } : { done: true, value: 'tool-use' },
+          );
+        },
+      };
+    },
+  });
+  for await (const event of stream) events.push(event);
+  return { turns, events, truncated: assembler.truncated };
+}
+
+describe('attempt truncation', () => {
+  it('reports an eighth child on the assembler only, without a new event', async () => {
+    const result = await attempt(generateTask('topic', ROOT_ID), [
+      offerChildren('root', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'),
+      offerChildren('a', 'i'),
+      offerChildren('b', 'j'),
+      offerChildren('c', 'k'),
+    ]);
+    const turn = ['activity', 'usage', 'op'];
+    expect(result.events.map((event) => event.type)).toStrictEqual([
+      ...turn,
+      ...turn,
+      ...turn,
+      ...turn,
+    ]);
+    expect(result.truncated).toBe(true);
+  });
+
+  it('stops on a complete skeleton without truncation', async () => {
+    const result = await attempt(generateTask('topic', ROOT_ID), [
+      offerChildren('root', 'a'),
+      offerChildren('a', 'b'),
+    ]);
+    expect(result.turns).toStrictEqual([1, 2]);
+    expect(result.truncated).toBe(false);
+  });
+
+  it('finishes the fourth Generate turn without truncation', async () => {
+    const result = await attempt(
+      generateTask('topic', ROOT_ID),
+      ['a', 'b', 'c', 'd'].map((id) => offerChildren('root', id)),
+    );
+    expect(result.turns).toStrictEqual([1, 2, 3, 4]);
+    expect(result.truncated).toBe(false);
+  });
+
+  it('finishes the eighth Import turn without truncation', async () => {
+    const task = importTask({
+      scope: 'map',
+      targetId: ROOT_ID,
+      text: 'article',
+      title: 'title',
+      roots: [{ id: ROOT_ID, text: '', children: [] }],
+    });
+    const result = await attempt(
+      task,
+      ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map((id) => offerChildren('root', id)),
+    );
+    expect(result.turns).toStrictEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(result.truncated).toBe(false);
   });
 });
 

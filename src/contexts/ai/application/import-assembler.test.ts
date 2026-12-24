@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { counterIds } from '../../../../tests/support/provider-transport';
 import { parseTreeOp, type TreeOp } from '../acl/map';
 import type { ImportScope } from '../domain/ai-mode';
 import { ProviderOutputError } from '../domain/errors';
 import { createImportAssembler } from './import-assembler';
+import { importTask } from './import-prompt';
 
 const TARGET_ID = 'target';
 const SCHEMA_ERROR = 'tool input does not match the set_title schema';
@@ -80,6 +82,7 @@ describe('Import assembler: set_title', () => {
 
     expect(() => title({ text: 'B' })).toThrow(new ProviderOutputError(REPEAT_ERROR));
     expect(assembler.accepted).toBe(1);
+    expect(assembler.truncated).toBe(false);
     expect(texts(add('root', 'a'))).toStrictEqual(['text a']);
   });
 
@@ -193,27 +196,34 @@ describe('Import assembler: IMPORT_CAPS', () => {
       expect(texts(add(chain[depth] ?? '', chain[depth + 1] ?? ''))).toHaveLength(1);
     }
 
+    expect(assembler.truncated).toBe(false);
     expect(add('d3', 'fifth')).toStrictEqual([]);
+    expect(assembler.truncated).toBe(true);
     expect(assembler.accepted).toBe(5);
     expect(add('fifth', 'sixth')).toStrictEqual([]);
     expect(add('sixth', 'seventh')).toStrictEqual([]);
     expect(assembler.accepted).toBe(7);
     expect(texts(add('d0', 'later'))).toStrictEqual(['text later']);
+    expect(assembler.truncated).toBe(true);
   });
 
   it('Eleventh import child dropped: one parent keeps its first 10 across calls', () => {
-    const { add } = setup();
+    const { assembler, add, title } = setup();
     const children = ids('c', 12);
 
     expect(texts(add('root', ...children.slice(0, 6)))).toHaveLength(6);
+    expect(assembler.truncated).toBe(false);
     expect(texts(add('root', ...children.slice(6)))).toStrictEqual(
       children.slice(6, 10).map((id) => `text ${id}`),
     );
+    expect(assembler.truncated).toBe(true);
     expect(add('root', 'c12')).toStrictEqual([]);
+    title({ text: 'T' });
+    expect(assembler.truncated).toBe(true);
   });
 
   it('Import total bound: 210 nodes within depth and per-parent bounds emit the first 200', () => {
-    const { issued, add } = setup();
+    const { assembler, issued, add } = setup();
     const level1 = ids('p', 7);
     add('root', ...level1);
     const level2 = level1.flatMap((parent) => {
@@ -226,6 +236,7 @@ describe('Import assembler: IMPORT_CAPS', () => {
       .slice(0, 14)
       .map((parent, index) => add(parent, ...ids(`${parent}-`, index === 13 ? 3 : 10)));
 
+    expect(assembler.truncated).toBe(true);
     expect(issued).toHaveLength(200);
     expect(texts(level3[12] ?? [])).toStrictEqual(
       ['p1-2-0', 'p1-2-1', 'p1-2-2'].map((id) => `text ${id}`),
@@ -233,10 +244,25 @@ describe('Import assembler: IMPORT_CAPS', () => {
     expect(level3[13]).toStrictEqual([]);
   });
 
-  it('Existing children not counted: a node-scope target with 10 children takes 10 more', () => {
-    // The assembler is seeded with the target only; the target's existing children are never input.
-    const { add } = setup('node');
-
+  it('accepts exactly ten new children in node scope without truncation', () => {
+    const { assembler, add } = setup('node');
     expect(texts(add('root', ...ids('n', 10)))).toHaveLength(10);
+    expect(assembler.truncated).toBe(false);
+  });
+
+  it('Existing children not counted: a node-scope target with 10 children takes 10 more', () => {
+    const existing = ids('old', 10).map((id) => ({ id, text: id, children: [] }));
+    const task = importTask({
+      scope: 'node',
+      targetId: TARGET_ID,
+      title: 'title',
+      text: 'article',
+      roots: [{ id: TARGET_ID, text: 'target', children: existing }],
+    });
+    const assembler = task.createAssembler(counterIds('s'));
+    const children = ids('n', 10).map((id) => ({ id, text: id }));
+    const ops = assembler.assemble({ name: 'add_children', input: { parentId: 'root', children } });
+    expect(texts(ops)).toStrictEqual(ids('n', 10));
+    expect(assembler.truncated).toBe(false);
   });
 });
