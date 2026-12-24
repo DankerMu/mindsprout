@@ -54,7 +54,11 @@ function call(parentId: string, ids: readonly string[], text: (id: string) => st
   };
 }
 
-const ROOT_CALL = call('root', FIRST_LEVEL, (id) => `要点 ${id.slice(1)}`);
+function rootCall(ids: readonly string[]): MockStep {
+  return call('root', ids, (id) => `要点 ${id.slice(1)}`);
+}
+
+const ROOT_CALL = rootCall(FIRST_LEVEL);
 
 function firstLevelCall(parent: string): MockStep {
   return call(
@@ -76,6 +80,13 @@ function scriptOf(turns: readonly MockTurn[]): MockScript {
 const SKELETON = scriptOf([
   { steps: [ROOT_CALL], end: 'tool-use' },
   { steps: FIRST_LEVEL.map(firstLevelCall), end: 'tool-use' },
+]);
+
+// The assembler caps the nine offered children. The second turn leaves time
+// to stop the stream after the capped root op (design D11).
+const OVER_CAP = scriptOf([
+  { steps: [rootCall([...FIRST_LEVEL, 'p5', 'p6', 'p7', 'p8', 'p9'])], end: 'tool-use' },
+  { steps: FIRST_LEVEL.map(firstLevelCall), end: 'natural' },
 ]);
 
 const GROW_CHILDREN = {
@@ -196,6 +207,7 @@ export function mockScriptFor(task: AiTask): MockScript {
   }
   if (mode === 'chat') return chatScript(subject, task.user, aliases);
   if (action === undefined) {
+    if (subject === 'mock:over-cap') return OVER_CAP;
     if (subject !== 'mock:error-after-2') return SKELETON;
     return scriptOf([
       { steps: [ROOT_CALL], end: 'tool-use' },
