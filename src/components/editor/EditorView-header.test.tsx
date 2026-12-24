@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 import type { EditorState } from '../../contexts/map/application/editor-store/editor-store';
@@ -76,7 +76,7 @@ function expectIdle(): void {
 }
 
 describe('EditorView header', () => {
-  it('holds back link, title, save status, AI status, 导出, 对话 and then the header content', () => {
+  it('holds back link, title, save status, AI status, 导出, 版本, 对话 and then the header content', () => {
     setup();
     const children = [...header().children];
     expect(children).toStrictEqual([
@@ -85,6 +85,7 @@ describe('EditorView header', () => {
       within(header()).getByTestId('save-status'),
       aiStatus(),
       within(header()).getByRole('button', { name: '导出' }),
+      within(header()).getByRole('button', { name: '版本' }),
       within(header()).getByRole('button', { name: '对话' }),
       within(header()).getByTestId('header-content'),
     ]);
@@ -94,6 +95,12 @@ describe('EditorView header', () => {
     expect(saveStatus.getAttribute('role')).toBeNull();
   });
 
+  it('treats an unavailable versions port as a failed read', async () => {
+    setup();
+    fireEvent.click(within(header()).getByRole('button', { name: '版本' }));
+    expect(await screen.findByText('读取版本失败')).toBeTruthy();
+  });
+
   it('keeps the AI status place present and empty while no session runs', () => {
     setup();
     expectIdle();
@@ -101,11 +108,15 @@ describe('EditorView header', () => {
 
   it.each(SESSIONS)('shows AI 正在生成… and 停止生成 during a $kind session', async ({ start }) => {
     const { source, state } = setup();
+    const versions = within(header()).getByRole<HTMLButtonElement>('button', { name: '版本' });
     let session!: ReturnType<Start>;
     act(() => {
       session = start(state(), source);
+      versions.click(); // The store is already busy before React disables the button.
     });
+    expect(screen.queryByRole('dialog')).toBeNull();
     const trigger = () => within(header()).getByRole<HTMLButtonElement>('button', { name: '导出' });
+    expect(versions.disabled).toBe(true);
     expect(trigger().disabled).toBe(true);
     expect(state().generating).toBe(true);
     expect(within(aiStatus()).getByText('AI 正在生成…').tagName).not.toBe('BUTTON');
@@ -118,6 +129,7 @@ describe('EditorView header', () => {
       await session.done;
     });
     expect(trigger().disabled).toBe(false);
+    expect(versions.disabled).toBe(false);
     expect(state().generating).toBe(false);
     expectIdle();
   });

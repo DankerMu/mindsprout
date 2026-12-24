@@ -212,7 +212,7 @@ describe('the note drawer below 640 px opens only on request', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((item) => item.textContent),
-    ).toEqual(['对话', '备注', '模型设置', '导出']);
+    ).toEqual(['对话', '备注', '模型设置', '导出', '版本']);
     const none = within(menu).getByRole('menuitem', { name: '备注' });
     expect(none.getAttribute('aria-disabled')).toBe('true');
     await dismiss(none);

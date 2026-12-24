@@ -129,6 +129,7 @@ test.describe('note-drawer', () => {
       '模型设置',
       '退出登录',
       '导出',
+      '版本',
     ]);
     await expect(
       overflow(page).getByRole('group', { name: '主题', exact: true }).getByRole('menuitemradio'),
@@ -148,7 +149,7 @@ test.describe('note-drawer', () => {
     await openNote(page);
     // The header row stays operable, and the open drawer's own entry leaves it open.
     await more(page).click();
-    await expect(overflow(page).getByRole('menuitem')).toHaveCount(5);
+    await expect(overflow(page).getByRole('menuitem')).toHaveCount(6);
     await expect(drawer(page)).toBeVisible();
     await entry(page, '备注').click();
     await expect(overflow(page)).toHaveCount(0);
