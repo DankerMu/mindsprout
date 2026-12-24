@@ -1,6 +1,7 @@
-import { useState, type RefObject } from 'react';
+import { useRef, useState, type RefObject } from 'react';
 import type { MapVersionSummary } from '../../contexts/map/domain/map-versions';
 import { formatTimestamp } from '../../shared/format-timestamp';
+import { ConfirmDialog } from '../ui/alert-dialog';
 import { Button } from '../ui/button';
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogTitle } from '../ui/dialog';
 import { Spinner } from '../ui/spinner';
@@ -9,7 +10,21 @@ import { selectMap, useEditorStore, useEditorSession } from './EditorSession';
 type Read =
   { status: 'pending' } | { status: 'failed' } | { status: 'ready'; rows: MapVersionSummary[] };
 
-function VersionList({ read, retry }: { read: Read; retry: () => void }) {
+function VersionList({ read, retry, close }: { read: Read; retry: () => void; close: () => void }) {
+  const { store } = useEditorSession();
+  const restoring = useEditorStore((state) => state.restoring);
+  const [failed, setFailed] = useState(false);
+  async function restore(row: MapVersionSummary) {
+    setFailed(false);
+    try {
+      const outcome = await store.getState().restoreVersion(row);
+      if (outcome === 'restored' || outcome === 'unauthorized') close();
+      else if (outcome === 'failed') setFailed(true);
+    } catch {
+      // The store can refuse synchronously, for example during an open edit group.
+      setFailed(true);
+    }
+  }
   if (read.status === 'pending') return <Spinner>正在读取版本…</Spinner>;
   if (read.status === 'failed')
     return (
@@ -25,13 +40,36 @@ function VersionList({ read, retry }: { read: Read; retry: () => void }) {
       </p>
     );
   return (
-    <ul className="divide-y divide-border overflow-y-auto">
-      {read.rows.map((row) => (
-        <li key={row.id} className="py-2">
-          {formatTimestamp(row.createdAt)} · {row.nodeCount} 个节点
-        </li>
-      ))}
-    </ul>
+    <div className="flex min-h-0 flex-col gap-2">
+      {restoring && <Spinner>正在恢复…</Spinner>}
+      {failed && (
+        <p role="alert" className="text-destructive">
+          恢复失败，请重试
+        </p>
+      )}
+      <ul className="divide-y divide-border overflow-y-auto">
+        {read.rows.map((row) => {
+          const time = formatTimestamp(row.createdAt);
+          return (
+            <li key={row.id} className="flex items-center justify-between gap-2 py-2">
+              <span>
+                {time} · {row.nodeCount} 个节点
+              </span>
+              <ConfirmDialog
+                triggerLabel="恢复"
+                trigger={{ 'aria-label': '恢复 ' + time + ' 的版本' }}
+                disabled={restoring}
+                question={'恢复到 ' + time + ' 的版本吗？当前内容会先存为一个版本。'}
+                confirmLabel="恢复"
+                onConfirm={() => {
+                  void restore(row);
+                }}
+              />
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 
@@ -40,6 +78,8 @@ function VersionList({ read, retry }: { read: Read; retry: () => void }) {
 export function useVersionHistory(returnTo: RefObject<HTMLButtonElement | null>) {
   const { versions, store } = useEditorSession();
   const disabled = useEditorStore((state) => state.generating);
+  const restoring = useEditorStore((state) => state.restoring);
+  const close = useRef<HTMLButtonElement>(null);
   const [read, setRead] = useState<Read | null>(null);
   async function load() {
     const state = store.getState();
@@ -62,18 +102,28 @@ export function useVersionHistory(returnTo: RefObject<HTMLButtonElement | null>)
     <Dialog
       open
       modal
-      onOpenChange={() => {
-        setRead(null);
+      onOpenChange={(_, details) => {
+        if (store.getState().restoring) details.cancel();
+        else setRead(null);
       }}
     >
       <DialogContent
+        initialFocus={close}
         finalFocus={returnTo}
-        className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto]"
+        className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] data-[nested-dialog-open]:opacity-40"
       >
         <DialogTitle>版本历史</DialogTitle>
-        <VersionList read={read} retry={open} />
+        <VersionList
+          read={read}
+          retry={open}
+          close={() => {
+            setRead(null);
+          }}
+        />
         <DialogFooter>
-          <DialogClose render={<Button />}>关闭</DialogClose>
+          <DialogClose ref={close} disabled={restoring} render={<Button />}>
+            关闭
+          </DialogClose>
         </DialogFooter>
       </DialogContent>
     </Dialog>
