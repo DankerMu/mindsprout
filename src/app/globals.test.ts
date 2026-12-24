@@ -43,6 +43,12 @@ function themeDeclarations(selector: string): Map<string, string[]> {
 }
 
 const themes = { light: themeDeclarations(':root'), dark: themeDeclarations('.dark') };
+const NODE_FILLS = REQUIRED_TOKENS.filter(
+  (token) => token.startsWith('node-') && !token.endsWith('-foreground'),
+);
+const EXPORT_TOKENS = ['background', 'foreground', 'border', 'edge', ...NODE_FILLS].map(
+  (token) => `export-${token}`,
+);
 
 describe('globals.css semantic colour tokens', () => {
   describe.each(Object.entries(themes))('%s theme', (_theme, declarations) => {
@@ -53,8 +59,35 @@ describe('globals.css semantic colour tokens', () => {
     });
   });
 
-  it('declares the same tokens in the light and the dark theme', () => {
-    expect([...themes.dark.keys()].sort()).toEqual([...themes.light.keys()].sort());
+  it('pairs every theme token and keeps only the fixed export palette on :root alone', () => {
+    expect([...themes.light.keys()].sort()).toEqual(
+      [...themes.dark.keys(), ...EXPORT_TOKENS].sort(),
+    );
+  });
+});
+
+describe('globals.css export palette', () => {
+  it('defines exactly ten hex colours once each directly on :root', () => {
+    const names: string[] = [];
+    stylesheet.walkDecls(/^--export-/, (decl) => {
+      expect(decl.parent).toMatchObject({
+        type: 'rule',
+        selector: ':root',
+        parent: { type: 'root' },
+      });
+      expect(decl.value.trim()).toMatch(/^#[0-9a-f]{6}$/i);
+      names.push(decl.prop.slice(2));
+    });
+    expect(names).toHaveLength(10);
+    expect(names.sort()).toEqual([...EXPORT_TOKENS].sort());
+  });
+
+  it('exports on a white background', () => {
+    expect(themes.light.get('export-background')).toEqual([expect.stringMatching(/^#f{6}$/i)]);
+  });
+
+  it.each(NODE_FILLS)('takes the light --%s fill from its export colour', (token) => {
+    expect(themes.light.get(token)).toEqual([`var(--export-${token})`]);
   });
 });
 

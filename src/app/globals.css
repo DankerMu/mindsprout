@@ -3,6 +3,20 @@
 /* The theme follows the `dark` class on an ancestor, not the media query (design D5). */
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Image exports use the light canvas colours in every theme (export design D4). */
+:root {
+  --export-background: #ffffff;
+  --export-foreground: #1f2328;
+  --export-border: #d0d7de;
+  --export-edge: #59636e;
+  --export-node-red: #ffdad6;
+  --export-node-orange: #ffdfb5;
+  --export-node-yellow: #fff0ad;
+  --export-node-green: #c9eed3;
+  --export-node-blue: #cce5ff;
+  --export-node-purple: #e7d7ff;
+}
+
 /* Semantic colour tokens (design D3). Every token has one light value here and one dark value in
  * `.dark`; components take colours from these tokens only. The node names match the colours a
  * stored map holds. */
@@ -18,17 +32,17 @@
   --destructive: #cf222e;
   --info: #0969da;
   --warning: #9a6700;
-  --node-red: #ffdad6;
+  --node-red: var(--export-node-red);
   --node-red-foreground: #1f2328;
-  --node-orange: #ffdfb5;
+  --node-orange: var(--export-node-orange);
   --node-orange-foreground: #1f2328;
-  --node-yellow: #fff0ad;
+  --node-yellow: var(--export-node-yellow);
   --node-yellow-foreground: #1f2328;
-  --node-green: #c9eed3;
+  --node-green: var(--export-node-green);
   --node-green-foreground: #1f2328;
-  --node-blue: #cce5ff;
+  --node-blue: var(--export-node-blue);
   --node-blue-foreground: #1f2328;
-  --node-purple: #e7d7ff;
+  --node-purple: var(--export-node-purple);
   --node-purple-foreground: #1f2328;
 }
 
