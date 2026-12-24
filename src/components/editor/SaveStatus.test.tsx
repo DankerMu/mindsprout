@@ -78,6 +78,7 @@ function expectHeaderOrder(): void {
     within(header()).getByTestId('editor-title'),
     saveStatus(),
     within(header()).getByTestId('ai-status'),
+    within(header()).getByRole('button', { name: '导出' }),
     within(header()).getByRole('button', { name: '对话' }),
   ]);
 }

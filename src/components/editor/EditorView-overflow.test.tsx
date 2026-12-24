@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { systemScheme } from '../../../tests/support/system-scheme';
 import type { StoreApi } from 'zustand/vanilla';
 import type { EditorState } from '../../contexts/map/application/editor-store/editor-store';
 import { failOnConsoleNoise } from '../../../tests/support/canvas';
@@ -19,6 +20,9 @@ import { EditorView } from './EditorView';
 // (e2e/editor-narrow-header.spec.ts).
 
 failOnConsoleNoise();
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 function setup(props: { overflowItems?: ReactNode; headerAlert?: ReactNode } = {}) {
   const source = new FakeAiSource();
@@ -135,6 +139,7 @@ describe('EditorView overflow menu', () => {
   it.each(SESSIONS)(
     'keeps 停止生成 in the row, outside the closed menu, during a $kind session',
     async ({ start }) => {
+      systemScheme('light', true);
       const { source, state } = setup(OVERFLOW);
       let session!: ReturnType<Start>;
       act(() => {
@@ -150,6 +155,14 @@ describe('EditorView overflow menu', () => {
         'max-sm:hidden',
       );
       expect(stop.className.split(' ')).not.toContain('max-sm:hidden');
+      const entry = within(await openMenu()).getByRole('menuitem', { name: '导出' });
+      expect(entry.getAttribute('aria-disabled')).toBe('true');
+      fireEvent.click(entry);
+      expect(screen.queryByRole('menuitem', { name: 'Markdown' })).toBeNull();
+      fireEvent.keyDown(entry, { key: 'Escape' });
+      await waitFor(() => {
+        expect(screen.queryByRole('menu')).toBeNull();
+      });
       fireEvent.click(stop);
       expect(state().generating).toBe(false);
       expect(session.run().signal.aborted).toBe(true);
@@ -158,6 +171,10 @@ describe('EditorView overflow menu', () => {
         session.run().finish();
         await session.done;
       });
+      const enabled = within(await openMenu()).getByRole('menuitem', { name: '导出' });
+      expect(enabled.getAttribute('aria-disabled')).not.toBe('true');
+      fireEvent.click(enabled);
+      expect(await screen.findByRole('menuitem', { name: 'OPML' })).toBeTruthy();
     },
   );
 

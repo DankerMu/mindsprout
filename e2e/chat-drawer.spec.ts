@@ -127,6 +127,7 @@ test.describe('chat-drawer', () => {
       '备注',
       '模型设置',
       '退出登录',
+      '导出',
     ]);
     await expect(drawer(page)).toBeVisible();
     await page.keyboard.press('Escape');

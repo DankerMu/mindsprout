@@ -76,7 +76,7 @@ function expectIdle(): void {
 }
 
 describe('EditorView header', () => {
-  it('holds back link, title, save status, AI status, 对话 and then the header content', () => {
+  it('holds back link, title, save status, AI status, 导出, 对话 and then the header content', () => {
     setup();
     const children = [...header().children];
     expect(children).toStrictEqual([
@@ -84,6 +84,7 @@ describe('EditorView header', () => {
       within(header()).getByTestId('editor-title'),
       within(header()).getByTestId('save-status'),
       aiStatus(),
+      within(header()).getByRole('button', { name: '导出' }),
       within(header()).getByRole('button', { name: '对话' }),
       within(header()).getByTestId('header-content'),
     ]);
@@ -104,6 +105,8 @@ describe('EditorView header', () => {
     act(() => {
       session = start(state(), source);
     });
+    const trigger = () => within(header()).getByRole<HTMLButtonElement>('button', { name: '导出' });
+    expect(trigger().disabled).toBe(true);
     expect(state().generating).toBe(true);
     expect(within(aiStatus()).getByText('AI 正在生成…').tagName).not.toBe('BUTTON');
     const stop = within(aiStatus()).getByRole('button', { name: '停止生成' });
@@ -114,6 +117,7 @@ describe('EditorView header', () => {
       session.run().finish();
       await session.done;
     });
+    expect(trigger().disabled).toBe(false);
     expect(state().generating).toBe(false);
     expectIdle();
   });

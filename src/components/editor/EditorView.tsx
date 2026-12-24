@@ -26,6 +26,7 @@ import { cn } from '../ui/utils';
 import { ChatDrawer, ChatPanel } from './ChatPanel';
 import { drawerEntry, EditorDrawer, EditorDrawerBackdrop } from './EditorDrawer';
 import { selectMap, useEditorStore, useEditorStoreApi } from './EditorSession';
+import { ExportMenu } from './ExportMenu';
 import { ImportDialog } from './ImportDialog';
 import { useNarrowViewport } from './narrow-viewport';
 import { NoticeOverlay } from './NoticeOverlay';
@@ -158,9 +159,7 @@ function NoteDrawer({
 // the note card and the notice overlay (design D11), then the chat panel while it is open (design
 // D12).
 // The header (design D9, task 6.4) holds, in order: the back link, the title, the save status
-// (SaveStatus, task 6.3), the AI status place, 对话, then the `header` prop, which is the
-// session menu's place. The slot other capabilities fill sits between the AI status and 对话; it
-// has no content yet, so no element is rendered for it until its first control lands. The title
+// (SaveStatus, task 6.3), the AI status place, 导出, 对话 and the session menu. The title
 // alone takes the free width, keeps at least 5rem and truncates; the other items never wrap or
 // shrink, and the save status and the AI status place keep their size in every state, so nothing
 // else in the header moves when a save or a session starts or ends. When the row has no room for
@@ -168,8 +167,8 @@ function NoteDrawer({
 // instead of pushing the header past the window or squeezing the title away; at 1280 px
 // everything is one row.
 // Below 640 px (design D13, task 10.2), when the caller supplies `overflowItems`, 对话 and the
-// header prop are hidden and a 更多 trigger closes the row; its menu holds 对话 and then the
-// overflow items, which present the header prop's controls. Without overflow items the header has
+// header prop are hidden and a 更多 trigger closes the row; its menu holds 对话, 备注, the
+// session entries and 导出. Without overflow items the header has
 // no narrow form, as nothing could take the header prop's place. The row tightens below 640 px:
 // smaller gap and padding, the back link reads 返回 (its name stays 返回导图列表), the save status
 // sizes to its content, the AI status shows only 停止生成 and takes no place while empty, and the
@@ -203,15 +202,27 @@ function HeaderEnd({
   overflowItems,
   headerAlert,
   toggleChat,
+  chatOpen,
+  narrow,
   noteNode,
   requestNote,
 }: EditorHeaderSlots & {
   toggleChat: () => void;
+  chatOpen: boolean;
+  narrow: boolean;
   noteNode: MindNode | undefined;
   requestNote: (target: string) => void;
 }) {
   return (
     <>
+      {!narrow && <ExportMenu />}
+      <Button
+        aria-pressed={chatOpen}
+        className={cn(overflowItems !== undefined && 'max-sm:hidden')}
+        onClick={toggleChat}
+      >
+        对话
+      </Button>
       {overflowItems === undefined ? (
         header
       ) : (
@@ -236,6 +247,7 @@ function HeaderEnd({
                 备注
               </DropdownMenuItem>
               {overflowItems}
+              {narrow && <ExportMenu submenu />}
             </DropdownMenuContent>
           </DropdownMenu>
         </>
@@ -417,16 +429,11 @@ export function EditorView({ header, overflowItems, headerAlert }: EditorHeaderS
             </>
           )}
         </div>
-        <Button
-          aria-pressed={selection.chatOpen}
-          className={cn(overflowItems !== undefined && 'max-sm:hidden')}
-          onClick={toggleChat}
-        >
-          对话
-        </Button>
         <HeaderEnd
           header={header}
           overflowItems={overflowItems}
+          narrow={layout.narrow}
+          chatOpen={selection.chatOpen}
           headerAlert={headerAlert}
           toggleChat={toggleChat}
           noteNode={noteNode}
