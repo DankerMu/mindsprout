@@ -62,6 +62,7 @@
     "deploy:bundle": "bash scripts/deploy/bundle.sh",
     "deploy:load": "bash scripts/deploy/wrapper.sh load",
     "deploy:secrets": "bash scripts/deploy/secrets.sh",
+    "deploy:up": "bash scripts/deploy/wrapper.sh up",
     "mutation": "stryker run",
     "changeset": "changeset"
   },
