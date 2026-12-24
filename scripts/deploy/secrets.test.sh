@@ -1,5 +1,4 @@
-# scripts/deploy/secrets.test.sh: the bundle command secrets init, set and list (design D6, D7) and pnpm deploy:secrets,
-# run staged in $TARGET/bundle/ under each shell of load.test.sh, with its tool and state and the check of build.test.sh.
+# scripts/deploy/secrets.test.sh: staged bundle commands and wrappers (D6, D7) under the shells of load.test.sh.
 # A test reads only the secrets file init wrote in its own $T, and prints none of its generated values.
 SEVEN=(POSTGRES_PASSWORD APP_DB_PASSWORD DATABASE_URL MIGRATION_DATABASE_URL PROVIDER_KEY_ENCRYPTION_SECRET NODE_ENV LOG_LEVEL)
 MADE_UP=(made-up-value-4760 made-up-value-4761 made-up-url-4762 made-up-url-4763 made-up-value-4711 made-up-value-4765 made-up-value-4766)
@@ -16,13 +15,13 @@ value() { sed -n "s/^$1='\(.*\)'\$/\1/p" "$TARGET/secrets.env"; }
 paths() { ls -A "$T" "$TARGET" | grep -vxE 'out|err'; }
 kept() { { ls -ld "$TARGET/secrets.env" | cut -c 1-10 && { [ ! -f "$TARGET/secrets.env" ] || cksum <"$TARGET/secrets.env"; }; } 2>&1 || :; }
 # fixture: a deployment directory of bundle/ and a secrets file of mode 600: a key outside the seven, POSTGRES_PASSWORD
-# and the encryption secret, made-up values. The harness's od, awk, chmod, mkdir, mktemp, mv and stty.
+# and the encryption secret, made-up values. Restore the harness tools that individual rows replace.
 fixture() {
   local f
   rm -rf "$TARGET" && mkdir "$TARGET" && cp -R "$REPO/deploy/bundle" "$TARGET/bundle" &&
     printf '%s\n' "SITE_ADDRESS='made-up-site-4767'" "${SEVEN[0]}='${MADE_UP[0]}'" "${SEVEN[4]}='${MADE_UP[4]}'" >"$TARGET/secrets.env" &&
     chmod 600 "$TARGET/secrets.env" || fail "no fixture"
-  for f in od awk chmod mkdir mktemp mv stty; do ln -sf "$(command -v "$f")" "$HB/$f"; done
+  for f in od awk chmod mkdir mktemp mv stty dd; do ln -sf "$(command -v "$f")" "$HB/$f"; done
 }
 # added [TEXT]: each line of TEXT (the secrets file) is KEY='value' ended by a newline, the value of KEY's format of design D6, each URL with
 # the password of the secrets file, whose two passwords differ. Sets KEYS to the keys in their order.
@@ -133,9 +132,7 @@ test_secrets_init_writes_the_keys_of_app_as_an_environment_loadenv_accepts() {
   same "$rc|$(cat "$T/out" "$T/err")" "0|" "the environment check"
 }
 
-# Over init's file, its last newline cut, set writes under each shell the plain settings from an argument, each API key
-# from its variable and from a pipe of two lines. Each run prints nothing and leaves a file of mode 600 ended by a newline,
-# the key's one line KEY='value' where the key was or else last, every other line as it was. list prints the eighteen keys.
+# Start without a trailing newline. Every change preserves the other lines and adds a final newline.
 test_secrets_set_writes_one_line_in_place_and_list_names_the_eighteen_keys() {
   local shell row k v n before f=$TARGET/secrets.env rows=(a:AI_MODEL=made-up-model a:LOG_LEVEL=warn a:SITE_ADDRESS=localhost
     a:LISTEN=loopback:8443 a:ADMIN_USERNAME=made-up-admin a:AI_PROVIDER=openai a:ANTHROPIC_BASE_URL=https://made-up.example/v1
@@ -160,24 +157,31 @@ test_secrets_set_writes_one_line_in_place_and_list_names_the_eighteen_keys() {
   same "$(calls docker)" 0 "docker calls"
 }
 
-# Each row is CALLER|ARGUMENTS of set|STANDARD INPUT, a printf format|THE VALUE written, or ! for a refusal that names
-# the key|WHAT STANDARD INPUT THEN HOLDS, read on from where set left the file. Under each shell: nothing on stdout, the
-# value written, or a refusal with the file as it was.
+test_secrets_respect_exact_case_under_bash_nocasematch() {
+  local args kept && fixture && kept=$(kept)
+  for args in "set ai_model a" "set Ai_MODEL b" "SET AI_MODEL c"; do
+    run "DEPLOY_DIR=$TARGET" BASHOPTS=nocasematch /bin/bash -O nocasematch "$TARGET/bundle/deploy" secrets $args
+    refused secrets && same "$(kept)" "$kept" "$args"
+  done
+  secrets sh list && same "$rc|$(cat "$T/out" "$T/err")" "0|$(cut -d= -f1 "$TARGET/secrets.env")" "list after refusals"
+}
+
+# Rows: caller, arguments, input, expected value (! for refusal), unread line.
 test_secrets_set_takes_the_argument_then_the_variable_then_the_first_line_of_standard_input() {
   local shell row env args input want left got kept k=DEPLOY_SECRET_OPENAI_API_KEY && local rows=(
+    "LANG=en_US.UTF-8|AI_MODEL|模型.\n|模型.|"
     "DEPLOY_SECRET_AI_MODEL=made-up-model-b|AI_MODEL made-up-model-a|made-up-model-c\n|made-up-model-a|made-up-model-c"
     "$k=made-up-value-4711|OPENAI_API_KEY|made-up-value-4861\n|made-up-value-4711|made-up-value-4861"
     "$k=|OPENAI_API_KEY|made-up-value-4711\n|made-up-value-4711|" "|OPENAI_API_KEY|made-up-value-4711|made-up-value-4711|"
     "|OPENAI_API_KEY|made-up-value-4711\nmade-up-second-line\n|made-up-value-4711|made-up-second-line"
     "|OPENAI_API_KEY||!|" "OPENAI_API_KEY=made-up-value-4711|OPENAI_API_KEY||!|" "|OPENAI_API_KEY|\nmade-up-value-4862\n|!|made-up-value-4862"
-    "|OPENAI_API_KEY|made-up-value-4863\r\n|!|")
+    "|OPENAI_API_KEY|made-up-value-4863\r\n|!|" "|OPENAI_API_KEY|made-up\\000suffix\nnext\n|!|next")
   for shell in "${SHELLS[@]}"; do
-    # A read-only export catches touching the environment before the missing-file check.
     run "DEPLOY_DIR=$T/absent" "$k=made-up-value-4864" "$shell" -c 'readonly DEPLOY_SECRET_OPENAI_API_KEY; . "$0"' "$TARGET/bundle/deploy" secrets set OPENAI_API_KEY
     refused 'secrets init'
     for row in "${rows[@]}"; do
       IFS='|' read -r env args input want left <<<"$row" && set -- "$shell, $row"
-      fixture && kept=$(kept) && printf "$input" >"$T/in" && exec 3<"$T/in" && read -ra CALLER <<<"$env" || fail "$1: no fixture"
+      fixture && kept=$(kept) && printf "$input" >"$T/in" && exec 3< <(cat "$T/in") && read -ra CALLER <<<"$env" || fail "$1: no fixture"
       secrets "$shell" set $args <&3; got='' && IFS= read -r got <&3; exec 3<&-
       if [ "$want" = ! ]; then refused "${args%% *}" && lacks "$T/err" made-up && same "$(kept)" "$kept" "$1: the file"
       else same "$rc|$(cat "$T/out" "$T/err")|$(value "${args%% *}")" "0||$want" "$1"; fi
@@ -186,8 +190,6 @@ test_secrets_set_takes_the_argument_then_the_variable_then_the_first_line_of_sta
   done
 }
 
-# SITE_ADDRESS takes a host name or a dotted IPv4 address, LISTEN loopback:<port> with a port from 1024 to 65535, and
-# each no other value: a refusal has status 2 and the one fixed line of its key, and leaves the file as it was.
 test_secrets_set_takes_a_site_address_and_a_listen_of_one_shape() {
   local shell row k v n kept l=$(printf 'a%.0s' {1..63}) && local -A m=([SITE_ADDRESS]="a host name or a dotted IPv4 address"
     [LISTEN]="'loopback:<port>' with a port from 1024 to 65535") && local site=(https://mindsprout.corp.example mindsprout.corp.example:8443
@@ -207,9 +209,7 @@ test_secrets_set_takes_a_site_address_and_a_listen_of_one_shape() {
   done
 }
 
-# python3 -c "$PTY" MODE TEXT OUT ARG...: runs ARG..., stdin and stderr a new terminal, stdout OUT (10 s at most); prints its
-# status, whether the echo was off at the prompt and on at the end, and what the terminal showed. MODE type types TEXT at the
-# prompt, enter only Enter, INT and TERM send that signal there; none types TEXT before ARG... starts and waits for no prompt.
+# Run a command under a terminal and report status, echo state before and after, and transcript.
 PTY='import os, select, signal, sys, termios, time
 mode, text, m, s = sys.argv[1], sys.argv[2].encode() + b"\n", *os.openpty()
 if mode == "none": os.write(m, text)
@@ -222,33 +222,32 @@ def more(t):  # reads what the terminal shows until it shows nothing for t secon
     while select.select([m], [], [], t)[0] and shown.append(os.read(m, 1024)) is None and shown[-1]: pass
 while mode != "none" and b": " not in b"".join(shown) and time.time() < end: more(0.05)
 off = not echo()
-if mode in ("type", "enter"): os.write(m, text if mode == "type" else b"\n")
+if mode in ("type", "enter", "nul"): os.write(m, {"type":text,"enter":b"\n","nul":b"made-up\0suffix\n"}[mode])
 if mode in ("INT", "TERM"): os.killpg(pid, getattr(signal, "SIG" + mode))
 while st is None and time.time() < end: more(0.05); p, w = os.waitpid(pid, os.WNOHANG); st = os.waitstatus_to_exitcode(w) if p else None
 while not echo() and time.time() < end: time.sleep(0.05)
 if st is None: os.killpg(pid, signal.SIGKILL)
+if mode == "none": assert select.select([s], [], [], 0)[0] and os.read(s, 1024) == text
 more(0.1); print(st, int(off), int(echo()), flush=True); os.write(1, b"".join(shown))'
 
-# In a terminal (python3's pty, on macOS and Ubuntu), set without its variable prompts
-# with the key's name and reads the value without echo; Enter alone, INT, TERM and an stty that cannot turn the echo off are
-# refused. With the variable, or before init, no prompt and nothing read. Each leaves the echo on and no temporary file.
 test_secrets_set_in_a_terminal_prompts_without_echo_and_turns_the_echo_on_again() {
   python3 -m venv --without-pip "$T/pty" || fail "cannot create the virtual environment for the terminal test"
   local shell row mode want got kept paths st off on rows=("type|0 1 1|made-up-value-4741" "enter|2 1 1|" "INT|- 1 1|" "TERM|- 1 1|"
-    "variable|0 0 1|made-up-value-4742" "stty|2 0 1|" "before|1 0 1|")
+    "nul|2 1 1|" "variable|0 0 1|made-up-value-4742" "stty|2 0 1|" "before|1 0 1|")
   for shell in "${SHELLS[@]}"; do
     for row in "${rows[@]}"; do
       IFS='|' read -r mode want _ <<<"$row" && set -- "$shell, $mode" && fixture && CALLER=()
       case $mode in variable) CALLER=(DEPLOY_SECRET_OPENAI_API_KEY=made-up-value-4742) ;; before) rm "$TARGET/secrets.env" ;;
         stty) tool stty '[ "$1" != -echo ] || exit 1' 'exec "$real" "$@"' ;; esac
-      kept=$(kept) paths=$(paths) && got=$("$T/pty/bin/python3" -c "$PTY" "$(case $mode in type | enter | INT | TERM) echo "$mode" ;; *) echo none ;; esac)" \
+      kept=$(kept) paths=$(paths) && got=$("$T/pty/bin/python3" -c "$PTY" "$(case $mode in type | enter | nul | INT | TERM) echo "$mode" ;; *) echo none ;; esac)" \
         made-up-value-4741 "$T/out" /usr/bin/env -i "PATH=$HB" "HOME=$T/home" "${CALLER[@]}" "DEPLOY_DIR=$TARGET" "$shell" \
         "$TARGET/bundle/deploy" secrets set OPENAI_API_KEY) && read -r st off on <<<"$got" || fail "$1: python3 failed"
       case $mode in INT | TERM) [[ $st =~ ^-?[1-9][0-9]*$ ]] && st=- ;; esac
       same "$st $off $on|$(cat "$T/out")|$(paths)" "$want||$paths" "$1: status, echo off at the prompt and on at the end, stdout, names"
-      case $mode in type | enter | INT | TERM) [[ $got == *OPENAI_API_KEY* && $got != *made-up-value-4741* ]] ;;
+      case $mode in type | enter | nul | INT | TERM) [[ $got == *OPENAI_API_KEY* && $got != *made-up* ]] ;;
         stty) [[ $got == *'cannot turn the echo of the terminal off: OPENAI_API_KEY is not read'* ]] ;;
-        variable | before) [[ $got != *OPENAI_API_KEY* && $got != *made-up-value-4742* ]] ;; esac ||
+        before) [[ $got == *OPENAI_API_KEY*'secrets init'* && $got != *'value of '* ]] ;;
+        variable) [[ $got != *OPENAI_API_KEY* && $got != *made-up-value-4742* ]] ;; esac ||
         fail "$1: the terminal showed [$got]"
       case $mode in type | variable) same "$(value OPENAI_API_KEY)" "${row##*|}" "$1: the value" ;; *) same "$(kept)" "$kept" "$1: the file" ;; esac
     done
@@ -257,12 +256,10 @@ test_secrets_set_in_a_terminal_prompts_without_echo_and_turns_the_echo_on_again(
 
 # /bin/bash as the shell with SHELLOPTS=xtrace exported prints no value (by path: Homebrew's bash, linked to libintl,
 # crashes now and then in a forked child that resets the locale). Every tool of the harness PATH but the stubs is a
-# link to $T/recorder, which records its arguments and environment and runs the tool of $T/real. Under each shell and
-# /bin/bash with SHELLOPTS=allexport, from no file and from the fixture's, each also with the caller exporting each name
-# init, set and their helpers assign: after init and set from a variable beside another DEPLOY_SECRET_ one, a pipe and an
-# argument, no value is in a record, the output or a file under $T outside the deployment directory, where init renames.
+# link to $T/recorder. Check all the tools' arguments and environments after init, set and list.
 test_secrets_init_and_set_put_no_value_in_an_argument_an_environment_or_a_file_outside_the_deployment_directory() {
   local shell start t real sh
+  silent_set() { secrets "$sh" set "$@" && [ "$rc" = 0 ] && [ ! -s "$T/out" ] && [ ! -s "$T/err" ] || fail "$shell $start: set $1"; }
   [ ! -x /bin/bash ] || { fixture && rm "$TARGET/secrets.env" &&
     run SHELLOPTS=xtrace "DEPLOY_DIR=$TARGET" /bin/bash "$TARGET/bundle/deploy" secrets init
     same "$rc|$(cat "$T/out")" "0|" "/bin/bash with SHELLOPTS=xtrace" && outside "/bin/bash with SHELLOPTS=xtrace"
@@ -276,15 +273,19 @@ test_secrets_init_and_set_put_no_value_in_an_argument_an_environment_or_a_file_o
     for start in none fixture exported "exported fixture"; do
       fixture && { [[ $start == *fixture ]] || rm "$TARGET/secrets.env"; } && rm -f "$T"/record.* && CALLER=() sh=${shell%+*}
       for t in "$T"/real/*; do ln -sf "$T/recorder" "$HB/${t##*/}"; done
-      [ "$sh" = "$shell" ] || CALLER=(SHELLOPTS=allexport)
+      [ "$sh" = "$shell" ] || CALLER=(SHELLOPTS=allexport BASHOPTS=nocasematch)
       [[ $start != exported* ]] || CALLER+=($(printf '%s=made-up-caller-4769 ' have old new pg ap nl line key value url out tmp hex b64 secret saved found cr port v l))
       [ "$sh" != sh ] || sh=$T/real/sh # the shell's own arguments hold the value of AI_MODEL: it is not recorded
       secrets "$sh" init && same "$rc|$(cat "$T/out" "$T/err")" "0|" "$shell from $start: init"
       grep -qx "$HB/od" "$T/record.args" || fail "$shell from $start: od was not recorded"
       same "$(grep -A 3 -x "$HB/mv" "$T/record.args" | sed -n '3s#/[^/]*$##p')" "$TARGET" "$shell from $start: the renamed file's directory"
+      local original=("${CALLER[@]}")
       CALLER+=(DEPLOY_SECRET_OPENAI_API_KEY=made-up-value-4831 DEPLOY_SECRET_made_up=made-up-value-4832)
-      secrets "$sh" set OPENAI_API_KEY </dev/null && secrets "$sh" set ANTHROPIC_API_KEY < <(echo made-up-value-4833) &&
-        secrets "$sh" set AI_MODEL made-up-value-4834 </dev/null && same "$rc|$(cat "$T/out" "$T/err")" "0|" "$shell from $start: set"
+      silent_set OPENAI_API_KEY </dev/null
+      silent_set ANTHROPIC_API_KEY < <(echo made-up-value-4833)
+      silent_set AI_MODEL made-up-value-4834 </dev/null
+      CALLER=("${original[@]}") && secrets "$sh" list
+      same "$rc|$(cat "$T/err")|$(cat "$T/out")" "0||$(cut -d= -f1 "$TARGET/secrets.env")" "$shell $start: list"
       same "$(value OPENAI_API_KEY) $(value ANTHROPIC_API_KEY) $(value AI_MODEL)" \
         "made-up-value-4831 made-up-value-4833 made-up-value-4834" "$shell from $start: the keys set"
       outside "$shell from $start"
@@ -292,17 +293,17 @@ test_secrets_init_and_set_put_no_value_in_an_argument_an_environment_or_a_file_o
   done
 }
 
-# Each refusal is SETUP|STATUS|THE LINE after "deploy: "|ARGUMENTS of secrets, words to eval, those of the form NAME=value
-# exported first; SETUP runs in the fixture's deployment directory. Under each shell, and with stderr closed and a broken
-# pipe under the last: nothing on stdout, the line (a pattern) or nothing, no docker call, no value in the line, the line
-# waiting on standard input not read, and the file, its mode and the names in $T and the deployment directory as they were.
+# Each refusal is SETUP|STATUS|THE LINE after "deploy: "|ARGUMENTS of secrets; SETUP runs in the fixture's deployment
+# directory. Under each shell, and with stderr closed and a broken pipe under the last: nothing on stdout, the line (a
+# pattern) or nothing, no docker call, no value in the line, and the file, its mode and the names in $T and the
+# deployment directory as they were.
 test_secrets_refusals_leave_the_file_and_every_name_as_they_were() {
   local c="secrets takes the subcommand init, set or list" a="secrets init takes no argument" s="the secrets file is a symlink; nothing is written"
   local g="cannot generate APP_DB_PASSWORD from the system's random source; nothing is written" shell row close setup n text args paths kept i k
   local w="secrets set takes a key of capital letters, digits and underscores and, for a plain setting, a value" left add=() argv=()
   local o="is not a key secrets set writes" p="is a secret key, whose value is never an argument; nothing is read" sa="set AI_MODEL made-up-value-4870"
   local e="there is no secrets file in the deployment directory: run secrets init first" k2=DEPLOY_SECRET_OPENAI_API_KEY
-  local v="the value of AI_MODEL is empty or holds a single quote, a backslash, a carriage return or a line break"
+  local v="the value of AI_MODEL is empty or holds a single quote, a backslash, a NUL, a carriage return or a line break"
   for i in 1 2 3 5 6; do add+=("${SEVEN[i]}='${MADE_UP[i]}'"); done
   local files=("printf '# made-up\n' >>secrets.env|2|line 4 of the secrets file is not KEY='value'" "chmod 000 secrets.env|2|cannot read the secrets file"
     "rm secrets.env && mkdir secrets.env|2|cannot read the secrets file" "mv secrets.env made-up && ln -s made-up secrets.env|2|$s"
@@ -319,8 +320,9 @@ test_secrets_refusals_leave_the_file_and_every_name_as_they_were() {
     "|2|$w|set" "|2|$w|$sa x" "|2|$w|set ai_model made-up-value-4873" "|2|$w|set 9AI x" "|2|$w|set 'AI MODEL' x" "|2|$w|set ''"
     "|2|$w|set made-up-value-4874" "|2|NOT_A_KEY $o|set NOT_A_KEY made-up-value-4875" "|2|COMPOSE_PROJECT_NAME $o|set COMPOSE_PROJECT_NAME made-up-value-4876"
     "printf \"NODE_ENV='production'\\n\" >>secrets.env|2|NODE_ENV $o|set NODE_ENV development" "|2|ANTHROPIC_API_KEY $p|set ANTHROPIC_API_KEY made-up-value-4711"
-    "|2|OPENAI_API_KEY $p|$k2=made-up-value-4877 set OPENAI_API_KEY made-up-value-4771" "rm secrets.env|1|$e|$k2=made-up-value-4711 set OPENAI_API_KEY"
-    "rm secrets.env|1|$e|$sa" "rm secrets.env|1|$e|list" "|1|$e|DEPLOY_DIR='$T/absent' $k2=made-up-value-4711 set OPENAI_API_KEY"
+    "|2|OPENAI_API_KEY $p|$k2=made-up-value-4877 set OPENAI_API_KEY made-up-value-4771" "rm secrets.env|1|OPENAI_API_KEY: $e|$k2=made-up-value-4711 set OPENAI_API_KEY"
+    "rm secrets.env|1|AI_MODEL: $e|$sa" "rm secrets.env|1|$e|list" "|1|OPENAI_API_KEY: $e|DEPLOY_DIR='$T/absent' $k2=made-up-value-4711 set OPENAI_API_KEY"
+    "tool dd 'exit 1'|2|cannot read OPENAI_API_KEY|set OPENAI_API_KEY"
     "|1|$e|DEPLOY_DIR='$T/absent' list" "|2|$v|set AI_MODEL ''" "|2|$v|set AI_MODEL 'made-up\\value-4878'"
     "|2|$v|set AI_MODEL \"\$(printf 'made-up-value-4879\\r')\"" "|2|${v/AI_MODEL/OPENAI_API_KEY}|$k2=made-up\\'value-4711 set OPENAI_API_KEY"
     "|2|${v/AI_MODEL/OPENAI_API_KEY}|$k2=\$'made-up-value-4880\\nx' set OPENAI_API_KEY")
@@ -357,9 +359,6 @@ test_secrets_init_stopped_by_a_signal_while_it_renames_leaves_the_file_and_no_te
   done
 }
 
-# pnpm deploy:secrets init and list each run ./deploy secrets init or list once, with what follows, over ssh on the
-# destination and with local in the staged target, where the file appears with mode 600, list prints the seven keys of
-# init, and no value is outside the deployment directory.
 test_deploy_secrets_runs_init_and_list_once_over_ssh_and_with_local() {
   local sub
   same "$(sed -n 's/^ *"deploy:secrets": "\(.*\)",*$/\1/p' "$REPO/package.json")" "bash scripts/deploy/secrets.sh" "deploy:secrets"
@@ -379,14 +378,13 @@ test_deploy_secrets_runs_init_and_list_once_over_ssh_and_with_local() {
   outside "with local"
 }
 
-# Every other subcommand, set among them until the wrapper sends a value on standard input, or none, is refused by the
-# wrapper with one fixed line before it reads the target, with the ssh target and with none: no ssh call, no bundle
-# command, no argument echoed, a non-zero status whether stderr is open, closed or a broken pipe.
 test_deploy_secrets_refuses_every_subcommand_but_init_and_list_before_it_reads_the_target() {
   local conf args close
   recording_bundle
   for conf in DEPLOY_SSH=ops@acceptance.example ""; do
     rm -rf deploy && { [ -z "$conf" ] || target "$conf" "DEPLOY_DIR=$TARGET"; }
+    run BASHOPTS=nocasematch /bin/bash -O nocasematch "$SECRETS_SH" LIST
+    refused 'init or list' && same "$(calls ssh)" 0 "mixed-case wrapper command"
     for args in "" set "set OPENAI_API_KEY made-up-value-4782" "set AI_MODEL made-up-model" made-up-4783 "--from-env MADE_UP_4784 init"; do
       for close in "" closed broken; do
         run_err "$close" bash "$SECRETS_SH" $args

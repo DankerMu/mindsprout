@@ -83,18 +83,16 @@ secrets_replaced() (
   out=$(mv -f "$tmp" "$SECRETS_FILE" 2>&1) || refuse 1 "renaming the secrets file into place failed: $(printf '%s\n' "$out" | tail -n 1)"
 )
 
-# secrets_path [present]: refuse a symlink or a missing required file before touching any value or starting a tool.
+# secrets_path [list|set [KEY]]: check before touching any value or starting a tool.
 secrets_path() {
-  [ -z "${1:-}" ] || [ -e "$SECRETS_FILE" ] || [ -L "$SECRETS_FILE" ] || refuse 1 "there is no secrets file in the deployment directory: run secrets init first"
   [ ! -L "$SECRETS_FILE" ] || refuse 2 "the secrets file is a symlink; nothing is written"
+  [ $# -eq 0 ] || [ -e "$SECRETS_FILE" ] || refuse 1 "${2:+$2: }there is no secrets file in the deployment directory: run secrets init first"
 }
 
-# deploy_secrets_set [KEY [VALUE]]: writes KEY='value', one of set's twelve keys, on KEY's line or after the last (D6). The
-# value is VALUE, for a plain setting only, else DEPLOY_SECRET_<KEY> when not empty, else the first line of standard input,
-# read without echo after a prompt on a terminal. No process gets a value. A refusal is one line that names KEY (a word of
-# capitals, digits and _) and no value, and leaves the file: status 1 before init and for a failed write, else 2.
+# D6: write one key from a plain argument, its prefixed variable or the first line of standard input.
 deploy_secrets_set() (
   umask 077
+  LC_ALL=C
   unset key secret value saved line new found out nl cr
   case ${1:-} in [ABCDEFGHIJKLMNOPQRSTUVWXYZ_]*) ;; *) false ;; esac && [ $# -le 2 ] &&
     case $1 in *[!ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_]*) false ;; esac ||
@@ -102,7 +100,7 @@ deploy_secrets_set() (
   key=$1
   listed "$key" "$PLAIN_KEYS $API_KEYS" || refuse 2 "$key is not a key secrets set writes"
   [ $# -eq 1 ] || ! listed "$key" "$API_KEYS" || refuse 2 "$key is a secret key, whose value is never an argument; nothing is read"
-  secrets_path present
+  secrets_path set "$key"
   [ $# -eq 2 ] || eval "secret=\${DEPLOY_SECRET_$key-}" # KEY is one of the twelve
   # Every DEPLOY_SECRET_ name of the builtin export -p, up to a character that ends a name, is unset before a process starts.
   out=$(export -p)
@@ -115,17 +113,23 @@ deploy_secrets_set() (
 ' cr=$(printf '\r') saved='' value=''
   if [ $# -eq 2 ]; then value=$2
   elif [ -n "$secret" ]; then value=$secret
-  elif [ -t 0 ]; then
-    trap '[ -z "$saved" ] || stty "$saved"' EXIT && trap 'exit 1' HUP INT PIPE TERM # PIPE: a prompt to a broken stderr
-    saved=$(stty -g) && stty -echo || refuse 2 "cannot turn the echo of the terminal off: $key is not read"
-    printf 'value of %s: ' "$key" >&2 || :
-    IFS= read -r value || :
-    printf '\n' >&2 || :
-  else IFS= read -r value || :
+  else
+    if [ -t 0 ]; then
+      trap '[ -z "$saved" ] || stty "$saved"' EXIT && trap 'exit 1' HUP INT PIPE TERM
+      saved=$(stty -g) && stty -echo || refuse 2 "cannot turn the echo of the terminal off: $key is not read"
+      printf 'value of %s: ' "$key" >&2 || :
+    fi
+    # read loses NUL. Read exactly one byte at a time to leave the next line in the pipe.
+    # Map NUL to forbidden CR and append a dot so command substitution preserves LF.
+    while :; do
+      line=$({ dd bs=1 count=1 2>/dev/null || printf '!!'; } | LC_ALL=C tr '\000' '\r' 2>/dev/null && printf .) || refuse 2 "cannot read $key"
+      case $line in . | "$nl".) break ;; ?.) value=$value${line%.} ;; *) refuse 2 "cannot read $key" ;; esac
+    done
+    [ -z "$saved" ] || printf '\n' >&2 || :
   fi
   [ -n "$value" ] || [ $# -eq 2 ] || refuse 2 "no value for $key: no value argument, no DEPLOY_SECRET_$key and no line on standard input"
   case $value in '' | *"'"* | *\\* | *"$cr"* | *"$nl"*)
-    refuse 2 "the value of $key is empty or holds a single quote, a backslash, a carriage return or a line break" ;;
+    refuse 2 "the value of $key is empty or holds a single quote, a backslash, a NUL, a carriage return or a line break" ;;
   esac
   case $key in
     SITE_ADDRESS) site_address "$value" || refuse 2 "SITE_ADDRESS is not a host name or a dotted IPv4 address" ;;
@@ -143,7 +147,7 @@ deploy_secrets_set() (
 # deploy_secrets_list: print the names in file order, only after validating the entire file.
 deploy_secrets_list() (
   unset line
-  secrets_path present
+  secrets_path list
   secrets_checked || exit 2
   while IFS= read -r line || [ -n "$line" ]; do printf '%s\n' "${line%%=*}"; done <"$SECRETS_FILE"
 )

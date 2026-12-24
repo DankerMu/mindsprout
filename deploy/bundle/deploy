@@ -2,6 +2,7 @@
 # deploy/bundle/deploy: the bundle command of design D3 and D7, run on the server from the unpacked bundle.
 # One case arm per subcommand: the standing tests of scripts/deploy/ read the arms.
 set +ax -eu # first: an exported SHELLOPTS=xtrace or allexport makes bash as sh print or export every assignment
+[ -z "${BASH_VERSION:-}" ] || shopt -u nocasematch # BASHOPTS can make dispatch and key matching ignore case
 BUNDLE_DIR=${0%/*} && [ "$BUNDLE_DIR" != "$0" ] || BUNDLE_DIR=. # no dirname: no process starts before secrets set
 for lib in "$BUNDLE_DIR"/lib/*.sh; do . "$lib"; done
 case "${1:-}" in

@@ -79,24 +79,25 @@ EOF
   exec env "$@"
 )
 
-# loopback_listen VALUE: VALUE is a LISTEN of the one shape secrets set writes and deploy_compose takes (design D1, D6):
-# loopback:<port>, the port from 1024 to 65535 in digits without a leading zero. No process gets VALUE.
+# The same loopback-only address for set and Compose (D1, D6).
 loopback_listen() (
   port=${1#loopback:}
   case $port in '' | *[!0-9]* | 0* | ??????*) exit 1 ;; esac
   [ "$1" = "loopback:$port" ] && [ "$port" -ge 1024 ] && [ "$port" -le 65535 ]
 )
 
-# site_address VALUE: VALUE is a SITE_ADDRESS secrets set writes, raw text of the Caddyfile (design D4, D6): four numbers
-# from 0 to 255 without a leading zero joined by dots, or else, when it holds another byte than a digit or a dot, labels of
-# ASCII letters, digits and inner hyphens, each at most 63 bytes, joined by dots, 253 bytes in all. No process gets VALUE.
+# Caddy substitutes raw text. Accept ASCII host labels or four decimal octets, never a scheme or port.
 site_address() (
   LC_ALL=C v=$1
   case $v in '' | *[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-]* | [.-]* | *[.-] | *..* | *.-* | *-.*) exit 1 ;; esac
   [ ${#v} -le 253 ] || exit 1
-  case $v in *[!0123456789.]*) ;; *) set -f && IFS=. && set -- $v && [ $# -eq 4 ] || exit 1
-    for n; do case $n in [0-9] | [1-9][0-9] | 1[0-9][0-9] | 2[0-4][0-9] | 25[0-5]) ;; *) exit 1 ;; esac; done && exit 0 ;; esac
-  while [ -n "$v" ]; do l=${v%%.*} && v=${v#"$l"} && v=${v#.} && [ ${#l} -le 63 ] || exit 1; done
+  case $v in *[!0123456789.]*) octets='' ;; *) octets=4 ;; esac
+  while [ -n "$v" ]; do
+    l=${v%%.*} && v=${v#"$l"} && v=${v#.} && [ ${#l} -le 63 ] || exit 1
+    [ -n "$octets" ] || continue
+    case $l in [0-9] | [1-9][0-9] | 1[0-9][0-9] | 2[0-4][0-9] | 25[0-5]) octets=$((octets-1)) ;; *) exit 1 ;; esac
+  done
+  [ "${octets:-0}" -eq 0 ]
 )
 
 # deploy_compose [NAME...] -- ARG...: runs `docker compose ARG...` as every bundle command runs Compose
