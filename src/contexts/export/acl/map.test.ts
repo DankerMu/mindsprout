@@ -1,6 +1,8 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import type { ColorToken, MindMap, MindNode } from '../../map/domain/types';
 import type { ExportColor, ExportNode } from '../domain/read-model';
+import { imageBounds, nodeSizes } from '../domain/image-geometry';
+import * as acl from './map';
 import { toReadModel } from './map';
 
 function mapOf(roots: MindNode[]): MindMap {
@@ -182,5 +184,100 @@ describe('toReadModel', () => {
     expect(converted).not.toBe(root);
     expect(converted?.children).not.toBe(root.children);
     expect(converted?.children[0]).not.toBe(child);
+  });
+});
+
+const geometry = {
+  maxWidth: acl.NODE_MAX_WIDTH,
+  minWidth: acl.ESTIMATE_MIN_WIDTH,
+  minHeight: acl.ESTIMATE_HEIGHT,
+  padding: acl.ESTIMATE_PADDING,
+};
+
+function sizesFor(map: MindMap) {
+  return nodeSizes(toReadModel(map), (text) => text.length * 10, geometry);
+}
+
+function branch(id: string, children: MindNode[] = [], text = id): MindNode {
+  return { id, text, children };
+}
+
+describe('expandedLayout', () => {
+  it('offers the conversion, expanded layout and original geometry only', () => {
+    expect(Object.keys(acl).sort()).toEqual([
+      'ESTIMATE_HEIGHT',
+      'ESTIMATE_MIN_WIDTH',
+      'ESTIMATE_PADDING',
+      'NODE_MAX_WIDTH',
+      'expandedLayout',
+      'toReadModel',
+    ]);
+    expect(geometry.maxWidth - geometry.padding).toBe(256);
+  });
+
+  it('uses the layout constants for one line, a wrapped title and both minimums', () => {
+    const map = mapOf([
+      branch(
+        'one',
+        [branch('two', [], '字'.repeat(30)), branch('empty', [], ''), branch('x')],
+        '1234567890',
+      ),
+    ]);
+    const sizes = sizesFor(map);
+    expect(sizes.get('one')).toMatchObject({ width: 124, height: 32 });
+    expect(sizes.get('two')).toMatchObject({ width: 274, height: 52 });
+    expect(sizes.get('empty')).toEqual({ width: 48, height: 32, lines: [] });
+    expect(sizes.get('x')).toMatchObject({ width: 48, height: 32 });
+  });
+
+  it('positions all four descendants of a collapsed node without modifying the map', () => {
+    const lit = {
+      ...branch('文学', [
+        { ...branch('a', [branch('c')], 'x'.repeat(60)), collapsed: true },
+        branch('b', [branch('d')]),
+      ]),
+      collapsed: true,
+    };
+    const map = mapOf([{ ...branch('r', [lit]), collapsed: true }]);
+    const before = structuredClone(map);
+    const sizes = sizesFor(map);
+    const layout = acl.expandedLayout(map, sizes);
+    expect([...layout.positions.keys()]).toEqual(['r', '文学', 'a', 'c', 'b', 'd']);
+    expect(layout.sizes).toEqual(sizes);
+    expect(layout.sizes.get('a')).toMatchObject({ width: 274, height: 72 });
+    const a = layout.positions.get('a');
+    if (!a) throw Error('missing node a');
+    expect(layout.positions.get('b')?.y).toBeGreaterThanOrEqual(a.y + 72);
+    expect(layout.positions.get('c')?.x).toBeGreaterThan(a.x + 274);
+    expect(map).toStrictEqual(before);
+  });
+
+  it('translates the whole floating subtree, preserving even an overlapping anchor', () => {
+    function layoutAt(x: number, y: number) {
+      const map = mapOf([
+        { ...branch('r1', [branch('c1')]), collapsed: true },
+        { ...branch('f1', [branch('child')]), position: { x, y } },
+      ]);
+      return acl.expandedLayout(map, sizesFor(map));
+    }
+    const first = layoutAt(300, 200);
+    const second = layoutAt(500, 200);
+    expect(first.positions.get('f1')).toEqual({ x: 300, y: 200 });
+    expect(first.positions.get('c1')).toEqual(second.positions.get('c1'));
+    for (const id of ['f1', 'child']) {
+      const point = first.positions.get(id);
+      if (!point) throw Error('missing ' + id);
+      expect(second.positions.get(id)).toEqual({ x: point.x + 200, y: point.y });
+    }
+    expect(layoutAt(10, 10).positions.get('f1')).toEqual({ x: 10, y: 10 });
+    expect(imageBounds(first.bounds)).toEqual({ x: -24, y: -24, width: 502, height: 280 });
+  });
+
+  it('refuses a missing or invalid size instead of silently using the canvas estimate', () => {
+    const map = mapOf([branch('r')]);
+    expect(() => acl.expandedLayout(map, new Map())).toThrow(/r/);
+    const invalid = new Map([['r', { width: NaN, height: 20, lines: [] }]]);
+    expect(() => acl.expandedLayout(map, invalid)).toThrow(/r/);
+    expect(() => acl.expandedLayout(mapOf([]), new Map())).toThrow(/empty/);
   });
 });

@@ -46,12 +46,12 @@ export const DEFAULT_GAP = 32;
 // The widest a node box may be, indicators included (design D8). The one source for every reader.
 export const NODE_MAX_WIDTH = 280;
 
-const ESTIMATE_HEIGHT = 32;
+export const ESTIMATE_HEIGHT = 32;
 // Each wrapped line adds the node title's rendered line height: `leading-5` (20 px) in
 // src/components/canvas/MindNodeView.tsx.
 const ESTIMATE_LINE_HEIGHT = 20;
-const ESTIMATE_MIN_WIDTH = 48;
-const ESTIMATE_PADDING = 24;
+export const ESTIMATE_MIN_WIDTH = 48;
+export const ESTIMATE_PADDING = 24;
 const ESTIMATE_LINE_WIDTH = NODE_MAX_WIDTH - ESTIMATE_PADDING;
 const WIDE_CODE_POINT_WIDTH = 14;
 const NARROW_CODE_POINT_WIDTH = 8;
