@@ -29,6 +29,23 @@ function render(element: ReactElement, reactStrictMode = false) {
 
 const EARLY = '2026-11-05T10:00:00.000Z';
 const LATE = '2026-11-05T11:00:00.000Z';
+const START_GUIDE = '输入一个主题，AI 会生成一张导图骨架；也可以从空白导图开始手动编辑。';
+
+async function expectStartGuide() {
+  await screen.findByRole('heading', { level: 2, name: '还没有导图' });
+  expect(screen.getByText(START_GUIDE).tagName).toBe('P');
+  const create = screen.getByRole('button', { name: '新建导图' });
+  expect(create.dataset.slot).toBe('button');
+  expect(create.className.split(' ')).toEqual(
+    expect.arrayContaining(['bg-primary', 'text-primary-foreground']),
+  );
+  const library = screen.getByRole('region', { name: '导图列表' });
+  expect([
+    ...library.querySelectorAll('button, [role="button"], a, input, textarea, select'),
+  ]).toEqual([create]);
+  return create;
+}
+
 function stored(id: string, title: string, updatedAt: string): MindMap {
   return {
     id,
@@ -46,6 +63,27 @@ class LibraryWriteRepository extends RecordingRepository {
 }
 
 describe('MapLibrary', () => {
+  it('offers a single primary action after an empty list arrives', async () => {
+    render(<MapLibrary repository={memoryLibrary()} navigate={vi.fn()} />);
+    await expectStartGuide();
+  });
+
+  it('shows the guide and returns focus to create only after the last map is deleted', async () => {
+    const repository = memoryLibrary();
+    await repository.put(stored('a', 'A', EARLY));
+    render(<MapLibrary repository={repository} navigate={vi.fn()} />);
+    const remove = await screen.findByRole('button', { name: '删除 A' });
+    expect(screen.queryByText('还没有导图')).toBeNull();
+    expect(screen.queryByText(START_GUIDE)).toBeNull();
+    expect(screen.getAllByRole('button', { name: '新建导图' })).toHaveLength(1);
+    fireEvent.click(remove);
+    expect(screen.queryByText(START_GUIDE)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '确认删除' }));
+    const create = await expectStartGuide();
+    expect(document.activeElement).toBe(create);
+    expect(await repository.list()).toEqual([]);
+  });
+
   it('renders repository recency and id-tie order with titles, semantic times and encoded links', async () => {
     const repository = memoryLibrary();
     await repository.put(stored('A /?#', 'A', EARLY));
@@ -268,6 +306,7 @@ describe('MapLibrary', () => {
     render(<MapLibrary repository={new UnreadableRepository()} navigate={vi.fn()} />);
     expect(screen.getByRole('status').textContent).toBe('正在加载导图…');
     expect(screen.queryByText('还没有导图')).toBeNull();
+    expect(screen.queryByText(START_GUIDE)).toBeNull();
     await act(async () => {
       pending.reject(new Error('read failed'));
       await Promise.resolve();
@@ -277,6 +316,7 @@ describe('MapLibrary', () => {
     expect(screen.getByRole('button', { name: '重试' })).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByText('还没有导图')).toBeNull();
+    expect(screen.queryByText(START_GUIDE)).toBeNull();
     expect(screen.queryByRole('status')).toBeNull();
   });
 

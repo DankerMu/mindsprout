@@ -3,6 +3,7 @@ import { test } from './support/session';
 import * as fs from 'node:fs';
 import { envelopeOf, readRecord, seedRecords, withFreshRequest } from './support/seed';
 import { collectExpectedResponses } from './support/expected-responses';
+import { holdAi as holdRequest } from './support/hold-ai';
 import { fail } from './support/route-get';
 import { seedTheme } from './support/theme';
 
@@ -61,6 +62,14 @@ function watchDocuments(page: Page): string[] {
     if (request.resourceType() === 'document') documents.push(request.url());
   });
   return documents;
+}
+
+async function storageNames(page: Page) {
+  const storage = await page.evaluate(() => ({
+    local: Object.keys(localStorage).sort(),
+    session: Object.keys(sessionStorage).sort(),
+  }));
+  return { ...storage, cookies: (await page.context().cookies()).map(({ name }) => name).sort() };
 }
 
 async function openSameTitleRows(page: Page) {
@@ -244,9 +253,48 @@ test.describe('map-library', () => {
     expect(noise).toEqual([]);
   });
 
-  // Spec page-states "List failure offers a retry" and "Retry reads the list again": 重试 reads
-  // the list in the same document. Development StrictMode sends the first read twice.
   for (const theme of ['light', 'dark'] as const) {
+    test(`Empty library guide for a new account (${theme})`, async ({ page }) => {
+      const noise = watchConsole(page);
+      await seedTheme(page, theme);
+      // Record the account and theme keys before the first empty result can arrive.
+      const release = await holdRequest(page, LIST_PATH);
+      let before;
+      try {
+        await page.goto('/');
+        await expect(page.getByText('正在加载导图…')).toBeVisible();
+        before = await storageNames(page);
+      } finally {
+        release();
+      }
+      const heading = page.getByRole('heading', { name: '还没有导图', exact: true });
+      const create = page.getByRole('button', { name: '新建导图', exact: true });
+      for (const reload of [false, true]) {
+        if (reload) await page.reload();
+        await expect(heading).toBeVisible();
+        await expect(
+          page.getByText('输入一个主题，AI 会生成一张导图骨架；也可以从空白导图开始手动编辑。'),
+        ).toBeVisible();
+        await expect(
+          page.locator('[role="dialog"], [role="alertdialog"], dialog[open]'),
+        ).toHaveCount(0);
+        await expect(create).toHaveCount(1);
+        // Actionability checks catch an overlay intercepting pointer events.
+        await heading.click({ trial: true });
+        await create.click({ trial: true });
+        expect(await storageNames(page)).toEqual(before);
+      }
+      await expect(page.locator('html')).toHaveClass(theme);
+      await expect(page.getByTestId('session-username')).toBeVisible();
+      await page.screenshot({ path: `${EVIDENCE}/726-empty-library-${theme}.png`, fullPage: true });
+      await create.click();
+      await expect(page).toHaveURL(/\/maps\/[^/]+$/);
+      await expect(page.getByTestId('editor-title')).toHaveText('新导图');
+      expect(noise).toEqual([]);
+    });
+
+    // Spec page-states "List failure offers a retry" and "Retry reads the list again": 重试 reads
+    // the list in the same document. Development StrictMode sends the first read twice.
     test(`List failure offers a retry (${theme})`, async ({ page }) => {
       const expected = collectExpectedResponses(page, [{ url: LIST_PATH, status: 500 }]);
       await seedTheme(page, theme);

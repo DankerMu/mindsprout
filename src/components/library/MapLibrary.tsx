@@ -14,6 +14,7 @@ import { byRecency } from '../../contexts/map/domain/summary-order';
 import type { MindMap } from '../../contexts/map/domain/types';
 import { formatTimestamp } from '../../shared/format-timestamp';
 import { useSessionNavigation } from '../account/session-navigation';
+import { StatusLayout } from '../StatusLayout';
 import { textLinkClassName } from '../text-link';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -433,8 +434,8 @@ export function MapLibrary({
     setRenaming(action === 'rename' ? session : null);
     setDeleting(action === 'delete' ? session : null);
   };
-  return (
-    <section aria-label="导图列表" className="flex flex-col items-start gap-4">
+  const createAction = (
+    <>
       <Button
         ref={createButton}
         variant="default"
@@ -450,7 +451,22 @@ export function MapLibrary({
           保存失败，请重试
         </p>
       )}
-      {loaded.maps.length === 0 && <p className="text-sm text-muted-foreground">还没有导图</p>}
+    </>
+  );
+  return (
+    <section aria-label="导图列表" className="flex flex-col items-start gap-4">
+      {loaded.maps.length === 0 ? (
+        <div className="w-full">
+          <StatusLayout
+            headingLevel={2}
+            heading="还没有导图"
+            sentence="输入一个主题，AI 会生成一张导图骨架；也可以从空白导图开始手动编辑。"
+            action={createAction}
+          />
+        </div>
+      ) : (
+        createAction
+      )}
       <LibraryRows
         maps={loaded.maps}
         pending={pending}
