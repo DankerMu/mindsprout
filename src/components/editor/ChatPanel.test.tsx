@@ -410,6 +410,24 @@ describe('清空对话', () => {
     });
   }
 
+  it('keeps Ctrl/Cmd+/ inert while confirming 清空对话', async () => {
+    const { state, history } = await openTwo();
+    const input = message();
+    const chord = { key: '/', metaKey: true };
+    const dialog = await ask();
+    fireEvent.keyDown(within(dialog).getByRole('button', { name: '取消' }), chord);
+    expect(fireEvent.keyDown(input, chord)).toBe(true);
+    expect(confirmation()).toBe(dialog);
+    expect(state().chatOpen).toBe(true);
+    expect(history.clears).toHaveLength(0);
+    fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
+    await expectClosed();
+    input.focus();
+    expect(fireEvent.keyDown(input, chord)).toBe(false);
+    expect(queryPanel()).toBeNull();
+    expect(history.clears).toHaveLength(0);
+  });
+
   it('asks first, and 取消 or Escape changes nothing and returns focus to 清空对话', async () => {
     const { history } = await openTwo();
     const dialog = await ask();

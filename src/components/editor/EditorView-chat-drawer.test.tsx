@@ -388,3 +388,164 @@ describe('the chat panel at 640 px and wider', () => {
     expect(backdrops()).toEqual([]);
   });
 });
+
+describe('Ctrl/Cmd+/ in the editor', () => {
+  const chord = { key: '/', ctrlKey: true };
+  const link = () => within(banner()).getByRole('link', { name: '返回导图列表' });
+  function press(target: HTMLElement, options: KeyboardEventInit = chord) {
+    target.focus();
+    expect(document.activeElement).toBe(target);
+    return fireEvent.keyDown(target, options);
+  }
+
+  it.each([
+    ['Ctrl', chord],
+    ['Cmd', { key: '/', metaKey: true }],
+    ['Shift+7 layout', { ...chord, shiftKey: true, code: 'Digit7' }],
+  ] as const)('uses the reported character with %s from the canvas and header', (_label, keys) => {
+    const { state } = setup(false);
+    const toggle = within(banner()).getByRole('button', { name: '对话' });
+    for (const target of [region(), link()]) {
+      expect(press(target, keys)).toBe(false);
+      expect(docked()).not.toBeNull();
+      expect(toggle.getAttribute('aria-pressed')).toBe('true');
+      expect(press(target, keys)).toBe(false);
+      expect(docked()).toBeNull();
+      expect(toggle.getAttribute('aria-pressed')).toBe('false');
+      expect(document.activeElement).toBe(region());
+    }
+    expect(state().map).toEqual(MAP);
+    expect(state().canUndo).toBe(false);
+  });
+
+  it('ignores unrelated keys and composition on the canvas', () => {
+    const { state } = setup(false);
+    const canvas = region();
+    for (const keys of [
+      { key: '/' },
+      { ...chord, altKey: true },
+      { ...chord, repeat: true },
+      { ...chord, key: '?', code: 'Slash' },
+      { ...chord, isComposing: true },
+      { ...chord, keyCode: 229 },
+    ])
+      expect(press(canvas, keys)).toBe(true);
+    fireEvent.compositionStart(canvas);
+    expect(press(canvas)).toBe(true);
+    expect(state().chatOpen).toBe(false);
+    fireEvent.compositionEnd(canvas);
+    expect(press(canvas)).toBe(false);
+    expect(docked()).not.toBeNull();
+  });
+
+  it.each([false, true])(
+    'leaves the composer in control except for the shortcut (narrow: %s)',
+    async (narrow) => {
+      const { state, history, source } = setup(narrow);
+      expect(press(region())).toBe(false);
+      await during(() => {
+        history.listCall(0).resolve([]);
+      });
+      const input = screen.getByRole<HTMLTextAreaElement>('textbox', { name: '对话消息' });
+      if (narrow)
+        await waitFor(() => {
+          expect(document.activeElement).toBe(input);
+        });
+      fireEvent.change(input, { target: { value: '草稿' } });
+      for (const keys of [
+        { key: '/' },
+        { ...chord, altKey: true },
+        { key: 'Enter' },
+        { key: 'Enter', shiftKey: true },
+        { ...chord, isComposing: true },
+        { ...chord, keyCode: 229 },
+      ])
+        expect(press(input, keys)).toBe(true);
+      fireEvent.compositionStart(input);
+      expect(press(input)).toBe(true);
+      fireEvent.compositionEnd(input);
+      expect(document.activeElement).toBe(input);
+      expect(input.value).toBe('草稿');
+      expect(source.chatRuns).toHaveLength(0);
+      expect(press(input, { key: '/', metaKey: true })).toBe(false);
+      expect(state().chatOpen).toBe(false);
+      expect(document.activeElement).toBe(region());
+      expect(press(link())).toBe(false);
+      const send = screen.getByRole('button', { name: '发送' });
+      expect(press(send)).toBe(false);
+      expect(state().chatDraft).toBe('草稿');
+      expect(document.activeElement).toBe(region());
+    },
+  );
+
+  it('ignores both modes of the empty-canvas form', () => {
+    const { state } = setup(false, EMPTY);
+    for (const name of ['主题', '粘贴文本']) {
+      if (name !== '主题') fireEvent.click(screen.getByRole('radio', { name }));
+      const input = screen.getByRole('textbox', { name });
+      expect(press(input)).toBe(true);
+      expect(document.activeElement).toBe(input);
+      expect(state().chatOpen).toBe(false);
+    }
+    expect(press(link())).toBe(false);
+    expect(docked()).not.toBeNull();
+  });
+
+  it('does not toggle behind the overflow menu and opens without reopening the menu', async () => {
+    setup();
+    fireEvent.click(more());
+    const menu = await screen.findByRole('menu', { name: '更多' });
+    fireEvent.keyDown(within(menu).getByRole('menuitem', { name: '对话' }), chord);
+    expect(fireEvent.keyDown(more(), chord)).toBe(true);
+    expect(queryDrawer()).toBeNull();
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    await waitFor(() => {
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+    expect(press(more())).toBe(false);
+    expect(drawer()).toBeTruthy();
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it.each(['Chat', 'Grow'])(
+    'leaves %s running and applies only its streamed operations',
+    async (kind) => {
+      const { state, history, source } = setup(false);
+      if (kind === 'Chat') {
+        fireEvent.click(within(banner()).getByRole('button', { name: '对话' }));
+        await during(() => {
+          history.listCall(0).resolve([]);
+        });
+        fireEvent.change(screen.getByLabelText('对话消息'), { target: { value: '加一个' } });
+        fireEvent.click(screen.getByRole('button', { name: '发送' }));
+      } else {
+        await during(() => {
+          void state().grow('expand', 'r');
+        });
+        expect(press(region())).toBe(false);
+        expect(docked()).not.toBeNull();
+      }
+      const run = kind === 'Chat' ? source.chatRun(0) : source.growRun(0);
+      expect(press(region())).toBe(false);
+      expect(state().chatOpen).toBe(false);
+      expect(state().generating).toBe(true);
+      expect(headerStop()).not.toBeNull();
+      expect(run.signal.aborted).toBe(false);
+      expect(state().map).toEqual(MAP);
+      expect(state().canUndo).toBe(false);
+      await during(() => run.push(ADD_N));
+      expect(state().map?.roots[0]?.children.map((child) => child.id)).toEqual(['a', 'b', 'n']);
+      expect(press(link())).toBe(false);
+      expect(docked()).not.toBeNull();
+      expect(press(screen.getByRole('button', { name: '关闭对话' }))).toBe(false);
+      expect(headerStop()).not.toBeNull();
+      expect(run.signal.aborted).toBe(false);
+      await during(() => {
+        run.finish();
+      });
+      expect(headerStop()).toBeNull();
+      expect(state().canUndo).toBe(true);
+      expect(source.chatRuns.length + source.growRuns.length).toBe(1);
+    },
+  );
+});

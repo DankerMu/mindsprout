@@ -65,15 +65,21 @@ function isCommandKey(event: KeyboardEvent, key: string): boolean {
   );
 }
 
-function editingShortcutBlocked(event: KeyboardEvent, state: EditorState): boolean {
+export function shortcutOverlayOpen(): boolean {
   // A portal may already be open before it takes focus. Nonmodal drawers are not dialogs here.
+  return (
+    document.querySelector(
+      '[role="menu"], [data-slot="dialog-content"], [data-slot="alert-dialog-content"]',
+    ) !== null
+  );
+}
+
+function editingShortcutBlocked(event: KeyboardEvent, state: EditorState): boolean {
   return (
     state.generating ||
     state.restoring ||
     selectionBlocked(state, event.target, isCompositionKey(event)) ||
-    document.querySelector(
-      '[role="menu"], [data-slot="dialog-content"], [data-slot="alert-dialog-content"]',
-    ) !== null
+    shortcutOverlayOpen()
   );
 }
 

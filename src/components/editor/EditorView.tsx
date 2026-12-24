@@ -13,6 +13,7 @@ import type { MindMap, MindNode } from '../../contexts/map/domain/types';
 import { findNode, visibleIds } from '../../contexts/map/application/editor-store/selection';
 import { MindMapCanvas } from '../canvas/MindMapCanvas';
 import { NoteField, NotePanel } from '../canvas/NotePanel';
+import { isCompositionKey, shortcutOverlayOpen } from '../canvas/selection-input';
 import { tabTitle } from '../tab-title';
 import { textLinkClassName } from '../text-link';
 import { Button } from '../ui/button';
@@ -56,6 +57,17 @@ function canImport(state: EditorState, request: ImportRequest): boolean {
 // Where the open chat panel shows: docked beside the canvas area, or below 640 px a drawer over it.
 function chatPlacement(chatOpen: boolean, narrow: boolean) {
   return { drawer: chatOpen && narrow, docked: chatOpen && !narrow };
+}
+
+// Match the character, including layouts that produce '/' with Shift.
+function isChatShortcut(event: KeyboardEvent): boolean {
+  return (
+    event.key === '/' &&
+    (event.ctrlKey || event.metaKey) &&
+    !event.altKey &&
+    !event.repeat &&
+    !isCompositionKey(event)
+  );
 }
 
 // A request for the note drawer: the node whose note it shows, on the map it was made for.
@@ -292,6 +304,7 @@ export function EditorView({ header, overflowItems, headerAlert }: EditorHeaderS
   const [importRequest, setImportRequest] = useState<ImportRequest | null>(null);
   const canvasArea = useRef<HTMLDivElement>(null);
   const drawerPopup = useRef<HTMLDivElement>(null);
+  const composing = useRef<EventTarget | null>(null);
   const layout = useNarrowLayout(map, noteNode, selection.chatOpen, noteInput);
   const { chat, drawer } = layout;
   useLayoutEffect(() => {
@@ -410,7 +423,35 @@ export function EditorView({ header, overflowItems, headerAlert }: EditorHeaderS
     },
   };
   return (
-    <div data-testid="map-editor-ready" className="fixed inset-0 flex h-dvh flex-col">
+    <div
+      data-testid="map-editor-ready"
+      className="fixed inset-0 flex h-dvh flex-col"
+      onCompositionStartCapture={(event) => {
+        composing.current = event.target;
+      }}
+      onCompositionEndCapture={() => {
+        composing.current = null;
+      }}
+      onBlurCapture={() => {
+        composing.current = null;
+      }}
+      onKeyDownCapture={(event) => {
+        const target = event.target;
+        if (
+          !isChatShortcut(event.nativeEvent) ||
+          composing.current === target ||
+          !(target instanceof Element) ||
+          !target.closest('header, [role="region"], [aria-label="对话"]') ||
+          shortcutOverlayOpen()
+        )
+          return;
+        const state = store.getState();
+        if (state.editing !== null || state.restoring) return;
+        event.preventDefault();
+        if (state.chatOpen) closeChat();
+        else toggleChat();
+      }}
+    >
       <title>{tabTitle(map.title)}</title>
       <header className="flex flex-none flex-wrap items-center gap-x-2 border-b border-border px-2 py-2 sm:gap-x-1 md:gap-x-3 md:px-4">
         <Link
