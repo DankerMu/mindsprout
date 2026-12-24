@@ -17,6 +17,7 @@ import {
 } from '../../../../../tests/support/provider-transport';
 import type { TreeOp } from '../../acl/map';
 import { GenerationError, generate } from '../../application/generate';
+import { generateToolInputSchema } from '../../domain/generate-tool';
 import type { GrowAction, ImportScope } from '../../domain/ai-mode';
 import {
   ProviderOutputError,
@@ -118,6 +119,82 @@ describe('mock provider: default script', () => {
 });
 
 describe('mock provider: reserved topics', () => {
+  it('offers more than seven root children to the real Generate assembler and keeps the first seven', () => {
+    const [task] = request('mock:over-cap');
+    const step = mockScriptFor(task)(1).steps[0];
+    if (step?.type !== 'tool-input') throw new Error('expected a root call');
+    const offered = generateToolInputSchema.parse(step.input);
+    expect(offered.parentId).toBe('root');
+    expect(offered.children.length).toBeGreaterThan(7);
+    const assembler = task.createAssembler(counterIds('server-'));
+    const ops = assembler.assemble(step);
+    expect(ops).toHaveLength(1);
+    expect(ops[0]).toMatchObject({ op: 'add_children', parentId: ROOT_ID });
+    expect(children(ops[0]).map((child) => child.text)).toEqual(
+      offered.children.slice(0, 7).map((child) => child.text),
+    );
+    expect(assembler.truncated).toBe(true);
+  });
+
+  it('finishes two over-cap attempts with the same tree and fresh ids', async () => {
+    const provider = createMockProvider({ idFactory: counterIds('id-'), delayMs: 0 });
+    const run = () => attempt(collectOps(provider, request('mock:over-cap')));
+    const one = await run();
+    const two = await run();
+    const ids = new Set<string>();
+    for (const { error, emitted } of [one, two]) {
+      expect(error).toBeUndefined();
+      expect(emitted.length).toBeGreaterThan(1);
+      expect(emitted[0]).toMatchObject({ parentId: ROOT_ID });
+      expect(children(emitted[0])).toHaveLength(7);
+      for (const op of emitted) {
+        for (const child of children(op)) {
+          expect(child.id).toMatch(/^id-\d+$/);
+          expect(ids.has(child.id)).toBe(false);
+          ids.add(child.id);
+        }
+      }
+    }
+    expect(shapeOf(two.emitted)).toStrictEqual(shapeOf(one.emitted));
+  });
+
+  it('reports truncation only for an exact Generate subject, leaving other modes on their defaults', async () => {
+    async function run([task, signal]: ReturnType<typeof request>) {
+      const idFactory = counterIds('id-');
+      const provider = createMockProvider({ idFactory, delayMs: 0 });
+      const assembler = task.createAssembler(idFactory);
+      const result = await attempt(
+        collectOps(provider, [{ ...task, createAssembler: () => assembler }, signal]),
+      );
+      expect(result.error).toBeUndefined();
+      return { ops: result.emitted, truncated: assembler.truncated };
+    }
+    const topic = 'mock:over-cap';
+    expect((await run(request(topic))).truncated).toBe(true);
+    const ordinary = await run(request('学习 TypeScript'));
+    expect(ordinary.truncated).toBe(false);
+    for (const other of [
+      'mock:over-cap ',
+      ' mock:over-cap',
+      'mock:over-cap-extra',
+      'MOCK:OVER-CAP',
+    ]) {
+      expect(await run(request(other))).toStrictEqual(ordinary);
+    }
+    expect(await run(growRequest('expand', undefined, topic))).toStrictEqual({
+      ops: [growChildOp('add_children', ['展开 1', '展开 2', '展开 3'])],
+      truncated: false,
+    });
+    expect(await run(importRequest('map', topic + '\n正文'))).toStrictEqual({
+      ops: [MAP_TITLE, ...importTree(ROOT_ID, 1)],
+      truncated: false,
+    });
+    expect(await run(importRequest('node', topic))).toStrictEqual({
+      ops: importTree('grow-target', 1),
+      truncated: false,
+    });
+  });
+
   it('Scripted mid-stream error: mock:error-after-2 emits 2 ops (7 nodes), then a transport error', async () => {
     const provider = createMockProvider({ idFactory: counterIds('id-'), delayMs: 0 });
 
@@ -333,6 +410,25 @@ describe('mock provider: usage and activity', () => {
 describe('mock provider: per-op delay', () => {
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('can stop mock:over-cap after its first paced op', async () => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    const provider = createMockProvider({ idFactory: counterIds('id-'), delayMs: 150 });
+    const input = request('mock:over-cap', controller.signal);
+    const ops = collectOps(provider, input)[Symbol.asyncIterator]();
+    const first = ops.next();
+    await vi.advanceTimersByTimeAsync(150);
+    const step = await first;
+    if (step.done) throw new Error('expected a first op');
+    expect(children(step.value)).toHaveLength(7);
+    const reason = new Error('stop');
+    const stopped = expect(ops.next()).rejects.toBe(reason);
+    await vi.advanceTimersByTimeAsync(149);
+    controller.abort(reason);
+    await stopped;
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('awaits the injected delay before each op', async () => {
