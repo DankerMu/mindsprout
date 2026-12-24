@@ -1,11 +1,11 @@
 import { readFile } from 'node:fs/promises';
 import { expect, type Locator, type Page, type Request } from '@playwright/test';
 import type { MindMap } from '../src/contexts/map/domain/types';
-import { A, nodeAt } from './support/context-menu';
+import { A, nodeAt, redo, undo } from './support/context-menu';
 import { collectExpectedResponses } from './support/expected-responses';
 import { entry, more } from './support/overflow-menu';
 import * as save from './support/save-status';
-import { envelopeOf, seedRecords } from './support/seed';
+import { envelopeOf, readRecord, seedRecords } from './support/seed';
 import { test } from './support/session';
 import { declaredColor, seedTheme } from './support/theme';
 import { viewportOf } from './support/viewport';
@@ -40,6 +40,87 @@ async function download(page: Page, item: Locator, ext: string, type: string) {
 }
 
 for (const theme of ['light', 'dark'] as const) {
+  test(
+    'PNG and all four exports leave the collapsed map and undo intact (' + theme + ')',
+    async ({ page, context }) => {
+      const errors = collectExpectedResponses(page, []);
+      await seedTheme(page, theme);
+      const collapsed: MindMap = {
+        ...map,
+        roots: [{ id: 'root', text: '书目', children: [{ ...A, collapsed: true, color: 'blue' }] }],
+      };
+      await seedRecords(page, [envelopeOf(collapsed)]);
+      await page.goto('/maps/' + map.id);
+      const root = nodeAt(page, 'root');
+      await expect(root).toHaveText('书目');
+      await save.renameRoot(page, '书目二');
+      await expect(root).toHaveText('书目二');
+      await save.waitForSaved(page);
+      const before = await readRecord(page, map.id);
+      await expect(undo(page)).toBeEnabled();
+      await expect(redo(page)).toBeDisabled();
+      await expect(nodeAt(page, 'aa')).toHaveCount(0);
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      await trackDownloadType(page);
+      const requests: string[] = [];
+      const observe = (request: Request) => requests.push(request.url());
+      page.on('request', observe);
+      const files = new Map<string, Buffer>();
+      for (const [format, ext, type] of [
+        ['PNG 图片', 'png', 'image/png'],
+        ['SVG 图片', 'svg', 'image/svg+xml'],
+        ['Markdown', 'md', 'text/markdown'],
+        ['OPML', 'opml', 'text/x-opml'],
+      ] as const) {
+        await page.getByRole('button', { name: '导出' }).click();
+        const item = page.getByRole('menuitem', { name: format, exact: true });
+        await expect(item).toBeVisible();
+        files.set(ext, await download(page, item, ext, type));
+      }
+      page.off('request', observe);
+      expect(requests).toEqual([]);
+      const png = files.get('png');
+      const svg = files.get('svg');
+      if (!png || !svg) throw Error('missing downloaded image');
+      expect(png.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+      const dimensions = /<svg [^>]*width="([\d.]+)" height="([\d.]+)"/.exec(svg.toString('utf8'));
+      expect(png.readUInt32BE(16)).toBe(Math.floor(2 * Number(dimensions?.[1])));
+      expect(png.readUInt32BE(20)).toBe(Math.floor(2 * Number(dimensions?.[2])));
+      const viewer = await context.newPage();
+      const viewerErrors = collectExpectedResponses(viewer, []);
+      await viewer.goto('data:image/png;base64,' + png.toString('base64'));
+      const image = viewer.locator('img');
+      await expect(image).toBeVisible();
+      const colours = await image.evaluate((img: HTMLImageElement) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = img.naturalWidth;
+        canvas.height = img.naturalHeight;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) throw Error('no canvas');
+        ctx.drawImage(img, 0, 0);
+        const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        return new Set(new Uint32Array(pixels.buffer)).size;
+      });
+      expect(colours).toBeGreaterThan(2);
+      await image.screenshot({ path: '.run/ui-evidence/722-png-' + theme + '.png' });
+      expect(await viewerErrors.noise()).toEqual([]);
+      await viewer.close();
+      expect(await readRecord(page, map.id)).toEqual(before);
+      await expect(root).toHaveText('书目二');
+      await expect(
+        nodeAt(page, 'a').getByRole('button', { name: '展开子节点（已折叠 4 个节点）' }),
+      ).toBeVisible();
+      await expect(nodeAt(page, 'aa')).toHaveCount(0);
+      await expect(redo(page)).toBeDisabled();
+      await undo(page).click();
+      await expect(root).toHaveText('书目');
+      await expect(undo(page)).toBeDisabled();
+      await expect(redo(page)).toBeEnabled();
+      await save.waitForSaved(page);
+      expect(await errors.noise()).toEqual([]);
+    },
+  );
+
   test('text export while saving (' + theme + ')', async ({ page }) => {
     const errors = collectExpectedResponses(page, []);
     await seedTheme(page, theme);

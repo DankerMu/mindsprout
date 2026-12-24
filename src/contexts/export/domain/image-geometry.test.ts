@@ -1,9 +1,37 @@
 import { describe, expect, it } from 'vitest';
-import { imageBounds, nodeSizes, wrapTitle } from './image-geometry';
+import { imageBounds, nodeSizes, pngScale, pngSize, wrapTitle } from './image-geometry';
 import type { ExportNode } from './read-model';
 
 const ten = (text: string) => Array.from(text).length * 10;
 const width = 256;
+
+describe('PNG canvas limits', () => {
+  it.each([
+    [1000, 600, 2, 2000, 1200],
+    [2048, 2048, 2, 4096, 4096],
+    [3000, 1500, 1.9308729171600658, 5792, 2896],
+    [8192, 8192, 0.5, 4096, 4096],
+    [10000, 3000, 0.7478238651803868, 7478, 2243],
+    [30000, 30000, 4096 / 30000, 4096, 4096],
+    [20000, 1000, 0.8192, 16384, 819],
+    [1000, 20000, 0.8192, 819, 16384],
+    [8193, 100, 16384 / 8193, 16384, 199],
+    [100000, 4, 0.16384, 16384, 1],
+    [123.75, 100.49, 2, 247, 200],
+    [1e200, 1e200, 4096 / 1e200, 4096, 4096],
+  ])('scales %d × %d without exceeding either bound', (w, h, scale, x, y) => {
+    expect(pngScale(w, h)).toBeCloseTo(scale, 14);
+    const bitmap = pngSize(w, h);
+    expect(bitmap).toEqual({ width: x, height: y });
+    expect(Math.max(bitmap.width, bitmap.height)).toBeLessThanOrEqual(16384);
+    expect(bitmap.width * bitmap.height).toBeLessThanOrEqual(16777216);
+  });
+
+  it.each([0, -1, NaN, Infinity])('rejects an invalid side (%d)', (side) => {
+    expect(() => pngSize(side, 100)).toThrow(RangeError);
+    expect(() => pngSize(100, side)).toThrow(RangeError);
+  });
+});
 
 describe('wrapTitle', () => {
   it('keeps a short title on one line and gives an empty title no line', () => {

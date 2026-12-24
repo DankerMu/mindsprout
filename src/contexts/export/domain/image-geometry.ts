@@ -25,9 +25,28 @@ export type Measure = (text: string, bold: boolean) => number;
 export const LINE_HEIGHT = 20;
 const VERTICAL_PADDING = 12;
 const MARGIN = 24;
+const MAX_CANVAS_SIDE = 16_384;
+const MAX_CANVAS_AREA = 16_777_216;
 
 function positive(value: number): boolean {
   return Number.isFinite(value) && value > 0;
+}
+
+// D5: apply the desktop side limit and the mobile area limit on every device.
+export function pngScale(width: number, height: number): number {
+  if (!positive(width) || !positive(height)) throw new RangeError('Invalid SVG dimensions');
+  // Two finite floating-root offsets can still overflow when multiplied.
+  const area = width * height;
+  const areaScale = Number.isFinite(area)
+    ? Math.sqrt(MAX_CANVAS_AREA / area)
+    : Math.sqrt(MAX_CANVAS_AREA) / Math.sqrt(width) / Math.sqrt(height);
+  return Math.min(2, MAX_CANVAS_SIDE / width, MAX_CANVAS_SIDE / height, areaScale);
+}
+
+export function pngSize(width: number, height: number) {
+  const scale = pngScale(width, height);
+  const side = (length: number) => Math.max(1, Math.floor(length * scale));
+  return { width: side(width), height: side(height) };
 }
 
 // Measure a candidate in full: kerning can change its width when a character is added.

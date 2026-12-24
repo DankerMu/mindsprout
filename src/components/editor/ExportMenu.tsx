@@ -5,9 +5,10 @@ import { toOpml } from '../../contexts/export/domain/opml';
 import { Button } from '../ui/button';
 import * as Menu from '../ui/dropdown-menu';
 import { selectMap, useEditorStore, useEditorStoreApi } from './EditorSession';
-import { buildSvg } from './image-export';
+import { buildPng, buildSvg } from './image-export';
 
 const FORMATS = [
+  { label: 'PNG 图片', ext: 'png' },
   { label: 'SVG 图片', ext: 'svg', type: 'image/svg+xml' },
   { label: 'Markdown', ext: 'md', type: 'text/markdown', serialize: toMarkdown },
   { label: 'OPML', ext: 'opml', type: 'text/x-opml', serialize: toOpml },
@@ -30,15 +31,20 @@ function download(name: string, blob: Blob): void {
 export function ExportMenu({ submenu = false }: { submenu?: boolean }) {
   const store = useEditorStoreApi();
   const disabled = useEditorStore((state) => state.generating);
-  function choose(format: (typeof FORMATS)[number]) {
+  async function choose(format: (typeof FORMATS)[number]) {
     // A save or AI session can start between opening the menu and choosing an item.
     const state = store.getState();
     if (state.generating) return;
     try {
       const map = selectMap(state);
+      const name = exportFileName(map.title, format.ext);
+      if (format.ext === 'png') {
+        download(name, await buildPng(map));
+        return;
+      }
       const text =
         format.ext === 'svg' ? buildSvg(map) : format.serialize(toReadModel(map), map.title);
-      download(exportFileName(map.title, format.ext), new Blob([text], { type: format.type }));
+      download(name, new Blob([text], { type: format.type }));
     } catch {
       state.showNotice('导出失败，请重试', 'error');
     }
@@ -48,7 +54,7 @@ export function ExportMenu({ submenu = false }: { submenu?: boolean }) {
       key={format.ext}
       disabled={disabled}
       onClick={() => {
-        choose(format);
+        void choose(format);
       }}
     >
       {format.label}
