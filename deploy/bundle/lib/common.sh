@@ -57,15 +57,21 @@ deploy_setting() {
   [ ! -e "$SECRETS_FILE" ] || { secrets_checked && LC_ALL=C sed -n "s/^$1='\(.*\)'\$/\1/p" "$SECRETS_FILE"; }
 }
 
-# docker_cleared [NAME...] -- ARG...: runs `docker ARG...` with the cleared environment of design D6:
+# docker_cleared [NAME...|--migration-url] -- ARG...: runs `docker ARG...` with the cleared environment of design D6:
 # PATH, HOME, the DOCKER_* variables and the variables NAME... the step set. Every other variable is
 # removed by name, so no value, a key read from the secrets file included, is ever an argument.
 docker_cleared() (
   set -f
   keep=" PATH HOME "
-  while [ $# -gt 0 ] && [ "$1" != -- ]; do export "${1?}" && keep="$keep$1 " && shift; done
-  [ $# -gt 0 ] || refuse 2 "docker_cleared takes -- before the docker arguments"
-  shift && set -- docker "$@"
+  if [ "${1:-}" = --migration-url ] && [ "${2:-}" = -- ]; then
+    # Read only after env removed the caller's variables. Docker takes the name alone.
+    shift 2
+    set -- sh -c 'IFS= read -r MIGRATION_DATABASE_URL && export MIGRATION_DATABASE_URL && exec docker "$@"' sh "$@"
+  else
+    while [ $# -gt 0 ] && [ "$1" != -- ]; do export "${1?}" && keep="$keep$1 " && shift; done
+    [ $# -gt 0 ] || refuse 2 "docker_cleared takes -- before the docker arguments"
+    shift && set -- docker "$@"
+  fi
   # Listed in the byte locale, where sed takes any value, one name per line; a failed listing starts nothing.
   { names=$(env | LC_ALL=C sed -n 's/^\([^=]*\)=.*/\1/p') && [ -n "$names" ]; } || refuse 2 "cannot list the environment"
   # One name per line from a here-document: no global IFS, and no pipeline subshell, so `set --`

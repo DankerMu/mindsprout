@@ -1,9 +1,10 @@
-# scripts/deploy/up.test.sh: the first three steps of up (D7). The target lives outside git.
+# scripts/deploy/up.test.sh: the first eight steps of up (D7). The target lives outside git.
 UP_TAG=0123456789ab
 UP_ENV=(OPENAI_API_KEY=made-up-shell-4711 DATABASE_URL=made-up-shell-4712 SITE_ADDRESS=made-up.example
   AI_PROVIDER=mock APP_TAG=aaaaaaaaaaaa TAG=aaaaaaaaaaaa LISTEN=loopback:1234 ADMIN_USERNAME=made-up-shell-admin
+  MIGRATION_DATABASE_URL=made-up-shell-migration APP_DB_PASSWORD=made-up-shell-password
   DOCKER_HOST=unix:///made-up/docker.sock DOCKER_CONTEXT=example)
-UP_END='deploy: up stops after step 3 (environment check); no service was started or replaced'
+UP_END='deploy: up stops after step 8 (role login); app and proxy were not started or replaced'
 
 up_setting() { secrets sh set "$@" && same "$rc" 0 "preparing $1"; }
 
@@ -13,7 +14,7 @@ up_fixture() {
   up_setting SITE_ADDRESS localhost
   compose_with_pins >"$TARGET/bundle/compose.yaml" && cp "$REPO/deploy/compose.http.yaml" "$TARGET/bundle/" &&
     cp "$TARGET"/bundle/compose*.yaml "$TARGET/" || fail "no Compose files"
-  tool_recorder args && record_tools
+  tool_recorder args && record_tools && db_fixture
 }
 
 # The Docker stub gives the real compiled check the keys of the app service. As in Compose,
@@ -21,7 +22,7 @@ up_fixture() {
 up_container() {
   (cd "$REPO" && run_host sh scripts/deploy/env-check-build.sh "$T/check" && same "$rc" 0 "building the check") || exit 1
   ln -s "$REPO/node_modules" "$T/node_modules" || fail "cannot link dependencies"
-  cat >"$CALLS/docker.reply" <<'STUB'
+  cat >"$CALLS/container.reply" <<'STUB'
 #!/bin/sh
 set -eu
 [ "$1" = compose ] || exit 0
@@ -45,29 +46,35 @@ done
 printf "warning from Compose: made-up-%s\n" value-9999 >&2
 exec "$root/host/node" "$root/check/scripts/deploy/env-check.js"
 STUB
-  chmod +x "$CALLS/docker.reply" || fail "no Compose stub"
+  chmod +x "$CALLS/container.reply" || fail "no Compose stub"
 }
 
-# Expected call sequence is exhaustive: a pull, a change to the running tag, a dump or a
-# migration would add a call. Check the full environment and absence of values before diffing.
+# Compare every call and its full environment before checking each step.
 up_run() {
   local shell before i ref expected extra=() host port=443 n=$1 tag=$2 v k
   shift 2
+  local base compose migration= exclude=()
+  # Only the migration Docker environment holds the URL. Its full inventory is compared below.
+  if [[ "${ORDER:-db table migrate role}" == *migrate* && $n -gt 4 ]]; then
+    migration=7; [ "$n" -lt 10 ] || migration=10
+    exclude=(--exclude="docker.$migration.env")
+  fi
   [ -z "$(value LISTEN)" ] && extra=(-f "$TARGET/compose.http.yaml") || port=127.0.0.1:8443
   for shell in "${SHELLS[@]}"; do
     rm -f "$CALLS"/docker.*.args "$CALLS"/docker.*.env "$T/checked"
-    before=$(state)
+    before=$(up_state) && : >"$T/order"
     : >"$T/record.args"
     run_err "${CLOSE:-}" "${UP_ENV[@]}" "DEPLOY_DIR=$TARGET" "DEPLOY_REQUIRE_LOOPBACK=${REQUIRE:-0}" "$shell" "$TARGET/bundle/deploy" up "$@"
     no_leak
     [ "$n" -eq 0 ] || has "$T/record.args" "$HB/awk"
     for k in "${SEVEN[@]:0:5}" OPENAI_API_KEY; do
       v=$(value "$k") && [ -n "$v" ] || continue
-      ! grep -rqF -f - "$T/out" "$T/err" "$CALLS" "$T/record.args" <<<"$v" || fail "$shell: $k leaked"
+      ! grep -rqF "${exclude[@]}" -f - "$T/out" "$T/err" "$CALLS" "$T/record.args" <<<"$v" || fail "$shell: $k leaked"
     done
-    [ "$before" = "$(state)" ] || fail "$shell: up changed the deployment directory"
+    [ "$before" = "$(up_state)" ] || fail "$shell: up changed the deployment directory"
     same "$(calls docker)|$(calls curl)" "$n|0" "$shell up $*: calls"
     host=$(printf '%s\n' "HOME=$T/home" "PATH=$HB" "${UP_ENV[@]: -2}")
+    base=$host && compose=$(printf '%s\n' compose -f "$TARGET/compose.yaml" "${extra[@]}" --env-file "$TARGET/secrets.env")
     i=0
     for ref in "mindsprout-app:$tag" "$DB_B" "$PROXY_B" check; do
       [ "$i" -lt "$n" ] || break
@@ -80,6 +87,7 @@ up_run() {
       same "$(cat "$CALLS/docker.$i.args")" "$expected" "$shell: docker $i"
       same "$(LC_ALL=C sort "$CALLS/docker.$i.env")" "$(LC_ALL=C sort <<<"$host")" "$shell: environment $i"
     done
+    [ "$n" -le 4 ] || check_db_calls "$n" "$tag" "$base" "$host" "$compose" || fail "database calls"
     if [ -n "${ERROR:-}" ]; then
       [ "$rc" -ne 0 ] && [ ! -s "$T/out" ] || fail "$shell up $*: expected refusal $ERROR"
       if [ -n "${CLOSE:-}" ]; then [ ! -s "$T/err" ] || fail "$shell: unexpected error output"
@@ -96,17 +104,17 @@ up_run() {
 test_up_checks_the_manifest_tag_and_the_app_environment_before_touching_the_stack() {
   up_fixture && up_container
   ! git -C "$TARGET/bundle" rev-parse --git-dir >/dev/null 2>&1 || fail "target inside git"
-  NOTES=$'deploy: ADMIN_USERNAME is absent; no administrator is designated\ndeploy: AI_PROVIDER is absent; AI 未配置' up_run 4 bbbbbbbbbbbb
+  NOTES=$'deploy: ADMIN_USERNAME is absent; no administrator is designated\ndeploy: AI_PROVIDER is absent; AI 未配置' up_run 8 bbbbbbbbbbbb
   [ -e "$T/checked" ] || fail "no app check"
   up_setting ADMIN_USERNAME operator
   up_setting OPENAI_API_KEY <<<made-up-value-4711
   up_setting LISTEN loopback:8443
-  REQUIRE=1 NOTES='deploy: AI_PROVIDER is absent; AI 未配置' up_run 4 "$UP_TAG" --tag "$UP_TAG"
+  REQUIRE=1 NOTES='deploy: AI_PROVIDER is absent; AI 未配置' up_run 8 "$UP_TAG" --tag "$UP_TAG"
   [ -e "$T/checked" ] || fail "no override check"
   up_setting AI_PROVIDER openai-compatible
   up_setting OPENAI_BASE_URL https://model.example/v1
   up_setting AI_MODEL made-up-model
-  up_run 4 bbbbbbbbbbbb
+  up_run 8 bbbbbbbbbbbb
 }
 
 test_up_refuses_each_missing_required_key_before_docker() {
@@ -129,10 +137,10 @@ test_up_refuses_a_missing_loopback_or_malformed_listen_before_docker() {
 test_up_refuses_a_bad_file_before_docker_even_if_stderr_is_broken() {
   local mode
   up_fixture
-  for mode in closed broken; do CLOSE=$mode up_run 4 bbbbbbbbbbbb; done
+  for mode in closed broken; do CLOSE=$mode up_run 8 bbbbbbbbbbbb; done
   up_setting ADMIN_USERNAME operator
   up_setting AI_PROVIDER anthropic
-  for mode in closed broken; do CLOSE=$mode up_run 4 bbbbbbbbbbbb; done
+  for mode in closed broken; do CLOSE=$mode up_run 8 bbbbbbbbbbbb; done
   printf "export LISTEN='loopback:8443'\n" >>"$TARGET/secrets.env"
   for mode in "" closed broken; do CLOSE=$mode ERROR='line 11' up_run 0 -; done
   mv "$TARGET/secrets.env" "$T/other" && ln -s "$T/other" "$TARGET/secrets.env"
