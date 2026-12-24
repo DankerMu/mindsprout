@@ -1,22 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { toMarkdown } from './markdown';
+import readingPlan from './reading-plan.json';
 import type { ExportNode } from './read-model';
 
 function node(title: string, children: ExportNode[] = [], note?: string): ExportNode {
   return { id: title, title, children, ...(note === undefined ? {} : { note }) };
 }
-
-const readingPlan = [
-  node(
-    '读书计划',
-    [
-      node('文学', [node('《活着》', [], '余华著。\n读后写一篇短评。')]),
-      node('1. 重读 *经典* <草稿> & "笔记"'),
-    ],
-    '每月读两本。',
-  ),
-  node('灵感', [node('- 待整理')]),
-];
 
 describe('toMarkdown: tree order and file bytes', () => {
   it('writes the reading-plan map byte for byte, without a separate map title', () => {

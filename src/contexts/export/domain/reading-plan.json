@@ -1,0 +1,27 @@
+[
+  {
+    "id": "root",
+    "title": "读书计划",
+    "note": "每月读两本。",
+    "children": [
+      {
+        "id": "lit",
+        "title": "文学",
+        "children": [
+          {
+            "id": "huo",
+            "title": "《活着》",
+            "note": "余华著。\n读后写一篇短评。",
+            "children": []
+          }
+        ]
+      },
+      { "id": "classic", "title": "1. 重读 *经典* <草稿> & \"笔记\"", "children": [] }
+    ]
+  },
+  {
+    "id": "floating",
+    "title": "灵感",
+    "children": [{ "id": "todo", "title": "- 待整理", "children": [] }]
+  }
+]
