@@ -10,8 +10,9 @@ export interface ImagePalette {
   nodes: Record<ExportColor, string>;
 }
 
-const IMAGE_FONT_FAMILY = 'system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
-const IMAGE_FONT_SIZE = 14;
+export const IMAGE_FONT_FAMILY =
+  'system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
+export const IMAGE_FONT_SIZE = 14;
 
 function paint(value: string): string {
   if (!/^#[0-9a-f]{6}$/i.test(value)) throw new Error('Invalid export colour');

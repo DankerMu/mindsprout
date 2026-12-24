@@ -50,7 +50,7 @@ async function openExport(trigger = screen.getByRole('button', { name: '导出' 
   fireEvent.click(trigger);
   const menu = await screen.findByRole('menu', { name: '导出' });
   const items = within(menu).getAllByRole('menuitem');
-  expect(items.map((item) => item.textContent)).toEqual(['Markdown', 'OPML']);
+  expect(items.map((item) => item.textContent)).toEqual(['SVG 图片', 'Markdown', 'OPML']);
   return menu;
 }
 
@@ -106,6 +106,17 @@ it.each([
   });
   expect(store.getState().map?.roots[0]).toMatchObject({ text: 'R', collapsed: true });
   expect(store.getState().canUndo).toBe(false);
+});
+
+it('reports a missing canvas context without creating an SVG download', async () => {
+  const { create, click } = setup();
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  fireEvent.click(within(await openExport()).getByRole('menuitem', { name: 'SVG 图片' }));
+  expect(create).not.toHaveBeenCalled();
+  expect(click).not.toHaveBeenCalled();
+  const alert = await screen.findByRole('alert');
+  expect(alert.getAttribute('data-level')).toBe('error');
+  expect(within(alert).getByText('导出失败，请重试')).toBeTruthy();
 });
 
 it('shows a levelled error and downloads nothing if the browser cannot create a URL', async () => {
