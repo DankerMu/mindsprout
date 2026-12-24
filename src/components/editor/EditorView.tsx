@@ -167,6 +167,8 @@ function NoteDrawer({
 // the header prop (the session menu, whose own layout is task 4.2) it moves to a second row
 // instead of pushing the header past the window or squeezing the title away; at 1280 px
 // everything is one row.
+// At small desktop widths keep room for 版本 beside 导出: a third header row shortens the
+// fitted canvas enough for the docked note panel to cover the floating root at 640 × 480.
 // Below 640 px (design D13, task 10.2), when the caller supplies `overflowItems`, 对话 and the
 // header prop are hidden and a 更多 trigger closes the row; its menu holds 对话, 备注, the
 // session entries, 导出 and 版本. Without overflow items the header has
@@ -410,7 +412,7 @@ export function EditorView({ header, overflowItems, headerAlert }: EditorHeaderS
   return (
     <div data-testid="map-editor-ready" className="fixed inset-0 flex h-dvh flex-col">
       <title>{tabTitle(map.title)}</title>
-      <header className="flex flex-none flex-wrap items-center gap-x-2 border-b border-border px-2 py-2 sm:gap-x-3 sm:px-4">
+      <header className="flex flex-none flex-wrap items-center gap-x-2 border-b border-border px-2 py-2 sm:gap-x-1 md:gap-x-3 md:px-4">
         <Link
           href="/"
           aria-label="返回导图列表"
