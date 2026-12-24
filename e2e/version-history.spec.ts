@@ -2,8 +2,11 @@ import { expect } from '@playwright/test';
 import postgres from 'postgres';
 import { assertDevelopmentDatabaseSetup } from '../scripts/db-setup.mjs';
 import { deriveTestDatabaseTarget } from '../scripts/test-database.mjs';
+import { nodeAt, redo, undo } from './support/context-menu';
 import { collectExpectedResponses } from './support/expected-responses';
+import { holdAi } from './support/hold-ai';
 import { chooseFromMore, more } from './support/overflow-menu';
+import { renameRoot, waitForSaved } from './support/save-status';
 import { envelopeOf, seedRecords } from './support/seed';
 import { test } from './support/session';
 import { seedTheme } from './support/theme';
@@ -12,12 +15,12 @@ test.use({ timezoneId: 'UTC' });
 const map = {
   id: 'history',
   title: '项目规划',
-  roots: [{ id: 'r', text: '规划', children: [{ id: 'a', text: '目标', children: [] }] }],
+  roots: [{ id: 'root', text: '规划', children: [{ id: 'a', text: '目标', children: [] }] }],
   createdAt: '2026-12-18T08:00:00.000Z',
   updatedAt: '2026-12-18T09:00:00.000Z',
 };
 
-async function seedVersion(username: string) {
+async function seedVersion(username: string, age = false) {
   assertDevelopmentDatabaseSetup();
   const { databaseUrl } = deriveTestDatabaseTarget('app_e2e', process.env);
   const sql = postgres(databaseUrl, { max: 1 });
@@ -25,7 +28,9 @@ async function seedVersion(username: string) {
     await sql.begin(async (tx) => {
       await tx`select set_config('app.user_id', id::text, true) from users where username = ${username}`;
       await tx`insert into map_versions (owner_id, map_id, roots, node_count, created_at)
-        select owner_id, id, map->'roots', 2, '2026-12-18T08:30:00Z' from maps where id = ${map.id}`;
+        select owner_id, id, map->'roots', 2,
+          case when ${age} then now() - interval '10 minutes' else '2026-12-18T08:30:00Z' end
+        from maps where id = ${map.id}`;
     });
   } finally {
     await sql.end();
@@ -65,7 +70,12 @@ for (const theme of ['light', 'dark'] as const) {
           ).toBeLessThan(2);
           await chooseFromMore(page, '版本');
         } else await button.click();
-        await expect(dialog.getByRole('listitem')).toHaveText(['2026年12月18日 08:30 · 2 个节点']);
+        await expect(dialog.getByRole('listitem')).toHaveText([
+          '2026年12月18日 08:30 · 2 个节点恢复',
+        ]);
+        await expect(
+          dialog.getByRole('button', { name: '恢复 2026年12月18日 08:30 的版本' }),
+        ).toBeVisible();
         await expect(close).toBeFocused();
         await page.screenshot({
           path: '.run/ui-evidence/740-versions-' + String(width) + '-' + theme + '.png',
@@ -77,4 +87,86 @@ for (const theme of ['light', 'dark'] as const) {
       expect(await errors.noise()).toEqual([]);
     },
   );
+
+  test('restore a version during editing (' + theme + ')', async ({ page, session }) => {
+    const errors = collectExpectedResponses(page, []);
+    await seedTheme(page, theme);
+    await seedRecords(page, [envelopeOf(map)]);
+    await page.goto('/maps/' + map.id);
+    const url = page.url();
+    const root = nodeAt(page, 'root');
+    await expect(root).toHaveText('规划');
+    for (const title of ['初稿', '改稿']) {
+      await renameRoot(page, title);
+      await expect(root).toHaveText(title);
+      await waitForSaved(page);
+      if (title === '初稿') await seedVersion(session.username, true);
+    }
+    await page.getByRole('button', { name: '对话', exact: true }).click();
+    const input = page.getByRole('textbox', { name: '对话消息' });
+    await input.fill('mock:text-only');
+    await page.getByRole('button', { name: '发送', exact: true }).click();
+    const turns = page.getByRole('list', { name: '对话记录' });
+    await expect(turns).toContainText('这是一条只用文字的回答。');
+    await expect(input).toBeEnabled();
+    const savedTurns = await turns.innerText();
+    await root.click();
+    await expect(root).toHaveClass(/selected/);
+    await expect(undo(page)).toBeEnabled();
+    const behind = await page
+      .getByRole('button', { name: /^(导出|版本|对话)$/ })
+      .evaluateAll((buttons) =>
+        buttons.map((button) => {
+          const box = button.getBoundingClientRect();
+          return [box.x + box.width / 2, box.y + box.height / 2] as const;
+        }),
+      );
+    expect(behind).toHaveLength(3);
+    await page.getByRole('button', { name: '版本', exact: true }).click();
+    const history = page.getByRole('dialog', { name: '版本历史' });
+    const rows = history.getByRole('listitem');
+    await expect(rows).toHaveCount(3);
+    const time = (await rows.first().innerText()).split(' · ')[0];
+    if (!time) throw Error('missing version time');
+    await rows.first().getByRole('button').click();
+    const ask = page.getByRole('alertdialog', {
+      name: '恢复到 ' + time + ' 的版本吗？当前内容会先存为一个版本。',
+    });
+    await expect(ask).toBeVisible();
+    await page.screenshot({ path: '.run/ui-evidence/741-confirm-' + theme + '.png' });
+    const release = await holdAi(page, '/api/maps/history/versions/*/restore');
+    const requests: string[] = [];
+    page.on('request', (r) => requests.push(r.method() + ' ' + new URL(r.url()).pathname));
+    try {
+      await ask.getByRole('button', { name: '恢复' }).click();
+      await expect.poll(() => requests.length).toBe(1);
+      await page.keyboard.press('Escape');
+      for (const [x, y] of behind) await page.mouse.click(x, y);
+      for (const key of ['Control+Enter', 'Meta+Enter', 'Control+/', 'Meta+/'])
+        await page.keyboard.press(key);
+      await expect(page.getByRole('menu')).toHaveCount(0);
+      await expect(history.getByRole('status')).toHaveText('正在恢复…');
+      await page.screenshot({ path: '.run/ui-evidence/741-held-' + theme + '.png' });
+    } finally {
+      release();
+    }
+    await expect(history).toHaveCount(0);
+    await expect(root).toHaveText('初稿');
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(0);
+    await waitForSaved(page);
+    await expect(undo(page)).toBeDisabled();
+    await expect(redo(page)).toBeDisabled();
+    const notice = page.getByRole('alert').filter({ hasText: '已恢复到' });
+    await expect(notice).toContainText('已恢复到 ' + time + ' 的版本');
+    await expect(notice).toHaveAttribute('data-level', 'info');
+    await expect(page).toHaveURL(url);
+    await expect(page.getByTestId('editor-title')).toHaveText(map.title);
+    await expect(turns).toHaveText(savedTurns, { useInnerText: true });
+    expect(requests).toEqual([
+      expect.stringMatching(/^POST \/api\/maps\/history\/versions\/\d+\/restore$/),
+    ]);
+    await page.reload();
+    await expect(root).toHaveText('初稿');
+    expect(await errors.noise()).toEqual([]);
+  });
 }
