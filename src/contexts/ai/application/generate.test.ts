@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'v
 import { createLogger } from '@/shared/logger';
 import {
   attempt as settle,
+  call,
+  counterIds,
   importRequest,
   opsOf,
 } from '../../../../tests/support/provider-transport';
@@ -251,6 +253,27 @@ describe('generate', () => {
     expect(fake.requests).toHaveLength(1);
     expect(fake.requests[0]?.task).toBe(TASK);
     expectLogged(1, 2, 'done');
+  });
+
+  it('reports only the completing attempt, even if the retry used no assembler', async () => {
+    const onTruncation = vi.fn();
+    const fake = fakeProvider(
+      (task, signal) => {
+        const assembler = task.createAssembler(counterIds('id-'));
+        assembler.assemble({
+          name: 'add_children',
+          input: call('root', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'),
+        });
+        return failsAfter(new ProviderTransportError('reset'), ACTIVITY)(task, signal);
+      },
+      emits(op('a')),
+    );
+    const result = await drain(
+      generate(fake.provider, TASK, callerSignal(), { ...options(), onTruncation }),
+    );
+    expect(result).toStrictEqual({ ops: [op('a')], error: undefined });
+    expect(onTruncation).toHaveBeenCalledExactlyOnceWith(false);
+    expectLogged(2, 1, 'done');
   });
 
   it('passes usage on, consumes activity and counts only ops as emitted', async () => {
@@ -658,7 +681,11 @@ describe('generate', () => {
   it('a client abort after one op ends silently and keeps the op', async () => {
     const controller = new AbortController();
     const fake = fakeProvider(failsWhenAborted(op('a')), emits(op('retried')));
-    const generation = generate(fake.provider, TASK, callerSignal(controller.signal), options());
+    const onTruncation = vi.fn();
+    const generation = generate(fake.provider, TASK, callerSignal(controller.signal), {
+      ...options(),
+      onTruncation,
+    });
     await expect(generation.next()).resolves.toEqual({
       done: false,
       value: { type: 'op', op: op('a') },
@@ -667,6 +694,7 @@ describe('generate', () => {
     controller.abort();
     await expect(next).resolves.toEqual({ done: true, value: undefined });
     expect(fake.requests).toHaveLength(1);
+    expect(onTruncation).not.toHaveBeenCalled();
     expectLogged(1, 1, 'aborted');
   });
 

@@ -302,6 +302,22 @@ describe('POST /api/ai/grow stream', () => {
     expect(frames.map((frame) => frame.event)).toEqual(['op', 'done']);
   });
 
+  it('reports a truncated expand after emitting the first seven of nine children', async () => {
+    const children = Array.from({ length: 9 }, (_, i) => ({ text: String(i) }));
+    useProvider(() => ({
+      steps: [{ type: 'tool-input', name: 'add_children', input: { children } }],
+      end: 'natural',
+    }));
+    const frames = parseFrames(await (await POST(post(JSON.stringify(VALID)))).text());
+    expect(frames.map(({ event }) => event)).toEqual(['op', 'done']);
+    expect(parseTreeOp(JSON.parse(frames[0]?.data ?? ''))).toMatchObject({
+      op: 'add_children',
+      parentId: 'target',
+      children: children.slice(0, 7),
+    });
+    expect(frames[1]?.data).toBe('{"truncated":true}');
+  });
+
   it('Mock expand streams exactly one add_children with three children then done', async () => {
     vi.stubEnv('ANTHROPIC_API_KEY', PRIVATE_KEY);
     mocks.requireUser.mockResolvedValue({
@@ -331,7 +347,7 @@ describe('POST /api/ai/grow stream', () => {
         { id: 'n3', text: '展开 3' },
       ],
     });
-    expect(frames[1]?.data).toBe('{}');
+    expect(frames[1]?.data).toBe('{"truncated":false}');
     expect(streamEvents).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         mode: 'grow',
@@ -380,7 +396,7 @@ describe('POST /api/ai/grow stream', () => {
       { op: 'delete_node', id: 'child-2' },
       { op: 'delete_node', id: 'child-3' },
     ]);
-    expect(frames[3]?.data).toBe('{}');
+    expect(frames[3]?.data).toBe('{"truncated":false}');
   });
 
   it('User provider: streams to done with its source', async () => {
@@ -390,7 +406,7 @@ describe('POST /api/ai/grow stream', () => {
 
     expect(response.status).toBe(200);
     const frames = parseFrames(await response.text());
-    expect(frames.at(-1)).toEqual({ event: 'done', data: '{}' });
+    expect(frames.at(-1)).toEqual({ event: 'done', data: '{"truncated":false}' });
     expect(mocks.info).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ event: 'ai.generate', mode: 'grow', source: 'user' }),
     );

@@ -368,7 +368,7 @@ describe('POST /api/ai/import checks', () => {
 
     const { frames, ops } = await streamOf(body);
 
-    expect(frames.at(-1)).toEqual({ event: 'done', data: '{}' });
+    expect(frames.at(-1)).toEqual({ event: 'done', data: '{"truncated":false}' });
     expect(ops[0]).toMatchObject({ op: 'add_children', parentId: 'node-19999' });
     expect(streamEvents).toHaveBeenCalledOnce();
     expect(mocks.errorLog).not.toHaveBeenCalled();
@@ -382,7 +382,10 @@ describe('POST /api/ai/import checks', () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toBe('text/event-stream');
-    expect(parseFrames(await response.text()).at(-1)).toEqual({ event: 'done', data: '{}' });
+    expect(parseFrames(await response.text()).at(-1)).toEqual({
+      event: 'done',
+      data: '{"truncated":false}',
+    });
   });
 
   it('Repeated imports are never throttled: three in a row each stream to done', async () => {
@@ -391,7 +394,10 @@ describe('POST /api/ai/import checks', () => {
 
       expect(response.status).toBe(200);
       expect(response.headers.get('content-type')).toBe('text/event-stream');
-      expect(parseFrames(await response.text()).at(-1)).toEqual({ event: 'done', data: '{}' });
+      expect(parseFrames(await response.text()).at(-1)).toEqual({
+        event: 'done',
+        data: '{"truncated":false}',
+      });
     }
     expect(streamEvents).toHaveBeenCalledTimes(3);
   });
@@ -441,7 +447,7 @@ describe('POST /api/ai/import stream', () => {
       { op: 'update_node', id: 'root', text: '导入示例' },
       ...defaultTree('root'),
     ]);
-    expect(frames.at(-1)).toEqual({ event: 'done', data: '{}' });
+    expect(frames.at(-1)).toEqual({ event: 'done', data: '{"truncated":false}' });
     expect(frames).toHaveLength(8);
     expect(streamEvents).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ mode: 'import', maxTurns: 8, effort: 'medium', limit: 'idle' }),
@@ -472,7 +478,7 @@ describe('POST /api/ai/import stream', () => {
     const { text, frames, ops } = await streamOf(NODE_VALID);
 
     expect(ops).toStrictEqual(defaultTree('target'));
-    expect(frames.at(-1)).toEqual({ event: 'done', data: '{}' });
+    expect(frames.at(-1)).toEqual({ event: 'done', data: '{"truncated":false}' });
     const task = streamEvents.mock.calls[0]?.[0] as { user: string; tools: { name: string }[] };
     expect(task.user).toContain(PRIVATE_TITLE);
     expect(task.user).toContain(PRIVATE_TEXT);
@@ -504,7 +510,7 @@ describe('POST /api/ai/import stream', () => {
 
     const { frames } = await streamOf(NODE_VALID);
 
-    expect(frames.at(-1)).toEqual({ event: 'done', data: '{}' });
+    expect(frames.at(-1)).toEqual({ event: 'done', data: '{"truncated":false}' });
     expect(mocks.info).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ event: 'ai.generate', mode: 'import', source: 'user' }),
     );
@@ -606,8 +612,7 @@ describe('POST /api/ai/import stream', () => {
   );
 });
 
-// One route-level run each; the per-parent 10, total 200 and existing-children rules are proven by
-// the assembler's own tests (import-assembler.test.ts).
+// The total and existing-children rules are covered in import-assembler.test.ts.
 describe('POST /api/ai/import ops and caps', () => {
   const call = (parentId: string, ...ids: string[]) => ({
     type: 'tool-input' as const,
@@ -618,6 +623,23 @@ describe('POST /api/ai/import ops and caps', () => {
     type: 'tool-input' as const,
     name: 'set_title',
     input: { text },
+  });
+
+  it('reports truncation when a parent receives twelve children across calls', async () => {
+    useProvider(() => ({
+      steps: [
+        call('root', 'a', 'b', 'c', 'd', 'e', 'f'),
+        call('root', 'g', 'h', 'i', 'j', 'k', 'l'),
+      ],
+      end: 'natural',
+    }));
+    const { frames, ops } = await streamOf(NODE_VALID);
+    expect(frames.map(({ event }) => event)).toEqual(['op', 'op', 'done']);
+    const texts = ops.flatMap((op) =>
+      op.op === 'add_children' ? op.children.map((child) => child.text) : [],
+    );
+    expect(texts).toEqual(Array.from('abcdefghij', (id) => 'T ' + id));
+    expect(frames.at(-1)?.data).toBe('{"truncated":true}');
   });
 
   it('Import without a title: a map run that never names the map has no update_node', async () => {
@@ -635,7 +657,7 @@ describe('POST /api/ai/import ops and caps', () => {
         ],
       },
     ]);
-    expect(frames.at(-1)).toEqual({ event: 'done', data: '{}' });
+    expect(frames.at(-1)).toEqual({ event: 'done', data: '{"truncated":false}' });
   });
 
   it('Second title rejected: one update_node, then invalid-output', async () => {
@@ -670,7 +692,7 @@ describe('POST /api/ai/import ops and caps', () => {
       'n3',
       'target',
     ]);
-    expect(frames.at(-1)).toEqual({ event: 'done', data: '{}' });
+    expect(frames.at(-1)).toEqual({ event: 'done', data: '{"truncated":true}' });
   });
 });
 
@@ -739,7 +761,7 @@ describe('POST /api/ai/import context fit', () => {
 
     if (sent) {
       const { frames } = await streamOf(MAP_VALID);
-      expect(frames.at(-1)).toEqual({ event: 'done', data: '{}' });
+      expect(frames.at(-1)).toEqual({ event: 'done', data: '{"truncated":false}' });
       expect(streamEvents).toHaveBeenCalledOnce();
     } else {
       await expectTooLarge(MAP_VALID, 'platform');

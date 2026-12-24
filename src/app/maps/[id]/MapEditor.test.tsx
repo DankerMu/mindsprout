@@ -499,7 +499,7 @@ describe('editor composition', () => {
         body: init?.body,
         binding: new Headers(init?.headers).get('x-mindsprout-session-binding'),
       });
-      return new Response('event: done\ndata: {}\n\n', { status: 200 });
+      return new Response('event: done\ndata: {"truncated":false}\n\n', { status: 200 });
     });
     await new HttpMapRepository(server.fetch, binding).put({
       ...mapOf(node('fresh-root')),

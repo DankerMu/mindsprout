@@ -79,9 +79,10 @@ it('shares the HTTP repository promise and stored maps across replay and remount
 async function drainGenerate(source: AiSource | undefined): Promise<void> {
   if (source === undefined) throw new Error('the session has no generate source');
   const signal = new AbortController().signal;
-  for await (const event of source.generate({ topic: '主题', rootId: 'r' }, signal)) {
-    throw new Error(`unexpected ${event.type} event`);
-  }
+  const events = [];
+  for await (const event of source.generate({ topic: '主题', rootId: 'r' }, signal))
+    events.push(event);
+  expect(events).toStrictEqual([{ type: 'done', truncated: false }]);
 }
 
 it('rebinds the document repository only when the account binding changes', async () => {
@@ -97,7 +98,7 @@ it('rebinds the document repository only when the account binding changes', asyn
     }
     if (input !== '/api/ai/generate') return server.fetch(input, init);
     generateHeaders.push(binding);
-    return new Response('event: done\ndata: {}\n\n', { status: 200 });
+    return new Response('event: done\ndata: {"truncated":false}\n\n', { status: 200 });
   });
   document.cookie = 'mindsprout_session_binding=QWxpY2U; Path=/';
   const alicePromise = openSessionRepository();

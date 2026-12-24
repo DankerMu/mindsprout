@@ -53,9 +53,10 @@ describe('generate source port', () => {
     }>();
   });
 
-  it('AiSourceEvent is an op, a reply text delta or the chat changes', () => {
+  it('AiSourceEvent includes non-chat completion separately from chat changes', () => {
     expectTypeOf<AiSourceEvent>().toEqualTypeOf<
       | { type: 'op'; op: TreeOp }
+      | { type: 'done'; truncated: boolean }
       | { type: 'text'; delta: string }
       | { type: 'changes'; changes: ChatChanges }
     >();

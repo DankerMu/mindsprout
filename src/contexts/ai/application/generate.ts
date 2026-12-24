@@ -4,6 +4,7 @@ import {
   ProviderRefusedError,
   ProviderTransportError,
 } from '../domain/errors';
+import type { OpAssembler } from './op-assembler';
 import type { AiEvent, AiTask, Provider } from './provider';
 
 // Structurally the shared pino logger: one fields object, no message string. 4.1 passes `logger`.
@@ -17,6 +18,8 @@ interface GenerateOptions {
   log: GenerationLog;
   source?: 'platform' | 'user';
   timeoutMs?: number;
+  // Generate, Grow and Import only. Called once on success, never for a discarded attempt.
+  onTruncation?: (truncated: boolean) => void;
 }
 
 // The 120 s of both limits: `total` spans both attempts, `idle` the gap between adapter events.
@@ -127,19 +130,36 @@ function* emit(event: GenerateEvent, tally: Tally): Generator<GenerateEvent, voi
   yield event;
 }
 
+// A retry gets a fresh capture even if an adapter never creates its assembler.
+function trackAttempt(task: AiTask, report: GenerateOptions['onTruncation']) {
+  let assembler: OpAssembler | undefined;
+  const createAssembler: AiTask['createAssembler'] = (idFactory) => {
+    assembler = task.createAssembler(idFactory);
+    return assembler;
+  };
+  return {
+    task: report === undefined ? task : { ...task, createAssembler },
+    complete() {
+      report?.(assembler?.truncated === true);
+    },
+  };
+}
+
 async function* runAttempts(
   provider: Provider,
   task: AiTask,
   signal: AbortSignal,
   link: AbortLink,
   tally: Tally,
+  onTruncation: GenerateOptions['onTruncation'],
 ): AsyncGenerator<GenerateEvent, void, undefined> {
   for (;;) {
     tally.attempts += 1;
+    const attempt = trackAttempt(task, onTruncation);
     // A collect attempt's text, held until the attempt ends normally; a failed one is dropped.
     const held: GenerateEvent[] = [];
     try {
-      for await (const event of provider.streamEvents(task, link.signal)) {
+      for await (const event of provider.streamEvents(attempt.task, link.signal)) {
         // On receipt: before activity is dropped and before collect text is held.
         link.restart();
         if (event.type === 'activity') continue;
@@ -151,8 +171,7 @@ async function* runAttempts(
         link.signal.throwIfAborted();
         yield* emit(event, tally);
       }
-      tally.outcome = 'done';
-      return;
+      link.signal.throwIfAborted();
     } catch (error) {
       const verdict = classify(error, tally, signal, link);
       if (verdict === 'retry') continue;
@@ -160,6 +179,9 @@ async function* runAttempts(
       if (verdict === 'aborted') return;
       throw new GenerationError(verdict);
     }
+    tally.outcome = 'done';
+    attempt.complete();
+    return;
   }
 }
 
@@ -181,7 +203,8 @@ export async function* generate(
     ? undefined
     : linkAbort(signal, options.timeoutMs ?? DEFAULT_TIMEOUT_MS, task.limit);
   try {
-    if (link !== undefined) yield* runAttempts(provider, task, signal, link, tally);
+    if (link !== undefined)
+      yield* runAttempts(provider, task, signal, link, tally, options.onTruncation);
   } finally {
     link?.release();
     options.log.info({

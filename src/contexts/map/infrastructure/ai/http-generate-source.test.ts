@@ -85,7 +85,9 @@ const event2: AiSourceEvent = { type: 'op', op: op2 };
 const encoder = new TextEncoder();
 const frame = (event: string, data: unknown): string =>
   `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-const DONE = frame('done', {});
+const DONE = frame('done', { truncated: false });
+const completed = { type: 'done', truncated: false };
+const twoOpsAndDone = { events: [event1, event2, completed], error: undefined };
 const HANG = Symbol('hang');
 type Step = string | Uint8Array | Error | typeof HANG;
 
@@ -308,11 +310,39 @@ describe('HTTP import source request', () => {
   );
 });
 
+describe('non-chat stream completion', () => {
+  it.each([
+    ['Generate', run],
+    ['Grow', runGrow],
+    ['Import', runImport],
+  ] as const)('delivers the %s completion flag even without an op', async (_, method) => {
+    for (const truncated of [false, true]) {
+      const body = new FakeBody([frame('done', { truncated })]);
+      expect(await method(sourceOf(body), new AbortController().signal)).toStrictEqual({
+        events: [{ type: 'done', truncated }],
+        error: undefined,
+      });
+    }
+  });
+
+  it.each([
+    {},
+    { truncated: false, extra: 1 },
+    { truncated: 'true' },
+    { truncated: 0 },
+    { truncated: null },
+  ])('rejects invalid completion data %j', async (data) => {
+    const { events, error } = await drain([frame('op', op1), frame('done', data)]);
+    expect(events).toStrictEqual([event1]);
+    expect(codeOf(error)).toBe('provider-error');
+  });
+});
+
 describe('HTTP import source frames', () => {
   it('yields op events in order and completes on done', async () => {
     const body = new FakeBody([frame('op', op1), frame('op', op2) + DONE]);
     const { events, error } = await runImport(sourceOf(body), new AbortController().signal);
-    expect({ events, error }).toStrictEqual({ events: [event1, event2], error: undefined });
+    expect({ events, error }).toStrictEqual(twoOpsAndDone);
   });
 
   it('yields the op before an error frame, then throws its code without the server message', async () => {
@@ -347,7 +377,7 @@ describe('HTTP grow source frames', () => {
       first.slice(splitAt) + frame('op', op2) + DONE,
     ]);
     const { events, error } = await runGrow(sourceOf(body), new AbortController().signal);
-    expect({ events, error }).toStrictEqual({ events: [event1, event2], error: undefined });
+    expect({ events, error }).toStrictEqual(twoOpsAndDone);
   });
 });
 
@@ -357,14 +387,14 @@ describe('HTTP generate source frames', () => {
     for (let offset = 0; offset <= bytes.length; offset += 1) {
       const steps = [bytes.slice(0, offset), bytes.slice(offset)];
       const { events, error } = await drain(steps);
-      expect({ events, error }).toStrictEqual({ events: [event1, event2], error: undefined });
+      expect({ events, error }).toStrictEqual(twoOpsAndDone);
     }
   });
 
   it('yields an op event for every frame of several in one chunk, then ends', async () => {
     const chunk = frame('op', op1) + frame('op', op2) + DONE;
     const { events, error } = await drain([chunk]);
-    expect({ events, error }).toStrictEqual({ events: [event1, event2], error: undefined });
+    expect({ events, error }).toStrictEqual(twoOpsAndDone);
   });
 
   it.each(['timeout', 'provider-error', 'invalid-output', 'refused'])(
@@ -426,9 +456,14 @@ describe('HTTP generate source frames', () => {
     ['an error frame whose data is not JSON', ['event: error\ndata: oops\n\n'], 'provider-error'],
     ['an empty body', [], 'provider-error'],
     ['one op then EOF', [frame('op', op1)], 'provider-error'],
-    ['a partial frame then EOF', ['event: done\ndata: {}\n'], 'provider-error'],
+    ['a partial frame then EOF', ['event: done\ndata: {"truncated":false}\n'], 'provider-error'],
     ['an unknown event', [frame('ping', {})], 'provider-error'],
-    ['a three-line frame', ['event: done\ndata: {}\nretry: 1\n\n'], 'provider-error'],
+    [
+      'a three-line frame',
+      ['event: done\ndata: {"truncated":false}\nretry: 1\n\n'],
+      'provider-error',
+    ],
+    ['malformed done', ['event: done\ndata: not-json\n\n'], 'provider-error'],
     ['done with other data', [frame('done', { x: 1 })], 'provider-error'],
     ['a text frame', [frame('text', { delta: 'x' })], 'provider-error'],
     ['op data that is not JSON', ['event: op\ndata: {nope\n\n'], 'invalid-output'],
@@ -442,7 +477,7 @@ describe('HTTP generate source frames', () => {
   it('never reads the bytes after the done frame', async () => {
     const chunk = frame('op', op1) + DONE + frame('op', op2);
     const { events, error, body } = await drain([chunk, frame('op', op2)]);
-    expect({ events, error }).toStrictEqual({ events: [event1], error: undefined });
+    expect({ events, error }).toStrictEqual({ events: [event1, completed], error: undefined });
     expect(body).toMatchObject({ pulls: 1, cancelled: true });
   });
 });

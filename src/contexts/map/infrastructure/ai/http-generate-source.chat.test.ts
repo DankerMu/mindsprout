@@ -128,6 +128,7 @@ describe('HTTP chat source frames', () => {
 
   it.each([
     ['done without changes', frame('done', {})],
+    ['non-chat completion', frame('done', { truncated: false })],
     ['changes missing a count', frame('done', { changes: { added: 1, updated: 0, deleted: 0 } })],
     ['a negative count', frame('done', { changes: { ...CHANGES, deleted: -1 } })],
     ['a fractional count', frame('done', { changes: { ...CHANGES, moved: 0.5 } })],
