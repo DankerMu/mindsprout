@@ -333,3 +333,38 @@ test.describe('note-drawer', () => {
     });
   }
 });
+
+for (const theme of ['light', 'dark'] as const) {
+  test(
+    'Shift+Enter focuses the selected note in the panel and drawer (' + theme + ')',
+    async ({ page }) => {
+      const errors = collectExpectedResponses(page, []);
+      await seedTheme(page, theme);
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await openSeeded(page, mapOf('note-shortcut'));
+      await select(page, 'n2');
+      await nodeAt(page, 'n2').click({ button: 'right' });
+      const item = page.getByRole('menuitem', { name: '编辑备注', exact: true });
+      await expect(item).toBeVisible();
+      await expect(item.getByText('Shift+Enter')).toBeVisible();
+      await page.screenshot({ path: EVIDENCE + '/724-menu-' + theme + '.png' });
+      await page.keyboard.press('Escape');
+      await expect(region(page)).toBeFocused();
+      await page.keyboard.press('Shift+Enter');
+      const input = docked(page).getByRole('textbox', { name: '节点备注' });
+      await expect(input).toBeFocused();
+      await expect(input).toHaveValue(NOTED);
+      expect(await selectedIds(page)).toEqual(['n2']);
+      await page.setViewportSize(PHONE);
+      await expect(docked(page)).toHaveCount(0);
+      await region(page).focus();
+      await page.keyboard.press('Shift+Enter');
+      await expect(field(page)).toBeFocused();
+      await expect(field(page)).toHaveValue(NOTED);
+      expect(await selectedIds(page)).toEqual(['n2']);
+      await expect(undo(page)).toBeDisabled();
+      await page.screenshot({ path: EVIDENCE + '/724-drawer-' + theme + '.png' });
+      expect(await errors.noise()).toEqual([]);
+    },
+  );
+}

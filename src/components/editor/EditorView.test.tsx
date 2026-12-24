@@ -450,14 +450,18 @@ describe('keyboard creation through EditorSession', () => {
   });
 
   it.each(['altKey', 'ctrlKey', 'metaKey', 'shiftKey', 'repeat', 'isComposing'])(
-    'ignores creation with %s without preventing defaults',
+    'skips creation with %s and consumes only the note shortcut',
     (flag) => {
       const { state } = creationEditor();
       fireEvent.click(nodeWrapper('a'));
       const before = state();
       const keys = flag === 'ctrlKey' || flag === 'metaKey' ? ['Tab'] : ['Tab', 'Enter'];
       for (const key of keys) {
-        expect(fireEvent.keyDown(screen.getByRole('region'), { key, [flag]: true })).toBe(true);
+        const editNote = key === 'Enter' && flag === 'shiftKey';
+        expect(fireEvent.keyDown(screen.getByRole('region'), { key, [flag]: true })).toBe(
+          !editNote,
+        );
+        if (editNote) expect(document.activeElement).toBe(screen.getByLabelText('节点备注'));
         expect(state()).toBe(before);
       }
     },
