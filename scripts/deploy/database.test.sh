@@ -1,6 +1,7 @@
 # scripts/deploy/database.test.sh: steps 4–8 of up. Only the Docker boundary and UTC clock are simulated.
 db_fixture() {
   mkdir -p "$T/image/db" && cp -R "$REPO/db/migrations" "$T/image/db/" || fail "no image"
+  grep -qx 'ENV NODE_ENV=production' "$REPO/Dockerfile" || fail "image environment changed"
   tool date '[ "$*" = "-u +%Y%m%dT%H%M%SZ" ] && echo 20261212T093000Z'
   cat >"$CALLS/docker.reply" <<'STUB'
 #!/bin/sh
@@ -48,8 +49,18 @@ case $1 in
       exec "$root/host/node" "$@"
     fi
     step migrate
-    [ "$1 $2 $3 $4" = '--network mindsprout-stack_default -e MIGRATION_DATABASE_URL' ] &&
-      [ "$6 $7" = 'node scripts/db-migrate.mjs' ] && [ "$#" = 7 ] || die
+    [ "$1 $2" = '--network mindsprout-stack_default' ] && shift 2 || die
+    # Docker inherits the image default unless an explicit bare -e unsets it.
+    keys=NODE_ENV
+    while [ "$1" = -e ]; do
+      case $2 in
+        NODE_ENV) [ "${NODE_ENV+x}" != x ] && keys=${keys#NODE_ENV} || die ;;
+        MIGRATION_DATABASE_URL) [ -n "$MIGRATION_DATABASE_URL" ] && keys="$keys $2" || die ;;
+        *) die ;;
+      esac
+      shift 2
+    done
+    [ "$keys" = ' MIGRATION_DATABASE_URL' ] && [ "$2 $3" = 'node scripts/db-migrate.mjs' ] && [ "$#" = 3 ] || die
     if [ "$mode" != first ]; then
       printf 'PGDMP\000complete\n' | cmp -s - "$dir/backups/20261212T093000Z-$(cat "$root/tag").dump" || die
     fi
@@ -75,11 +86,30 @@ check_db_calls() {
       expected=$base
       if [ "$i" = "${migration:-}" ]; then
         expected=$(printf '%s\n' "$base" "MIGRATION_DATABASE_URL=$(value MIGRATION_DATABASE_URL)")
-        same "$(sed -n 9p "$CALLS/docker.$i.args")" "mindsprout-app:$tag" "migration image"
+        same "$(sed -n 11p "$CALLS/docker.$i.args")" "mindsprout-app:$tag" "migration image"
       else same "$(sed -n 8p "$CALLS/docker.$i.args")" "mindsprout-app:$tag" "schema image"; fi
     fi
     [ "$got" = "$(LC_ALL=C sort <<<"$expected")" ] || fail "docker $i environment"
   done
+}
+
+test_up_checks_database_identities_before_starting_db() {
+  local key pw change dir="$TARGET/secrets.env"
+  up_fixture && cp "$dir" "$T/original" || fail "no original"
+  for key in DATABASE_URL MIGRATION_DATABASE_URL; do
+    pw=APP_DB_PASSWORD; [ "$key" = DATABASE_URL ] || pw=POSTGRES_PASSWORD
+    for change in 's/@db:/@other.example:/' 's/:5432/:5433/' 's|:5432/mindsprout|:5432/postgres|' \
+      's|//mindsprout|//other|' 's/@db:/wrong&/'; do
+      sed "/^$key=/$change" "$T/original" >"$dir" || fail "cannot change URL"
+      ERROR='database credentials' up_run 4 bbbbbbbbbbbb
+    done
+    # The URL and password match as text, but a delimiter changes the parsed URL.
+    sed "/^$pw=/s/'$/bad#'/; /^$key=/s/@db/bad#@db/" "$T/original" >"$dir"
+    ERROR='database credentials' up_run 4 bbbbbbbbbbbb
+  done
+  sed "s/^APP_DB_PASSWORD=.*/APP_DB_PASSWORD='made-up-value-4711'/; s|^DATABASE_URL=.*|DATABASE_URL='${PG}mindsprout_app:made-up-value-4711@$DB'|" \
+    "$T/original" >"$dir"
+  NOTES=$'deploy: ADMIN_USERNAME is absent; no administrator is designated\ndeploy: AI_PROVIDER is absent; AI 未配置' up_run 8 bbbbbbbbbbbb
 }
 
 db_case() {
@@ -136,13 +166,26 @@ test_up_dumps_even_an_empty_table_and_keeps_only_five_complete_dumps() {
     SHELLS=("$shell")
     for mode in empty known; do
       for k in {1..5}; do echo "$k" >"$dir/2026120${k}T093000Z-$UP_TAG.dump"; done
+      chmod 644 "$dir"/2026120*.dump || fail "cannot prepare public dumps"
       db_case "$mode" 11 'db table rows image dump migrate role' '' dump
       [ ! -e "$dir/20261201T093000Z-$UP_TAG.dump" ] || fail "oldest not removed"
-      for k in {2..5}; do same "$(cat "$dir/2026120${k}T093000Z-$UP_TAG.dump")" "$k" "retained dump"; done
+      for k in {2..5}; do
+        same "$(cat "$dir/2026120${k}T093000Z-$UP_TAG.dump")" "$k" "retained dump"
+        same "$(ls -ld "$dir/2026120${k}T093000Z-$UP_TAG.dump" | cut -c1-10)" -rw------- "retained mode"
+      done
       same "$(ls -A "$dir" | wc -l | tr -d ' ')" 6 "five dumps plus unrelated file"
       rm "$dir/20261212T093000Z-$UP_TAG.dump"
     done
   done
+}
+
+test_up_stops_when_it_cannot_protect_a_retained_dump() {
+  local old="$TARGET/backups/20261201T093000Z-$UP_TAG.dump"
+  up_fixture
+  echo keep >"$old" && chmod 644 "$old" && ln -s made-up.dump "$TARGET/backups/other" || fail "fixture"
+  tool chmod '[ "$1" != 600 ] || exit 1' 'exec "$real" "$@"'
+  db_case chmod 8 'db table rows image' dump
+  same "$(cat "$old")|$(readlink "$TARGET/backups/other")" 'keep|made-up.dump' "retained and unrelated files"
 }
 
 test_up_refuses_to_change_a_linked_dump_during_retention() {

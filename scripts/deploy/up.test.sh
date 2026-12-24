@@ -2,7 +2,7 @@
 UP_TAG=0123456789ab
 UP_ENV=(OPENAI_API_KEY=made-up-shell-4711 DATABASE_URL=made-up-shell-4712 SITE_ADDRESS=made-up.example
   AI_PROVIDER=mock APP_TAG=aaaaaaaaaaaa TAG=aaaaaaaaaaaa LISTEN=loopback:1234 ADMIN_USERNAME=made-up-shell-admin
-  MIGRATION_DATABASE_URL=made-up-shell-migration APP_DB_PASSWORD=made-up-shell-password
+  MIGRATION_DATABASE_URL=made-up-shell-migration APP_DB_PASSWORD=made-up-shell-password NODE_ENV=development
   DOCKER_HOST=unix:///made-up/docker.sock DOCKER_CONTEXT=example)
 UP_END='deploy: up stops after step 8 (role login); app and proxy were not started or replaced'
 
@@ -42,6 +42,7 @@ done
 [ "$DATABASE_URL" = "$(sed -n "s/^DATABASE_URL='\(.*\)'$/\1/p" "$file")" ] || exit 91
 [ "$OPENAI_API_KEY" = "$(sed -n "s/^OPENAI_API_KEY='\(.*\)'$/\1/p" "$file")" ] || exit 92
 [ "$AI_PROVIDER" = "$(sed -n "s/^AI_PROVIDER='\(.*\)'$/\1/p" "$file")" ] || exit 93
+[ "$NODE_ENV" = production ] || exit 94
 : >"$root/checked"
 printf "warning from Compose: made-up-%s\n" value-9999 >&2
 exec "$root/host/node" "$root/check/scripts/deploy/env-check.js"

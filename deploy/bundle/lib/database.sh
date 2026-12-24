@@ -61,6 +61,21 @@ up_dump() (
 # shell assigns the URL before exec. psql's \password reads twice
 # on stdin (no TTY), encrypting the password before issuing the SQL.
 up_database() (
+  # init preserves existing URLs. Bind both to the database being checked
+  # and dumped, rejecting any password that would need URL escaping.
+  unset line pg ap value url app
+  while IFS= read -r line || [ -n "$line" ]; do
+    value=${line#*=\'} && value=${value%\'}
+    case $line in
+      POSTGRES_PASSWORD=*) pg=$value ;;
+      APP_DB_PASSWORD=*) ap=$value ;;
+      DATABASE_URL=*) app=$value ;;
+      MIGRATION_DATABASE_URL=*) url=$value ;;
+    esac
+  done <"$SECRETS_FILE"
+  case ${pg:-}${ap:-} in *[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._~-]*) refuse 1 'invalid database credentials' ;; esac
+  [ -n "${pg:-}" ] && [ -n "${ap:-}" ] && database_url DATABASE_URL && [ "${app:-}" = "$value" ] &&
+    database_url MIGRATION_DATABASE_URL && [ "${url:-}" = "$value" ] || refuse 1 'database credentials do not match the deployment'
   deploy_compose APP_TAG -- up -d --no-deps --pull never --wait --wait-timeout 120 db </dev/null >/dev/null 2>&1 ||
     refuse 1 'db step failed: could not start db or confirm it healthy within 120 s'
   schema=$(up_schema 2>/dev/null) || refuse 1 'schema check failed: cannot confirm all recorded migrations exist in the selected image'
@@ -69,17 +84,10 @@ up_database() (
     first) ;;
     *) refuse 1 'schema check failed' ;;
   esac
-  unset line url password
-  while IFS= read -r line || [ -n "$line" ]; do
-    case $line in
-      MIGRATION_DATABASE_URL=*) url=${line#*=\'} && url=${url%\'} ;;
-      APP_DB_PASSWORD=*) password=${line#*=\'} && password=${password%\'} ;;
-    esac
-  done <"$SECRETS_FILE"
-  [ -n "${url:-}" ] && [ -n "${password:-}" ] || refuse 1 'migration step failed: missing database credentials'
+  # NODE_ENV is absent in the cleared client, so bare -e removes the image's production default.
   printf '%s\n' "$url" | docker_cleared --migration-url -- run --rm --pull never --network mindsprout-stack_default \
-    -e MIGRATION_DATABASE_URL "mindsprout-app:$APP_TAG" node scripts/db-migrate.mjs >/dev/null 2>&1 ||
+    -e MIGRATION_DATABASE_URL -e NODE_ENV "mindsprout-app:$APP_TAG" node scripts/db-migrate.mjs >/dev/null 2>&1 ||
     refuse 1 'migration step failed'
-  printf '%s\n' "$password" "$password" | db_sql -1 -c '\password mindsprout_app' -c 'ALTER ROLE mindsprout_app LOGIN' >/dev/null 2>&1 ||
+  printf '%s\n' "$ap" "$ap" | db_sql -1 -c '\password mindsprout_app' -c 'ALTER ROLE mindsprout_app LOGIN' >/dev/null 2>&1 ||
     refuse 1 'role login step failed'
 )
