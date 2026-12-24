@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { failOnConsoleNoise } from '../../../tests/support/canvas';
 import { FakeAiSource } from '../../../tests/support/generate-source';
@@ -14,6 +14,7 @@ failOnConsoleNoise();
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  document.documentElement.removeAttribute('style');
 });
 
 function setup(narrow = false, isAdmin = false, child = 'A', note = '') {
@@ -50,7 +51,12 @@ async function openExport(trigger = screen.getByRole('button', { name: '导出' 
   fireEvent.click(trigger);
   const menu = await screen.findByRole('menu', { name: '导出' });
   const items = within(menu).getAllByRole('menuitem');
-  expect(items.map((item) => item.textContent)).toEqual(['SVG 图片', 'Markdown', 'OPML']);
+  expect(items.map((item) => item.textContent)).toEqual([
+    'PNG 图片',
+    'SVG 图片',
+    'Markdown',
+    'OPML',
+  ]);
   return menu;
 }
 
@@ -118,6 +124,112 @@ it('reports a missing canvas context without creating an SVG download', async ()
   expect(alert.getAttribute('data-level')).toBe('error');
   expect(within(alert).getByText('导出失败，请重试')).toBeTruthy();
 });
+
+function pngBrowser() {
+  for (const name of ['background', 'foreground', 'edge', 'border'])
+    document.documentElement.style.setProperty('--export-' + name, '#ffffff');
+  const drawImage = vi.fn();
+  const context = {
+    measureText: () => ({ width: 30.75 }),
+    drawImage,
+  } as unknown as CanvasRenderingContext2D;
+  const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context);
+  const decode = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+  vi.stubGlobal(
+    'Image',
+    class {
+      decode = decode;
+    },
+  );
+  const bitmap = new Blob(['bitmap'], { type: 'image/png' });
+  const encode = vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((done) => {
+    done(bitmap);
+  });
+  return { drawImage, decode, encode, getContext, context, bitmap };
+}
+
+it('rasterises the current SVG, rounding only after scaling and preserving undo', async () => {
+  const { create, revoke, click, store } = setup();
+  const { encode, drawImage, bitmap, decode } = pngBrowser();
+  act(() => {
+    store.getState().dispatch({ op: 'update_node', id: 'r', text: '新标题' });
+  });
+  const before = store.getState();
+  fireEvent.click(within(await openExport()).getByRole('menuitem', { name: 'PNG 图片' }));
+  await waitFor(() => {
+    expect(click).toHaveBeenCalledTimes(1);
+  });
+  const image = decode.mock.contexts[0] as HTMLImageElement;
+  expect(image.src).toMatch(/^data:image\/svg\+xml,/);
+  const svg = decodeURIComponent(image.src);
+  expect(svg).toContain('新标题');
+  expect(svg).toContain('width="189.5"');
+  expect(drawImage).toHaveBeenCalledExactlyOnceWith(image, 0, 0, 379, 160);
+  expect(encode.mock.contexts[0]).toMatchObject({ width: 379, height: 160 });
+  expect(create).toHaveBeenCalledExactlyOnceWith(bitmap);
+  expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:test');
+  expect(click.mock.contexts[0]).toMatchObject({ download: '导图.png' });
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(store.getState()).toBe(before);
+  act(() => {
+    store.getState().undo();
+  });
+  expect(store.getState().map?.roots[0]).toMatchObject({ text: 'R', collapsed: true });
+  expect(store.getState().canUndo).toBe(false);
+});
+
+it('sizes the raster canvas from the full map including a distant floating root', async () => {
+  const { store, click } = setup();
+  const { encode, drawImage } = pngBrowser();
+  act(() => {
+    store.getState().dispatch({
+      op: 'add_root',
+      node: { id: 'far', text: '远处' },
+      // The floating box is 54.75 × 32; with the two margins the SVG is 30000 × 30000.
+      position: { x: 29897.25, y: 29920 },
+    });
+  });
+  fireEvent.click(within(await openExport()).getByRole('menuitem', { name: 'PNG 图片' }));
+  await waitFor(() => {
+    expect(click).toHaveBeenCalledTimes(1);
+  });
+  expect(encode.mock.contexts[0]).toMatchObject({ width: 4096, height: 4096 });
+  expect(drawImage).toHaveBeenCalledExactlyOnceWith(expect.any(Image), 0, 0, 4096, 4096);
+});
+
+it.each(['decode', 'canvas', 'draw', 'null', 'empty', 'wrong type'])(
+  'reports PNG %s failure with no download or object URL',
+  async (failure) => {
+    const { create, click, revoke } = setup();
+    const { decode, drawImage, encode, getContext, context } = pngBrowser();
+    if (failure === 'decode') decode.mockRejectedValue(Error('bad image'));
+    if (failure === 'canvas') getContext.mockReturnValueOnce(context).mockReturnValue(null);
+    if (failure === 'draw')
+      drawImage.mockImplementation(() => {
+        throw Error('drawing failed');
+      });
+    if (failure === 'null')
+      encode.mockImplementation((done) => {
+        done(null);
+      });
+    if (failure === 'empty')
+      encode.mockImplementation((done) => {
+        done(new Blob([], { type: 'image/png' }));
+      });
+    if (failure === 'wrong type')
+      encode.mockImplementation((done) => {
+        done(new Blob(['wrong']));
+      });
+    fireEvent.click(within(await openExport()).getByRole('menuitem', { name: 'PNG 图片' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.getAttribute('data-level')).toBe('error');
+    expect(within(alert).getByText('导出失败，请重试')).toBeTruthy();
+    expect(click).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+    expect(revoke).not.toHaveBeenCalled();
+    expect(encode.mock.calls.length).toBeLessThanOrEqual(1);
+  },
+);
 
 it('shows a levelled error and downloads nothing if the browser cannot create a URL', async () => {
   const { create, click } = setup();
