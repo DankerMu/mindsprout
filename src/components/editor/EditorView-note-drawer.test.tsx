@@ -679,3 +679,72 @@ describe.each([1280, 390])('Shift+Enter at %i px', (width) => {
     await openWithKey(canvas);
   });
 });
+
+describe('Ctrl/Cmd+/ outside the chat panel', () => {
+  const chord = { key: '/', ctrlKey: true };
+
+  it.each([1280, 390])(
+    'keeps the note field in control, but works in the header at %i px',
+    async (width) => {
+      const narrow = width === 390;
+      const { state, history } = setup(narrow);
+      if (narrow) await openNote(state, 'b');
+      else select(state, 'b');
+      const input = narrow ? field() : dockedField();
+      input.focus();
+      expect(fireEvent.keyDown(input, chord)).toBe(true);
+      expect(document.activeElement).toBe(input);
+      expect(input.value).toBe('保留备注');
+      expect(state().chatOpen).toBe(false);
+      const target = narrow ? more() : within(banner()).getByRole('link');
+      target.focus();
+      expect(fireEvent.keyDown(target, chord)).toBe(false);
+      expect(state().chatOpen).toBe(true);
+      expect(queryNoteDrawer()).toBeNull();
+      expect(screen.queryByRole('menu')).toBeNull();
+      if (narrow) await settleChat(history);
+    },
+  );
+
+  it('ignores an inline title edit without losing its draft', () => {
+    const { state } = setup(false);
+    select(state, 'b');
+    act(() => {
+      state().startEdit('b');
+    });
+    const title = screen.getByRole<HTMLInputElement>('textbox', { name: '节点标题' });
+    fireEvent.change(title, { target: { value: TYPED } });
+    fireEvent.keyDown(title, chord);
+    expect(document.activeElement).toBe(title);
+    expect(title.value).toBe(TYPED);
+    expect(state().chatOpen).toBe(false);
+    fireEvent.keyDown(title, { key: 'Escape' });
+    expect(document.activeElement).toBe(region());
+    expect(fireEvent.keyDown(region(), chord)).toBe(false);
+    expect(state().chatOpen).toBe(true);
+  });
+
+  it('leaves the node menu and the import dialog alone until they close', async () => {
+    const { state } = setup(false);
+    const canvas = region();
+    select(state, 'r');
+    fireEvent.contextMenu(nodeWrapper('r'), { clientX: 130, clientY: 100 });
+    const item = await screen.findByRole('menuitem', { name: '导入文本…' });
+    fireEvent.keyDown(item, chord);
+    expect(fireEvent.keyDown(canvas, chord)).toBe(true);
+    expect(state().chatOpen).toBe(false);
+    fireEvent.click(item);
+    const cancel = await screen.findByRole('button', { name: '取消' });
+    fireEvent.keyDown(cancel, chord);
+    expect(fireEvent.keyDown(canvas, chord)).toBe(true);
+    expect(state().chatOpen).toBe(false);
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    fireEvent.click(cancel);
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    canvas.focus();
+    expect(fireEvent.keyDown(canvas, chord)).toBe(false);
+    expect(state().chatOpen).toBe(true);
+  });
+});

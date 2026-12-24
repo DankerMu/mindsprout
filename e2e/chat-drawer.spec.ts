@@ -339,3 +339,30 @@ test.describe('chat-drawer', () => {
     });
   }
 });
+
+for (const theme of ['light', 'dark'] as const) {
+  test('Chat shortcut on the canvas and in the composer (' + theme + ')', async ({ page }) => {
+    const errors = collectExpectedResponses(page, []);
+    await seedTheme(page, theme);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openSeeded(page, mapOf('chat-shortcut'));
+    for (const width of [1280, 390]) {
+      if (width === 390) await page.setViewportSize(PHONE);
+      const panel = width === 390 ? drawer(page) : docked(page);
+      await region(page).focus();
+      await page.keyboard.press('Control+/');
+      await expect(panel).toBeVisible();
+      await expect(overflow(page)).toHaveCount(0);
+      const input = panel.getByRole('textbox', { name: '对话消息' });
+      if (width === 390) await expect(input).toBeFocused();
+      else await input.focus();
+      await page.screenshot({
+        path: EVIDENCE + '/725-chat-' + String(width) + '-' + theme + '.png',
+      });
+      await page.keyboard.press('Meta+/');
+      await expect(panel).toHaveCount(0);
+      await expect(region(page)).toBeFocused();
+    }
+    expect(await errors.noise()).toEqual([]);
+  });
+}
