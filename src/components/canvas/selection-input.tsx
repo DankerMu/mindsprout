@@ -4,6 +4,7 @@ import {
   parentOf,
   visibleIds,
 } from '../../contexts/map/application/editor-store/selection';
+import { toggleCollapseOp } from '../../contexts/map/application/menu/menu';
 import type { MindMap, NodeId } from '../../contexts/map/domain/types';
 
 export type CanvasSelection = Pick<
@@ -54,14 +55,39 @@ export function handleHistoryKey(
   else controls.undo();
 }
 
-function isGrowKey(event: KeyboardEvent): boolean {
+function isCommandKey(event: KeyboardEvent, key: string): boolean {
   return (
-    event.key === 'Enter' &&
+    event.key === key &&
     (event.ctrlKey || event.metaKey) &&
     !event.altKey &&
     !event.shiftKey &&
     !event.repeat
   );
+}
+
+function editingShortcutBlocked(event: KeyboardEvent, state: EditorState): boolean {
+  // A portal may already be open before it takes focus. Nonmodal drawers are not dialogs here.
+  return (
+    state.generating ||
+    state.restoring ||
+    selectionBlocked(state, event.target, isCompositionKey(event)) ||
+    document.querySelector(
+      '[role="menu"], [data-slot="dialog-content"], [data-slot="alert-dialog-content"]',
+    ) !== null
+  );
+}
+
+export function handleCollapseKey(
+  event: KeyboardEvent,
+  readStore: () => EditorState | undefined,
+): void {
+  if (!isCommandKey(event, '.')) return;
+  const state = readStore();
+  if (!state?.map || state.selectedIds.length !== 1 || editingShortcutBlocked(event, state)) return;
+  const id = state.selectedIds[0];
+  if (id === undefined || !findNode(state.map, id)?.children.length) return;
+  event.preventDefault();
+  state.dispatch(toggleCollapseOp(state.map, id));
 }
 
 export function handleGrowKey(
@@ -70,7 +96,7 @@ export function handleGrowKey(
   selection: CanvasSelection,
   controls: Pick<EditorState, 'grow'> | undefined,
 ): void {
-  if (!isGrowKey(event)) return;
+  if (!isCommandKey(event, 'Enter')) return;
   if (controls === undefined || selection.generating || selection.aiUnavailable) return;
   if (selectionBlocked(selection, event.target, isCompositionKey(event))) return;
   if (selection.selectedIds.length !== 1) return;
