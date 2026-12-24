@@ -6,6 +6,13 @@ HTTP 401
 body == "{\"error\":\"unauthenticated\"}"
 header "Set-Cookie" not exists
 
+GET {{base_url}}/api/ai/status
+
+HTTP 401
+[Asserts]
+body == "{\"error\":\"unauthenticated\"}"
+header "Set-Cookie" not exists
+
 # Provider settings require a session; PUT, DELETE and connection tests check JSON media type first.
 GET {{base_url}}/api/settings/provider
 Content-Type: application/json
@@ -624,6 +631,22 @@ Content-Type: application/json
 HTTP 403
 [Asserts]
 body == "{\"error\":\"forbidden\"}"
+header "Set-Cookie" not exists
+
+GET {{base_url}}/api/ai/status
+x-mindsprout-session-binding: not-this-user
+
+HTTP 401
+[Asserts]
+body == "{\"error\":\"unauthenticated\"}"
+
+# The verification server uses the mock provider.
+GET {{base_url}}/api/ai/status
+
+HTTP 200
+[Asserts]
+body == "{\"available\":true}"
+header "Cache-Control" == "no-store"
 header "Set-Cookie" not exists
 
 # Generation: the cookie jar holds the second user's session, so the 401 case is a binding

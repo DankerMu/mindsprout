@@ -224,6 +224,40 @@ paths:
                 $ref: "#/components/schemas/Error"
               example:
                 error: internal
+  /api/ai/status:
+    parameters:
+      - $ref: "#/components/parameters/SessionBinding"
+    get:
+      summary: Check whether AI is configured for the signed-in user
+      description: Resolves the configuration without calling a provider or contacting a user endpoint.
+      responses:
+        "200":
+          description: Only the absence of both user and platform configuration gives false. Unreadable user settings give true.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [available]
+                properties:
+                  available:
+                    type: boolean
+        "401":
+          description: The session is missing or invalid, or a present session binding differs from it
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: unauthenticated
+        "500":
+          description: An unexpected internal failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: internal
   /api/ai/generate:
     parameters:
       - $ref: "#/components/parameters/SessionBinding"

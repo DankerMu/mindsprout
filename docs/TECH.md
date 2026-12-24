@@ -282,6 +282,7 @@ src/
     providers/                  会话级 MapRepository、ChatHistory 与 MapVersions 绑定，主题 provider（next-themes）
     server/                     账号、会话、Postgres 与 AI 服务组合
     api/auth/                   register、login、logout、session
+    api/ai/status/              AI 配置状态
     api/ai/generate/            主题生成（SSE 流式 TreeOp）
     api/ai/import/              全文导入（SSE 流式 TreeOp）
     api/ai/chat/                地图对话（SSE 流式回复文本与 TreeOp）
@@ -319,6 +320,7 @@ docs/                           PRD、技术与工程文档
 ## 8. 安全与限流
 
 - 平台 Key 只在服务端环境变量里，`.env.example` 已给占位；用户 Key 使用本节下述 AES-256-GCM 密文存储
+- AI 配置状态（`GET /api/ai/status`）要求有效登录会话，携带的会话绑定须与当前用户名完全匹配，否则返回 401 `unauthenticated`。成功返回 200 `{ available: boolean }`，仅当提供方解析结果为 `ai-unavailable` 时为 false。用户配置不可读时仍返回 true，首次 AI 请求会报告该错误。查询不调用提供方，也不访问用户配置的端点。
 - 主题生成（`POST /api/ai/generate`）要求登录会话，携带的会话绑定须与会话用户一致；请求体用 Zod 严格校验（topic ≤ 200 个 UTF-16 码元且非空白，rootId 非空）；客户端断开即中止提供方调用；SSE 帧只携带固定的错误信息，不含提供方原文、Key 或主题。提供方解析失败的 503 `ai-unavailable` / `provider-settings-unavailable` 见 §5.1 配置来源；SSE `error` 帧的 `source`（`platform` / `user`）见 [OpenAPI](../schemas/openapi.yaml)
 - 节点生长（`POST /api/ai/grow`）复用主题生成的会话绑定、提供方解析、SSE 与客户端中止边界，不读写已存导图。请求体严格限定为 `action`、`targetId`、`title`、`roots`，节点仅含 `id`、`text`、`children`；全森林节点 id 必须唯一且目标必须存在，精简目标的直接子节点至少为两个。符合规则的嵌套深度不限；未知字段（包括 `note`）与其他无效输入均返回 400。成功与失败日志不含标题、节点文本或 Key
 - 全文导入（`POST /api/ai/import`）复用主题生成的会话绑定、提供方解析、SSE 与客户端中止边界，不读写已存导图，粘贴文本不落库。请求体严格限定为 `text`、`scope`、`targetId`、`title`、`roots`：`text` 去除首尾空白后不得为空，除请求体字节上限与上下文检查外不限长度；`scope` 为 `map` 或 `node`；节点规则同节点生长，全森林节点 id 必须唯一且目标必须存在；`map` 作用域的目标必须是唯一且没有子节点的根。符合规则的嵌套深度不限；未知字段（包括 `note`）与其他无效输入均返回 400。成功与失败日志不含粘贴文本、标题或节点文本。请求放不下提供方上下文长度（比例 1，见 §5.4）时在调用提供方前以 SSE `error` `context-too-large` 结束
