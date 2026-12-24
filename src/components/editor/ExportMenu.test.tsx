@@ -54,7 +54,7 @@ async function openExport(trigger = screen.getByRole('button', { name: '导出' 
   return menu;
 }
 
-it.each([true, false])('opens the same formats last in 更多 (administrator %s)', async (admin) => {
+it.each([true, false])('lists 导出 before 版本 in 更多 (admin %s)', async (admin) => {
   setup(true, admin);
   expect(screen.queryByRole('button', { name: '导出' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '更多' }));
@@ -69,6 +69,7 @@ it.each([true, false])('opens the same formats last in 更多 (administrator %s)
     '跟随系统',
     '退出登录',
     '导出',
+    '版本',
   ]);
   await openExport(within(menu).getByRole('menuitem', { name: '导出' }));
 });

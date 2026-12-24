@@ -155,7 +155,12 @@ describe('EditorView overflow menu', () => {
         'max-sm:hidden',
       );
       expect(stop.className.split(' ')).not.toContain('max-sm:hidden');
-      const entry = within(await openMenu()).getByRole('menuitem', { name: '导出' });
+      const running = within(await openMenu());
+      const versions = running.getByRole('menuitem', { name: '版本' });
+      expect(versions.getAttribute('aria-disabled')).toBe('true');
+      fireEvent.click(versions);
+      expect(screen.queryByRole('dialog', { name: '版本历史' })).toBeNull();
+      const entry = running.getByRole('menuitem', { name: '导出' });
       expect(entry.getAttribute('aria-disabled')).toBe('true');
       fireEvent.click(entry);
       expect(screen.queryByRole('menuitem', { name: 'Markdown' })).toBeNull();
@@ -171,7 +176,11 @@ describe('EditorView overflow menu', () => {
         session.run().finish();
         await session.done;
       });
-      const enabled = within(await openMenu()).getByRole('menuitem', { name: '导出' });
+      const idle = within(await openMenu());
+      expect(idle.getByRole('menuitem', { name: '版本' }).getAttribute('aria-disabled')).not.toBe(
+        'true',
+      );
+      const enabled = idle.getByRole('menuitem', { name: '导出' });
       expect(enabled.getAttribute('aria-disabled')).not.toBe('true');
       fireEvent.click(enabled);
       expect(await screen.findByRole('menuitem', { name: 'OPML' })).toBeTruthy();

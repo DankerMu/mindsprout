@@ -32,6 +32,7 @@ import { useNarrowViewport } from './narrow-viewport';
 import { NoticeOverlay } from './NoticeOverlay';
 import { SaveStatus } from './SaveStatus';
 import { TopicForm } from './TopicForm';
+import { useVersionHistory } from './VersionHistory';
 
 interface ImportRequest {
   mapId: string;
@@ -159,16 +160,18 @@ function NoteDrawer({
 // the note card and the notice overlay (design D11), then the chat panel while it is open (design
 // D12).
 // The header (design D9, task 6.4) holds, in order: the back link, the title, the save status
-// (SaveStatus, task 6.3), the AI status place, 导出, 对话 and the session menu. The title
+// (SaveStatus, task 6.3), the AI status place, 导出, 版本, 对话 and the session menu. The title
 // alone takes the free width, keeps at least 5rem and truncates; the other items never wrap or
 // shrink, and the save status and the AI status place keep their size in every state, so nothing
 // else in the header moves when a save or a session starts or ends. When the row has no room for
 // the header prop (the session menu, whose own layout is task 4.2) it moves to a second row
 // instead of pushing the header past the window or squeezing the title away; at 1280 px
 // everything is one row.
+// At small desktop widths keep room for 版本 beside 导出: a third header row shortens the
+// fitted canvas enough for the docked note panel to cover the floating root at 640 × 480.
 // Below 640 px (design D13, task 10.2), when the caller supplies `overflowItems`, 对话 and the
 // header prop are hidden and a 更多 trigger closes the row; its menu holds 对话, 备注, the
-// session entries and 导出. Without overflow items the header has
+// session entries, 导出 and 版本. Without overflow items the header has
 // no narrow form, as nothing could take the header prop's place. The row tightens below 640 px:
 // smaller gap and padding, the back link reads 返回 (its name stays 返回导图列表), the save status
 // sizes to its content, the AI status shows only 停止生成 and takes no place while empty, and the
@@ -213,9 +216,22 @@ function HeaderEnd({
   noteNode: MindNode | undefined;
   requestNote: (target: string) => void;
 }) {
+  const more = useRef<HTMLButtonElement>(null);
+  const versions = useRef<HTMLButtonElement>(null);
+  const history = useVersionHistory(narrow ? more : versions);
   return (
     <>
       {!narrow && <ExportMenu />}
+      {!narrow && (
+        <Button
+          ref={versions}
+          aria-haspopup="dialog"
+          disabled={history.disabled}
+          onClick={history.open}
+        >
+          版本
+        </Button>
+      )}
       <Button
         aria-pressed={chatOpen}
         className={cn(overflowItems !== undefined && 'max-sm:hidden')}
@@ -229,7 +245,7 @@ function HeaderEnd({
         <>
           <div className="contents max-sm:hidden">{header}</div>
           <DropdownMenu>
-            <DropdownMenuTrigger render={<Button className="sm:hidden" />}>
+            <DropdownMenuTrigger ref={more} render={<Button className="sm:hidden" />}>
               更多
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
@@ -248,10 +264,16 @@ function HeaderEnd({
               </DropdownMenuItem>
               {overflowItems}
               {narrow && <ExportMenu submenu />}
+              {narrow && (
+                <DropdownMenuItem disabled={history.disabled} onClick={history.open}>
+                  版本
+                </DropdownMenuItem>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
         </>
       )}
+      {history.dialog}
       {headerAlert !== undefined && <div className="basis-full">{headerAlert}</div>}
     </>
   );
@@ -390,7 +412,7 @@ export function EditorView({ header, overflowItems, headerAlert }: EditorHeaderS
   return (
     <div data-testid="map-editor-ready" className="fixed inset-0 flex h-dvh flex-col">
       <title>{tabTitle(map.title)}</title>
-      <header className="flex flex-none flex-wrap items-center gap-x-2 border-b border-border px-2 py-2 sm:gap-x-3 sm:px-4">
+      <header className="flex flex-none flex-wrap items-center gap-x-2 border-b border-border px-2 py-2 sm:gap-x-1 md:gap-x-3 md:px-4">
         <Link
           href="/"
           aria-label="返回导图列表"
@@ -430,6 +452,7 @@ export function EditorView({ header, overflowItems, headerAlert }: EditorHeaderS
           )}
         </div>
         <HeaderEnd
+          key={map.id}
           header={header}
           overflowItems={overflowItems}
           narrow={layout.narrow}

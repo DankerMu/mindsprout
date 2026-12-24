@@ -21,7 +21,10 @@ import type { MindMap } from '../../contexts/map/domain/types';
 // keeps later reads behind that write (#11, #13 handoffs). Only an idle queue starts the network
 // request synchronously.
 
-const EditorStoreContext = createContext<StoreApi<EditorState> | null>(null);
+const EditorStoreContext = createContext<{
+  store: StoreApi<EditorState>;
+  versions: MapVersions | undefined;
+} | null>(null);
 
 export function EditorSession({
   map,
@@ -38,7 +41,7 @@ export function EditorSession({
   versions?: MapVersions;
   children: ReactNode;
 }) {
-  const [store] = useState(() => {
+  const [session] = useState(() => {
     const created = createEditorStore({
       repository,
       ...(generateSource === undefined ? {} : { generateSource }),
@@ -46,8 +49,9 @@ export function EditorSession({
       ...(versions === undefined ? {} : { versions }),
     });
     created.getState().load(map);
-    return created;
+    return { store: created, versions };
   });
+  const { store } = session;
   useEffect(() => {
     // Stop first: it ends the generate group synchronously, so the flush saves the partial map.
     // stopGeneration does nothing when idle.
@@ -75,13 +79,17 @@ export function EditorSession({
       window.removeEventListener('beforeunload', confirmLeave);
     };
   }, [unsaved]);
-  return <EditorStoreContext value={store}>{children}</EditorStoreContext>;
+  return <EditorStoreContext value={session}>{children}</EditorStoreContext>;
+}
+
+export function useEditorSession() {
+  const session = useContext(EditorStoreContext);
+  if (session === null) throw new Error('useEditorStore must be used inside EditorSession');
+  return session;
 }
 
 export function useEditorStoreApi(): StoreApi<EditorState> {
-  const store = useContext(EditorStoreContext);
-  if (store === null) throw new Error('useEditorStore must be used inside EditorSession');
-  return store;
+  return useEditorSession().store;
 }
 
 // The React binding of the session's store.

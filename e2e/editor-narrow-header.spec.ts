@@ -219,6 +219,7 @@ test.describe('editor-narrow-header', () => {
       '模型设置',
       '退出登录',
       '导出',
+      '版本',
     ]);
     await expect(entry(page, '模型设置')).toHaveAttribute('href', '/settings');
     await expect(
@@ -244,6 +245,7 @@ test.describe('editor-narrow-header', () => {
       '模型设置',
       '退出登录',
       '导出',
+      '版本',
     ]);
     await expect(entry(adminPage, '管理后台')).toHaveAttribute('href', '/admin');
     expect(await collector.noise()).toEqual([]);
