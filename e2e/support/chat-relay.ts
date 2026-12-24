@@ -1,10 +1,10 @@
 import type { Page } from '@playwright/test';
 
-// Browser init script for the leaving test: wraps fetch so a chat stream passes through every
+// Browser init script for Stop and leaving: wraps fetch so the chosen stream passes through every
 // SSE frame up to and including the first `op`, then holds the rest. It records 'done' when
-// the server's `done` reaches the relay, 'abort' when the chat request aborts and 'put' for each
+// the server's `done` reaches the relay, 'abort' when the request aborts and 'put' for each
 // map write, so leaving can neither race the turn's end nor save edits after the first.
-export function relayChat() {
+export function relayChat(endpoint = '/api/ai/chat') {
   const nativeFetch = window.fetch.bind(window);
   const events: string[] = [];
   Object.assign(window, { chatRelay: events });
@@ -15,7 +15,7 @@ export function relayChat() {
       'abort',
       () => {
         events.push('abort');
-        if (open) output?.error(new DOMException('relayed chat aborted', 'AbortError'));
+        if (open) output?.error(new DOMException('relayed request aborted', 'AbortError'));
         open = false;
       },
       { once: true },
@@ -63,9 +63,7 @@ export function relayChat() {
     const path = new URL(url, window.location.href).pathname;
     const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
     if (/^\/api\/maps\/[^/]+$/.test(path) && method === 'PUT') events.push('put');
-    return path === '/api/ai/chat' && method === 'POST'
-      ? relay(input, init)
-      : nativeFetch(input, init);
+    return path === endpoint && method === 'POST' ? relay(input, init) : nativeFetch(input, init);
   };
 }
 

@@ -287,9 +287,12 @@ export function createAiSession(host: AiSessionHost) {
     endSession(active, placedFailure(active, error.code, text), FAILED);
   };
 
-  const completionFlags = (active: AiSession): AiSessionFlags => {
+  const completionFlags = (active: AiSession, truncated: boolean): AiSessionFlags => {
     if (active.mode === 'grow' && active.opsApplied === 0 && active.emptyNotice !== null) {
       return raisedNotice(active.emptyNotice, 'info');
+    }
+    if (truncated && active.mode !== 'chat') {
+      return raisedNotice('AI 输出超出上限，超出的部分未加入导图', 'info');
     }
     return {};
   };
@@ -318,16 +321,19 @@ export function createAiSession(host: AiSessionHost) {
   // session, late events, returns and errors are ignored (leaving the loop runs the source's
   // return()).
   const runSession = async (active: AiSession, source: AiSource): Promise<void> => {
+    // A done frame can precede Stop or a map switch. Publish only on normal completion.
+    let truncated = false;
     try {
       for await (const event of openStream(active, source)) {
         if (!handleEvent(active, event)) return;
+        if (event.type === 'done') truncated = event.truncated;
       }
     } catch (error) {
       if (session === active) failSession(active, error);
       return;
     }
     if (session !== active) return;
-    endSession(active, completionFlags(active));
+    endSession(active, completionFlags(active, truncated));
   };
 
   // The group opens before any state changes, so a group-open refusal leaves no lock behind.

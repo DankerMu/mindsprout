@@ -1,11 +1,15 @@
 import { expect, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
+import { editorNotice } from './fixtures/notice-levels';
+import { readRelay, relayChat } from './support/chat-relay';
 import { collectExpectedResponses } from './support/expected-responses';
 import { waitForSaved } from './support/save-status';
+import { readRoots } from './support/seed';
 import { test } from './support/session';
+import { seedTheme } from './support/theme';
 
-// The mock generation walk ("Issue #311 Fixture Triage"). scripts/e2e-server.mjs forces the mock:
-// 5 ops at 150 ms, so the node count after k ops is 1 + 4 + 3(k − 1): 5, 8, 11, 14, 17. Every
+// The mock generation walk ("Issue #311 Fixture Triage"). scripts/e2e-server.mjs forces the mock.
+// The default script sends 5 ops at 150 ms, for counts of 5, 8, 11, 14, 17. Every
 // timing assertion is a range all pacing outcomes satisfy. Every test rejects any console error,
 // warning or uncaught page error; an aborted fetch logs nothing in Chromium, so none is declared.
 
@@ -119,9 +123,57 @@ test.describe('topic-generation', () => {
     expect(sample.stopping).toBe(true);
     expect(sample.count).toBeLessThanOrEqual(14);
     await expectComplete(page);
+    await expect(editorNotice(page)).toHaveCount(0);
     await expect(node(page, TOPIC)).toBeVisible();
     await expect(title(page)).toHaveText(TOPIC);
     await capture(page, 'complete');
+  });
+
+  for (const theme of ['light', 'dark'] as const) {
+    test(`Truncation notice after capped generation (${theme})`, async ({ page }) => {
+      await seedTheme(page, theme);
+      const id = await openNewMap(page);
+      await submit(page, 'mock:over-cap');
+      const notice = editorNotice(page);
+      await expect(notice).toHaveAttribute('data-level', 'info');
+      await expect(
+        notice.getByText('AI 输出超出上限，超出的部分未加入导图', { exact: true }),
+      ).toBeVisible();
+      await expect(notice.getByRole('button')).toHaveCount(1);
+      await expect(notice.getByRole('link')).toHaveCount(0);
+      await expect(stop(page)).toHaveCount(0);
+      await expect(page.locator('html')).toHaveClass(theme);
+      await waitForSaved(page);
+      const [root] = await readRoots(page, id);
+      expect(root?.children.map((child) => child.text)).toEqual([
+        ...FIRST_LEVEL,
+        '要点 5',
+        '要点 6',
+        '要点 7',
+      ]);
+      await page.getByRole('button', { name: '适应画布' }).click();
+      await expect(node(page, '要点 7')).toBeInViewport({ ratio: 1 });
+      await expect(notice).toBeVisible();
+      await capture(page, '730-truncated-' + theme);
+    });
+  }
+
+  test('Stop after the first capped op suppresses the truncation notice', async ({ page }) => {
+    // Keep the real route and its final frame, but deliver only the first op before Stop.
+    await page.addInitScript(relayChat, '/api/ai/generate');
+    const id = await openNewMap(page);
+    await submit(page, 'mock:over-cap');
+    await expect.poll(() => readRelay(page)).toContain('done');
+    await expect(nodes(page)).toHaveCount(8);
+    await expect(editorNotice(page)).toHaveCount(0);
+    await stop(page).click();
+    await expect(stop(page)).toHaveCount(0);
+    await expect.poll(() => readRelay(page)).toContain('abort');
+    await waitForSaved(page);
+    const [root] = await readRoots(page, id);
+    expect(root?.children).toHaveLength(7);
+    expect(root?.children.every((child) => child.children.length === 0)).toBe(true);
+    await expect(editorNotice(page)).toHaveCount(0);
   });
 
   test('Stop', async ({ page }) => {
