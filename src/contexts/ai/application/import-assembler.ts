@@ -2,7 +2,7 @@ import { type NodeId, parseTreeOp, type TreeOp } from '../acl/map';
 import type { ImportScope } from '../domain/ai-mode';
 import { ProviderOutputError } from '../domain/errors';
 import { IMPORT_CAPS, SET_TITLE_TOOL_NAME, setTitleToolInputSchema } from '../domain/import-tool';
-import { createOpAssembler, type OpAssembler } from './op-assembler';
+import { createOpAssembler, type CappedAssembler } from './op-assembler';
 
 interface ImportAssemblerOptions {
   scope: ImportScope;
@@ -19,7 +19,7 @@ export function createImportAssembler({
   scope,
   targetId,
   idFactory,
-}: ImportAssemblerOptions): OpAssembler {
+}: ImportAssemblerOptions): CappedAssembler {
   const inner = createOpAssembler({ rootId: targetId, idFactory, caps: IMPORT_CAPS });
   let titled = false;
 
@@ -42,6 +42,9 @@ export function createImportAssembler({
     },
     get accepted() {
       return inner.accepted + (titled ? 1 : 0);
+    },
+    get truncated() {
+      return inner.truncated;
     },
     get complete() {
       return false;
