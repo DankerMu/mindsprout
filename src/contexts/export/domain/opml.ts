@@ -1,20 +1,24 @@
 import type { ExportNode } from './read-model';
 
-// XML 1.0 Char, after normalizing CR LF and lone CR. Match code points so a
-// surrogate pair survives as one character and an isolated surrogate is dropped.
-function xmlText(value: string): string {
-  return value
-    .replace(/\r\n?/g, '\n')
-    .replace(/[^\t\n\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/gu, '')
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;');
-}
+const XML_ENTITIES: Readonly<Record<string, string>> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+};
 
-// A parser would turn literal line feeds and tabs in an attribute into spaces.
-function xmlAttribute(value: string): string {
-  return xmlText(value).replaceAll('\n', '&#10;').replaceAll('\t', '&#9;');
+// Consume CR LF together and match Unicode code points so only isolated
+// surrogates are dropped. A parser normalizes literal attribute whitespace.
+function encodeXml(value: string, context: 'text' | 'attribute'): string {
+  return value.replace(
+    /\r\n|[&<>"]|[^\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/gu,
+    (char) => {
+      if (char === '\t') return context === 'attribute' ? '&#9;' : '\t';
+      if (char === '\n' || char.startsWith('\r')) return context === 'attribute' ? '&#10;' : '\n';
+      // Remaining matches outside the entity table are forbidden by XML 1.0.
+      return XML_ENTITIES[char] ?? '';
+    },
+  );
 }
 
 export function toOpml(roots: readonly ExportNode[], title: string): string {
@@ -22,7 +26,7 @@ export function toOpml(roots: readonly ExportNode[], title: string): string {
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<opml version="2.0">',
     '  <head>',
-    `    <title>${xmlText(title)}</title>`,
+    `    <title>${encodeXml(title, 'text')}</title>`,
     '  </head>',
     '  <body>',
   ];
@@ -36,8 +40,9 @@ export function toOpml(roots: readonly ExportNode[], title: string): string {
       lines.push('  '.repeat(depth) + '</outline>');
       continue;
     }
-    const note = xmlAttribute(node.note ?? '');
-    const outline = `${'  '.repeat(depth)}<outline text="${xmlAttribute(node.title)}"${note ? ` _note="${note}"` : ''}`;
+    const note = encodeXml(node.note ?? '', 'attribute');
+    const text = encodeXml(node.title, 'attribute');
+    const outline = `${'  '.repeat(depth)}<outline text="${text}"${note ? ` _note="${note}"` : ''}`;
     if (node.children.length === 0) {
       lines.push(outline + '/>');
     } else {
