@@ -5,8 +5,10 @@ import { toOpml } from '../../contexts/export/domain/opml';
 import { Button } from '../ui/button';
 import * as Menu from '../ui/dropdown-menu';
 import { selectMap, useEditorStore, useEditorStoreApi } from './EditorSession';
+import { buildSvg } from './image-export';
 
 const FORMATS = [
+  { label: 'SVG 图片', ext: 'svg', type: 'image/svg+xml' },
   { label: 'Markdown', ext: 'md', type: 'text/markdown', serialize: toMarkdown },
   { label: 'OPML', ext: 'opml', type: 'text/x-opml', serialize: toOpml },
 ] as const;
@@ -34,7 +36,8 @@ export function ExportMenu({ submenu = false }: { submenu?: boolean }) {
     if (state.generating) return;
     try {
       const map = selectMap(state);
-      const text = format.serialize(toReadModel(map), map.title);
+      const text =
+        format.ext === 'svg' ? buildSvg(map) : format.serialize(toReadModel(map), map.title);
       download(exportFileName(map.title, format.ext), new Blob([text], { type: format.type }));
     } catch {
       state.showNotice('导出失败，请重试', 'error');
