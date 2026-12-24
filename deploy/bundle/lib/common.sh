@@ -2,7 +2,12 @@
 # shellcheck shell=sh
 DEPLOY_DIR=${DEPLOY_DIR:-/opt/mindsprout}
 SECRETS_FILE=$DEPLOY_DIR/secrets.env
-BUNDLE_DIR=$(dirname "$0") # the unpacked bundle: deploy, lib/, images.tar, the stack files, MANIFEST
+BUNDLE_DIR=${BUNDLE_DIR:-.} # set by deploy, the unpacked bundle: deploy, lib/, images.tar, the stack files, MANIFEST
+# The keys of the secrets file (design D6), the one list every subcommand reads: init writes INIT_KEYS, in that order;
+# set writes the ten plain settings and the two API keys, which are secret keys like the five values init generates.
+INIT_KEYS='POSTGRES_PASSWORD APP_DB_PASSWORD DATABASE_URL MIGRATION_DATABASE_URL PROVIDER_KEY_ENCRYPTION_SECRET NODE_ENV LOG_LEVEL'
+PLAIN_KEYS='SITE_ADDRESS LISTEN ADMIN_USERNAME AI_PROVIDER AI_MODEL ANTHROPIC_BASE_URL OPENAI_BASE_URL AI_CONTEXT_TOKENS LOG_LEVEL OTEL_EXPORTER_OTLP_ENDPOINT'
+API_KEYS='ANTHROPIC_API_KEY OPENAI_API_KEY'
 
 # refuse STATUS TEXT: writes the line "deploy: TEXT" on stderr, TEXT literal in every shell, and exits with
 # STATUS. The exit does not depend on the write: with stderr closed, full or a pipe whose reader is gone,
@@ -13,6 +18,9 @@ refuse() {
   (trap '' PIPE; printf 'deploy: %s\n' "$2") >&2 || :
   exit "$1"
 }
+
+# listed WORD LIST: WORD is one of the words of LIST, which are separated by blanks.
+listed() { case " $2 " in *" $1 "*) ;; *) return 1 ;; esac; }
 
 # manifest NAME: prints the value of the one line NAME=<value> of the bundle's MANIFEST. With no MANIFEST,
 # no such line, two of them or an empty value it prints nothing and returns non-zero: the caller names its step.
@@ -71,6 +79,27 @@ EOF
   exec env "$@"
 )
 
+# The same loopback-only address for set and Compose (D1, D6).
+loopback_listen() (
+  port=${1#loopback:}
+  case $port in '' | *[!0-9]* | 0* | ??????*) exit 1 ;; esac
+  [ "$1" = "loopback:$port" ] && [ "$port" -ge 1024 ] && [ "$port" -le 65535 ]
+)
+
+# Caddy substitutes raw text. Accept ASCII host labels or four decimal octets, never a scheme or port.
+site_address() (
+  LC_ALL=C v=$1
+  case $v in '' | *[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-]* | [.-]* | *[.-] | *..* | *.-* | *-.*) exit 1 ;; esac
+  [ ${#v} -le 253 ] || exit 1
+  case $v in *[!0123456789.]*) octets='' ;; *) octets=4 ;; esac
+  while [ -n "$v" ]; do
+    l=${v%%.*} && v=${v#"$l"} && v=${v#.} && [ ${#l} -le 63 ] || exit 1
+    [ -n "$octets" ] || continue
+    case $l in [0-9] | [1-9][0-9] | 1[0-9][0-9] | 2[0-4][0-9] | 25[0-5]) octets=$((octets-1)) ;; *) exit 1 ;; esac
+  done
+  [ "${octets:-0}" -eq 0 ]
+)
+
 # deploy_compose [NAME...] -- ARG...: runs `docker compose ARG...` as every bundle command runs Compose
 # (design D1, D6), through docker_cleared with the variables NAME... the step set. From LISTEN of the
 # secrets file it sets the published address HTTPS_PUBLISH and chooses the compose files of the
@@ -89,11 +118,8 @@ deploy_compose() (
   if [ -z "$listen" ]; then
     HTTPS_PUBLISH=443 && set -- -f "$DEPLOY_DIR/compose.http.yaml" "$@"
   else
-    port=${listen#loopback:}
-    case $port in '' | *[!0-9]* | 0* | ??????*) port=0 ;; esac
-    [ "$listen" = "loopback:$port" ] && [ "$port" -ge 1024 ] && [ "$port" -le 65535 ] ||
-      refuse 2 "LISTEN is not 'loopback:<port>', single-quoted, with a port from 1024 to 65535"
-    HTTPS_PUBLISH=127.0.0.1:$port
+    loopback_listen "$listen" || refuse 2 "LISTEN is not 'loopback:<port>', single-quoted, with a port from 1024 to 65535"
+    HTTPS_PUBLISH=127.0.0.1:${listen#loopback:}
   fi
   # NAME... are variable names, one word each: split unquoted, with globbing off.
   docker_cleared HTTPS_PUBLISH $names -- compose -f "$DEPLOY_DIR/compose.yaml" "$@"
