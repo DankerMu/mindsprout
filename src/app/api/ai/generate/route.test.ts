@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as AccountServices from '@/app/server/account-services';
 import { parseTreeOp } from '@/contexts/ai/acl/map';
+import type { AiTask } from '@/contexts/ai/application/provider';
+import { ProviderTransportError } from '@/contexts/ai/domain/errors';
 import type * as Generate from '@/contexts/ai/application/generate';
 import { createMockProvider, type MockScript } from '@/contexts/ai/infrastructure/providers/mock';
 
@@ -297,7 +299,7 @@ describe('POST /api/ai/generate stream', () => {
     expect(response.headers.get('cache-control')).toBe('no-store');
     const frames = await readFrames(response);
     expect(frames.map((frame) => frame.event)).toEqual(['op', 'op', 'op', 'op', 'op', 'done']);
-    expect(frames[5]?.data).toBe('{}');
+    expect(frames[5]?.data).toBe('{"truncated":false}');
     const ops = frames.slice(0, 5).map((frame) => parseTreeOp(JSON.parse(frame.data)));
     expect(ops.every((op) => op.op === 'add_children')).toBe(true);
     expect(ops[0]).toMatchObject({ op: 'add_children', parentId: 'r1' });
@@ -325,7 +327,7 @@ describe('POST /api/ai/generate stream', () => {
     expect(response.status).toBe(200);
     const frames = await readFrames(response);
     expect(frames.map((frame) => frame.event)).toEqual(['op', 'op', 'op', 'op', 'op', 'done']);
-    expect(frames[5]?.data).toBe('{}');
+    expect(frames[5]?.data).toBe('{"truncated":false}');
     expect(mocks.aiServiceFor).toHaveBeenCalledExactlyOnceWith('user-id');
     expect(mocks.generate).toHaveBeenCalledExactlyOnceWith(
       service.provider,
@@ -336,7 +338,62 @@ describe('POST /api/ai/generate stream', () => {
         model: service.model,
         log: service.log,
         source: 'user',
+        onTruncation: expect.any(Function) as unknown,
       },
+    );
+  });
+
+  it('reports a capped mock generation on its single terminal frame', async () => {
+    const frames = await readFrames(
+      await POST(post(JSON.stringify({ ...VALID, topic: 'mock:over-cap' }))),
+    );
+    expect(frames.map(({ event }) => event)).toEqual(['op', 'op', 'op', 'op', 'op', 'done']);
+    expect(frames.at(-1)?.data).toBe('{"truncated":true}');
+  });
+
+  const overflowing = {
+    ...ROOT_STEP,
+    input: {
+      parentId: 'root',
+      children: Array.from({ length: 9 }, (_, i) => ({ id: String(i), text: 'child' })),
+    },
+  };
+
+  it('reports the retry that truncates after invalid output before the first op', async () => {
+    let attempts = 0;
+    useProvider(() => ({
+      steps: [++attempts === 1 ? { ...ROOT_STEP, input: {} } : overflowing],
+      end: 'natural',
+    }));
+    const frames = await readFrames(await POST(post(JSON.stringify(VALID))));
+    expect(streamEvents).toHaveBeenCalledTimes(2);
+    expect(frames.map(({ event }) => event)).toEqual(['op', 'done']);
+    expect(frames.at(-1)?.data).toBe('{"truncated":true}');
+  });
+
+  it('discards a failed attempt that assembled a cap drop but emitted no op', async () => {
+    let firstTruncated: boolean | undefined;
+    streamEvents.mockImplementationOnce((task: AiTask) => {
+      const assembler = task.createAssembler(counterIds('first'));
+      assembler.assemble(overflowing);
+      firstTruncated = assembler.truncated;
+      throw new ProviderTransportError('disconnected');
+    });
+    const frames = await readFrames(await POST(post(JSON.stringify(VALID))));
+    expect(firstTruncated).toBe(true);
+    expect(streamEvents).toHaveBeenCalledTimes(2);
+    expect(frames.at(-1)).toEqual({ event: 'done', data: '{"truncated":false}' });
+  });
+
+  it('reports only an error after a cap drop and a transport failure', async () => {
+    useProvider(() => ({
+      steps: [overflowing, { type: 'error', error: new ProviderTransportError('disconnected') }],
+      end: 'tool-use',
+    }));
+    const frames = await readFrames(await POST(post(JSON.stringify(VALID))));
+    expect(frames.map(({ event }) => event)).toEqual(['op', 'error']);
+    expect(frames[1]?.data).toBe(
+      '{"code":"provider-error","message":"The AI provider request failed","source":"platform"}',
     );
   });
 

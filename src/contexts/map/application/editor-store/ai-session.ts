@@ -302,7 +302,8 @@ export function createAiSession(host: AiSessionHost) {
       if (active.mode === 'chat') active.arrived = true;
       return receive(active, event.op);
     }
-    if (active.mode !== 'chat') return true;
+    // Non-chat streams settle on iterator completion. Their done event is never a Chat result.
+    if (event.type === 'done' || active.mode !== 'chat') return true;
     if (event.type === 'text') {
       active.reply += event.delta;
       active.arrived = true;

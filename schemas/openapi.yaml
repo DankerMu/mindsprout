@@ -1746,6 +1746,11 @@ components:
     GenerateDone:
       type: object
       additionalProperties: false
+      required: [truncated]
+      properties:
+        truncated:
+          type: boolean
+          description: True when a node cap dropped at least one node in the completing attempt
     ChatDone:
       type: object
       additionalProperties: false

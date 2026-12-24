@@ -662,7 +662,7 @@ HTTP 200
 [Asserts]
 header "Content-Type" == "text/event-stream"
 header "Cache-Control" == "no-store"
-body matches /^(event: op\ndata: \{[^\n]*\}\n\n){5}event: done\ndata: \{\}\n\n$/
+body matches /^(event: op\ndata: \{[^\n]*\}\n\n){5}event: done\ndata: \{"truncated":false\}\n\n$/
 body contains "要点 4.3"
 
 # No daily quota: the same user's second valid request streams the same mock SSE, never 429.
@@ -677,8 +677,21 @@ HTTP 200
 [Asserts]
 header "Content-Type" == "text/event-stream"
 header "Cache-Control" == "no-store"
-body matches /^(event: op\ndata: \{[^\n]*\}\n\n){5}event: done\ndata: \{\}\n\n$/
+body matches /^(event: op\ndata: \{[^\n]*\}\n\n){5}event: done\ndata: \{"truncated":false\}\n\n$/
 body contains "要点 4.3"
+
+# Only the completing attempt's actual cap drops mark done as truncated.
+POST {{base_url}}/api/ai/generate
+Content-Type: application/json
+{
+  "topic": "mock:over-cap",
+  "rootId": "root"
+}
+
+HTTP 200
+[Asserts]
+header "Content-Type" == "text/event-stream"
+body matches /^(event: op\ndata: \{[^\n]*\}\n\n)+event: done\ndata: \{"truncated":true\}\n\n$/
 
 # Grow registers its own fresh user.
 POST {{base_url}}/api/auth/register
@@ -745,7 +758,7 @@ HTTP 200
 [Asserts]
 header "Content-Type" == "text/event-stream"
 header "Cache-Control" == "no-store"
-body matches /^event: op\ndata: \{"op":"add_children","parentId":"root","children":\[\{"id":"[^"]+","text":"展开 1"\},\{"id":"[^"]+","text":"展开 2"\},\{"id":"[^"]+","text":"展开 3"\}\]\}\n\nevent: done\ndata: \{\}\n\n$/
+body matches /^event: op\ndata: \{"op":"add_children","parentId":"root","children":\[\{"id":"[^"]+","text":"展开 1"\},\{"id":"[^"]+","text":"展开 2"\},\{"id":"[^"]+","text":"展开 3"\}\]\}\n\nevent: done\ndata: \{"truncated":false\}\n\n$/
 
 # Import reuses the grow user's session; the 401 case is a binding mismatch. The 200 case is the
 # mock's default map-scope script: the title, then six add_children, then done.
@@ -792,7 +805,7 @@ HTTP 200
 [Asserts]
 header "Content-Type" == "text/event-stream"
 header "Cache-Control" == "no-store"
-body matches /^event: op\ndata: \{"op":"update_node","id":"root","text":"导入示例"\}\n\n(event: op\ndata: \{"op":"add_children","parentId":"[^"]+","children":\[[^\n]*\]\}\n\n){6}event: done\ndata: \{\}\n\n$/
+body matches /^event: op\ndata: \{"op":"update_node","id":"root","text":"导入示例"\}\n\n(event: op\ndata: \{"op":"add_children","parentId":"[^"]+","children":\[[^\n]*\]\}\n\n){6}event: done\ndata: \{"truncated":false\}\n\n$/
 body contains "要点 1.1.2"
 
 # Chat reuses the grow user's session; the 401 case is a binding mismatch. The 404 case names no

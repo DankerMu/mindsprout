@@ -259,7 +259,7 @@ SSE 事件流 → 解析 op → dispatch 到 Zustand → React Flow 重算布局
 
 每个 AI 会话作为一个 undo 组，一次撤销回到 AI 动手之前。
 
-SSE 事件只有 `op`、`text`、`done` 与 `error` 四种。`text` 仅地图对话发送，数据为 `{ delta }`，按顺序拼接即回复全文；地图对话的 `done` 携带本次已发送 op 的改动计数 `{ changes }`，主题生成、节点生长与全文导入的 `done` 仍为 `{}`。提供方的 usage 与 activity 事件只留在服务端，从不成帧。
+SSE 事件只有 `op`、`text`、`done` 与 `error` 四种。`text` 仅地图对话发送，数据为 `{ delta }`，按顺序拼接即回复全文；地图对话的 `done` 携带本次已发送 op 的改动计数 `{ changes }`，主题生成、节点生长与全文导入的 `done` 只携带 `{ truncated }`。这个必填布尔值表示最终成功的那次尝试是否因节点上限丢弃了至少一个节点。提供方的 usage 与 activity 事件只留在服务端，从不成帧。
 
 ## 6. 画布实现要点
 

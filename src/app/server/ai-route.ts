@@ -144,18 +144,25 @@ async function runTask(
   const sent: Sent = { text: '', ops: [], inputTokens: null };
   let outcome: StreamEnd['outcome'] = 'aborted';
   let terminal: Uint8Array | undefined;
+  let truncated = false;
   try {
     for await (const event of generate(provider, task, signal, {
       providerId,
       model,
       log,
       source,
+      ...(task.mode === 'chat'
+        ? {}
+        : {
+            onTruncation(value: boolean) {
+              truncated = value;
+            },
+          }),
     })) {
       const chunk = collect(event, sent);
       if (chunk !== undefined) write(chunk);
     }
-    // Chat's done carries the change counts of the ops sent; every other mode sends {}.
-    const done = task.mode === 'chat' ? { changes: countChanges(sent.ops) } : {};
+    const done = task.mode === 'chat' ? { changes: countChanges(sent.ops) } : { truncated };
     if (!signal.aborted) {
       outcome = 'done';
       terminal = frame('done', done);

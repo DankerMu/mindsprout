@@ -37,9 +37,10 @@ export interface ChatInput {
   selectedIds: readonly NodeId[];
 }
 
-// One item of an AI source stream (design D11). Generate, Grow and Import yield only op events.
+// Browser events (D11). Generate, Grow and Import finish with done; Chat finishes with changes.
 export type AiSourceEvent =
   | { type: 'op'; op: TreeOp }
+  | { type: 'done'; truncated: boolean }
   | { type: 'text'; delta: string }
   | { type: 'changes'; changes: ChatChanges };
 
@@ -49,7 +50,7 @@ export type AiSourceEvent =
  * Each method's iterable ends in exactly one way:
  * - it returns normally after the operation completed;
  * - it returns normally because `signal` aborted (Stop or leave), whatever else happened, and
- *   then Chat yields no `changes`;
+ *   then there is no terminal `done` or `changes` event;
  * - it throws one `GenerateError` whose code picks the notice.
  */
 export interface AiSource {

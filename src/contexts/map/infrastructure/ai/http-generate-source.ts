@@ -55,6 +55,7 @@ const errorFrameSchema = z.object({
   source: z.enum(['platform', 'user']).optional().catch(undefined),
 });
 const textFrameSchema = z.strictObject({ delta: z.string() });
+const doneSchema = z.strictObject({ truncated: z.boolean() });
 const chatDoneSchema = z.strictObject({ changes: chatChangesSchema });
 const providerSettingsUnavailableSchema = z.object({
   error: z.literal('provider-settings-unavailable'),
@@ -182,10 +183,10 @@ function payloadOf<T>(schema: z.ZodType<T>, data: string): T {
   throw new GenerateError('provider-error');
 }
 
-// Generate, Grow and Import: only `done` with data exactly `{}`.
+// Generate, Grow and Import finish with the completing attempt's truncation flag.
 function plainFrame(event: string | undefined, data: string): FrameResult {
-  if (event === 'done' && data === '{}') return { end: true };
-  throw new GenerateError('provider-error');
+  if (event !== 'done') throw new GenerateError('provider-error');
+  return { event: { type: 'done', truncated: payloadOf(doneSchema, data).truncated }, end: true };
 }
 
 // Chat: `text` carries a reply delta; `done` carries the changes and ends the stream.
