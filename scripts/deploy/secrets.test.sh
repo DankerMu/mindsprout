@@ -258,7 +258,7 @@ test_secrets_set_in_a_terminal_prompts_without_echo_and_turns_the_echo_on_again(
 # crashes now and then in a forked child that resets the locale). Every tool of the harness PATH but the stubs is a
 # link to $T/recorder. Check all the tools' arguments and environments after init, set and list.
 test_secrets_init_and_set_put_no_value_in_an_argument_an_environment_or_a_file_outside_the_deployment_directory() {
-  local shell start t real sh
+  local shell start sh
   silent_set() { secrets "$sh" set "$@" && [ "$rc" = 0 ] && [ ! -s "$T/out" ] && [ ! -s "$T/err" ] || fail "$shell $start: set $1"; }
   [ ! -x /bin/bash ] || { fixture && rm "$TARGET/secrets.env" &&
     run SHELLOPTS=xtrace "DEPLOY_DIR=$TARGET" /bin/bash "$TARGET/bundle/deploy" secrets init
@@ -266,13 +266,11 @@ test_secrets_init_and_set_put_no_value_in_an_argument_an_environment_or_a_file_o
     run SHELLOPTS=xtrace "DEPLOY_DIR=$TARGET" DEPLOY_SECRET_OPENAI_API_KEY=made-up-value-4830 /bin/bash "$TARGET/bundle/deploy" \
       secrets set OPENAI_API_KEY </dev/null
     same "$rc|$(cat "$T/out")" "0|" "set under /bin/bash with SHELLOPTS=xtrace" && outside "set under /bin/bash with SHELLOPTS=xtrace"; }
-  mkdir "$T/real" && for t in "$HB"/*; do real=$(readlink "$t") && [ "${real##*/}" = stub.sh ] || ln -s "$real" "$T/real/${t##*/}"; done
-  printf '%s\n' '#!/bin/sh' "printf '%s\n' \"\$0\" \"\$@\" >>'$T/record.args'" "'$(command -v env)' >>'$T/record.env'" \
-    "exec '$T/real/'\"\${0##*/}\" \"\$@\"" >"$T/recorder" && chmod +x "$T/recorder" || fail "no recorder"
+  tool_recorder
   for shell in "${SHELLS[@]}" /bin/bash+allexport; do
     for start in none fixture exported "exported fixture"; do
       fixture && { [[ $start == *fixture ]] || rm "$TARGET/secrets.env"; } && rm -f "$T"/record.* && CALLER=() sh=${shell%+*}
-      for t in "$T"/real/*; do ln -sf "$T/recorder" "$HB/${t##*/}"; done
+      record_tools
       [ "$sh" = "$shell" ] || CALLER=(SHELLOPTS=allexport BASHOPTS=nocasematch)
       [[ $start != exported* ]] || CALLER+=($(printf '%s=made-up-caller-4769 ' have old new pg ap nl line key value url out tmp hex b64 secret saved found cr port v l))
       [ "$sh" != sh ] || sh=$T/real/sh # the shell's own arguments hold the value of AI_MODEL: it is not recorded

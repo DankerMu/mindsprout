@@ -27,11 +27,20 @@ up_keys() (
 
 # The two digest tags travel with this bundle even when --tag selects a previous app.
 up_images() (
+  for f in compose.yaml compose.http.yaml; do
+    for path in "$BUNDLE_DIR/$f" "$DEPLOY_DIR/$f"; do
+      [ -f "$path" ] && [ ! -L "$path" ] || refuse 1 "image check: $f must be a regular file"
+    done
+    cmp -s "$BUNDLE_DIR/$f" "$DEPLOY_DIR/$f" || refuse 1 "image check: $f differs from the bundle; run load first"
+  done
+  stack=$DEPLOY_DIR/compose.yaml
+  app=$(compose_image app "$stack" 2>/dev/null) && [ "$app" = 'mindsprout-app:${APP_TAG:-}' ] ||
+    refuse 1 "image check: the app image must use APP_TAG"
   set -- "mindsprout-app:$APP_TAG"
   for name in DB_IMAGE PROXY_IMAGE; do
-    case $name in DB_IMAGE) prefix=mindsprout-postgres:sha256- ;; PROXY_IMAGE) prefix=mindsprout-caddy:sha256- ;; esac
-    ref=$(manifest "$name") && digest=${ref#"$prefix"} && [ "$digest" != "$ref" ] && [ ${#digest} -eq 64 ] &&
-      case $digest in *[!0123456789abcdef]*) false ;; esac || refuse 1 "invalid or missing $name in MANIFEST"
+    case $name in DB_IMAGE) image=mindsprout-postgres service=db ;; PROXY_IMAGE) image=mindsprout-caddy service=proxy ;; esac
+    ref=$(manifest "$name") && pin=$(pinned "$image" "$service" "$stack" 2>/dev/null) && [ "$ref" = "$pin" ] ||
+      refuse 1 "image check: $name is absent or does not match the stack's pin"
     set -- "$@" "$ref"
   done
   for ref; do
@@ -74,6 +83,6 @@ deploy_up() (
   fi
   up_images
   up_environment
-  [ -z "$notes" ] || printf '%s\n' "$notes" >&2
+  [ -z "$notes" ] || diagnostic "$notes"
   printf '%s\n' 'deploy: up stops after step 3 (environment check); no service was started or replaced'
 )

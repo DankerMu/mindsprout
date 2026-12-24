@@ -11,7 +11,9 @@ up_fixture() {
   fresh A
   rm "$TARGET/secrets.env" && secrets sh init && same "$rc" 0 "initialising up"
   up_setting SITE_ADDRESS localhost
-  cp "$REPO/deploy/compose.yaml" "$TARGET/compose.yaml" || fail "no Compose file"
+  compose_with_pins >"$TARGET/bundle/compose.yaml" && cp "$REPO/deploy/compose.http.yaml" "$TARGET/bundle/" &&
+    cp "$TARGET"/bundle/compose*.yaml "$TARGET/" || fail "no Compose files"
+  tool_recorder args && record_tools
 }
 
 # The Docker stub gives the real compiled check the keys of the app service. As in Compose,
@@ -55,11 +57,13 @@ up_run() {
   for shell in "${SHELLS[@]}"; do
     rm -f "$CALLS"/docker.*.args "$CALLS"/docker.*.env "$T/checked"
     before=$(state)
+    : >"$T/record.args"
     run_err "${CLOSE:-}" "${UP_ENV[@]}" "DEPLOY_DIR=$TARGET" "DEPLOY_REQUIRE_LOOPBACK=${REQUIRE:-0}" "$shell" "$TARGET/bundle/deploy" up "$@"
     no_leak
+    [ "$n" -eq 0 ] || has "$T/record.args" "$HB/awk"
     for k in "${SEVEN[@]:0:5}" OPENAI_API_KEY; do
       v=$(value "$k") && [ -n "$v" ] || continue
-      ! grep -rqF -- "$v" "$T/out" "$T/err" "$CALLS" || fail "$shell: $k leaked"
+      ! grep -rqF -f - "$T/out" "$T/err" "$CALLS" "$T/record.args" <<<"$v" || fail "$shell: $k leaked"
     done
     [ "$before" = "$(state)" ] || fail "$shell: up changed the deployment directory"
     same "$(calls docker)|$(calls curl)" "$n|0" "$shell up $*: calls"
@@ -79,7 +83,10 @@ up_run() {
     if [ -n "${ERROR:-}" ]; then
       [ "$rc" -ne 0 ] && [ ! -s "$T/out" ] || fail "$shell up $*: expected refusal $ERROR"
       if [ -n "${CLOSE:-}" ]; then [ ! -s "$T/err" ] || fail "$shell: unexpected error output"
-      else refused "$ERROR"; fi
+      else
+        refused "$ERROR"
+        case $ERROR in 'environment check'*) [ "$(cat "$T/err")" = "deploy: $ERROR" ] || fail "$shell: expected fields only" ;; esac
+      fi
     else
       same "$rc|$(cat "$T/out")|$(cat "$T/err")" "0|$UP_END|${NOTES:-}" "$shell up $*"
     fi
@@ -122,6 +129,7 @@ test_up_refuses_a_missing_loopback_or_malformed_listen_before_docker() {
 test_up_refuses_a_bad_file_before_docker_even_if_stderr_is_broken() {
   local mode
   up_fixture
+  for mode in closed broken; do CLOSE=$mode up_run 4 bbbbbbbbbbbb; done
   up_setting ADMIN_USERNAME operator
   up_setting AI_PROVIDER anthropic
   for mode in closed broken; do CLOSE=$mode up_run 4 bbbbbbbbbbbb; done
@@ -129,6 +137,31 @@ test_up_refuses_a_bad_file_before_docker_even_if_stderr_is_broken() {
   for mode in "" closed broken; do CLOSE=$mode ERROR='line 11' up_run 0 -; done
   mv "$TARGET/secrets.env" "$T/other" && ln -s "$T/other" "$TARGET/secrets.env"
   ERROR=symlink up_run 0 -
+}
+
+test_up_rejects_stale_or_missing_compose_files_before_docker() {
+  local f
+  up_fixture
+  for f in compose.yaml compose.http.yaml; do
+    printf '# stale\n' >>"$TARGET/$f"
+    ERROR=$f up_run 0 -
+    rm "$TARGET/$f"
+    ERROR=$f up_run 0 - --tag "$UP_TAG"
+    ln -s "$TARGET/bundle/$f" "$TARGET/$f" && ERROR=$f up_run 0 -
+    rm "$TARGET/$f" && cp "$TARGET/bundle/$f" "$TARGET/$f"
+  done
+}
+
+test_up_rejects_images_inconsistent_with_the_bundle_even_for_an_earlier_tag() {
+  up_fixture
+  (cd "$TARGET/bundle" && edit PROXY_IMAGE "PROXY_IMAGE=mindsprout-caddy:sha256-$PG_DIGEST")
+  ERROR=PROXY_IMAGE up_run 0 - --tag "$UP_TAG"
+  (cd "$TARGET/bundle" && edit PROXY_IMAGE "PROXY_IMAGE=$PROXY_B" && edit DB_IMAGE)
+  ERROR=DB_IMAGE up_run 0 -
+  (cd "$TARGET/bundle" && edit DB_IMAGE "DB_IMAGE=$DB_B")
+  sed 's/mindsprout-app:.*/mindsprout-app:aaaaaaaaaaaa/' "$TARGET/compose.yaml" >"$TARGET/bundle/compose.yaml"
+  cp "$TARGET/bundle/compose.yaml" "$TARGET/compose.yaml"
+  ERROR=APP_TAG up_run 0 - --tag "$UP_TAG"
 }
 
 test_up_refuses_keys_outside_the_stack_and_bad_site_addresses_before_docker() {
@@ -182,8 +215,17 @@ test_up_stops_on_a_crashed_environment_check_without_repeating_diagnostics() {
   up_setting AI_PROVIDER anthropic
   printf '%s\n' '#!/bin/sh' '[ "$1" = compose ] || exit 0' 'echo "invalid environment: PRIVATE_VALUE" >&2' \
     'printf "stack: made-up-%s\n" value-4711; exit 127' >"$CALLS/docker.reply"
-  ERROR='environment check' up_run 4 bbbbbbbbbbbb
+  ERROR='environment check failed' up_run 4 bbbbbbbbbbbb
   lacks "$T/err" PRIVATE_VALUE
+}
+
+test_deploy_up_preserves_success_when_the_optional_notices_cannot_be_written() {
+  local mode
+  up_fixture && target DEPLOY_TRANSPORT=local "DEPLOY_DIR=$TARGET"
+  for mode in closed broken; do
+    run_err "$mode" bash "$WRAPPER" up
+    same "$rc|$(cat "$T/out" "$T/err")|$(calls ssh)" "0|$UP_END|0" "local wrapper, stderr $mode"
+  done
 }
 
 test_deploy_up_runs_once_at_the_target_and_passes_the_tag_and_loopback_requirement() {
