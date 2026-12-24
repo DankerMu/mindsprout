@@ -1,6 +1,7 @@
 import { describe, expectTypeOf, it } from 'vitest';
 import type { ChatChanges } from './chat-history';
 import type {
+  AiStatus,
   AiSourceEvent,
   ChatInput,
   GenerateInput,
@@ -15,6 +16,10 @@ import type { MindMap, MindNode, NodeId } from './types';
 
 // generate-source.ts is type-only; these assertions are checked by `pnpm typecheck` (tsc), not at runtime.
 describe('generate source port', () => {
+  it('reads AI configuration independently of an AI session', () => {
+    expectTypeOf<AiStatus>().toEqualTypeOf<{ read(): Promise<boolean> }>();
+  });
+
   it('GenerateInput is exactly the topic and the primary root id', () => {
     expectTypeOf<GenerateInput>().toEqualTypeOf<{ topic: string; rootId: NodeId }>();
   });

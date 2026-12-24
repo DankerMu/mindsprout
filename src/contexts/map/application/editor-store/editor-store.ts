@@ -2,6 +2,7 @@ import { nanoid } from 'nanoid';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import type {
   AiSource,
+  AiStatus,
   GenerateInput,
   GrowAction,
   ImportScope,
@@ -91,7 +92,7 @@ export interface EditorState extends SelectionSlice, StoredChatSlice, NoticeSlic
   readonly canRedo: boolean;
   readonly groupOpen: boolean;
   readonly generating: boolean;
-  // Set by an ai-unavailable generation; kept for the store's lifetime (one store per editor visit).
+  // A negative status or an AI request can set this for the rest of the editor visit.
   readonly aiUnavailable: boolean;
   // The chat panel (design D11): open flag, listed entries, the running turn and the input text.
   readonly chatOpen: boolean;
@@ -108,6 +109,7 @@ export interface EditorState extends SelectionSlice, StoredChatSlice, NoticeSlic
   // action that changes the map, starts an AI session or clears the chat refuses with `restoring`.
   readonly restoring: boolean;
   load(map: MindMap): void;
+  checkAiStatus(): Promise<void>;
   dispatch(op: TreeOp): void;
   undo(): void;
   redo(): void;
@@ -228,6 +230,7 @@ export function createEditorStore(
     newId?: () => NodeId;
     repository?: MapRepository;
     generateSource?: AiSource;
+    aiStatus?: AiStatus;
     chatHistory?: ChatHistory;
     versions?: MapVersions;
   } = {},
@@ -237,6 +240,7 @@ export function createEditorStore(
   // Replaced on every load: History entries address nodes by id, so another map must never
   // inherit undo steps (issue #12 note from PR #43).
   let history = new History();
+  let statusRead: symbol | undefined;
   // The selection createNode replaced; restored when the creation is abandoned.
   let beforeCreation: SelectionSnapshot = EMPTY_SLICE;
   // The map the last store-opened group (beginGroup, createNode) started from.
@@ -548,7 +552,24 @@ export function createEditorStore(
       // An open panel reads the new map's history on its next opening, not here: the app makes one
       // store per map (EditorSession), so only tests load a second map.
       load(map) {
+        statusRead = undefined;
         replaceDocument(map, false);
+      },
+
+      // Called after mount. Effect replay reuses the same read, even after a failed request.
+      async checkAiStatus() {
+        if (!options.aiStatus || statusRead || !get().map) return;
+        const token = Symbol();
+        statusRead = token;
+        let available: boolean;
+        try {
+          available = await options.aiStatus.read();
+        } catch {
+          // An advisory read (even a 401) leaves the first actual AI request to decide.
+          return;
+        }
+        if (statusRead === token && !available && !get().aiUnavailable)
+          set({ aiUnavailable: true });
       },
 
       // Refused while a new node is being named: the creation entry holds only its own ops, and

@@ -8,7 +8,7 @@ import {
   UnsupportedSchemaVersionError,
 } from '../../../contexts/map/domain/errors';
 import type { ChatHistory } from '../../../contexts/map/domain/chat-history';
-import type { AiSource } from '../../../contexts/map/domain/generate-source';
+import type { AiSource, AiStatus } from '../../../contexts/map/domain/generate-source';
 import type { MapRepository } from '../../../contexts/map/domain/map-repository';
 import type { MapVersions } from '../../../contexts/map/domain/map-versions';
 import type { MindMap } from '../../../contexts/map/domain/types';
@@ -32,6 +32,7 @@ function StoredMap({
   repository: MapRepository;
   slots: EditorHeaderSlots;
   generateSource?: AiSource;
+  aiStatus?: AiStatus;
   chatHistory?: ChatHistory;
   versions?: MapVersions;
 }) {
@@ -79,7 +80,7 @@ export function MapEditor({ id, ...slots }: { id: string } & EditorHeaderSlots) 
   if (repository.status === 'opening') return <MapStatus kind="loading" />;
   if (repository.status === 'failed') return <MapStatus kind="error" />;
   // The session's other ports, read once when the editor store is created.
-  const { generateSource, chatHistory, versions } = repository;
+  const { generateSource, aiStatus, chatHistory, versions } = repository;
   return (
     <StoredMap
       key={id}
@@ -87,6 +88,7 @@ export function MapEditor({ id, ...slots }: { id: string } & EditorHeaderSlots) 
       repository={repository.repository}
       slots={slots}
       {...(generateSource === undefined ? {} : { generateSource })}
+      {...(aiStatus === undefined ? {} : { aiStatus })}
       {...(chatHistory === undefined ? {} : { chatHistory })}
       {...(versions === undefined ? {} : { versions })}
     />

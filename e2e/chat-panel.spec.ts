@@ -305,10 +305,10 @@ test.describe('chat-panel', () => {
     await expect(messageInput(page)).not.toBeFocused();
     await capture(page, 'focus-keys');
     await expect(nodes).toHaveCount(count);
-    expect(aiRequests).toEqual(['/api/ai/chat']);
+    expect(aiRequests).toEqual(['/api/ai/status', '/api/ai/chat']);
 
     await undoTurn(page, map);
-    expect(aiRequests).toEqual(['/api/ai/chat']);
+    expect(aiRequests).toEqual(['/api/ai/status', '/api/ai/chat']);
   });
 
   test('chat-panel adds under a collapsed node and one undo collapses it again', async ({
