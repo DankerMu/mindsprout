@@ -7,6 +7,7 @@ BUNDLE_DIR=${0%/*} && [ "$BUNDLE_DIR" != "$0" ] || BUNDLE_DIR=. # no dirname: no
 for lib in "$BUNDLE_DIR"/lib/*.sh; do . "$lib"; done
 case "${1:-}" in
   load) [ $# -eq 1 ] || refuse 2 "load takes no argument"; deploy_load ;;
+  up) shift; deploy_up "$@" ;;
   secrets) case "${2:-}" in
       init) [ $# -eq 2 ] || refuse 2 "secrets init takes no argument"; deploy_secrets_init ;;
       set) shift 2 && deploy_secrets_set "$@" ;;

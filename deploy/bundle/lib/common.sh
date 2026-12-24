@@ -14,8 +14,9 @@ API_KEYS='ANTHROPIC_API_KEY OPENAI_API_KEY'
 # the status is STATUS too and nothing goes to stdout. A subshell makes the write with SIGPIPE ignored, so
 # every command the caller starts finds SIGPIPE as the caller found it. The subshell's stdout is stderr:
 # bash 3.2 writes the line of a printf whose write failed once more, later, on the stdout it then holds.
+diagnostic() { (trap '' PIPE; printf '%s\n' "$1") >&2 || :; }
 refuse() {
-  (trap '' PIPE; printf 'deploy: %s\n' "$2") >&2 || :
+  diagnostic "deploy: $2"
   exit "$1"
 }
 

@@ -9,7 +9,7 @@ set -u
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
 ROOT=$(mktemp -d "${TMPDIR:-/tmp}/test-deploy.XXXXXX") && ROOT=$(cd "$ROOT" && pwd -P) || exit 1
 trap 'rm -rf "$ROOT"' EXIT
-TOOLS="awk bash cat chmod cp cut dd dirname env grep head ls mkdir mktemp mv od rm sed sh sha256sum sort stty tail tr wc"
+TOOLS="awk bash cat chmod cmp cp cut dd dirname env grep head ls mkdir mktemp mv od rm sed sh sha256sum sort stty tail tr wc"
 WRAPPER=$REPO/scripts/deploy/wrapper.sh
 
 # run [NAME=value]... CMD...: CMD with the harness PATH from an otherwise empty environment; sets rc.
@@ -43,6 +43,16 @@ refused() {
   has "$T/err" "$1"
 }
 target() { mkdir -p deploy && printf '%s\n' "$@" >deploy/target.conf; }
+# Record ordinary tools' arguments, and unless args only, their environment too.
+tool_recorder() {
+  local t real
+  mkdir "$T/real" && for t in "$HB"/*; do real=$(readlink "$t") && [ "${real##*/}" = stub.sh ] || ln -s "$real" "$T/real/${t##*/}"; done
+  local env_line=
+  [ "${1:-}" = args ] || env_line="'$(command -v env)' >>'$T/record.env'"
+  printf '%s\n' '#!/bin/sh' "printf '%s\n' \"\$0\" \"\$@\" >>'$T/record.args'" "$env_line" \
+    "exec '$T/real/'\"\${0##*/}\" \"\$@\"" >"$T/recorder" && chmod +x "$T/recorder" || fail "no recorder"
+}
+record_tools() { local t; for t in "$T"/real/*; do ln -sf "$T/recorder" "$HB/${t##*/}"; done; }
 # recording_bundle: the staged ./deploy records its directory, arguments and environment, then exits 7.
 recording_bundle() {
   printf '%s\n' '#!/bin/sh' "{ pwd; printf '%s\n' \"\$@\"; } >'$T/record.args'" "env >'$T/record.env'" \

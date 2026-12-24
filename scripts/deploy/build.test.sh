@@ -5,6 +5,11 @@ BUILD=$REPO/scripts/deploy/build.sh
 # Made-up digests of the two pinned images: 64 lowercase hexadecimal characters each.
 PG_DIGEST=$(printf '0123456789abcdef%.0s' 1 2 3 4) CADDY_DIGEST=$(printf 'fedcba9876543210%.0s' 1 2 3 4)
 
+compose_with_pins() {
+  sed -E "s/(mindsprout-postgres:sha256-)[0-9a-f]{64}/\1$PG_DIGEST/; s/(mindsprout-caddy:sha256-)[0-9a-f]{64}/\1$CADDY_DIGEST/" \
+    "$REPO/deploy/compose.yaml"
+}
+
 # repo [PINS...]: a committed repository in $T/repo, the current directory from then on, with the tree's
 # .gitignore, the tree's deploy/compose.yaml with the made-up digests, and a .tool-versions of made-up
 # pins (nodejs 9.8.7, pnpm 6.5.4 unless PINS are given). The docker stub answers an image inspection
@@ -13,8 +18,7 @@ repo() {
   mkdir -p "$T/repo/deploy" && cd "$T/repo" || fail "no repository directory"
   [ $# -gt 0 ] || set -- 'nodejs 9.8.7' 'pnpm 6.5.4'
   cp "$REPO/.gitignore" .gitignore && printf '%s\n' "$@" >.tool-versions && printf 'x\n' >README
-  sed -E "s/(mindsprout-postgres:sha256-)[0-9a-f]{64}/\1$PG_DIGEST/; s/(mindsprout-caddy:sha256-)[0-9a-f]{64}/\1$CADDY_DIGEST/" \
-    "$REPO/deploy/compose.yaml" >deploy/compose.yaml
+  compose_with_pins >deploy/compose.yaml
   run_host git init -q && commit && inspect_answers linux/amd64
 }
 # commit: commits every change of the repository in the current directory.
