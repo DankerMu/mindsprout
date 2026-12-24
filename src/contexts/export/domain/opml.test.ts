@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { toOpml } from './opml';
 import readingPlan from './reading-plan.json';
 import type { ExportNode } from './read-model';
+import { toSvg } from './svg';
 
 // Use an independent XML parser in the Node suite without loading a DOM or adding a package.
 let venv: string;
@@ -17,10 +18,13 @@ afterAll(() => {
   rmSync(venv, { recursive: true });
 });
 
-function parseOpml(xml: string): unknown {
+function parseXml(xml: string): unknown {
   const read = `
 import json, sys, xml.etree.ElementTree as ET
 doc = ET.fromstring(sys.stdin.buffer.read())
+if doc.tag == "{http://www.w3.org/2000/svg}svg":
+    print(json.dumps([n.text for n in doc.iter("{http://www.w3.org/2000/svg}tspan")]))
+    sys.exit()
 print(json.dumps({
     "title": doc.findtext("head/title"),
     "roots": [node.get("text") for node in doc.findall("body/outline")],
@@ -37,6 +41,26 @@ print(json.dumps({
 
 const leaf: ExportNode = { id: 'leaf', title: '甲', children: [] };
 const title = '年度阅读';
+
+it('round-trips the same title as an OPML attribute and SVG text through the XML parser', () => {
+  const text = 'A & B <C>';
+  const roots = [{ ...leaf, title: text }];
+  const layout = {
+    positions: new Map([['leaf', { x: 0, y: 0 }]]),
+    sizes: new Map([['leaf', { width: 114, height: 32, lines: [text] }]]),
+    bounds: { minX: 0, minY: 0, maxX: 114, maxY: 32 },
+  };
+  const ink = '#111111';
+  const svg = toSvg(roots, layout, () => 90, {
+    background: '#ffffff',
+    foreground: ink,
+    border: ink,
+    edge: ink,
+    nodes: { red: ink, orange: ink, yellow: ink, green: ink, blue: ink, purple: ink },
+  });
+  expect(parseXml(toOpml(roots, title))).toMatchObject({ nodes: [{ text }] });
+  expect(parseXml(svg)).toEqual([text]);
+});
 
 describe('toOpml: document and outlines', () => {
   it('writes the reading-plan map byte for byte', () => {
@@ -64,7 +88,7 @@ describe('toOpml: document and outlines', () => {
   it('parses back to the map title, root order, node texts and notes', () => {
     const xml = toOpml(readingPlan, title);
     expect(xml.split('\n')[0]).toBe('<?xml version="1.0" encoding="UTF-8"?>');
-    expect(parseOpml(xml)).toStrictEqual({
+    expect(parseXml(xml)).toStrictEqual({
       title: '年度阅读',
       roots: ['读书计划', '灵感'],
       nodes: [
@@ -118,7 +142,7 @@ describe('toOpml: document and outlines', () => {
   it('drops forbidden characters and leaves well-formed XML', () => {
     const xml = toOpml([{ ...leaf, title: '甲\u0001乙\u000b丙' }], title);
     expect(xml).toContain('text="甲乙丙"');
-    expect(parseOpml(xml)).toMatchObject({ nodes: [{ text: '甲乙丙' }] });
+    expect(parseXml(xml)).toMatchObject({ nodes: [{ text: '甲乙丙' }] });
   });
 
   it('includes only the title in the head, with no dates', () => {
@@ -133,7 +157,7 @@ describe('toOpml: text boundaries', () => {
     const xml = toOpml([{ ...leaf, title: input, note: input }], input);
     expect(xml).toContain('<title> &amp;amp; &quot;&gt;&lt;outline/&gt;\t甲\n乙\n丙</title>');
     expect(xml).toContain('_note=" &amp;amp; &quot;&gt;&lt;outline/&gt;&#9;甲&#10;乙&#10;丙"');
-    expect(parseOpml(xml)).toStrictEqual({
+    expect(parseXml(xml)).toStrictEqual({
       title: text,
       roots: [text],
       nodes: [{ text, _note: text }],
@@ -144,7 +168,7 @@ describe('toOpml: text boundaries', () => {
     const dirty = '\u0000 \u001f\ud7ff\ud800a\udfff\ue000\ufffd\ufffe\uffff𠀀🌱\u{10ffff}';
     const text = ' \ud7ffa\ue000\ufffd𠀀🌱\u{10ffff}';
     const xml = toOpml([{ ...leaf, title: dirty, note: dirty }], dirty);
-    expect(parseOpml(xml)).toStrictEqual({
+    expect(parseXml(xml)).toStrictEqual({
       title: text,
       roots: [text],
       nodes: [{ text, _note: text }],
@@ -172,7 +196,7 @@ describe('toOpml: tree order and file bytes', () => {
         { id: 'two', title: '《围城》', children: [{ id: 'b', title: '钱钟书', children: [] }] },
       ],
     };
-    expect(parseOpml(toOpml([{ ...leaf, children: [books] }], title))).toMatchObject({
+    expect(parseXml(toOpml([{ ...leaf, children: [books] }], title))).toMatchObject({
       nodes: ['甲', '文学', '《活着》', '短评', '《围城》', '钱钟书'].map((text) => ({ text })),
     });
   });
@@ -183,7 +207,7 @@ describe('toOpml: tree order and file bytes', () => {
       { id: 'other', title: '灵感', children: [] },
       { id: 'last', title: '待办', children: [] },
     ];
-    expect(parseOpml(toOpml(roots, title))).toMatchObject({
+    expect(parseXml(toOpml(roots, title))).toMatchObject({
       roots: ['主题', '灵感', '待办'],
       nodes: [{ text: '主题' }, { text: '甲' }, { text: '灵感' }, { text: '待办' }],
     });
@@ -210,6 +234,6 @@ describe('toOpml: tree order and file bytes', () => {
   });
 
   it('keeps an empty forest empty', () => {
-    expect(parseOpml(toOpml([], title))).toStrictEqual({ title, roots: [], nodes: [] });
+    expect(parseXml(toOpml([], title))).toStrictEqual({ title, roots: [], nodes: [] });
   });
 });
