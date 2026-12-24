@@ -90,6 +90,32 @@ export function handleCollapseKey(
   state.dispatch(toggleCollapseOp(state.map, id));
 }
 
+function isNoteKey(event: KeyboardEvent): boolean {
+  return (
+    event.key === 'Enter' &&
+    event.shiftKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.altKey &&
+    !event.repeat
+  );
+}
+
+export function handleNoteKey(
+  event: KeyboardEvent,
+  readStore: () => EditorState | undefined,
+  requestNoteFocus: ((id: NodeId) => void) | undefined,
+): void {
+  if (!requestNoteFocus || !isNoteKey(event)) return;
+  const state = readStore();
+  if (!state || editingShortcutBlocked(event, state)) return;
+  const id = state.selectedIds.length === 1 ? state.selectedIds[0] : undefined;
+  if (id === undefined) return;
+  // 编辑备注 first selects its target. This target is already the only selection.
+  event.preventDefault();
+  requestNoteFocus(id);
+}
+
 export function handleGrowKey(
   event: KeyboardEvent,
   map: MindMap,

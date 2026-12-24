@@ -73,6 +73,7 @@ describe('node menu registry', () => {
       const items = nodeMenu.list(ctx());
       expect(items).toHaveLength(10);
       expect(items.at(-4)?.id).toBe('edit-note');
+      expect(items.at(-4)?.shortcut).toBe('Shift+Enter');
       expect(items.at(-3)?.id).toBe('detach');
       expect(items.at(-2)?.id).toBe('ai-grow');
       expect(items.at(-1)?.id).toBe('import-text');

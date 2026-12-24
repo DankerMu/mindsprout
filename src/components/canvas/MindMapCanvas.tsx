@@ -43,6 +43,7 @@ import {
   handleDeletionKey,
   handleGrowKey,
   handleHistoryKey,
+  handleNoteKey,
   handleSelectionKey,
   selectionBlocked,
   type CanvasDeletion,
@@ -346,6 +347,7 @@ function CanvasView({ map, selection, titleEditing, history, deletion, drag, men
               if (selection !== undefined && !composing.current) {
                 handleSelectionKey(event.nativeEvent, map, selection);
                 handleCollapseKey(event.nativeEvent, readStore);
+                handleNoteKey(event.nativeEvent, readStore, menu?.requestNoteFocus);
                 handleGrowKey(event.nativeEvent, map, selection, selection);
                 handleTitleKey(event.nativeEvent, selection, titleEditing);
                 handleCreationKey(event.nativeEvent, map, selection, titleEditing);

@@ -455,3 +455,227 @@ describe('the note panel at 640 px and wider', () => {
     });
   });
 });
+
+describe.each([1280, 390])('Shift+Enter at %i px', (width) => {
+  const narrow = width === 390;
+  const chord = { key: 'Enter', shiftKey: true };
+  function selected() {
+    const view = setup(narrow);
+    select(view.state, 'b');
+    const canvas = region();
+    canvas.focus();
+    return { ...view, canvas };
+  }
+
+  async function openWithKey(canvas: HTMLElement) {
+    expect(fireEvent.keyDown(canvas, chord)).toBe(false);
+    if (narrow) await expectFocusInField();
+    const note = narrow ? field() : dockedField();
+    expect(document.activeElement).toBe(note);
+    return note;
+  }
+
+  function inert({ canvas, state }: ReturnType<typeof selected>) {
+    const before = state();
+    const focus = document.activeElement;
+    expect(fireEvent.keyDown(canvas, chord)).toBe(true);
+    expect(document.activeElement).toBe(focus);
+    expect(queryNoteDrawer()).toBeNull();
+    expect(state().map).toBe(before.map);
+    expect(state().selectedIds).toEqual(before.selectedIds);
+    expect(state().canUndo).toBe(before.canUndo);
+    expect(state().canRedo).toBe(before.canRedo);
+  }
+
+  it('focuses a leaf note without an edit, then commits the draft as one undo step', async () => {
+    const { canvas, state, source } = selected();
+    const before = state();
+    const note = await openWithKey(canvas);
+    expect(note.value).toBe('保留备注');
+    expect(state().map).toBe(before.map);
+    expect(state().selectedIds).toEqual(['b']);
+    expect(state().editing).toBeNull();
+    expect(state().canUndo).toBe(false);
+    expect(state().canRedo).toBe(false);
+    expect(source.growRuns).toHaveLength(0);
+    fireEvent.change(note, { target: { value: '要点' } });
+    expect(fireEvent.keyDown(note, chord)).toBe(true);
+    expect(document.activeElement).toBe(note);
+    expect(note.value).toBe('要点');
+    expect(state().map).toBe(before.map);
+    if (narrow) fireEvent.click(closeNote());
+    else
+      act(() => {
+        note.blur();
+      });
+    expect(noteOf(state, 'b')).toBe('要点');
+    expect(state().canUndo).toBe(true);
+    act(() => {
+      state().undo();
+    });
+    expect(selectMap(state())).toEqual(MAP);
+    expect(state().canUndo).toBe(false);
+    expect(state().canRedo).toBe(true);
+  });
+
+  it('ignores empty and multiple selections and works again on a single parent', async () => {
+    const view = selected();
+    for (const ids of [[], ['r', 'b']]) {
+      act(() => {
+        view.state().setSelection(ids);
+      });
+      inert(view);
+    }
+    select(view.state, 'r');
+    expect((await openWithKey(view.canvas)).value).toBe('');
+  });
+
+  it('leaves composition and other modifier combinations alone', async () => {
+    const view = selected();
+    for (const option of ['altKey', 'ctrlKey', 'metaKey', 'repeat', 'isComposing']) {
+      expect(fireEvent.keyDown(view.canvas, { ...chord, [option]: true })).toBe(true);
+    }
+    expect(fireEvent.keyDown(view.canvas, { ...chord, keyCode: 229 })).toBe(true);
+    fireEvent.compositionStart(view.canvas);
+    inert(view);
+    fireEvent.compositionEnd(view.canvas);
+    await openWithKey(view.canvas);
+  });
+
+  it('leaves Shift+Enter to the inline title editor', async () => {
+    const view = selected();
+    act(() => {
+      view.state().startEdit('b');
+    });
+    const title = screen.getByLabelText('节点标题');
+    inert(view);
+    fireEvent.keyDown(title, chord);
+    expect(queryNoteDrawer()).toBeNull();
+    expect(document.activeElement).toBe(view.canvas);
+    expect(view.state().editing).toBeNull();
+    await openWithKey(view.canvas);
+  });
+
+  it('stays out of the message input until focus returns to the canvas', async () => {
+    const { state, history, canvas, source } = selected();
+    act(() => {
+      state().setChatOpen(true);
+    });
+    await act(async () => {
+      history.listCall(0).resolve([]);
+      await Promise.resolve();
+    });
+    const input = screen.getByRole<HTMLTextAreaElement>('textbox', { name: '对话消息' });
+    input.focus();
+    fireEvent.change(input, { target: { value: TYPED } });
+    fireEvent.keyDown(input, chord);
+    expect(document.activeElement).toBe(input);
+    expect(input.value).toBe(TYPED);
+    expect(state().chatOpen).toBe(true);
+    expect(queryNoteDrawer()).toBeNull();
+    expect(selectMap(state())).toEqual(MAP);
+    expect(source.chatRuns).toHaveLength(0);
+    act(() => {
+      state().setChatOpen(false);
+    });
+    canvas.focus();
+    await openWithKey(canvas);
+  });
+
+  it('ignores the key under a menu or dialog, including before focus moves', async () => {
+    const view = selected();
+    fireEvent.contextMenu(nodeWrapper('r'), { clientX: 130, clientY: 100 });
+    const collapse = await screen.findByRole('menuitem', { name: '折叠子节点' });
+    const editNote = screen.getByRole('menuitem', { name: /^编辑备注$/ });
+    expect(within(editNote).getByText('Shift+Enter').getAttribute('aria-hidden')).toBe('true');
+    inert(view);
+    act(() => {
+      collapse.focus();
+    });
+    fireEvent.keyDown(collapse, chord);
+    expect(queryNoteDrawer()).toBeNull();
+    expect(document.activeElement).not.toBe(screen.queryByLabelText('节点备注'));
+    expect(noteOf(view.state, 'b')).toBe('保留备注');
+    await waitFor(() => {
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+    select(view.state, 'r');
+    fireEvent.contextMenu(nodeWrapper('r'), { clientX: 130, clientY: 100 });
+    fireEvent.click(screen.getByRole('menuitem', { name: '导入文本…' }));
+    const cancel = await screen.findByRole('button', { name: '取消' });
+    act(() => {
+      cancel.focus();
+    });
+    inert(view);
+    fireEvent.click(cancel);
+    view.canvas.focus();
+    await openWithKey(view.canvas);
+  });
+
+  it('does not open a note while a header menu is open', async () => {
+    const view = selected();
+    const label = narrow ? '更多' : '导出';
+    fireEvent.click(screen.getByRole('button', { name: label }));
+    const menu = await screen.findByRole('menu', { name: label });
+    inert(view);
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    await waitFor(() => {
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+    view.canvas.focus();
+    await openWithKey(view.canvas);
+  });
+
+  it('leaves the topic input alone on an empty canvas', async () => {
+    const view = selected();
+    act(() => {
+      view.state().load(mapOf(node('r')));
+    });
+    const input = screen.getByRole('textbox', { name: '主题' });
+    input.focus();
+    fireEvent.keyDown(input, chord);
+    expect(document.activeElement).toBe(input);
+    expect(view.state().canUndo).toBe(false);
+    expect(queryNoteDrawer()).toBeNull();
+    act(() => {
+      view.state().load(MAP);
+      view.state().select('r');
+    });
+    view.canvas.focus();
+    await openWithKey(view.canvas);
+  });
+
+  it.each(['ctrlKey', 'metaKey'])(
+    'keeps %s+Enter for Grow and stays inert until Grow ends',
+    async (modifier) => {
+      const view = selected();
+      fireEvent.keyDown(view.canvas, { key: 'Enter', [modifier]: true });
+      expect(view.source.growRun(0).input).toMatchObject({ action: 'expand', targetId: 'b' });
+      expect(view.state().generating).toBe(true);
+      expect(document.activeElement).toBe(view.canvas);
+      inert(view);
+      view.source.growRun(0).finish();
+      await waitFor(() => {
+        expect(view.state().generating).toBe(false);
+      });
+      await openWithKey(view.canvas);
+    },
+  );
+
+  it('keeps Enter alone for sibling creation', async () => {
+    const { canvas, state } = selected();
+    fireEvent.keyDown(canvas, { key: 'Enter' });
+    const id = state().editing?.id;
+    if (!id) throw Error('missing new sibling');
+    expect(selectMap(state()).roots[0]?.children.map((child) => child.id)).toEqual(['a', 'b', id]);
+    canvasObserverOf(observers()).fire([borderBoxEntry(mindNodeElement(id), 100, 32)]);
+    reactFlowNodeObserverOf(observers()).fire([sizedWrapperEntry(id, 100, 32)]);
+    const title = screen.getByRole('textbox', { name: '节点标题' });
+    expect(document.activeElement).toBe(title);
+    expect(queryNoteDrawer()).toBeNull();
+    fireEvent.keyDown(title, { key: 'Escape' });
+    select(state, 'b');
+    canvas.focus();
+    await openWithKey(canvas);
+  });
+});

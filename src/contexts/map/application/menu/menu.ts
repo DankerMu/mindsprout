@@ -195,6 +195,7 @@ nodeMenu.register({
 nodeMenu.register({
   id: 'edit-note',
   label: '编辑备注',
+  shortcut: 'Shift+Enter',
   isEnabled: () => true,
   run: (ctx) => {
     ctx.actions.select(ctx.target);
