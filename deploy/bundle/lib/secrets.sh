@@ -1,4 +1,4 @@
-# deploy/bundle/lib/secrets.sh: the subcommand secrets init of design D6 and D7.
+# deploy/bundle/lib/secrets.sh: the subcommands secrets init, set and list of design D6 and D7.
 # shellcheck shell=sh
 B64=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/
 
@@ -32,8 +32,8 @@ random_value() (
 # mkdir (a missing parent among the causes), mktemp, write, rename or chmod, named with the tool's last line.
 deploy_secrets_init() (
   umask 077
-  unset have old new pg ap nl line key value url out tmp
-  [ ! -L "$SECRETS_FILE" ] || refuse 2 "the secrets file is a symlink; nothing is written"
+  unset have old new pg ap nl line key value url out
+  secrets_path
   have=' ' old='' new='' pg='' ap='' nl='
 '
   if [ -e "$SECRETS_FILE" ]; then
@@ -44,13 +44,12 @@ deploy_secrets_init() (
       case $key in POSTGRES_PASSWORD) pg=${value%\'} ;; APP_DB_PASSWORD) ap=${value%\'} ;; esac
     done <"$SECRETS_FILE"
   fi
-  holds() { case $have in *" $1 "*) ;; *) return 1 ;; esac; }
   for url in DATABASE_URL:APP_DB_PASSWORD MIGRATION_DATABASE_URL:POSTGRES_PASSWORD; do
-    ! holds "${url%:*}" || holds "${url#*:}" ||
+    ! listed "${url%:*}" "$have" || listed "${url#*:}" "$have" ||
       refuse 1 "the secrets file holds ${url%:*} and not ${url#*:}, which a new password would not match; nothing is written"
   done
-  for key in POSTGRES_PASSWORD APP_DB_PASSWORD DATABASE_URL MIGRATION_DATABASE_URL PROVIDER_KEY_ENCRYPTION_SECRET NODE_ENV LOG_LEVEL; do
-    ! holds "$key" || continue
+  for key in $INIT_KEYS; do
+    ! listed "$key" "$have" || continue
     case $key in
       POSTGRES_PASSWORD) pg=$(random_value hex) && value=$pg ;;
       APP_DB_PASSWORD) ap=$(random_value hex) && value=$ap ;;
@@ -68,11 +67,83 @@ deploy_secrets_init() (
   fi
   [ -d "$DEPLOY_DIR" ] || out=$(mkdir "$DEPLOY_DIR" 2>&1) ||
     refuse 1 "cannot create the deployment directory $DEPLOY_DIR: $(printf '%s\n' "$out" | tail -n 1)"
+  secrets_replaced "$old$new"
+)
+
+# secrets_replaced TEXT: TEXT, written whole to a temporary file of the deployment directory, mode 600 from its creation,
+# is renamed over the secrets file. A failed mktemp, write or rename (status 1, refuse), HUP, INT or TERM leaves the old.
+secrets_replaced() (
+  unset tmp out # an exported name keeps its export when assigned: mktemp and mv would get it
   # Set before mktemp; tmp names a file to remove only once it holds a path of the template, not mktemp's message.
   tmp='' && trap 'case $tmp in "$DEPLOY_DIR"/.secrets.?*) rm -f "$tmp" ;; esac' EXIT && trap 'exit 1' HUP INT TERM
   tmp=$(mktemp "$DEPLOY_DIR/.secrets.XXXXXX" 2>&1) ||
     refuse 1 "cannot make a temporary file in the deployment directory $DEPLOY_DIR: $(printf '%s\n' "$tmp" | tail -n 1)"
-  out=$({ printf '%s%s' "$old" "$new" >"$tmp"; } 2>&1) ||
+  out=$({ printf '%s' "$1" >"$tmp"; } 2>&1) ||
     refuse 1 "writing the secrets file failed: $(printf '%s\n' "$out" | tail -n 1)"
   out=$(mv -f "$tmp" "$SECRETS_FILE" 2>&1) || refuse 1 "renaming the secrets file into place failed: $(printf '%s\n' "$out" | tail -n 1)"
+)
+
+# secrets_path [present]: refuse a symlink or a missing required file before touching any value or starting a tool.
+secrets_path() {
+  [ -z "${1:-}" ] || [ -e "$SECRETS_FILE" ] || [ -L "$SECRETS_FILE" ] || refuse 1 "there is no secrets file in the deployment directory: run secrets init first"
+  [ ! -L "$SECRETS_FILE" ] || refuse 2 "the secrets file is a symlink; nothing is written"
+}
+
+# deploy_secrets_set [KEY [VALUE]]: writes KEY='value', one of set's twelve keys, on KEY's line or after the last (D6). The
+# value is VALUE, for a plain setting only, else DEPLOY_SECRET_<KEY> when not empty, else the first line of standard input,
+# read without echo after a prompt on a terminal. No process gets a value. A refusal is one line that names KEY (a word of
+# capitals, digits and _) and no value, and leaves the file: status 1 before init and for a failed write, else 2.
+deploy_secrets_set() (
+  umask 077
+  unset key secret value saved line new found out nl cr
+  case ${1:-} in [ABCDEFGHIJKLMNOPQRSTUVWXYZ_]*) ;; *) false ;; esac && [ $# -le 2 ] &&
+    case $1 in *[!ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_]*) false ;; esac ||
+    refuse 2 "secrets set takes a key of capital letters, digits and underscores and, for a plain setting, a value"
+  key=$1
+  listed "$key" "$PLAIN_KEYS $API_KEYS" || refuse 2 "$key is not a key secrets set writes"
+  [ $# -eq 1 ] || ! listed "$key" "$API_KEYS" || refuse 2 "$key is a secret key, whose value is never an argument; nothing is read"
+  secrets_path present
+  [ $# -eq 2 ] || eval "secret=\${DEPLOY_SECRET_$key-}" # KEY is one of the twelve
+  # Every DEPLOY_SECRET_ name of the builtin export -p, up to a character that ends a name, is unset before a process starts.
+  out=$(export -p)
+  while :; do
+    case $out in *DEPLOY_SECRET_*) out=${out#*DEPLOY_SECRET_} ;; *) break ;; esac
+    unset "DEPLOY_SECRET_${out%%[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_]*}"
+  done
+  secrets_checked || exit 2
+  nl='
+' cr=$(printf '\r') saved='' value=''
+  if [ $# -eq 2 ]; then value=$2
+  elif [ -n "$secret" ]; then value=$secret
+  elif [ -t 0 ]; then
+    trap '[ -z "$saved" ] || stty "$saved"' EXIT && trap 'exit 1' HUP INT PIPE TERM # PIPE: a prompt to a broken stderr
+    saved=$(stty -g) && stty -echo || refuse 2 "cannot turn the echo of the terminal off: $key is not read"
+    printf 'value of %s: ' "$key" >&2 || :
+    IFS= read -r value || :
+    printf '\n' >&2 || :
+  else IFS= read -r value || :
+  fi
+  [ -n "$value" ] || [ $# -eq 2 ] || refuse 2 "no value for $key: no value argument, no DEPLOY_SECRET_$key and no line on standard input"
+  case $value in '' | *"'"* | *\\* | *"$cr"* | *"$nl"*)
+    refuse 2 "the value of $key is empty or holds a single quote, a backslash, a carriage return or a line break" ;;
+  esac
+  case $key in
+    SITE_ADDRESS) site_address "$value" || refuse 2 "SITE_ADDRESS is not a host name or a dotted IPv4 address" ;;
+    LISTEN) loopback_listen "$value" || refuse 2 "LISTEN is not 'loopback:<port>' with a port from 1024 to 65535" ;;
+  esac
+  new='' found=''
+  while IFS= read -r line || [ -n "$line" ]; do
+    case $line in "$key="*) line="$key='$value'" found=1 ;; esac
+    new="$new$line$nl"
+  done <"$SECRETS_FILE"
+  [ -n "$found" ] || new="$new$key='$value'$nl"
+  secrets_replaced "$new"
+)
+
+# deploy_secrets_list: print the names in file order, only after validating the entire file.
+deploy_secrets_list() (
+  unset line
+  secrets_path present
+  secrets_checked || exit 2
+  while IFS= read -r line || [ -n "$line" ]; do printf '%s\n' "${line%%=*}"; done <"$SECRETS_FILE"
 )
