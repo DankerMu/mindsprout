@@ -7,7 +7,9 @@ import {
   failOnConsoleNoise,
   installControllableResizeObservers,
   mindNodeElement,
+  nodeWrapper,
 } from '../../../tests/support/canvas';
+import { FakeAiSource } from '../../../tests/support/generate-source';
 import { mapOf, node } from '../../../tests/support/map-domain';
 import { RecordingRepository } from '../../../tests/support/map-repository-stub';
 import type { EditorState } from '../../contexts/map/application/editor-store/editor-store';
@@ -35,20 +37,21 @@ const MAP = mapOf(
 const COLLAPSE = '折叠子节点';
 const expandName = (count: number) => `展开子节点（已折叠 ${String(count)} 个节点）`;
 
-function editor() {
+function editor(map = MAP) {
+  const source = new FakeAiSource();
   let store!: StoreApi<EditorState>;
   function Probe() {
     store = useEditorStoreApi();
     return null;
   }
   render(
-    <EditorSession map={MAP} repository={new RecordingRepository()}>
+    <EditorSession map={map} repository={new RecordingRepository()} generateSource={source}>
       <Probe />
       <EditorView />
     </EditorSession>,
   );
   const state = () => store.getState();
-  return { store, state };
+  return { store, state, source };
 }
 
 function controlOf(id: string): HTMLElement {
@@ -73,6 +76,164 @@ function spies(state: EditorState) {
     clearSelection: vi.spyOn(state, 'clearSelection'),
   };
 }
+
+describe('Ctrl/Cmd+. on the canvas', () => {
+  function selected(ids = ['a']) {
+    const view = editor();
+    act(() => {
+      view.state().setSelection(ids);
+    });
+    const canvas = screen.getByRole('region', { name: '思维导图画布' });
+    canvas.focus();
+    return { ...view, canvas, dispatch: vi.spyOn(view.state(), 'dispatch') };
+  }
+
+  it.each(['ctrlKey', 'metaKey'])('toggles one node per undo step with %s', (modifier) => {
+    const { state, canvas, dispatch } = selected();
+    const descendants = ['aa', 'ab', 'aba', 'abb'];
+    const keys = { key: '.', [modifier]: true };
+    expect(fireEvent.keyDown(canvas, keys)).toBe(false);
+    expect(dispatch.mock.calls).toStrictEqual([[{ op: 'update_node', id: 'a', collapsed: true }]]);
+    expect(state().selectedIds).toEqual(['a']);
+    expect(controlOf('a').getAttribute('aria-label')).toBe(expandName(4));
+    for (const id of descendants) expect(document.querySelector(`[data-id="${id}"]`)).toBeNull();
+    expect(fireEvent.keyDown(canvas, keys)).toBe(false);
+    expect(dispatch).toHaveBeenCalledTimes(2);
+    expect(dispatch).toHaveBeenLastCalledWith({ op: 'update_node', id: 'a', collapsed: false });
+    expect(state().selectedIds).toEqual(['a']);
+    expect(state().map?.roots).toStrictEqual(MAP.roots);
+    for (const id of descendants) expect(nodeWrapper(id)).toBeTruthy();
+    act(() => {
+      state().undo();
+    });
+    expect(controlOf('a').textContent).toBe('4');
+    act(() => {
+      state().undo();
+    });
+    expect(state().map?.roots).toStrictEqual(MAP.roots);
+    expect(state().canUndo).toBe(false);
+  });
+
+  const keys = { key: '.', ctrlKey: true };
+  function inert(view: ReturnType<typeof selected>, target = view.canvas) {
+    const before = view.state();
+    const focus = document.activeElement;
+    for (const chord of [keys, { key: '.', metaKey: true }]) {
+      expect(fireEvent.keyDown(target, chord)).toBe(true);
+    }
+    expect(view.dispatch).not.toHaveBeenCalled();
+    expect(view.state().map).toBe(before.map);
+    expect(view.state().selectedIds).toEqual(before.selectedIds);
+    expect(view.state().canUndo).toBe(false);
+    expect(document.activeElement).toBe(focus);
+  }
+
+  it.each([[], ['c'], ['a', 'r']].map((ids) => ({ ids })))('ignores selection $ids', ({ ids }) => {
+    const view = selected(ids);
+    inert(view);
+    act(() => {
+      view.state().select('a');
+    });
+    expect(fireEvent.keyDown(view.canvas, keys)).toBe(false);
+  });
+
+  it('leaves modifiers, repeats and composition alone', () => {
+    const view = selected();
+    for (const chord of [
+      { key: '.' },
+      { ...keys, altKey: true },
+      { ...keys, shiftKey: true },
+      { ...keys, repeat: true },
+      { ...keys, isComposing: true },
+      { ...keys, keyCode: 229 },
+    ])
+      expect(fireEvent.keyDown(view.canvas, chord)).toBe(true);
+    fireEvent.compositionStart(view.canvas);
+    inert(view);
+    fireEvent.compositionEnd(view.canvas);
+    expect(fireEvent.keyDown(view.canvas, keys)).toBe(false);
+  });
+
+  it('leaves the selected node alone during Grow, even before the next render', async () => {
+    const view = selected();
+    let done!: Promise<void>;
+    act(() => {
+      done = view.state().grow('expand', 'a');
+      expect(fireEvent.keyDown(view.canvas, keys)).toBe(true);
+    });
+    expect(view.state().generating).toBe(true);
+    inert(view);
+    view.source.growRun(0).finish();
+    await act(() => done);
+    expect(fireEvent.keyDown(view.canvas, keys)).toBe(false);
+  });
+
+  it.each(['对话消息', '节点备注', '节点标题'])('leaves focus and drafts in %s', (label) => {
+    const view = selected();
+    act(() => {
+      if (label === '对话消息') view.state().setChatOpen(true);
+      if (label === '节点标题') view.state().startEdit('a');
+    });
+    const field = screen.getByLabelText<HTMLInputElement | HTMLTextAreaElement>(label);
+    field.focus();
+    fireEvent.change(field, { target: { value: '草稿' } });
+    expect(document.activeElement).toBe(field);
+    inert(view, field);
+    inert(view);
+    expect(field.value).toBe('草稿');
+    if (label === '节点标题') fireEvent.keyDown(field, { key: 'Escape' });
+    else fireEvent.change(field, { target: { value: '' } });
+    act(() => {
+      view.canvas.focus();
+    });
+    expect(fireEvent.keyDown(view.canvas, keys)).toBe(false);
+  });
+
+  it('leaves the empty-canvas topic form alone', () => {
+    const { state } = editor(mapOf(node('r')));
+    const topic = screen.getByRole('textbox', { name: '主题' });
+    topic.focus();
+    fireEvent.keyDown(topic, keys);
+    expect(document.activeElement).toBe(topic);
+    expect(state().canUndo).toBe(false);
+    expect(state().map?.roots).toEqual([node('r')]);
+    act(() => {
+      state().load(MAP);
+      state().select('a');
+    });
+    const canvas = screen.getByRole('region', { name: '思维导图画布' });
+    canvas.focus();
+    expect(fireEvent.keyDown(canvas, keys)).toBe(false);
+  });
+
+  it('does not act under an open context menu or import dialog', async () => {
+    const view = selected();
+    fireEvent.contextMenu(nodeWrapper('a'), { clientX: 120, clientY: 90 });
+    const menu = await screen.findByRole('menu', { name: '节点菜单' });
+    inert(view, menu);
+    inert(view);
+    fireEvent.click(screen.getByRole('menuitem', { name: '导入文本…' }));
+    const cancel = await screen.findByRole('button', { name: '取消' });
+    cancel.focus();
+    inert(view, cancel);
+    inert(view);
+    fireEvent.click(cancel);
+    expect(fireEvent.keyDown(view.canvas, keys)).toBe(false);
+  });
+
+  it('does not act while the header export menu is open', async () => {
+    const view = selected();
+    fireEvent.click(screen.getByRole('button', { name: '导出' }));
+    const menu = await screen.findByRole('menu', { name: '导出' });
+    inert(view, menu);
+    inert(view);
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    act(() => {
+      view.canvas.focus();
+    });
+    expect(fireEvent.keyDown(view.canvas, keys)).toBe(false);
+  });
+});
 
 describe('CollapseControl states', () => {
   it('names an expanded node with children 折叠子节点 and shows only an aria-hidden mark', () => {

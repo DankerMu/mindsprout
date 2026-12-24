@@ -38,6 +38,7 @@ import { toFlowElements, type MindFlowNode } from './flow-elements';
 import { MindNodeView, NodeMeasurerContext, type NodeMeasurer } from './MindNodeView';
 import { mergeNodeSizes, type NodeMeasurement } from './node-sizes';
 import {
+  handleCollapseKey,
   handleCreationKey,
   handleDeletionKey,
   handleGrowKey,
@@ -344,6 +345,7 @@ function CanvasView({ map, selection, titleEditing, history, deletion, drag, men
               if (event.target instanceof Element && event.target.closest('[role="menu"]')) return;
               if (selection !== undefined && !composing.current) {
                 handleSelectionKey(event.nativeEvent, map, selection);
+                handleCollapseKey(event.nativeEvent, readStore);
                 handleGrowKey(event.nativeEvent, map, selection, selection);
                 handleTitleKey(event.nativeEvent, selection, titleEditing);
                 handleCreationKey(event.nativeEvent, map, selection, titleEditing);

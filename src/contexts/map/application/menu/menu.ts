@@ -88,7 +88,7 @@ export function createMenuRegistry() {
   };
 }
 
-// The one collapse toggle: the menu item and the node's collapse control both dispatch it.
+// The menu item, collapse control and keyboard shortcut all dispatch the same toggle.
 export function toggleCollapseOp(map: MindMap, id: NodeId): TreeOp {
   return { op: 'update_node', id, collapsed: findNode(map, id)?.collapsed !== true };
 }
@@ -157,6 +157,7 @@ nodeMenu.register({
 nodeMenu.register({
   id: 'collapse',
   label: (ctx) => (findNode(ctx.map, ctx.target)?.collapsed === true ? '展开子节点' : '折叠子节点'),
+  shortcut: 'Ctrl/Cmd+.',
   isEnabled: () => true,
   run: (ctx) => {
     ctx.actions.dispatch(toggleCollapseOp(ctx.map, ctx.target));

@@ -202,6 +202,18 @@ it('gives each swatch the colour classes of a node in that colour', () => {
   }
 });
 
+it.each(['a', 'aa'])('keeps the collapse hint out of the item name on %s', (id) => {
+  setup();
+  for (const label of ['折叠子节点', '展开子节点']) {
+    open(id);
+    const entry = item(label);
+    expect(within(entry).getByText('Ctrl/Cmd+.').getAttribute('aria-hidden')).toBe('true');
+    const names = TEN.map((name, i) => (i === 4 ? label : name));
+    expect(menuItems().map(({ name }) => name)).toEqual(names);
+    fireEvent.click(entry);
+  }
+});
+
 it('shows the Grow child shortcut without adding it to the accessible name', () => {
   setup();
   open('a');

@@ -2,7 +2,20 @@ import { expect, type Page } from '@playwright/test';
 import * as fs from 'node:fs';
 import type { MindMap, MindNode } from '../src/contexts/map/domain/types';
 import { position } from './support/canvas-geometry';
-import { A, B, C, F, MAP, ROOT, loadMap, nodeAt, roots, undo } from './support/context-menu';
+import {
+  A,
+  B,
+  C,
+  F,
+  MAP,
+  ROOT,
+  item,
+  loadMap,
+  nodeAt,
+  open,
+  roots,
+  undo,
+} from './support/context-menu';
 import { test } from './support/session';
 import { seedTheme } from './support/theme';
 
@@ -83,6 +96,31 @@ test('Expand from the control restores the order and one undo collapses', async 
 });
 
 for (const theme of ['light', 'dark'] as const) {
+  test(`Collapse shortcut and menu hint (${theme})`, async ({ page }) => {
+    await seedTheme(page, theme);
+    await loadMap(page);
+    await box(page, 'a').click();
+    for (const label of ['折叠子节点', '展开子节点']) {
+      await open(page, 'a');
+      await expect(item(page, label).getByText('Ctrl/Cmd+.', { exact: true })).toBeVisible();
+      if (label === '折叠子节点')
+        await page.screenshot({ path: `${EVIDENCE}/723-collapse-${theme}.png` });
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('region', { name: '思维导图画布' })).toBeFocused();
+      await page.keyboard.press('ControlOrMeta+.');
+      expect(await selectedIds(page)).toEqual(['a']);
+      for (const id of DESCENDANTS) {
+        if (label === '折叠子节点') await expect(nodeAt(page, id)).toHaveCount(0);
+        else await expect(nodeAt(page, id)).toBeVisible();
+      }
+    }
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(control(page, 'a', EXPAND)).toHaveText('4');
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(undo(page)).toBeDisabled();
+    await expect.poll(() => roots(page)).toEqual(MAP.roots);
+  });
+
   test(`The collapse mark shows on hover and no node moves (${theme})`, async ({ page }) => {
     await seedTheme(page, theme);
     await loadMap(page, withRoot([A, B, { ...C, collapsed: true }]));
