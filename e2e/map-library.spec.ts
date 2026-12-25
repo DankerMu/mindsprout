@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { test } from './support/session';
+import { storageNames, test } from './support/session';
 import * as fs from 'node:fs';
 import { envelopeOf, readRecord, seedRecords, withFreshRequest } from './support/seed';
 import { collectExpectedResponses } from './support/expected-responses';
@@ -62,14 +62,6 @@ function watchDocuments(page: Page): string[] {
     if (request.resourceType() === 'document') documents.push(request.url());
   });
   return documents;
-}
-
-async function storageNames(page: Page) {
-  const storage = await page.evaluate(() => ({
-    local: Object.keys(localStorage).sort(),
-    session: Object.keys(sessionStorage).sort(),
-  }));
-  return { ...storage, cookies: (await page.context().cookies()).map(({ name }) => name).sort() };
 }
 
 async function openSameTitleRows(page: Page) {

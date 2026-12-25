@@ -1,6 +1,8 @@
+import Link from 'next/link';
 import { useState, type ReactNode } from 'react';
 import { TOPIC_MAX_LENGTH } from '../../contexts/map/application/editor-store/editor-store';
 import type { MindMap } from '../../contexts/map/domain/types';
+import { textLinkClassName } from '../text-link';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
@@ -73,10 +75,8 @@ function ModeSwitch({ mode, disabled, inert, onChange }: ModeSwitchProps) {
   );
 }
 
-// While the narrow chat drawer is open (design D13) the bar is part of the canvas area the drawer
-// makes inoperable: its controls are `inert` and `cover`, the drawer's backdrop, lies over the
-// whole bar, so a press there closes the drawer and reaches nothing else. The controls are inert
-// one by one, not the bar, because an inert bar would take its cover's presses with it.
+// The drawer's backdrop covers the bar and guide separately. Keep the covers outside
+// the inert content so a press still closes the drawer without activating a control.
 export function TopicForm({ inert = false, cover }: { inert?: boolean; cover?: ReactNode }) {
   const store = useEditorStoreApi();
   const empty = useEditorStore((state) => isEmptyMap(selectMap(state)));
@@ -86,15 +86,13 @@ export function TopicForm({ inert = false, cover }: { inert?: boolean; cover?: R
   const topic = useEditorStore((state) => state.topicDraft);
   const [paste, setPaste] = useState('');
   if (!empty) return null;
-  if (aiUnavailable)
-    return (
-      <p className={BAR}>
-        AI 未配置
-        {cover}
-      </p>
-    );
   const valid = mode === 'topic' ? isValidTopic(topic) : isValidPaste(paste);
-  return (
+  const bar = aiUnavailable ? (
+    <p className={BAR}>
+      AI 未配置
+      {cover}
+    </p>
+  ) : (
     <form
       className={BAR}
       aria-label="生成导图"
@@ -141,5 +139,33 @@ export function TopicForm({ inert = false, cover }: { inert?: boolean; cover?: R
       )}
       {cover}
     </form>
+  );
+  return (
+    <>
+      {bar}
+      <section className="relative flex-none border-b border-border bg-muted px-4 py-2 text-sm">
+        <div
+          className="flex flex-wrap items-baseline gap-x-5 gap-y-1 max-sm:flex-col"
+          inert={inert}
+        >
+          <h2 className="font-semibold">开始方式</h2>
+          <ul className="flex list-disc flex-wrap gap-x-7 pl-4 text-muted-foreground max-sm:flex-col">
+            {!aiUnavailable && (
+              <>
+                <li>输入主题，AI 生成导图骨架</li>
+                <li>粘贴文本，AI 提炼成导图</li>
+              </>
+            )}
+            <li>按 Tab 给根节点添加子节点，手动搭建</li>
+          </ul>
+          {aiUnavailable && (
+            <Link href="/settings" className={textLinkClassName}>
+              去模型设置
+            </Link>
+          )}
+        </div>
+        {cover}
+      </section>
+    </>
   );
 }
