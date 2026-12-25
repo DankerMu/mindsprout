@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Sql } from 'postgres';
 import {
   AccountError,
+  type PasswordChange,
   type Session,
   type SessionRepository,
   type User,
@@ -78,14 +79,28 @@ export class PostgresUserRepository implements UserRepository {
     return rows.map(publicUser);
   }
 
-  async replacePasswordAndEndSessions(userId: string, newHash: string): Promise<boolean> {
+  async replacePasswordAndEndSessions(
+    userId: string,
+    newHash: string,
+    change?: PasswordChange,
+  ): Promise<boolean> {
     return this.sql.begin(async (tx) => {
       const [row] = await tx<CredentialRow[]>`
         select password_hash from users where id = ${userId} for update
       `;
-      if (!row) return false;
+      if (!row || (change && row.password_hash !== change.expectedPasswordHash)) return false;
+      let keep: string | undefined;
+      if (change) {
+        keep = tokenHash(change.sessionToken);
+        const [session] = await tx`
+          select 1 from sessions
+          where user_id = ${userId} and token_hash = ${keep} and expires_at > ${change.now}
+        `;
+        if (!session) return false;
+      }
       await tx`update users set password_hash = ${newHash} where id = ${userId}`;
-      await tx`delete from sessions where user_id = ${userId}`;
+      if (keep === undefined) await tx`delete from sessions where user_id = ${userId}`;
+      else await tx`delete from sessions where user_id = ${userId} and token_hash <> ${keep}`;
       return true;
     });
   }

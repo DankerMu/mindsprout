@@ -1,6 +1,7 @@
 import {
   AccountError,
   type Clock,
+  type PasswordChange,
   type PasswordHasher,
   type Session,
   type SessionRepository,
@@ -59,14 +60,31 @@ class InMemoryUsers implements UserRepository {
     );
   }
 
-  replacePasswordAndEndSessions(userId: string, newHash: string): Promise<boolean> {
+  replacePasswordAndEndSessions(
+    userId: string,
+    newHash: string,
+    change?: PasswordChange,
+  ): Promise<boolean> {
     const record = this.records.get(userId);
     if (record === undefined) return Promise.resolve(false);
-    record.passwordHash = newHash;
-    for (const [token, session] of this.sessions) {
-      if (session.userId === userId) this.sessions.delete(token);
+    if (change) {
+      const session = this.sessions.get(change.sessionToken);
+      if (
+        record.passwordHash !== change.expectedPasswordHash ||
+        session?.userId !== userId ||
+        Date.parse(session.expiresAt) <= change.now.getTime()
+      )
+        return Promise.resolve(false);
     }
+    record.passwordHash = newHash;
+    this.endSessions(userId, change?.sessionToken);
     return Promise.resolve(true);
+  }
+
+  private endSessions(userId: string, keep?: string): void {
+    for (const [token, session] of this.sessions) {
+      if (session.userId === userId && token !== keep) this.sessions.delete(token);
+    }
   }
 }
 

@@ -2,7 +2,13 @@ import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import postgres, { type Sql, type TransactionSql } from 'postgres';
 import { afterAll, describe, expect, it } from 'vitest';
-import { signIn } from '../../src/contexts/account/application/auth';
+import { resetPassword } from '../../src/contexts/account/application/admin';
+import {
+  changePassword,
+  register,
+  resolveSession,
+  signIn,
+} from '../../src/contexts/account/application/auth';
 import {
   CryptoTokenSource,
   ScryptPasswordHasher,
@@ -192,6 +198,114 @@ async function withScratchAccounts(
     },
   );
 }
+
+async function passwordSessions(app: Sql) {
+  const ports = {
+    users: new PostgresUserRepository(app, 'admin'),
+    sessions: new PostgresSessionRepository(app),
+    hasher: new ScryptPasswordHasher(),
+    tokens: new CryptoTokenSource(),
+    clock: { now: () => NOW },
+  };
+  const admin = await register({ username: 'admin', password: randomUUID() }, ports);
+  const input = { username: 'alice', password: randomUUID() };
+  const { user, token } = await register(input, ports);
+  const other = await signIn(input, ports);
+  const change = { currentPassword: input.password, newPassword: randomUUID() };
+  const updated = { username: input.username, password: change.newPassword };
+  return { ports, admin, user, token, other, input, updated, change };
+}
+
+describe('self-service password change', () => {
+  it('keeps the requester and other accounts until an admin reset ends all target sessions', async () => {
+    await withScratchAccounts(async ({ app }) => {
+      const { ports, admin, user, token, other, input, updated, change } =
+        await passwordSessions(app);
+      await changePassword(user, token, change, ports);
+      expect(await resolveSession(token, ports)).toEqual(user);
+      expect(await resolveSession(other.token, ports)).toBeUndefined();
+      expect(await resolveSession(admin.token, ports)).toEqual(admin.user);
+      await expect(signIn(input, ports)).rejects.toMatchObject({ code: 'invalid-credentials' });
+      const fresh = await signIn(updated, ports);
+      expect(fresh.user).toEqual(user);
+      const temporary = await resetPassword(admin.user, user.id, ports);
+      expect(await resolveSession(token, ports)).toBeUndefined();
+      expect(await resolveSession(fresh.token, ports)).toBeUndefined();
+      expect(await resolveSession(admin.token, ports)).toEqual(admin.user);
+      await expect(signIn(updated, ports)).rejects.toMatchObject({ code: 'invalid-credentials' });
+      expect((await signIn({ ...input, password: temporary }, ports)).user).toEqual(user);
+    });
+  });
+
+  it.each(['wrong password', 'foreign session', 'rollback'])(
+    'preserves the exact hash and all sessions on %s',
+    async (scenario) => {
+      await withScratchAccounts(async ({ app, users }) => {
+        const { ports, admin, user, token, other, input, updated, change } =
+          await passwordSessions(app);
+        const before = await users.findByUsername(user.username);
+        if (scenario === 'wrong password') change.currentPassword = randomUUID();
+        if (scenario === 'rollback') {
+          ports.users = new PostgresUserRepository(
+            instrument(app, async (text, tx) => {
+              if (!text.startsWith('delete from sessions')) return;
+              const [row] = await tx`select password_hash from users where id = ${user.id}`;
+              expect(row?.password_hash).not.toBe(before?.passwordHash);
+              expect(await tx`select 1 from sessions where user_id = ${user.id}`).toHaveLength(1);
+              await tx`select 1 / 0`;
+            }),
+          );
+        }
+        const session = scenario === 'foreign session' ? admin.token : token;
+        await expect(changePassword(user, session, change, ports)).rejects.toMatchObject({
+          code: scenario === 'rollback' ? '22012' : 'invalid-credentials',
+        });
+        expect(await users.findByUsername(user.username)).toEqual(before);
+        expect(await resolveSession(token, ports)).toEqual(user);
+        expect(await resolveSession(other.token, ports)).toEqual(user);
+        expect(await resolveSession(admin.token, ports)).toEqual(admin.user);
+        expect((await signIn(input, ports)).user).toEqual(user);
+        await expect(signIn(updated, ports)).rejects.toMatchObject({ code: 'invalid-credentials' });
+      });
+    },
+  );
+
+  it('cannot overwrite an admin reset completed between verification and replacement', async () => {
+    await withScratchAccounts(async ({ app, databaseUrl }) => {
+      const { ports, admin, user, token, input, updated, change } = await passwordSessions(app);
+      const client = postgres(databaseUrl, { max: 1 });
+      try {
+        let replacement: Awaited<ReturnType<typeof signIn>> | undefined;
+        let temporary = '';
+        const executed: string[] = [];
+        const sql = instrument(
+          client,
+          (text) => {
+            executed.push(text);
+            return Promise.resolve();
+          },
+          async (text) => {
+            if (!text.endsWith('for update')) return;
+            temporary = await resetPassword(admin.user, user.id, ports);
+            replacement = await signIn({ ...input, password: temporary }, ports);
+          },
+        );
+        await expect(
+          changePassword(user, token, change, {
+            ...ports,
+            users: new PostgresUserRepository(sql),
+          }),
+        ).rejects.toMatchObject({ code: 'invalid-credentials' });
+        expect(executed).toEqual(['select password_hash from users where id = ? for update']);
+        expect(await resolveSession(replacement?.token, ports)).toEqual(user);
+        expect((await signIn({ ...input, password: temporary }, ports)).user).toEqual(user);
+        await expect(signIn(updated, ports)).rejects.toMatchObject({ code: 'invalid-credentials' });
+      } finally {
+        await client.end();
+      }
+    });
+  });
+});
 
 describe('Postgres account repositories as the application role', () => {
   it('grants admin to the named first registrant and keeps it across configuration changes', async () => {
