@@ -19,7 +19,11 @@ preflight_sockets() {
   case $1 in
     Linux)
       cat /proc/net/tcp || return 1
-      if [ -e /proc/net/tcp6 ]; then cat /proc/net/tcp6 || return 1; fi ;;
+      # IPv6 can be disabled. Only accept a failed read if the table is absent.
+      if ! cat /proc/net/tcp6; then
+        tables=$(ls -1 /proc/net/) || return 1
+        printf '%s\n' "$tables" | awk '/^tcp$/ { v4=1 } /^tcp6$/ { v6=1 } END { exit (!v4 || v6) }'
+      fi ;;
     Darwin) netstat -an -p tcp ;;
     *) return 1 ;;
   esac
@@ -73,11 +77,19 @@ preflight_free() (
     END { exit (!header || bad || foreign || busy) }'
 )
 
-preflight_ports() (
+# D6 requires whole-file validation before even the daemon probe. Keep the checked
+# selection for the ports step without passing through external diagnostics.
+preflight_settings() {
   ports='80 443' loop=0 note=''
   if [ -e "$SECRETS_FILE" ] || [ -L "$SECRETS_FILE" ]; then
-    if [ ! -f "$SECRETS_FILE" ] || ! listen=$(deploy_setting LISTEN 2>/dev/null); then
-      refuse 1 'ports: cannot read LISTEN'
+    [ -f "$SECRETS_FILE" ] || refuse 1 'ports: cannot read LISTEN'
+    if ! listen=$(deploy_setting LISTEN 2>&1); then
+      line=${listen#deploy: line }
+      line=${line%% *}
+      case $line in
+        '' | *[!0-9]*) refuse 1 'ports: cannot read LISTEN' ;;
+        *) refuse 1 "ports: invalid secrets file at line $line" ;;
+      esac
     fi
     if [ -n "$listen" ]; then
       loopback_listen "$listen" || refuse 1 'ports: invalid LISTEN'
@@ -86,7 +98,9 @@ preflight_ports() (
   else
     note=' (no secrets file, checking 80 and 443)'
   fi
+}
 
+preflight_ports() (
   # Ask the Docker CLI to compare both Compose labels. No container names or arbitrary
   # label values enter the port listing.
   format='{{if and (eq (.Label "com.docker.compose.project") "mindsprout-stack") (eq (.Label "com.docker.compose.service") "proxy")}}proxy{{else}}other{{end}} {{.Ports}}'
@@ -108,6 +122,7 @@ deploy_preflight() (
     *) [ "${DEPLOY_EMULATED:-}" = 1 ] || refuse 1 "architecture: $arch is not amd64"
        result=emulated ;;
   esac
+  preflight_settings
   docker_cleared -- info >/dev/null 2>&1 || refuse 1 'Docker: daemon unavailable without sudo'
   docker_cleared -- compose version >/dev/null 2>&1 || refuse 1 'Compose: docker compose version failed'
   dir=$(preflight_directory 2>/dev/null) || refuse 1 'directory: cannot write or create the deployment directory'

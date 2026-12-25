@@ -15,6 +15,15 @@ esac
 exec "$real" "$@"
 PROC
 )"
+  tool ls "$(cat <<'PROC'
+if [ "$*" = '-1 /proc/net/' ]; then
+  echo tcp
+  if [ -e "$HOME/../ipv6" ]; then echo tcp6; fi
+  exit 0
+fi
+exec "$real" "$@"
+PROC
+)"
   for cmd in uname df netstat; do
     cat >"$HB/$cmd" <<'TOOLS'
 #!/bin/sh
@@ -136,16 +145,40 @@ test_preflight_bad_listen_is_not_a_fallback_or_an_argument() {
 }
 test_preflight_invalid_file() {
   pf_host && echo "made-up-value-7672" >"$TARGET/secrets.env"
-  pf_run && refused ports
+  pf_run && refused ports && has "$T/err" 'line 1'
+  same "$(calls docker)" 0 "malformed file"
 }
+pf_invalid_second() {
+  pf_host
+  printf "%s\n" "OPENAI_API_KEY='made-up-value-7672'" "$1" >"$TARGET/secrets.env"
+  for PF_SHELL in "${SHELLS[@]}"; do
+    rm -f fail-info
+    for daemon in available unavailable; do
+      [ "$daemon" = available ] || : >fail-info
+      pf_run && refused ports && has "$T/err" 'line 2'
+      lacks "$T/err" OPENAI_API_KEY
+      same "$(calls docker)" 0 "invalid second line with Docker $daemon"
+    done
+  done
+}
+test_preflight_malformed_second_line() { pf_invalid_second "OTHER='made-up-value-7679' extra"; }
+test_preflight_duplicate_second_line() { pf_invalid_second "OPENAI_API_KEY='made-up-value-7679'"; }
 test_preflight_absent_file_still_checks_80() {
   pf_host && echo '0: 00000000:0050 00000000:0000 0A' >>sockets
   pf_run && refused ports && has "$T/err" 80 && has "$T/err" 'no secrets file'
 }
 test_preflight_occupied_443_without_listen() {
   pf_host && echo "OPENAI_API_KEY='made-up-value-7673'" >"$TARGET/secrets.env"
-  echo '0: 00000000000000000000000000000000:01BB 00000000:0000 0A' >>sockets
+  echo '0: 00000000000000000000000000000000:01BB 00000000000000000000000000000000:0000 0A' >>ipv6
   pf_run && refused ports && has "$T/err" 443
+}
+test_preflight_unreadable_ipv6_table() {
+  pf_host && rm ipv6 && mkdir ipv6
+  pf_run && refused ports
+}
+test_preflight_without_ipv6_table() {
+  pf_host && rm ipv6
+  pf_run && pf_ok ports
 }
 test_preflight_only_the_loopback_listener_matters() {
   pf_loopback
