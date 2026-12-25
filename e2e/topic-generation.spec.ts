@@ -94,6 +94,80 @@ test.describe('topic-generation', () => {
     expect(await noise()).toEqual([]);
   });
 
+  for (const theme of ['light', 'dark'] as const) {
+    test(
+      'AI status leaves editing available before its answer (' + theme + ')',
+      async ({ page, session }) => {
+        await seedTheme(page, theme);
+        const requests: string[] = [];
+        const bindings: (string | undefined)[] = [];
+        page.on('request', (request) => {
+          const path = new URL(request.url()).pathname;
+          if (path.startsWith('/api/ai/')) requests.push(request.method() + ' ' + path);
+        });
+        let release!: () => void;
+        const held = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        await page.route('**/api/ai/status', async (route) => {
+          bindings.push(route.request().headers()['x-mindsprout-session-binding']);
+          await held;
+          await route.fulfill({ json: { available: false } });
+        });
+        const unavailable = page.getByText('AI 未配置', { exact: true });
+        const child = async () => {
+          await node(page, '新导图').click();
+          await page.keyboard.press('Tab');
+          const field = page.getByRole('textbox', { name: '节点标题' });
+          await field.fill('手动添加');
+          await field.press('Enter');
+          await expect(node(page, '手动添加')).toBeVisible();
+          await waitForSaved(page);
+        };
+        try {
+          await openNewMap(page);
+          await expect.poll(() => bindings.length).toBe(1);
+          await expect(page.getByRole('button', { name: '生成', exact: true })).toBeVisible();
+          await expect(unavailable).toHaveCount(0);
+          await child();
+          await page.getByRole('button', { name: '撤销', exact: true }).click();
+          await expect(page.getByRole('textbox', { name: '主题' })).toBeVisible();
+        } finally {
+          release();
+        }
+        await expect(unavailable).toBeVisible();
+        const chat = page.getByRole('button', { name: '对话', exact: true });
+        for (const kind of ['new', 'populated']) {
+          if (kind === 'populated') {
+            await chat.click();
+            await child();
+            await page.reload();
+            await expect(node(page, '手动添加')).toBeVisible();
+          }
+          await chat.click();
+          const panel = page.locator('aside[aria-label="对话"]');
+          await expect(panel.getByText('AI 未配置')).toBeVisible();
+          await panel.getByRole('textbox', { name: '对话消息' }).fill('这里无法发送');
+          await expect(panel.getByRole('button', { name: '发送' })).toBeDisabled();
+          await expect(editorNotice(page)).toHaveCount(0);
+          await expect(page.locator('html')).toHaveClass(theme);
+          await capture(page, '732-' + kind + '-' + theme);
+          if (kind === 'populated') {
+            await node(page, '手动添加').click({ button: 'right' });
+            for (const name of ['AI 生长', '导入文本…']) {
+              const entry = page.getByRole('menuitem', { name, exact: true });
+              await expect(entry).toBeDisabled();
+              await expect(entry).toContainText('AI 未配置');
+            }
+          }
+        }
+        const binding = Buffer.from(session.username).toString('base64url');
+        expect(bindings).toEqual([binding, binding]);
+        expect(requests).toEqual(['GET /api/ai/status', 'GET /api/ai/status']);
+      },
+    );
+  }
+
   // "Issue #552 Fixture Triage": the form opens in 主题 and switches to 粘贴文本 without pressing
   // 导入 (the import walk is 5.8's case).
   test('New map', async ({ page }) => {

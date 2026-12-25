@@ -16,18 +16,20 @@ import {
   SessionNavigationScope,
 } from '../../components/account/session-navigation';
 import type { ChatHistory } from '../../contexts/map/domain/chat-history';
-import type { AiSource } from '../../contexts/map/domain/generate-source';
+import type { AiSource, AiStatus } from '../../contexts/map/domain/generate-source';
 import type { MapRepository } from '../../contexts/map/domain/map-repository';
 import type { MapVersions } from '../../contexts/map/domain/map-versions';
 import { HttpAiSource } from '../../contexts/map/infrastructure/ai/http-generate-source';
+import { HttpAiStatus } from '../../contexts/map/infrastructure/ai/http-ai-status';
 import { HttpChatHistory } from '../../contexts/map/infrastructure/persistence/http-chat-history';
 import { HttpMapRepository } from '../../contexts/map/infrastructure/persistence/http-map-repository';
 import { readCookie, SESSION_BINDING_COOKIE } from '../../shared/session-binding';
 
-// The injected open path (tests) composes no generate source, chat history or versions.
+// The injected open path (tests) composes only the repository.
 interface ReadyRepository {
   repository: MapRepository;
   generateSource?: AiSource;
+  aiStatus?: AiStatus;
   chatHistory?: ChatHistory;
   versions?: MapVersions;
 }
@@ -62,6 +64,7 @@ export function openSessionRepository(): Promise<ReadyRepository> {
         resolve({
           repository,
           generateSource: new HttpAiSource(undefined, bound),
+          aiStatus: new HttpAiStatus(bound),
           chatHistory: new HttpChatHistory(undefined, bound),
           versions: repository.versions,
         });

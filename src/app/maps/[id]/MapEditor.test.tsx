@@ -9,7 +9,7 @@ import {
 import { Component, StrictMode, type ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
-import { failOnConsoleNoise, nodeWrapper } from '../../../../tests/support/canvas';
+import { failOnConsoleNoise, mindNodeElement, nodeWrapper } from '../../../../tests/support/canvas';
 import { mapOf, node } from '../../../../tests/support/map-domain';
 import { MapFetch } from '../../../../tests/support/map-fetch';
 import { ControlledLibrary, heldResult } from '../../../../tests/support/map-library';
@@ -487,6 +487,48 @@ describe('editor load session expiry', () => {
 });
 
 describe('editor composition', () => {
+  it('checks once under StrictMode and quietly disables Grow and Import before any AI request', async () => {
+    const server = new MapFetch();
+    server.authenticateAs('Status');
+    const binding = Buffer.from('Status', 'utf8').toString('base64url');
+    document.cookie = `mindsprout_session_binding=${binding}; Path=/`;
+    await new HttpMapRepository(server.fetch, binding).put(SEEDED);
+    const calls: unknown[] = [];
+    vi.stubGlobal('fetch', async (...[input, init]: Parameters<typeof fetch>) => {
+      if (input === '/api/maps/' + SEEDED.id + '/chat') return Response.json({ entries: [] });
+      if (input === '/api/maps/' + SEEDED.id) return server.fetch(input, init);
+      calls.push([
+        input,
+        init?.method,
+        new Headers(init?.headers).get('x-mindsprout-session-binding'),
+      ]);
+      return Response.json({ available: false });
+    });
+    render(
+      <StrictMode>
+        <MapRepositoryProvider>
+          <MapEditor id={SEEDED.id} />
+        </MapRepositoryProvider>
+      </StrictMode>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: '对话' }));
+    await screen.findByText('AI 未配置');
+    fireEvent.click(nodeWrapper('a'));
+    expect(mindNodeElement('a').getAttribute('aria-pressed')).toBe('true');
+    const canvas = screen.getByRole('region', { name: '思维导图画布' });
+    for (const key of ['ctrlKey', 'metaKey']) {
+      expect(fireEvent.keyDown(canvas, { key: 'Enter', [key]: true })).toBe(true);
+    }
+    fireEvent.contextMenu(nodeWrapper('a'));
+    for (const name of ['AI 生长', '导入文本…']) {
+      const item = screen.getByRole('menuitem', { name, description: 'AI 未配置' });
+      expect(item.getAttribute('aria-disabled')).toBe('true');
+    }
+    expect(screen.queryByText(/失败：AI 未配置/)).toBeNull();
+    expect(screen.queryByRole('alert', { hidden: true })).toBeNull();
+    expect(calls).toStrictEqual([['/api/ai/status', 'GET', binding]]);
+  });
+
   it('hands the session generate source to the editor, so 生成 posts with the session binding', async () => {
     const server = new MapFetch();
     server.authenticateAs('Composer');

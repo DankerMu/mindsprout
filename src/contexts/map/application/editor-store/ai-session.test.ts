@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { heldResult } from '../../../../../tests/support/map-library';
 import { currentMap, type Store } from '../../../../../tests/support/editor-store';
 import { FakeAiSource, FakeRun } from '../../../../../tests/support/generate-source';
 import { mapOf, node } from '../../../../../tests/support/map-domain';
@@ -172,4 +173,76 @@ describe('non-op events in a Generate session', () => {
     });
     await Promise.all(pushed);
   });
+});
+
+describe('AI status on opening an editor', () => {
+  it('checks once per visit, without holding edits or starting a session', async () => {
+    const pending = heldResult<boolean>();
+    const read = vi.fn(() => pending.promise);
+    const store = createEditorStore({ aiStatus: { read } });
+    await store.getState().checkAiStatus();
+    expect(read).not.toHaveBeenCalled();
+    store.getState().load(mapOf(node('r')));
+    const checked = store.getState().checkAiStatus();
+    await store.getState().checkAiStatus();
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(store.getState()).toMatchObject({
+      generating: false,
+      groupOpen: false,
+      aiUnavailable: false,
+    });
+    store.getState().dispatch(ROOT_OP);
+    store.getState().setChatOpen(true);
+    const edited = store.getState();
+    pending.resolve(false);
+    await checked;
+    expect(store.getState()).toEqual({ ...edited, aiUnavailable: true });
+    await store.getState().checkAiStatus();
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores a stale response and checks the next visit independently', async () => {
+    const pending = heldResult<boolean>();
+    const read = vi
+      .fn<() => Promise<boolean>>()
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValue(true);
+    const store = createEditorStore({ aiStatus: { read } });
+    store.getState().load(mapOf(node('r')));
+    const first = store.getState().checkAiStatus();
+    store.getState().load({ ...mapOf(node('r')), id: 'next' });
+    const next = store.getState();
+    pending.resolve(false);
+    await first;
+    await next.checkAiStatus();
+    expect(store.getState()).toBe(next);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['failed', 'late'] as const)(
+    'a %s status cannot override an unavailable AI response',
+    async (status) => {
+      const pending = heldResult<boolean>();
+      const source = new FakeAiSource();
+      const store = createEditorStore({
+        generateSource: source,
+        aiStatus: { read: () => pending.promise },
+      });
+      store.getState().load(mapOf(node('r')));
+      const checked = store.getState().checkAiStatus();
+      if (status === 'failed') {
+        pending.reject(new Error('500'));
+        await checked;
+        expect(store.getState()).toMatchObject({ aiUnavailable: false, notice: null });
+      }
+      const done = store.getState().grow('expand', 'r');
+      source.growRun(0).fail(new GenerateError('ai-unavailable'));
+      await done;
+      const failed = store.getState();
+      expect(failed).toMatchObject({ aiUnavailable: true, notice: '生长失败：AI 未配置' });
+      if (status === 'late') pending.resolve(true);
+      await checked;
+      expect(store.getState()).toBe(failed);
+    },
+  );
 });

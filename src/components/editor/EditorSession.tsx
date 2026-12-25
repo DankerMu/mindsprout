@@ -8,7 +8,7 @@ import {
   type EditorState,
 } from '../../contexts/map/application/editor-store/editor-store';
 import type { ChatHistory } from '../../contexts/map/domain/chat-history';
-import type { AiSource } from '../../contexts/map/domain/generate-source';
+import type { AiSource, AiStatus } from '../../contexts/map/domain/generate-source';
 import type { MapRepository } from '../../contexts/map/domain/map-repository';
 import type { MapVersions } from '../../contexts/map/domain/map-versions';
 import type { MindMap } from '../../contexts/map/domain/types';
@@ -30,6 +30,7 @@ export function EditorSession({
   map,
   repository,
   generateSource,
+  aiStatus,
   chatHistory,
   versions,
   children,
@@ -37,6 +38,7 @@ export function EditorSession({
   map: MindMap;
   repository: MapRepository;
   generateSource?: AiSource;
+  aiStatus?: AiStatus;
   chatHistory?: ChatHistory;
   versions?: MapVersions;
   children: ReactNode;
@@ -45,6 +47,7 @@ export function EditorSession({
     const created = createEditorStore({
       repository,
       ...(generateSource === undefined ? {} : { generateSource }),
+      ...(aiStatus === undefined ? {} : { aiStatus }),
       ...(chatHistory === undefined ? {} : { chatHistory }),
       ...(versions === undefined ? {} : { versions }),
     });
@@ -53,6 +56,7 @@ export function EditorSession({
   });
   const { store } = session;
   useEffect(() => {
+    void store.getState().checkAiStatus();
     // Stop first: it ends the generate group synchronously, so the flush saves the partial map.
     // stopGeneration does nothing when idle.
     const leave = (): void => {

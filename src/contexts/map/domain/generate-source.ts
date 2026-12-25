@@ -4,6 +4,11 @@ import type { MindMap, MindNode, NodeId } from './types';
 
 // Op source port of the map context (design D9). Type-only: adapters live in infrastructure/.
 
+// One configuration read, independent of AI sessions. A failed or malformed answer rejects.
+export interface AiStatus {
+  read(): Promise<boolean>;
+}
+
 export interface GenerateInput {
   topic: string;
   rootId: NodeId;
