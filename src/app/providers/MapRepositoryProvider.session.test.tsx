@@ -94,7 +94,7 @@ it('rebinds the document repository only when the account binding changes', asyn
     const binding = new Headers(init?.headers).get('x-mindsprout-session-binding');
     if (input === '/api/maps/bob-map/chat') {
       chatReads.push({ input, binding });
-      return Response.json({ entries: [] });
+      return Response.json({ entries: [], hasMore: false });
     }
     if (input !== '/api/ai/generate') return server.fetch(input, init);
     generateHeaders.push(binding);

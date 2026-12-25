@@ -77,11 +77,8 @@ export class PostgresChatHistoryStore {
 
   forUser(userId: string) {
     const sql = this.sql;
-    // The unpaged route calls list(mapId) until task 8.1b.
-    function list(mapId: string): Promise<ChatEntry[]>;
-    function list(mapId: string, page: { before?: string }): Promise<HistoryPage>;
-    async function list(mapId: string, page?: { before?: string }) {
-      const through = throughId(page?.before);
+    async function list(mapId: string, page: { before?: string }): Promise<HistoryPage> {
+      const through = throughId(page.before);
       return sql.begin(async (tx) => {
         await tx`select set_config('app.user_id', ${userId}, true)`;
         // The 51st turn, if present, belongs to the older page; every marker
@@ -89,14 +86,14 @@ export class PostgresChatHistoryStore {
         // owner/map/id index, with one snapshot for the rows and the boundary.
         const rows = await tx<(EntryRow & { more: boolean })[]>`
           with history as not materialized (select * from chat_turns where map_id = ${mapId} and id <= ${through}),
-          boundary as (select id from history where ${page !== undefined} and kind = 'turn'
+          boundary as (select id from history where kind = 'turn'
                        order by id desc offset ${PAGE_TURNS} limit 1)
           select id, kind, user_text, assistant_text, changes, status, created_at,
                  exists (select from boundary) as more from history
           where id > coalesce((select id from boundary), 0) order by id
         `;
         const entries = rows.map(entry);
-        return page === undefined ? entries : { entries, hasMore: rows[0]?.more ?? false };
+        return { entries, hasMore: rows[0]?.more ?? false };
       });
     }
 

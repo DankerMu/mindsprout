@@ -32,12 +32,22 @@ async function withOwnedHistory(
 }
 
 export function GET(request: Request, { params }: RouteContext): Promise<Response> {
+  const page: { before?: string } = {};
   return withOwnedHistory(
     request,
     params,
     'map.chat.get.failed',
-    () => undefined,
-    async (history, id) => Response.json({ entries: await history.list(id) }),
+    () => {
+      const bounds = new URL(request.url).searchParams.getAll('before');
+      const [before] = bounds;
+      if (before === undefined) return undefined;
+      if (bounds.length > 1 || !/^\d+$/.test(before)) {
+        return Response.json({ error: 'invalid-cursor' }, { status: 400 });
+      }
+      page.before = before;
+      return undefined;
+    },
+    async (history, id) => Response.json(await history.list(id, page)),
   );
 }
 

@@ -234,6 +234,13 @@ HTTP 404
 body == "{\"error\":\"not-found\"}"
 header "Set-Cookie" not exists
 
+GET {{base_url}}/api/maps/absent-{{newUuid}}/chat?before=abc
+
+HTTP 400
+[Asserts]
+body == "{\"error\":\"invalid-cursor\"}"
+header "Set-Cookie" not exists
+
 GET {{base_url}}/api/maps/absent-{{newUuid}}/chat
 
 HTTP 404
@@ -323,7 +330,7 @@ GET {{base_url}}/api/maps/{{username}}/chat
 
 HTTP 200
 [Asserts]
-body == "{\"entries\":[]}"
+body == "{\"entries\":[],\"hasMore\":false}"
 header "Set-Cookie" not exists
 
 DELETE {{base_url}}/api/maps/{{username}}/chat
@@ -904,7 +911,10 @@ body matches /^event: text\ndata: \{"delta":"好的，已按你的要求调整�
 GET {{base_url}}/api/maps/{{grow_username}}/chat
 
 HTTP 200
+[Captures]
+first_entry: jsonpath "$.entries[0].id"
 [Asserts]
+jsonpath "$.hasMore" == false
 jsonpath "$.entries" count == 1
 jsonpath "$.entries[0].kind" == "turn"
 jsonpath "$.entries[0].status" == "completed"
@@ -913,3 +923,10 @@ jsonpath "$.entries[0].assistantText" == "好的，已按你的要求调整导�
 jsonpath "$.entries[0].changes.added" == 1
 jsonpath "$.entries[0].inputTokens" not exists
 jsonpath "$.entries[0].estimatedTokens" not exists
+
+GET {{base_url}}/api/maps/{{grow_username}}/chat?before={{first_entry}}
+
+HTTP 200
+[Asserts]
+jsonpath "$.entries" count == 0
+jsonpath "$.hasMore" == false

@@ -42,7 +42,7 @@ const AT = new Date('2026-12-01T08:00:00.000Z');
 const LATER = new Date('2026-12-01T08:05:00.000Z');
 const HISTORY_QUERY =
   'with history as not materialized (select * from chat_turns where map_id = ? and id <= ?), ' +
-  "boundary as (select id from history where ? and kind = 'turn' order by id desc offset ? limit 1) " +
+  "boundary as (select id from history where kind = 'turn' order by id desc offset ? limit 1) " +
   'select id, kind, user_text, assistant_text, changes, status, created_at, ' +
   'exists (select from boundary) as more from history ' +
   'where id > coalesce((select id from boundary), 0) order by id';
@@ -51,7 +51,7 @@ const HISTORY_QUERY =
 const operations: [string, (history: History) => Promise<unknown>, number][] = [
   ['append turn', (history) => history.append('m1', TURN), 2],
   ['append summary', (history) => history.append('m1', { kind: 'summary', text: 'S' }), 2],
-  ['list', (history) => history.list('m1'), 2],
+  ['list', (history) => history.list('m1', {}), 2],
   ['modelView', (history) => history.modelView('m1'), 4],
   ['clear', (history) => history.clear('m1'), 2],
 ];
@@ -169,7 +169,7 @@ describe('PostgresChatHistoryStore', () => {
       },
     ]);
     const history = new PostgresChatHistoryStore(db.sql).forUser('alice');
-    const entries = await history.list('m1');
+    const { entries } = await history.list('m1', {});
     expect(entries).toStrictEqual([
       {
         id: '41',
@@ -184,13 +184,8 @@ describe('PostgresChatHistoryStore', () => {
     ]);
     expect(JSON.stringify(entries)).not.toContain('摘要正文');
     expect(statement(db.transaction.mock.calls[1])).toBe(HISTORY_QUERY);
-    expect(db.transaction.mock.calls[1]?.slice(1)).toEqual([
-      'm1',
-      '9223372036854775807',
-      false,
-      50,
-    ]);
-    expect(await history.list('m1')).toStrictEqual([]);
+    expect(db.transaction.mock.calls[1]?.slice(1)).toEqual(['m1', '9223372036854775807', 50]);
+    expect(await history.list('m1', {})).toStrictEqual({ entries: [], hasMore: false });
   });
 
   it('reads a page and its older-turn flag in one statement after binding the user', async () => {
@@ -217,7 +212,7 @@ describe('PostgresChatHistoryStore', () => {
     });
     expect(db.transaction).toHaveBeenCalledTimes(2);
     expect(statement(db.transaction.mock.calls[1])).toBe(HISTORY_QUERY);
-    expect(db.transaction.mock.calls[1]?.slice(1)).toEqual(['m1', '9007199254740992', true, 50]);
+    expect(db.transaction.mock.calls[1]?.slice(1)).toEqual(['m1', '9007199254740992', 50]);
     expect(db.query).not.toHaveBeenCalled();
     const failure = new Error('page read failed');
     db.transaction.mockResolvedValueOnce([]).mockRejectedValueOnce(failure);
@@ -236,7 +231,7 @@ describe('PostgresChatHistoryStore', () => {
       const db = database();
       const history = new PostgresChatHistoryStore(db.sql).forUser('alice');
       expect(await history.list('m1', { before })).toStrictEqual({ entries: [], hasMore: false });
-      expect(db.transaction.mock.calls[1]?.slice(1)).toEqual(['m1', through, true, 50]);
+      expect(db.transaction.mock.calls[1]?.slice(1)).toEqual(['m1', through, 50]);
     },
   );
 

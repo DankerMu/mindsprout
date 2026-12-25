@@ -108,7 +108,7 @@ async function appendAll(
 }
 
 async function shapes(history: History, mapId: string) {
-  return (await history.list(mapId)).map((entry) =>
+  return (await history.list(mapId, {})).entries.map((entry) =>
     entry.kind === 'turn' ? `${entry.kind}:${entry.userText}:${entry.status}` : entry.kind,
   );
 }
@@ -123,6 +123,18 @@ function stamped(entry: ChatEntry | undefined) {
   expect(entry.id).toMatch(/^\d+$/);
   expect(entry.createdAt).toMatch(ISO);
   return { id: entry.id, createdAt: entry.createdAt };
+}
+
+// Only ids and timestamps come from the database. Compare every other field with the seed.
+function expectedEntries(inputs: Parameters<History['append']>[1][], actual: ChatEntry[]) {
+  const ids = actual.map((entry) => BigInt(stamped(entry).id));
+  expect(ids.every((id, i) => id > (ids[i - 1] ?? 0n))).toBe(true);
+  return inputs.map((input, i) => {
+    const header = { ...stamped(actual[i]), kind: input.kind };
+    if (input.kind === 'summary') return header;
+    const { userText, assistantText, changes, status } = input;
+    return { ...header, userText, assistantText, changes, status };
+  });
 }
 
 async function expectNoPoolIdentity() {
@@ -141,14 +153,12 @@ describe('PostgresChatHistoryStore under real RLS', () => {
     [51, [50, 1]],
     [120, [50, 50, 20]],
   ] as const)(
-    'pages %i turns newest page first without changing either whole read',
+    'pages %i turns newest page first without changing the model view',
     async (n, counts) => {
       const { history } = await userWithMaps('m');
       const inputs = turns(1, n);
       await appendAll(history, 'm', ...inputs);
-      const all = await history.list('m');
       const expected = inputs.map((input) => input.userText);
-      expect(labels(all)).toEqual(expected);
       const seen: ChatEntry[] = [];
       for (const [i, count] of counts.entries()) {
         const page = await history.list('m', seen[0] ? { before: seen[0].id } : {});
@@ -156,7 +166,8 @@ describe('PostgresChatHistoryStore under real RLS', () => {
         expect(page.hasMore).toBe(i < counts.length - 1);
         seen.unshift(...page.entries);
       }
-      expect(seen).toStrictEqual(all);
+      expect(labels(seen)).toEqual(expected);
+      expect(seen).toStrictEqual(expectedEntries(inputs, seen));
       expect(texts(await history.modelView('m'))).toEqual(expected);
       await history.clear('m');
       expect(await history.list('m', {})).toStrictEqual({ entries: [], hasMore: false });
@@ -181,20 +192,19 @@ describe('PostgresChatHistoryStore under real RLS', () => {
 
   it('puts every intervening divider on the newer page, preserving leading and trailing markers', async () => {
     const { history } = await userWithMaps('m');
-    await appendAll(
-      history,
-      'm',
+    const inputs = [
       summary('start'),
       ...turns(1, 50),
       summary('boundary'),
       summary('second'),
       ...turns(51, 100),
       summary('end'),
-    );
-    const all = await history.list('m');
+    ];
+    await appendAll(history, 'm', ...inputs);
     const newest = await history.list('m', {});
-    expect(newest).toStrictEqual({ entries: all.slice(51), hasMore: true });
     const older = await history.list('m', { before: stamped(newest.entries[0]).id });
+    const all = expectedEntries(inputs, [...older.entries, ...newest.entries]);
+    expect(newest).toStrictEqual({ entries: all.slice(51), hasMore: true });
     expect(older).toStrictEqual({ entries: all.slice(0, 51), hasMore: false });
     expect([...older.entries, ...newest.entries]).toStrictEqual(all);
   });
@@ -208,7 +218,7 @@ describe('PostgresChatHistoryStore under real RLS', () => {
       hasMore: false,
     });
     await appendAll(history, 'm', ...turns(1, 3), summary('last'));
-    const all = await history.list('m');
+    const { entries: all } = await history.list('m', {});
     expect(labels(all)).toEqual(['summary', 'u-1', 'u-2', 'u-3', 'summary']);
     for (const before of ['9223372036854775808', '9'.repeat(140000)]) {
       expect(await history.list('m', { before })).toStrictEqual({ entries: all, hasMore: false });
@@ -249,7 +259,7 @@ describe('PostgresChatHistoryStore under real RLS', () => {
       inputTokens: 3000,
       estimatedTokens: 1000,
     });
-    const [entry, ...rest] = await history.list('m1');
+    const [entry, ...rest] = (await history.list('m1', {})).entries;
     expect(rest).toEqual([]);
     expect(entry).toStrictEqual({
       ...stamped(entry),
@@ -271,7 +281,7 @@ describe('PostgresChatHistoryStore under real RLS', () => {
       'summary',
       'turn:u-3:failed',
     ]);
-    const ids = (await history.list('m1')).map(({ id }) => BigInt(id));
+    const ids = (await history.list('m1', {})).entries.map(({ id }) => BigInt(id));
     expect(ids).toEqual([...ids].sort((left, right) => (left < right ? -1 : 1)));
     expect(new Set(ids).size).toBe(4);
   });
@@ -284,7 +294,7 @@ describe('PostgresChatHistoryStore under real RLS', () => {
       turn('1', { inputTokens: 98765, estimatedTokens: 43210 }),
       summary('摘要正文'),
     );
-    const entries = await history.list('m1');
+    const entries = (await history.list('m1', {})).entries;
     expect(entries[1]).toStrictEqual({ ...stamped(entries[1]), kind: 'summary' });
     const body = JSON.stringify(entries);
     for (const hidden of ['摘要正文', '98765', '43210', 'inputTokens', 'estimatedTokens']) {
@@ -294,7 +304,7 @@ describe('PostgresChatHistoryStore under real RLS', () => {
 
   it('lists an empty history and an empty model view for a new map', async () => {
     const { history } = await userWithMaps('m1');
-    expect(await history.list('m1')).toEqual([]);
+    expect(await history.list('m1', {})).toEqual({ entries: [], hasMore: false });
     expect(await history.modelView('m1')).toStrictEqual({
       summary: null,
       turns: [],
@@ -422,7 +432,7 @@ describe('PostgresChatHistoryStore under real RLS', () => {
     );
     await history.append('m2', turn('other'));
     await history.clear('m1');
-    expect(await history.list('m1')).toEqual([]);
+    expect(await history.list('m1', {})).toEqual({ entries: [], hasMore: false });
     expect(await history.modelView('m1')).toStrictEqual({
       summary: null,
       turns: [],
@@ -432,7 +442,7 @@ describe('PostgresChatHistoryStore under real RLS', () => {
     expect(await maps.forUser(id).get('m1')).toStrictEqual(map);
     await history.clear('m1');
     await history.clear('m1');
-    expect(await history.list('m1')).toEqual([]);
+    expect(await history.list('m1', {})).toEqual({ entries: [], hasMore: false });
   });
 
   it('isolates two users who both have a map with the same id', async () => {
@@ -447,7 +457,7 @@ describe('PostgresChatHistoryStore under real RLS', () => {
       calibration: { inputTokens: 10, estimatedTokens: 5 },
     });
     await bob.history.clear('M');
-    expect(await bob.history.list('M')).toEqual([]);
+    expect(await bob.history.list('M', {})).toEqual({ entries: [], hasMore: false });
     expect(await shapes(alice.history, 'M')).toEqual(['turn:u-alice-1:completed', 'summary']);
     expect((await alice.history.modelView('M')).summary).toBe('alice-summary');
     expect(
@@ -470,7 +480,7 @@ describe('PostgresChatHistoryStore under real RLS', () => {
         });
       }
     }
-    expect(await bob.history.list('mine')).toEqual([]);
+    expect(await bob.history.list('mine', {})).toEqual({ entries: [], hasMore: false });
     expect(await bob.history.modelView('mine')).toStrictEqual({
       summary: null,
       turns: [],
@@ -489,7 +499,7 @@ describe('PostgresChatHistoryStore under real RLS', () => {
     const calls: (() => Promise<unknown>)[] = [
       () => history.append('m1', turn('1', { inputTokens: 2, estimatedTokens: 1 })),
       () => history.append('m1', summary('S')),
-      () => history.list('m1'),
+      () => history.list('m1', {}),
       () => history.modelView('m1'),
       () => history.clear('m1'),
       () => expect(history.append('missing', turn('x'))).rejects.toMatchObject({ code: '23503' }),

@@ -495,7 +495,8 @@ describe('editor composition', () => {
     await new HttpMapRepository(server.fetch, binding).put(SEEDED);
     const calls: unknown[] = [];
     vi.stubGlobal('fetch', async (...[input, init]: Parameters<typeof fetch>) => {
-      if (input === '/api/maps/' + SEEDED.id + '/chat') return Response.json({ entries: [] });
+      if (input === '/api/maps/' + SEEDED.id + '/chat')
+        return Response.json({ entries: [], hasMore: false });
       if (input === '/api/maps/' + SEEDED.id) return server.fetch(input, init);
       calls.push([
         input,
@@ -587,7 +588,7 @@ describe('editor composition', () => {
         method: init?.method,
         binding: headers.get('x-mindsprout-session-binding'),
       });
-      return Response.json({ entries: [] });
+      return Response.json({ entries: [], hasMore: false });
     });
     await new HttpMapRepository(server.fetch, binding).put({ ...mapOf(node('r')), id: 'fresh' });
     document.cookie = `mindsprout_session_binding=${binding}; Path=/`;
