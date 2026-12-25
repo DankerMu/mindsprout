@@ -73,7 +73,7 @@ describe('HTTP chat history requests', () => {
       return Promise.resolve(Response.json({ hasMore: false, entries: [] }));
     });
     try {
-      expect(await new HttpChatHistory().list('m1')).toStrictEqual([]);
+      expect(await new HttpChatHistory().list('m1')).toStrictEqual({ entries: [], hasMore: false });
       expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/maps/m1/chat', { method: 'GET' });
     } finally {
       fetch.mockRestore();
@@ -100,13 +100,51 @@ describe.each(['list', 'clear'] as const)('HTTP chat history %s path safety', (m
 
 describe('HTTP chat history pagination', () => {
   const path = '/api/maps/m1/chat';
+  it.each([true, false])(
+    'reads just one bound page with before and hasMore %s',
+    async (hasMore) => {
+      const page = { entries: [turn, summary], hasMore };
+      const send = fakeFetch(() => Response.json(page));
+      const cursor = '9007199254740993';
+      await expect(new HttpChatHistory(send, 'QWxpY2U').list('m1', cursor)).resolves.toStrictEqual(
+        page,
+      );
+      expect(send).toHaveBeenCalledTimes(1);
+      const [url, init] = send.mock.calls[0] ?? [];
+      expect(url).toBe(path + '?before=9007199254740993');
+      expect(init?.method).toBe('GET');
+      expect(new Headers(init?.headers).get(SESSION_BINDING_HEADER)).toBe('QWxpY2U');
+    },
+  );
+
+  it('reads a zero bound as an empty page', async () => {
+    const send = fakeFetch();
+    await expect(new HttpChatHistory(send).list('m1', '0')).resolves.toStrictEqual({
+      entries: [],
+      hasMore: false,
+    });
+    expect(send).toHaveBeenCalledExactlyOnceWith(path + '?before=0', { method: 'GET' });
+  });
+
+  it.each(['', '1&before=0', '-1', '3#'])(
+    'rejects invalid cursors %j without a request',
+    async (cursor) => {
+      const send = fakeFetch();
+      await plainError(new HttpChatHistory(send).list('m1', cursor), 'cursor');
+      expect(send).not.toHaveBeenCalled();
+    },
+  );
+
   it('returns all 120 turns once, oldest first, binding every page', async () => {
     const entries = Array.from({ length: 120 }, (_, i) => ({ ...turn, id: String(i + 1) }));
     const send = fakeFetch()
       .mockResolvedValueOnce(Response.json({ entries: entries.slice(70), hasMore: true }))
       .mockResolvedValueOnce(Response.json({ entries: entries.slice(20, 70), hasMore: true }))
       .mockResolvedValueOnce(Response.json({ entries: entries.slice(0, 20), hasMore: false }));
-    await expect(new HttpChatHistory(send, 'QWxpY2U').list('m1')).resolves.toStrictEqual(entries);
+    await expect(new HttpChatHistory(send, 'QWxpY2U').list('m1')).resolves.toStrictEqual({
+      entries,
+      hasMore: false,
+    });
     expect(send.mock.calls.map(([url]) => url)).toEqual([
       path,
       path + '?before=71',
@@ -127,7 +165,7 @@ describe('HTTP chat history pagination', () => {
       ).mockResolvedValueOnce(Response.json({ entries: newest, hasMore: true }));
       const history = new HttpChatHistory(send);
       await expect(history.list('m1')).rejects.toThrow('Missing older turn');
-      await expect(history.list('m1')).resolves.toStrictEqual(entries);
+      await expect(history.list('m1')).resolves.toStrictEqual({ entries, hasMore: false });
       expect(send.mock.calls.map(([url]) => url)).toEqual([path, path + '?before=3', path]);
     },
   );
@@ -161,11 +199,14 @@ describe('HTTP chat history parsing', () => {
     const history = new HttpChatHistory(
       fakeFetch(() => Response.json({ hasMore: false, entries: [turn, summary] })),
     );
-    expect(await history.list('m1')).toStrictEqual([turn, summary]);
+    expect(await history.list('m1')).toStrictEqual({ entries: [turn, summary], hasMore: false });
   });
 
-  it('lists an empty history as []', async () => {
-    expect(await new HttpChatHistory(fakeFetch()).list('m1')).toStrictEqual([]);
+  it('lists an empty history as a final empty page', async () => {
+    expect(await new HttpChatHistory(fakeFetch()).list('m1')).toStrictEqual({
+      entries: [],
+      hasMore: false,
+    });
   });
 
   it.each([

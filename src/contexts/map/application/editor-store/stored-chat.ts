@@ -1,4 +1,4 @@
-import type { ChatEntry, ChatHistory } from '../../domain/chat-history';
+import type { ChatHistory, ChatHistoryPage } from '../../domain/chat-history';
 import { StorageUnauthorizedError } from '../../domain/errors';
 import type { MindMap } from '../../domain/types';
 import type { ChatPanelEntry, ChatPending } from './chat';
@@ -12,23 +12,29 @@ type ChatHistoryStatus = 'idle' | 'loading' | 'loaded' | 'failed';
 // chatHistoryNotice itself; the session-expiry notice goes to the editor's notice.
 export interface StoredChatSlice {
   readonly chatHistoryStatus: ChatHistoryStatus;
+  readonly chatHasMore: boolean;
+  readonly chatOlderStatus: 'idle' | 'loading' | 'failed';
   readonly chatClearing: boolean;
   readonly chatHistoryNotice: string | null;
 }
 
 export const STORED_CHAT_RESET: StoredChatSlice = Object.freeze({
   chatHistoryStatus: 'idle',
+  chatHasMore: false,
+  chatOlderStatus: 'idle',
   chatClearing: false,
   chatHistoryNotice: null,
 });
 
 interface StoredChatView extends StoredChatSlice {
   readonly map: MindMap | null;
+  readonly chatOpen: boolean;
   readonly chatEntries: readonly ChatPanelEntry[];
   readonly chatPending: ChatPending | null;
 }
 
 interface StoredChatFlags extends Partial<StoredChatSlice>, Partial<NoticeSlice> {
+  readonly chatOpen?: boolean;
   readonly chatEntries?: readonly ChatPanelEntry[];
 }
 
@@ -43,12 +49,14 @@ interface StoredChatHost {
 
 const ACTION = 'clearChat';
 
-// Entries listed after `before` was taken: the turns this visit settled while the port call ran.
+// Only turns appended after the old tail settled locally. An older page prepended during a
+// clear belongs to the cleared history, even though it was absent when the clear started.
 function settledSince(
   entries: readonly ChatPanelEntry[],
   before: readonly ChatPanelEntry[],
 ): ChatPanelEntry[] {
-  return entries.filter((entry) => !before.includes(entry));
+  const tail = before.at(-1);
+  return tail === undefined ? [...entries] : entries.slice(entries.lastIndexOf(tail) + 1);
 }
 
 // A read starts on an opening of a loaded map whose history is unread or failed, never while a chat
@@ -64,15 +72,20 @@ function readable({ chatHistoryStatus, chatPending, chatClearing }: StoredChatVi
 // unequal and is dropped without a trace. Every outcome is handled, so no returned promise rejects.
 export function createStoredChat(host: StoredChatHost) {
   let token = {};
+  // Closing cancels older pages without discarding a first read or a pending clear.
+  let olderToken = {};
 
-  const loaded = (current: object, before: readonly ChatPanelEntry[]) => (entries: ChatEntry[]) => {
-    if (current !== token) return;
-    host.set({
-      chatEntries: [...entries, ...settledSince(host.state().chatEntries, before)],
-      chatHistoryStatus: 'loaded',
-      chatHistoryNotice: null,
-    });
-  };
+  const loaded =
+    (current: object, before: readonly ChatPanelEntry[]) =>
+    ({ entries, hasMore }: ChatHistoryPage) => {
+      if (current !== token) return;
+      host.set({
+        chatEntries: [...entries, ...settledSince(host.state().chatEntries, before)],
+        chatHasMore: hasMore,
+        chatHistoryStatus: 'loaded',
+        chatHistoryNotice: null,
+      });
+    };
 
   const loadFailed = (current: object) => (error: unknown) => {
     if (current !== token) return;
@@ -85,8 +98,11 @@ export function createStoredChat(host: StoredChatHost) {
 
   const cleared = (current: object, before: readonly ChatPanelEntry[]) => () => {
     if (current !== token) return;
+    olderToken = {};
     host.set({
       chatEntries: settledSince(host.state().chatEntries, before),
+      chatHasMore: false,
+      chatOlderStatus: 'idle',
       chatHistoryStatus: 'loaded',
       chatClearing: false,
     });
@@ -101,7 +117,7 @@ export function createStoredChat(host: StoredChatHost) {
     );
   };
 
-  // Refusals of clear, in order; none of them changes state. A read or clear in flight is busy.
+  // Only a first read or clear in flight is busy. An older page may overlap a clear.
   const admitClear = (): { map: MindMap; port: ChatHistory } => {
     const map = host.requireMap(ACTION);
     host.requireNotGenerating(ACTION);
@@ -125,6 +141,48 @@ export function createStoredChat(host: StoredChatHost) {
       void port.list(state.map.id).then(loaded(current, state.chatEntries), loadFailed(current));
     },
 
+    readOlder: (): void => {
+      const state = host.state();
+      const { port } = host;
+      const oldest = state.chatEntries[0];
+      if (
+        !state.chatOpen ||
+        !state.chatHasMore ||
+        state.chatOlderStatus === 'loading' ||
+        state.chatPending !== null ||
+        state.chatClearing ||
+        !state.map ||
+        !port ||
+        !oldest
+      )
+        return;
+      const current = olderToken;
+      host.set({ chatOlderStatus: 'loading' });
+      void port.list(state.map.id, oldest.id).then(
+        ({ entries, hasMore }) => {
+          if (current !== olderToken) return;
+          host.set({
+            chatEntries: [...entries, ...host.state().chatEntries],
+            chatHasMore: hasMore,
+            chatOlderStatus: 'idle',
+          });
+        },
+        (error: unknown) => {
+          if (current !== olderToken) return;
+          host.set(
+            error instanceof StorageUnauthorizedError
+              ? { chatOlderStatus: 'idle', ...SESSION_EXPIRED_NOTICE }
+              : { chatOlderStatus: 'failed' },
+          );
+        },
+      );
+    },
+
+    close(): void {
+      olderToken = {};
+      host.set({ chatOpen: false, chatOlderStatus: 'idle' });
+    },
+
     // A success empties the list but keeps turns settled meanwhile, and counts as a read.
     clear(): Promise<void> {
       const { map, port } = admitClear();
@@ -136,6 +194,7 @@ export function createStoredChat(host: StoredChatHost) {
 
     forget(): void {
       token = {};
+      olderToken = {};
     },
   };
 }

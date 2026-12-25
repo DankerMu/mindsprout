@@ -146,6 +146,7 @@ export interface EditorState extends SelectionSlice, StoredChatSlice, NoticeSlic
   sendChat(): Promise<void>;
   // Opening reads the stored history when it is unread or failed (stored-chat.ts).
   setChatOpen(open: boolean): void;
+  loadOlderChat: () => void;
   setChatDraft(text: string): void;
   // The panel notice's 关闭提示.
   dismissChatPanelNotice(): void;
@@ -800,9 +801,13 @@ export function createEditorStore(
       },
 
       setChatOpen(open) {
-        set({ chatOpen: open });
-        if (open) storedChat.read();
+        if (open) {
+          set({ chatOpen: true });
+          storedChat.read();
+        } else storedChat.close();
       },
+
+      loadOlderChat: storedChat.readOlder,
 
       setChatDraft(text) {
         set({ chatDraft: text });

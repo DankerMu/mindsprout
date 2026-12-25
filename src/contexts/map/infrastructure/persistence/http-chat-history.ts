@@ -1,10 +1,11 @@
 import { z } from 'zod';
-import type { ChatEntry, ChatHistory } from '../../domain/chat-history';
+import type { ChatEntry, ChatHistory, ChatHistoryPage } from '../../domain/chat-history';
 import { parseChatEntry } from '../../domain/parse-chat-entry';
 import type { MindMap } from '../../domain/types';
 import { mapPath, readJson, requireSuccess, sendBound } from './http-request';
 
 const historySchema = z.strictObject({ entries: z.array(z.unknown()), hasMore: z.boolean() });
+const decimalId = /^\d+$/;
 
 // Browser adapter of the ChatHistory port over /api/maps/{id}/chat. No request queue: the port
 // has no ordering contract between list and clear.
@@ -14,10 +15,13 @@ export class HttpChatHistory implements ChatHistory {
     private readonly binding?: string,
   ) {}
 
-  async list(mapId: MindMap['id']): Promise<ChatEntry[]> {
+  async list(mapId: MindMap['id'], before?: string): Promise<ChatHistoryPage> {
+    if (before !== undefined) {
+      if (!decimalId.test(before)) throw new Error('Invalid history cursor');
+      return this.readPage(mapId, before);
+    }
     // Keep the panel's whole-history contract until it can request older pages.
     const pages: ChatEntry[][] = [];
-    let before: string | undefined;
     for (;;) {
       const { entries, hasMore } = await this.readPage(mapId, before);
       // Another tab may have cleared the history after hasMore promised an older turn.
@@ -25,7 +29,7 @@ export class HttpChatHistory implements ChatHistory {
         throw new Error('Missing older turn');
       }
       pages.push(entries);
-      if (!hasMore) return pages.reverse().flat();
+      if (!hasMore) return { entries: pages.reverse().flat(), hasMore };
       before = entries[0]?.id;
     }
   }
@@ -43,7 +47,7 @@ export class HttpChatHistory implements ChatHistory {
       // Require strict progress even across summary markers and ids beyond Number precision.
       let previous = -1n;
       for (const { id } of entries) {
-        if (!/^\d+$/.test(id) || BigInt(id) <= previous) throw new Error('Invalid history order');
+        if (!decimalId.test(id) || BigInt(id) <= previous) throw new Error('Invalid history order');
         previous = BigInt(id);
       }
       if (before !== undefined && previous >= BigInt(before))

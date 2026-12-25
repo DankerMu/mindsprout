@@ -32,18 +32,24 @@ export interface ChatSummaryMarker {
 
 export type ChatEntry = ChatTurn | ChatSummaryMarker;
 
+export interface ChatHistoryPage {
+  entries: ChatEntry[];
+  hasMore: boolean;
+}
+
 /**
- * Reads and clears the chat history of one MindMap of the signed-in user. `list` returns every
- * turn and summary marker, oldest first; a map with no history lists `[]`. `clear` removes every
+ * Reads and clears the chat history of one MindMap of the signed-in user. `list` returns turns
+ * and summary markers oldest first, strictly before the decimal entry id when given. `hasMore`
+ * means an older turn exists. A map with no history returns an empty page. `clear` removes every
  * entry of the map and leaves the map itself unchanged; clearing an empty history succeeds.
  *
  * Error contract:
  * - `StorageUnauthorizedError` identifies an ended session; the editor shows the session-expiry
  *   notice without navigating.
  * - Any other failure, including a map the user does not own or that does not exist, rejects
- *   with the underlying error. `list` never resolves `[]` for a missing map.
+ *   with the underlying error. `list` never resolves an empty page for a missing map.
  */
 export interface ChatHistory {
-  list(mapId: MindMap['id']): Promise<ChatEntry[]>;
+  list(mapId: MindMap['id'], before?: string): Promise<ChatHistoryPage>;
   clear(mapId: MindMap['id']): Promise<void>;
 }
