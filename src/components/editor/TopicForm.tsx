@@ -144,9 +144,12 @@ export function TopicForm({ inert = false, cover }: { inert?: boolean; cover?: R
     <>
       {bar}
       <section className="relative flex-none border-b border-border bg-muted px-4 py-2 text-sm">
-        <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1" inert={inert}>
+        <div
+          className="flex flex-wrap items-baseline gap-x-5 gap-y-1 max-sm:flex-col"
+          inert={inert}
+        >
           <h2 className="font-semibold">开始方式</h2>
-          <ul className="flex list-disc flex-col gap-x-7 pl-4 text-muted-foreground lg:flex-row">
+          <ul className="flex list-disc flex-wrap gap-x-7 pl-4 text-muted-foreground max-sm:flex-col">
             {!aiUnavailable && (
               <>
                 <li>输入主题，AI 生成导图骨架</li>

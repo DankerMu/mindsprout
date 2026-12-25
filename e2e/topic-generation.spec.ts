@@ -55,6 +55,48 @@ async function addManualChild(page: Page) {
   await waitForSaved(page);
 }
 
+// A one-pixel change around 1024 must not flip a guide that already has room.
+async function checkGuideLayout(page: Page, available: boolean, theme: string) {
+  const heading = page.getByRole('heading', { name: '开始方式' });
+  async function measure(width: number) {
+    await page.setViewportSize({ width, height: 800 });
+    const result = await heading.evaluate((title) => {
+      const guide = title.closest('section');
+      const list = guide?.querySelector('ul');
+      if (!guide || !list) throw Error('missing guide');
+      return {
+        width: window.innerWidth,
+        fits: [document.documentElement, document.body, guide, list].every(
+          (el) => el.scrollWidth <= el.clientWidth,
+        ),
+        direction: getComputedStyle(list).flexDirection,
+        height: guide.clientHeight,
+      };
+    });
+    expect(result.width).toBe(width);
+    expect(result.fits).toBe(true);
+    return { direction: result.direction, height: result.height };
+  }
+  for (const mode of available ? ['主题', '粘贴文本'] : [null]) {
+    if (mode) await page.getByRole('radio', { name: mode }).check();
+    const tablet = await measure(1023);
+    expect(await measure(1024)).toEqual(tablet);
+    await measure(390);
+    await expect(heading).toBeInViewport({ ratio: 1 });
+    await expect(page.getByText('按 Tab 给根节点添加子节点，手动搭建')).toBeInViewport({
+      ratio: 1,
+    });
+    if (!available)
+      await expect(page.getByRole('link', { name: '去模型设置' })).toBeInViewport({ ratio: 1 });
+    await page.getByRole('button', { name: '适应画布' }).click();
+    await expect(node(page, '新导图')).toBeInViewport({ ratio: 1 });
+    const variant = mode === '主题' ? 'topic' : mode === '粘贴文本' ? 'paste' : 'manual';
+    await capture(page, '733-390-' + variant + '-' + theme);
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByRole('button', { name: '适应画布' }).click();
+}
+
 async function submit(page: Page, topic: string) {
   await page.getByRole('textbox', { name: '主题' }).fill(topic);
   await page.getByRole('button', { name: '生成', exact: true }).click();
@@ -140,6 +182,7 @@ test.describe('topic-generation', () => {
           expect(await storageNames(page)).toEqual(before);
         }
         await capture(page, '733-' + variant + '-' + theme);
+        await checkGuideLayout(page, available, theme);
         await addManualChild(page);
         await expect(heading).toHaveCount(0);
         await expect(settings).toHaveCount(0);
