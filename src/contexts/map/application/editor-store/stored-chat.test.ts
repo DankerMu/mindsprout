@@ -577,3 +577,179 @@ describe('clearing the stored history', () => {
     expect(history.lists).toHaveLength(1);
   });
 });
+
+describe('loading older chat pages', () => {
+  const latest = [SUMMARY, SECOND];
+
+  function clearSuccessfully(store: Store, history: FakeChatHistory) {
+    const clear = store.getState().clearChat();
+    history.clearCall(0).resolve();
+    return clear;
+  }
+
+  async function paged() {
+    const panel = setup();
+    const { store, history } = panel;
+    const { loadOlderChat: older } = store.getState();
+    open(store);
+    older();
+    expect(history.lists.map(({ before }) => before)).toStrictEqual([undefined]);
+    history.listCall(0).resolve(latest, true);
+    await flush();
+    expect(store.getState()).toMatchObject({ chatEntries: latest, chatHasMore: true });
+    return { ...panel, older };
+  }
+
+  it('prepends once before a divider, retaining settled turns and cached pages across openings', async () => {
+    const panel = await paged();
+    const { store, history, older } = panel;
+    older();
+    older();
+    expect(history.lists).toHaveLength(2);
+    expect(history.listCall(1)).toMatchObject({ before: 's-2', mapId: 'm1' });
+    expect(store.getState().chatOlderStatus).toBe('loading');
+    const page = [FIRST, { ...SUMMARY, id: 's-1a' }, { ...SECOND, id: 's-1b' }];
+    const listed = [...page, SUMMARY, SECOND];
+    history.listCall(1).resolve(page, true);
+    await flush();
+    reopen(store);
+    expect(store.getState()).toMatchObject({ chatEntries: listed, chatHasMore: true });
+    older();
+    expect(history.listCall(2).before).toBe('s-1');
+    await startChat(panel).end();
+    const earliest = { ...FIRST, id: 's-0' };
+    history.listCall(2).resolve([earliest]);
+    await flush();
+    reopen(store);
+    older();
+    expect(history.lists).toHaveLength(3);
+    expect(store.getState()).toMatchObject({
+      chatEntries: [earliest, ...listed, SENT],
+      chatOlderStatus: 'idle',
+      chatHasMore: false,
+    });
+  });
+
+  it('waits for Chat but reads during Grow, adding no divider for a summary stored this visit', async () => {
+    const panel = await paged();
+    const { store, source, history, older } = panel;
+    const chat = startChat(panel);
+    older();
+    expect(history.lists).toHaveLength(1);
+    await chat.end();
+    reopen(store);
+    expect(store.getState()).toMatchObject({ chatEntries: [...latest, SENT], chatHasMore: true });
+    const done = store.getState().grow('expand', 'p');
+    older();
+    expect(history.lists).toHaveLength(2);
+    expect(history.listCall(1).before).toBe('s-2');
+    history.listCall(1).resolve([FIRST]);
+    source.growRun(0).finish();
+    await done;
+    await flush();
+    expect(store.getState().chatEntries).toStrictEqual([...STORED, SENT]);
+  });
+
+  it('keeps older failure across failed clear and sent turn, retries the cursor, reports only expiry on 401', async () => {
+    const panel = await paged();
+    const { store, history, older } = panel;
+    const before = historyOf(store);
+    older();
+    history.listCall(1).reject(new Error('network'));
+    await flush();
+    expect(store.getState().chatOlderStatus).toBe('failed');
+    expect(historyOf(store)).toStrictEqual(before);
+    const clear = store.getState().clearChat();
+    older();
+    expect(history.lists).toHaveLength(2);
+    history.clearCall(0).reject(new Error('offline'));
+    await clear;
+    await startChat(panel).end();
+    expect(store.getState().chatOlderStatus).toBe('failed');
+    older();
+    expect(store.getState().chatOlderStatus).toBe('loading');
+    expect(history.listCall(2).before).toBe('s-2');
+    history.listCall(2).reject(new StorageUnauthorizedError('401'));
+    await flush();
+    expect(store.getState()).toMatchObject({
+      chatEntries: [...latest, SENT],
+      chatHasMore: true,
+      chatOlderStatus: 'idle',
+      notice: SESSION_EXPIRED,
+      noticeAction: { kind: 'relogin' },
+    });
+  });
+
+  it.each(['close', 'clear'])('drops an older-page failure on %s', async (action) => {
+    const { store, history, older } = await paged();
+    older();
+    history.listCall(1).reject(new Error('network'));
+    await flush();
+    expect(store.getState().chatOlderStatus).toBe('failed');
+    if (action === 'close') store.getState().setChatOpen(false);
+    else await clearSuccessfully(store, history);
+    older();
+    expect(history.lists).toHaveLength(2);
+    expect(store.getState().chatOlderStatus).toBe('idle');
+  });
+
+  describe.each(['close', 'clear', 'map'])('after %s', (action) => {
+    it.each(['resolve', 'reject', '401'])(
+      'drops stale %s even after reopening',
+      async (outcome) => {
+        const { store, history, older } = await paged();
+        older();
+        if (action === 'map') store.getState().load(MAP_B);
+        if (action === 'clear') await clearSuccessfully(store, history);
+        if (action === 'close') reopen(store);
+        else open(store);
+        expect(store.getState()).toMatchObject({
+          chatEntries: action === 'close' ? latest : [],
+          chatOlderStatus: 'idle',
+          chatHasMore: action === 'close',
+        });
+        older();
+        const before = store.getState();
+        expect(before.chatOlderStatus).toBe(action === 'close' ? 'loading' : 'idle');
+        const late = history.listCall(1);
+        if (outcome === 'resolve') late.resolve([FIRST]);
+        else late.reject(outcome === '401' ? new StorageUnauthorizedError('401') : new Error());
+        await flush();
+        expect(store.getState()).toBe(before);
+        if (action === 'close') {
+          history.listCall(2).resolve([FIRST]);
+          await flush();
+          expect(store.getState().chatEntries).toStrictEqual(STORED);
+        }
+      },
+    );
+  });
+
+  it.each(['older then clear', 'older then failure', 'failure then older'])(
+    'preserves just the right entries when reads overlap a clear: %s',
+    async (order) => {
+      const panel = await paged();
+      const { store, history, older } = panel;
+      older();
+      const clear = store.getState().clearChat();
+      await startChat(panel).end();
+      if (order === 'failure then older') {
+        history.clearCall(0).reject(new Error());
+        await clear;
+      }
+      history.listCall(1).resolve([FIRST], true);
+      await flush();
+      expect(store.getState().chatEntries).toStrictEqual([...STORED, SENT]);
+      const success = order === 'older then clear';
+      if (success) history.clearCall(0).resolve();
+      if (order === 'older then failure') history.clearCall(0).reject(new Error());
+      await clear;
+      expect(store.getState()).toMatchObject({
+        chatEntries: success ? [SENT] : [...STORED, SENT],
+        chatHasMore: !success,
+        chatOlderStatus: 'idle',
+        chatHistoryNotice: success ? null : CLEAR_FAILED,
+      });
+    },
+  );
+});

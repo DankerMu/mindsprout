@@ -51,7 +51,7 @@ describe('chat history port', () => {
   it('ChatHistory exposes list and clear keyed by the MindMap id', () => {
     expectTypeOf<keyof ChatHistory>().toEqualTypeOf<'list' | 'clear'>();
     expectTypeOf<ChatHistory['list']>().toEqualTypeOf<
-      (mapId: MindMap['id']) => Promise<ChatEntry[]>
+      (mapId: MindMap['id'], before?: string) => Promise<{ entries: ChatEntry[]; hasMore: boolean }>
     >();
     expectTypeOf<ChatHistory['clear']>().toEqualTypeOf<(mapId: MindMap['id']) => Promise<void>>();
   });

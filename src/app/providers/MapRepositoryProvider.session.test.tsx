@@ -122,7 +122,10 @@ it('rebinds the document repository only when the account binding changes', asyn
   expect(generateHeaders).toStrictEqual(['Qm9i']);
   expect(bob.chatHistory).toBeInstanceOf(HttpChatHistory);
   expect(bob.chatHistory).not.toBe(alice.chatHistory);
-  await expect(bob.chatHistory?.list('bob-map')).resolves.toStrictEqual([]);
+  await expect(bob.chatHistory?.list('bob-map')).resolves.toStrictEqual({
+    entries: [],
+    hasMore: false,
+  });
   expect(chatReads).toStrictEqual([{ input: '/api/maps/bob-map/chat', binding: 'Qm9i' }]);
   document.cookie = 'mindsprout_session_binding=; Path=/; Max-Age=0';
   const unbound = await openSessionRepository();
