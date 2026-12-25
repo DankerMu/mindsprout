@@ -2,7 +2,13 @@ import type { NextResponse } from 'next/server';
 import postgres from 'postgres';
 import type { MapRepository, MapVersions } from '@/contexts/account/acl/map';
 import { listUsers, resetPassword } from '@/contexts/account/application/admin';
-import { register, resolveSession, signIn, signOut } from '@/contexts/account/application/auth';
+import {
+  changePassword,
+  register,
+  resolveSession,
+  signIn,
+  signOut,
+} from '@/contexts/account/application/auth';
 import {
   clearProviderSettings,
   getProviderSettings,
@@ -103,17 +109,21 @@ export function requireJson(request: Request): Response | undefined {
   return Response.json({ error: 'unsupported-media-type' }, { status: 415 });
 }
 
-export async function readCredentials(
-  request: Request,
-): Promise<Parameters<typeof register>[0] | Response> {
-  let body: unknown;
+export async function readAuthBody(request: Request): Promise<unknown> {
   try {
     const text = await readBoundedBody(request, MAX_JSON_BODY_BYTES);
     if (text instanceof Response) return text;
-    body = JSON.parse(text);
+    return JSON.parse(text) as unknown;
   } catch {
     throw new AccountError('invalid-input');
   }
+}
+
+export async function readCredentials(
+  request: Request,
+): Promise<Parameters<typeof register>[0] | Response> {
+  const body = await readAuthBody(request);
+  if (body instanceof Response) return body;
   if (
     typeof body !== 'object' ||
     body === null ||
@@ -148,10 +158,15 @@ function requestToken(request: Request): string | undefined {
   return readCookie(request.headers.get('cookie') ?? '', SESSION_COOKIE);
 }
 
-export async function resolveRequestUser(request: Request): Promise<User | undefined> {
+async function resolveRequestSession(request: Request) {
   const token = requestToken(request);
   if (token === undefined) return undefined;
-  return resolveSession(token, accountResources().ports);
+  const user = await resolveSession(token, accountResources().ports);
+  return user && { user, token };
+}
+
+export async function resolveRequestUser(request: Request): Promise<User | undefined> {
+  return (await resolveRequestSession(request))?.user;
 }
 
 export async function signOutRequest(request: Request): Promise<void> {
@@ -160,11 +175,25 @@ export async function signOutRequest(request: Request): Promise<void> {
   await signOut(token, accountResources().ports);
 }
 
-export async function requireUser(request: Request): Promise<User | Response> {
-  const user = await resolveRequestUser(request);
+async function requireSession(request: Request) {
+  const session = await resolveRequestSession(request);
   const binding = request.headers.get(SESSION_BINDING_HEADER);
-  if (user && (binding === null || binding === sessionBinding(user.username))) return user;
+  if (session && (binding === null || binding === sessionBinding(session.user.username)))
+    return session;
   return Response.json({ error: 'unauthenticated' }, { status: 401 });
+}
+
+export async function requireUser(request: Request): Promise<User | Response> {
+  const session = await requireSession(request);
+  return session instanceof Response ? session : session.user;
+}
+
+// Bind the change to the very session we authenticated, without exposing its token to the route.
+export async function requirePasswordChange(request: Request) {
+  const session = await requireSession(request);
+  if (session instanceof Response) return session;
+  return (input: Parameters<typeof changePassword>[2]) =>
+    changePassword(session.user, session.token, input, accountResources().ports);
 }
 
 function writeSessionCookies(

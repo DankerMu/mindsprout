@@ -189,6 +189,67 @@ paths:
                 $ref: "#/components/schemas/Error"
               example:
                 error: internal
+  /api/auth/password:
+    parameters:
+      - $ref: "#/components/parameters/SessionBinding"
+    post:
+      summary: Change the signed-in user's password
+      description: Checks session and binding, media type, byte limit, input and current password in order.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword:
+                  type: string
+                  writeOnly: true
+                  description: Exact string with no separate length limit
+                newPassword:
+                  type: string
+                  writeOnly: true
+                  description: 6–256 UTF-16 code units, may equal the current password
+      responses:
+        "204":
+          description: Password changed. Only the requesting session remains for this account.
+        "400":
+          description: Malformed UTF-8 or JSON, invalid fields or new password length
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: invalid-input }
+        "401":
+          description: Missing or expired session or a mismatched session binding
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: unauthenticated }
+        "403":
+          description: Current password incorrect or changed before replacement
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: invalid-credentials }
+        "413":
+          description: Declared Content-Length or actual body size exceeds 16384 bytes
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: too-large }
+        "415":
+          description: Content-Type is not application/json
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: unsupported-media-type }
+        "500":
+          description: Unexpected internal failure
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: internal }
   /api/auth/logout:
     post:
       summary: End the current session and clear both cookies
