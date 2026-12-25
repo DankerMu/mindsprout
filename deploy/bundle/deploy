@@ -9,6 +9,8 @@ case "${1:-}" in
   preflight) [ $# -eq 1 ] || refuse 2 "preflight takes no argument"; deploy_preflight ;;
   load) [ $# -eq 1 ] || refuse 2 "load takes no argument"; deploy_load ;;
   up) shift; deploy_up "$@" ;;
+  status) [ $# -eq 1 ] || refuse 2 "status takes no argument"; deploy_status ;;
+  ca) [ $# -eq 1 ] || refuse 2 "ca takes no argument"; deploy_ca ;;
   secrets) case "${2:-}" in
       init) [ $# -eq 2 ] || refuse 2 "secrets init takes no argument"; deploy_secrets_init ;;
       set) shift 2 && deploy_secrets_set "$@" ;;

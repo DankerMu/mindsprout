@@ -65,6 +65,8 @@
     "deploy:load": "bash scripts/deploy/wrapper.sh load",
     "deploy:secrets": "bash scripts/deploy/secrets.sh",
     "deploy:up": "bash scripts/deploy/wrapper.sh up",
+    "deploy:status": "bash scripts/deploy/wrapper.sh status",
+    "deploy:ca": "bash scripts/deploy/ca.sh",
     "mutation": "stryker run",
     "changeset": "changeset"
   },
