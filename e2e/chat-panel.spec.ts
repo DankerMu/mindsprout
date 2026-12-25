@@ -5,9 +5,9 @@ import type { MindMap, MindNode } from '../src/contexts/map/domain/types';
 import { readRelay, relayChat } from './support/chat-relay';
 import { nodeAt, redo, undo } from './support/context-menu';
 import { collectExpectedResponses } from './support/expected-responses';
-import { waitForSaved } from './support/save-status';
+import { returnToLibrary, waitForSaved } from './support/save-status';
 import { envelopeOf, readRoots, seedRecords, withFreshRequest } from './support/seed';
-import { test } from './support/session';
+import { storageNames, test } from './support/session';
 import { seedTheme } from './support/theme';
 
 // The docked chat panel ("#583 triage" Revision 1 item 10) and the mock chat walks ("#584 triage"
@@ -668,6 +668,79 @@ test.describe('chat-panel', () => {
   });
 
   for (const theme of ['light', 'dark'] as const) {
+    test(`Empty chat guide on a new account (${theme})`, async ({ page }) => {
+      await seedTheme(page, theme);
+      let requests = 0;
+      page.on('request', (request) => {
+        if (new URL(request.url()).pathname === '/api/ai/chat') requests++;
+      });
+      const noTour = async (target: Locator) => {
+        await expect(
+          page.locator(
+            'dialog[open], [role="dialog"], [role="alertdialog"], [data-slot$="-overlay"], [role="tooltip"], mark, [data-highlighted]',
+          ),
+        ).toHaveCount(0);
+        // No extra layer intercepts a press on the guide.
+        await target.click({ trial: true });
+      };
+      await page.goto('/');
+      const library = page.getByRole('heading', { name: '还没有导图' });
+      await expect(library).toBeVisible();
+      await noTour(library);
+      const before = await storageNames(page);
+      const create = page.getByRole('button', { name: '新建导图', exact: true });
+      await create.click();
+      await expect(page.getByTestId('map-editor-ready')).toBeVisible();
+      const first = page.url();
+      const canvasGuide = page.getByRole('heading', { name: '开始方式' });
+      await expect(canvasGuide).toBeVisible();
+      await noTour(canvasGuide);
+      await toggle(page).click();
+      const guide = page.getByRole('group', { name: '可以这样问：' });
+      const text = '这张导图还缺哪些方面？';
+      const example = guide.getByRole('button', { name: text });
+      await expect(guide).toBeVisible();
+      await noTour(example);
+      await expect(page.locator('html')).toHaveClass(theme);
+      await capture(page, '746-guide-' + theme);
+      await example.click();
+      await expect(messageInput(page)).toHaveValue(text);
+      await expect(messageInput(page)).toBeFocused();
+      await expect(guide).toBeVisible();
+      await expect(turns(page)).toHaveCount(0);
+      expect(requests).toBe(0);
+      expect(await storageNames(page)).toEqual(before);
+      await panel(page).getByRole('button', { name: '发送' }).click();
+      await expectTurn(turns(page).first(), text, REPLY, countLine({ ...NONE, added: 1 }));
+      await expect(guide).toHaveCount(0);
+      expect(requests).toBe(1);
+      await waitForSaved(page);
+      await returnToLibrary(page).click();
+      await create.click();
+      await expect(page.getByTestId('map-editor-ready')).toBeVisible();
+      expect(page.url()).not.toBe(first);
+      await toggle(page).click();
+      await expect(guide).toBeVisible();
+      expect(await storageNames(page)).toEqual(before);
+      await page.reload();
+      await expect(page.getByTestId('map-editor-ready')).toBeVisible();
+      await toggle(page).click();
+      await expect(guide).toBeVisible();
+      expect(await storageNames(page)).toEqual(before);
+
+      await page.setViewportSize({ width: 390, height: 844 });
+      const drawer = page.getByRole('dialog', { name: '对话', exact: true });
+      await expect(drawer).toBeVisible();
+      await expect(drawer.getByRole('textbox', { name: '对话消息' })).toBeFocused();
+      await expect(example).toBeInViewport();
+      await capture(page, '746-guide-narrow-' + theme);
+      await example.press('Enter');
+      const input = drawer.getByRole('textbox', { name: '对话消息' });
+      await expect(input).toHaveValue(text);
+      await expect(input).toBeFocused();
+      expect(requests).toBe(1);
+    });
+
     test(`chat-panel header and clear dialog on the tokens (${theme})`, async ({ page }) => {
       await seedTheme(page, theme);
       const map = mapOf(`chat-theme-${theme}`, [ROOT]);

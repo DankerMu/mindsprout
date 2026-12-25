@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useRef, type RefObject, type UIEvent } from 'react';
+import { memo, useId, useLayoutEffect, useRef, type RefObject, type UIEvent } from 'react';
 import type { ChatPanelEntry, ChatPending } from '../../contexts/map/application/editor-store/chat';
 import type { EditorState } from '../../contexts/map/application/editor-store/editor-store';
 import type { ChatChanges, ChatTurnStatus } from '../../contexts/map/domain/chat-history';
@@ -304,6 +304,39 @@ function ClearControl() {
   );
 }
 
+const EXAMPLES = ['总结这张导图的要点', '这张导图还缺哪些方面？', '把选中的节点展开成三个子节点'];
+
+// Keep the examples outside the history list so they never count as turns or affect its scroll.
+function ChatExamples({ panel }: { panel: RefObject<HTMLElement | null> }) {
+  const heading = useId();
+  const disabled = useEditorStore((state) => state.generating);
+  const store = useEditorStoreApi();
+  return (
+    <div
+      role="group"
+      aria-labelledby={heading}
+      className="flex min-h-0 flex-col items-start gap-2 overflow-y-auto px-3 py-4"
+    >
+      <p id={heading} className="text-sm font-medium text-muted-foreground">
+        可以这样问：
+      </p>
+      {EXAMPLES.map((text) => (
+        <Button
+          key={text}
+          disabled={disabled}
+          className="h-auto max-w-full py-1.5 text-left whitespace-normal"
+          onClick={() => {
+            store.getState().setChatDraft(text);
+            drawerEntry(panel.current)?.focus();
+          }}
+        >
+          {text}
+        </Button>
+      ))}
+    </div>
+  );
+}
+
 // The panel's content below its header, shared by the docked panel and the drawer; `panel` is the
 // one that holds it. A column: the list takes the remaining height and scrolls, so a long
 // streaming reply never pushes the composer out of the panel.
@@ -313,8 +346,12 @@ function ChatPanelBody({ panel }: { panel: RefObject<HTMLElement | null> }) {
   const notice = useEditorStore((state) => state.chatHistoryNotice);
   const status = useEditorStore((state) => state.chatHistoryStatus);
   const olderFailed = useEditorStore((state) => state.chatOlderStatus === 'failed');
+  const unavailable = useEditorStore((state) => state.aiUnavailable);
   return (
     <>
+      {status === 'loaded' && entries.length === 0 && pending === null && !unavailable && (
+        <ChatExamples panel={panel} />
+      )}
       <EntryList status={status} entries={entries} pending={pending} />
       {notice !== null && (
         <p role="alert" className="px-3 py-1 text-sm text-destructive">
