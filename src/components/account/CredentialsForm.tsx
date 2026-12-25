@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { safeNextPath } from '../../shared/safe-next-path';
 import { textLinkClassName } from '../text-link';
 import { Button } from '../ui/button';
@@ -20,6 +20,38 @@ const REQUEST_FAILED = '请求失败，请重试';
 // A label above its field: the label wraps the input, so the accessible name stays its text.
 const FIELD = 'flex-col items-start';
 
+function PasswordField({
+  mode,
+  confirmation,
+  invalid,
+}: {
+  mode: 'register' | 'login';
+  confirmation?: RefObject<HTMLInputElement | null>;
+  invalid: boolean;
+}) {
+  const errorId = useId();
+  return (
+    <div className="flex flex-col gap-2">
+      <Label className={FIELD}>
+        {confirmation ? '确认密码' : '密码'}
+        <Input
+          ref={confirmation}
+          name={confirmation ? undefined : 'password'}
+          type="password"
+          autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+          aria-invalid={invalid || undefined}
+          aria-describedby={invalid ? errorId : undefined}
+        />
+      </Label>
+      {invalid && (
+        <p role="alert" id={errorId} className="text-sm text-destructive">
+          {confirmation ? '两次输入的密码不一致' : '密码至少 6 位'}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function CredentialsForm({
   mode,
   next,
@@ -32,6 +64,9 @@ export function CredentialsForm({
   const router = useRouter();
   const { publicAuthMounted, resumeAuthenticatedNavigation } = useSessionNavigation();
   const form = useRef<HTMLFormElement>(null);
+  // An unnamed field keeps confirmation local even when the browser submits before hydration.
+  const confirmation = useRef<HTMLInputElement>(null);
+  const [invalid, setInvalid] = useState<'password' | 'confirmation' | null>(null);
   useEffect(() => {
     publicAuthMounted();
     form.current?.setAttribute('data-hydrated', 'true');
@@ -46,8 +81,19 @@ export function CredentialsForm({
   async function submit(credentials: FormData) {
     const username = credentials.get('username');
     const password = credentials.get('password');
-    setPending(true);
     setError(null);
+    if (mode === 'register') {
+      if (typeof password !== 'string' || password.length < 6) {
+        setInvalid('password');
+        return;
+      }
+      if (password !== confirmation.current?.value) {
+        setInvalid('confirmation');
+        return;
+      }
+      setInvalid(null);
+    }
+    setPending(true);
     try {
       const response = await fetch(`/api/auth/${mode}`, {
         method: 'POST',
@@ -87,14 +133,14 @@ export function CredentialsForm({
           用户名
           <Input name="username" autoComplete="username" />
         </Label>
-        <Label className={FIELD}>
-          密码
-          <Input
-            name="password"
-            type="password"
-            autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+        <PasswordField mode={mode} invalid={invalid === 'password'} />
+        {mode === 'register' && (
+          <PasswordField
+            mode={mode}
+            confirmation={confirmation}
+            invalid={invalid === 'confirmation'}
           />
-        </Label>
+        )}
         <Button type="submit" variant="default" disabled={pending} className="w-full">
           {label}
         </Button>

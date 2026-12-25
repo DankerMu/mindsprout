@@ -46,8 +46,8 @@ function setup(
     const container = document.createElement('div');
     container.innerHTML = renderToString(form);
     expect(within(container).getByRole('form').hasAttribute('data-hydrated')).toBe(false);
-    document.body.append(container);
     within(container).getByLabelText<HTMLInputElement>(earlyInput.label).value = earlyInput.value;
+    document.body.append(container);
     render(form, { container, hydrate: true });
     expect(within(container).getByRole('form').getAttribute('data-hydrated')).toBe('true');
     expect(within(container).getByLabelText<HTMLInputElement>(earlyInput.label).value).toBe(
@@ -63,11 +63,109 @@ function setup(
   return { fetch, router, button };
 }
 
+function fillConfirmation(value: string) {
+  fireEvent.change(screen.getByLabelText('确认密码'), { target: { value } });
+}
+
 function submit(username = 'alice', password = 'pw-test') {
   fireEvent.change(screen.getByLabelText('用户名'), { target: { value: username } });
   fireEvent.change(screen.getByLabelText('密码'), { target: { value: password } });
+  if (screen.queryByLabelText('确认密码')) fillConfirmation(password);
   fireEvent.click(screen.getByRole('button'));
 }
+
+describe('registration password confirmation', () => {
+  const short = '密码至少 6 位';
+  const mismatch = '两次输入的密码不一致';
+
+  function expectFieldError(label: string, message: string) {
+    const input = screen.getByLabelText(label);
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toBe(message);
+    expect(input.closest('label')?.nextElementSibling).toBe(alert);
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(input.getAttribute('aria-describedby')).toBe(alert.id);
+    expect(alert.id).not.toBe('');
+  }
+
+  it('checks length first, rechecks confirmation and submits the exact pair of credentials only', async () => {
+    const { button, fetch, router } = setup('register', null, undefined, true);
+    const username = ' alice ';
+    const password = '😀'.repeat(3);
+    const primary = screen.getByLabelText('密码');
+    fireEvent.change(screen.getByLabelText('用户名'), { target: { value: username } });
+    fireEvent.change(primary, { target: { value: 'x'.repeat(5) } });
+    fillConfirmation(password + ' ');
+    fireEvent.click(button);
+    expectFieldError('密码', short);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(button.disabled).toBe(false);
+    fireEvent.change(primary, { target: { value: password } });
+    fireEvent.click(button);
+    expectFieldError('确认密码', mismatch);
+    expect(primary.hasAttribute('aria-describedby')).toBe(false);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(router.push).not.toHaveBeenCalled();
+    fetch.mockResolvedValueOnce(new Response(null, { status: 201 }));
+    fillConfirmation(password);
+    fireEvent.click(button);
+    await waitFor(() => {
+      expect(router.push).toHaveBeenCalledExactlyOnceWith('/');
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password }),
+    });
+  });
+
+  it('preserves a confirmation entered before hydration, including after a failed request', async () => {
+    const password = 'x'.repeat(256);
+    const { button, fetch } = setup('register', null, { label: '确认密码', value: password });
+    fetch.mockResolvedValueOnce(new Response(null, { status: 409 }));
+    fireEvent.change(screen.getByLabelText('用户名'), { target: { value: 'alice' } });
+    fireEvent.change(screen.getByLabelText('密码'), { target: { value: password } });
+    fireEvent.click(button);
+    expect((await screen.findByRole('alert')).textContent).toBe('用户名已被占用');
+    expect(screen.getByLabelText<HTMLInputElement>('确认密码').value).toBe(password);
+    fillConfirmation('');
+    fireEvent.click(button);
+    expectFieldError('确认密码', mismatch);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects an empty pair and keeps confirmation out of native POST data', () => {
+    const { button, fetch } = setup('register');
+    fireEvent.click(button);
+    expectFieldError('密码', short);
+    expect(fetch).not.toHaveBeenCalled();
+    const confirmation = screen.getByLabelText<HTMLInputElement>('确认密码');
+    expect(confirmation.type).toBe('password');
+    expect(confirmation.autocomplete).toBe('new-password');
+    fillConfirmation('x'.repeat(6));
+    expect([...new FormData(screen.getByRole<HTMLFormElement>('form')).keys()]).toEqual([
+      'username',
+      'password',
+    ]);
+  });
+});
+
+it('signs in without confirmation or a registration length check', async () => {
+  const { fetch, router } = setup('login');
+  expect(screen.queryByLabelText('确认密码')).toBeNull();
+  const password = 'x'.repeat(3);
+  fetch.mockResolvedValueOnce(new Response(null, { status: 200 }));
+  submit('alice', password);
+  await waitFor(() => {
+    expect(router.push).toHaveBeenCalledExactlyOnceWith('/');
+  });
+  expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: 'alice', password }),
+  });
+});
 
 describe.each(['login', 'register'] as const)('account-auth: %s', (mode) => {
   const [otherPath, otherLabel] = mode === 'login' ? ['/register', '注册'] : ['/login', '登录'];
@@ -137,6 +235,7 @@ describe.each(['login', 'register'] as const)('account-auth: %s', (mode) => {
       fetch.mockReturnValueOnce(response.promise);
       fireEvent.change(screen.getByLabelText(laterLabel), { target: { value: laterValue } });
       expect(screen.getByLabelText<HTMLInputElement>(earlyLabel).value).toBe(earlyValue);
+      if (mode === 'register') fillConfirmation(earlyLabel === '密码' ? earlyValue : laterValue);
       fireEvent.click(button);
       expect(fetch).toHaveBeenCalledExactlyOnceWith(`/api/auth/${mode}`, {
         method: 'POST',
@@ -164,6 +263,8 @@ describe.each(['login', 'register'] as const)('account-auth: %s', (mode) => {
       fetch.mockRejectedValueOnce(new TypeError('offline'));
     }
     fireEvent.change(screen.getByLabelText('用户名'), { target: { value: ' Alice ' } });
+    if (mode === 'register')
+      fillConfirmation(screen.getByLabelText<HTMLInputElement>('密码').value);
     fireEvent.click(button);
     expect((await screen.findByRole('alert')).textContent).toBe(message);
     expect(screen.getByLabelText<HTMLInputElement>('用户名').value).toBe(' Alice ');

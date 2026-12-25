@@ -52,7 +52,7 @@ test('account-auth: Switching public forms does not submit credentials or create
   });
   // Filled fields followed by a link prove no submission; no submit means no hydration wait.
   await page.getByLabel('用户名').fill(username);
-  await page.getByLabel('密码').fill('pw');
+  await page.getByLabel('密码', { exact: true }).fill('pw');
   await register.click();
   await expect(page).toHaveURL(registerUrl);
   expect((await page.request.get('/api/auth/session')).status()).toBe(401);
@@ -66,7 +66,7 @@ test('account-auth: Switching public forms does not submit credentials or create
   });
   // Filled fields followed by a link prove no submission; no submit means no hydration wait.
   await page.getByLabel('用户名').fill(username);
-  await page.getByLabel('密码').fill('pw');
+  await page.getByLabel('密码', { exact: true }).fill('pw');
   await login.click();
   await expect(page).toHaveURL(loginUrl);
   await expect(register).toBeVisible();
