@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { ProviderSettingsForm } from '../../components/account/ProviderSettingsForm';
+import { SettingsForms } from '../../components/account/SettingsForms';
 import { SessionMenu } from '../../components/account/SessionMenu';
 import { LibraryLink } from '../../components/StatusLayout';
 
@@ -13,7 +13,7 @@ export default function SettingsPage() {
         <LibraryLink />
         <SessionMenu />
       </div>
-      <ProviderSettingsForm />
+      <SettingsForms />
     </main>
   );
 }

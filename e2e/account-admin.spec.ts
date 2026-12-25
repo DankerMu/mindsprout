@@ -328,6 +328,84 @@ test.describe('account-admin: one-time reset credential', () => {
     }
   });
 
+  test('Password change replaces a temporary password and signs out the other browser', async ({
+    adminPage,
+    page,
+    session,
+    browser,
+    baseURL,
+  }) => {
+    if (!baseURL) throw new Error('Missing Playwright baseURL');
+    const { username } = session;
+    const directory = await adminPage.request.get('/api/admin/users');
+    expect(directory.status()).toBe(200);
+    const accounts = (await directory.json()) as { id: string; username: string }[];
+    const target = accounts.find((account) => account.username === username);
+    if (!target) throw new Error('Missing account');
+    const reset = await adminPage.request.post(`/api/admin/users/${target.id}/password-reset`, {
+      data: {},
+    });
+    expect(reset.status()).toBe(200);
+    const { temporaryPassword } = (await reset.json()) as { temporaryPassword: string };
+    resetCredential = temporaryPassword;
+    // Start both logins without the registration cookie invalidated by the administrator.
+    await page.context().clearCookies();
+    const expected = collectExpectedResponses(page, []);
+    const second = await browser.newContext({ baseURL });
+    try {
+      const peer = await second.newPage();
+      const peerExpected = collectExpectedResponses(peer, [
+        { url: '/api/auth/session', status: 401 },
+        { url: '/api/maps', status: 401 },
+      ]);
+      for (const device of [page, peer]) {
+        await device.goto('/login');
+        await submitCredentials(device, { action: '登录', username, password: temporaryPassword });
+        await expect(device).toHaveURL('/');
+        await expect(device.getByTestId('session-username')).toHaveText(username);
+        await expect(device.getByRole('heading', { name: '还没有导图' })).toBeVisible();
+        await expect(device.getByRole('dialog')).toHaveCount(0);
+        await expect(device.getByText('修改密码')).toHaveCount(0);
+      }
+      await page.goto('/settings');
+      const form = page.getByRole('form', { name: '修改密码' });
+      await expect(form).toBeVisible();
+      const replacement = randomUUID();
+      await form.getByLabel('当前密码').fill(temporaryPassword);
+      await form.getByLabel('新密码').fill(replacement);
+      await form.getByRole('button', { name: '修改密码' }).click();
+      await expect(form.getByRole('status')).toHaveText('密码已修改，其它设备已退出登录');
+      for (const input of await form.locator('input').all())
+        expect((await input.inputValue()) === '').toBe(true);
+      for (const [label, theme] of [
+        ['浅色', 'light'],
+        ['深色', 'dark'],
+      ] as const) {
+        await page.getByRole('radiogroup', { name: '主题' }).getByText(label).click();
+        await expect(page.locator('html')).toHaveClass(theme);
+        await page.screenshot({
+          path: `.run/ui-evidence/753-password-${theme}.png`,
+          fullPage: true,
+        });
+      }
+      await page.goto('/');
+      await expect(page.getByTestId('session-username')).toHaveText(username);
+      await peer.goto('/');
+      await expect(peer).toHaveURL('/login?next=%2F');
+      const rejected = await peer.request.post('/api/auth/login', {
+        data: { username, password: temporaryPassword },
+      });
+      expect(rejected.status()).toBe(401);
+      await submitCredentials(peer, { action: '登录', username, password: replacement });
+      await expect(peer).toHaveURL('/');
+      await expect(peer.getByTestId('session-username')).toHaveText(username);
+      expect(await expected.noise()).toEqual([]);
+      expect(await peerExpected.noise()).toEqual([]);
+    } finally {
+      await second.close();
+    }
+  });
+
   test('Reset signs the user out and issues a temporary password', async ({
     adminPage,
     browser,
