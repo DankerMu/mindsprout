@@ -42,6 +42,7 @@ writeFileSync(${JSON.stringify(sentinel)}, JSON.stringify({
   databaseUrl: process.env.DATABASE_URL,
   migrationDatabaseUrl: process.env.MIGRATION_DATABASE_URL,
   distDir: process.env.NEXT_DIST_DIR,
+  adminUsername: process.env.ADMIN_USERNAME,
 }));
 process.exit(${String(options.childExitCode ?? 41)});
 `,
@@ -138,6 +139,7 @@ it.each(['file-only', 'exported-wins', 'missing-file'])(
     const result = await probe(file, {
       ...env,
       NEXT_DIST_DIR: '.next',
+      ADMIN_USERNAME: 'outside',
       BASE_URL: 'http://localhost:3000',
     });
     expect(result.launched, result.output).toBeDefined();
@@ -152,6 +154,7 @@ it.each(['file-only', 'exported-wins', 'missing-file'])(
           ? 'postgres://owner:owner-marker@owner-host:5434/app_e2e'
           : 'postgres://exported-owner:exported-owner-marker@owner-export:5436/app_e2e',
       distDir: '.next-e2e',
+      adminUsername: 'e2e-admin',
     });
     for (const marker of [
       'reader-marker',
@@ -196,6 +199,7 @@ it.each([
       migrationDatabaseUrl:
         'postgres://json-owner-196:json-owner-secret-196@owner.invalid:5434/app_e2e',
       distDir: '.next-e2e',
+      adminUsername: 'e2e-admin',
     });
     const reportContent = JSON.stringify(JSON.parse(result.report));
     for (const secret of [

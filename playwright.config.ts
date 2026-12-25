@@ -51,7 +51,12 @@ export default defineConfig({
     url: 'http://localhost:3100/api/healthz',
     // E2E must own its server, database and build lock (decision 0026).
     reuseExistingServer: false,
-    env: { NEXT_DIST_DIR: '.next-e2e', ...(userLive ? { LOG_LEVEL: 'warn' } : {}) },
+    // Global setup must register the administrator regardless of the developer's environment.
+    env: {
+      NEXT_DIST_DIR: '.next-e2e',
+      ADMIN_USERNAME: 'e2e-admin',
+      ...(userLive ? { LOG_LEVEL: 'warn' } : {}),
+    },
     timeout: 120_000,
   },
 });

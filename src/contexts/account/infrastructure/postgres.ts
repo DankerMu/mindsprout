@@ -37,7 +37,10 @@ function isUsernameConflict(error: unknown): boolean {
 }
 
 export class PostgresUserRepository implements UserRepository {
-  constructor(private readonly sql: Sql) {}
+  constructor(
+    private readonly sql: Sql,
+    private readonly adminUsername?: string,
+  ) {}
 
   async register(username: string, passwordHash: string): Promise<User> {
     return this.sql.begin(async (tx) => {
@@ -46,7 +49,8 @@ export class PostgresUserRepository implements UserRepository {
       try {
         const [row] = await tx<[UserRow]>`
           insert into users (username, password_hash, is_admin)
-          values (${username}, ${passwordHash}, not exists (select 1 from users))
+          values (${username}, ${passwordHash},
+            ${username === this.adminUsername} and not exists (select 1 from users where is_admin))
           returning id, username, is_admin, created_at
         `;
         return publicUser(row);

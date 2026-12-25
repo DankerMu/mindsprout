@@ -163,7 +163,7 @@ username: jsonpath "$.username"
 is_admin: jsonpath "$.isAdmin"
 [Asserts]
 jsonpath "$.username" startsWith "smoke-"
-jsonpath "$.isAdmin" isBoolean
+jsonpath "$.isAdmin" == false
 jsonpath "$.password" not exists
 jsonpath "$.token" not exists
 header "Set-Cookie" nth 0 contains "mindsprout_session="

@@ -7,7 +7,7 @@ const INPUT = { username: 'alice', password: ' pAss e\u0301 ' };
 const USER = {
   id: 'user-1',
   username: 'alice',
-  isAdmin: true,
+  isAdmin: false,
   createdAt: '2026-01-31T12:34:56.789Z',
 };
 
@@ -290,7 +290,7 @@ it('preserves the account and sessions when the repository rejects a duplicate',
 });
 
 it('leaves identity, creation time and admin assignment to registration persistence', async () => {
-  const ports = accountPorts();
+  const ports = accountPorts('existing-admin');
   await ports.users.register('existing-admin', await ports.hasher.hash('admin-password'));
   const clock = new FakeClock('2026-02-01T00:00:00.000Z');
   const now = vi.spyOn(clock, 'now');

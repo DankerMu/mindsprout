@@ -58,9 +58,15 @@ pnpm db:migrate && pnpm build && pnpm start
 
 任一命令失败都必须停止，不得继续启动或开放注册；修复失败原因后再从相应步骤继续。生产环境禁止使用 `pnpm db:setup`：它会拒绝运行，且其开发 bootstrap 不应成为生产密码管理路径。
 
-### 4. 首先注册 owner
+### 4. 指定管理员
 
-服务启动后立即在受信任的访问路径打开 `/register`，注册 owner 账号。空数据库中的第一位注册用户成为唯一管理员；在 owner 注册前，不要把公开注册入口暴露给不受信任的网络。后续用户不会成为管理员。
+需要管理员时，在启动服务前设置 `ADMIN_USERNAME`（1–64 个 UTF-16 代码单元）。只有在尚无管理员且注册用户名与该值完全一致时，系统才会授予管理员权限。大小写和空格都必须一致。未设置或留空时，注册只创建普通用户。注册入口对外开放前，请先通过受信任的路径打开 `/register` 并注册指定账号，防止他人抢注。
+
+更改或清空配置不会改变已有账号的权限。若指定账号早已注册且数据库中尚无管理员，请先核实账号归属。由数据库管理员使用迁移角色（`MIGRATION_DATABASE_URL`）执行下面的语句，将示例用户名 `alice` 换成实际用户名。返回一行表示已授予权限，零行表示找不到该账号。唯一索引 `users_single_admin` 会拒绝第二位管理员。
+
+```sql
+UPDATE users SET is_admin = true WHERE username = 'alice' RETURNING username;
+```
 
 管理员可以在 `/admin` 查看用户并为其他用户重置密码。临时密码只在重置结果中显示一次；不要把它写入日志、截图或工单。
 
@@ -68,10 +74,10 @@ pnpm db:migrate && pnpm build && pnpm start
 
 `pnpm smoke` 会注册三个随机用户，其中第二个用于验证普通用户无权执行管理员操作，第三个用于独立的 Grow 场景。它不会在成功重置后记录临时密码。
 
-在全新的开发数据库上，必须先通过 `/register` 注册开发者自己的 owner 账号，再运行 `pnpm smoke`。否则第一个随机 smoke 用户会成为管理员，后续真实 owner 无法取得管理员身份。E2E 使用独立的 `app_e2e` 和 seeded admin，不能替代开发数据库的 owner 注册。
+`pnpm smoke` 无需设置 `ADMIN_USERNAME`，在全新的开发数据库上也可以直接运行。它会验证注册的账号均为普通用户。E2E 使用独立的 `app_e2e` 数据库，验证服务器将 `ADMIN_USERNAME` 设为 `e2e-admin`。
 
 ## Known Limitations
 
 - Migration 只负责前向 schema 变更，不提供自动备份、回滚或停产迁移编排。
 - `pnpm db:setup` 是本地开发辅助命令，不是生产部署命令。
-- 首位注册用户即唯一管理员的流程要求部署者控制首次访问顺序；系统不提供后续管理员恢复或自助密码找回。
+- 注册时只有 `ADMIN_USERNAME` 指定的账号能成为唯一管理员。系统不提供后续管理员恢复或自助密码找回。

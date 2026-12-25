@@ -24,7 +24,8 @@ export interface Session {
 }
 
 export interface UserRepository {
-  // Owns id, creation time and first-admin assignment atomically; exact duplicates throw username-taken.
+  // Only the configured name can become admin, atomically with insertion if no admin exists.
+  // The repository assigns id and creation time. Exact duplicates throw username-taken.
   register(username: string, passwordHash: string): Promise<User>;
   findByUsername(username: string): Promise<{ user: User; passwordHash: string } | undefined>;
   // Oldest-created first; credentials never appear in the list.
