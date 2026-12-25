@@ -354,7 +354,17 @@ describe('the topic form below the header row', () => {
       await done;
     });
     const bar = screen.getByText('AI 未配置');
+    const settings = screen.getByRole('link', { name: '去模型设置' });
+    expect(settings.closest('[inert]')).toBeNull();
     await openDrawer(history);
+    expect(settings.closest('[inert]')).not.toBeNull();
+    fireEvent.click(backdropOver(settings));
+    expect(state().chatOpen).toBe(false);
+    expect(settings.closest('[inert]')).toBeNull();
+    await chooseFromMore('对话');
+    await waitFor(() => {
+      expect(drawer().contains(document.activeElement)).toBe(true);
+    });
     fireEvent.click(backdropOver(bar));
     expect(state().chatOpen).toBe(false);
     expect(document.activeElement).toBe(region());

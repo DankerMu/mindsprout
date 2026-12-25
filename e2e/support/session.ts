@@ -10,6 +10,15 @@ export interface Session {
   readonly isAdmin: boolean;
 }
 
+// Empty-state guides may not add any persistence. Compare names only.
+export async function storageNames(page: Page) {
+  const storage = await page.evaluate(() => ({
+    local: Object.keys(localStorage).sort(),
+    session: Object.keys(sessionStorage).sort(),
+  }));
+  return { ...storage, cookies: (await page.context().cookies()).map(({ name }) => name).sort() };
+}
+
 async function post(
   context: BrowserContext,
   path: string,

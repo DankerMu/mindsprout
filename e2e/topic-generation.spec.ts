@@ -5,7 +5,7 @@ import { readRelay, relayChat } from './support/chat-relay';
 import { collectExpectedResponses } from './support/expected-responses';
 import { waitForSaved } from './support/save-status';
 import { readRoots } from './support/seed';
-import { test } from './support/session';
+import { storageNames, test } from './support/session';
 import { seedTheme } from './support/theme';
 
 // The mock generation walk ("Issue #311 Fixture Triage"). scripts/e2e-server.mjs forces the mock.
@@ -35,10 +35,24 @@ async function capture(page: Page, name: string) {
 async function openNewMap(page: Page): Promise<string> {
   await page.goto('/');
   await expect(page.getByText('还没有导图')).toBeVisible();
+  return createMap(page);
+}
+
+async function createMap(page: Page): Promise<string> {
   await page.getByRole('button', { name: '新建导图' }).click();
   await expect(page.getByTestId('map-editor-ready')).toBeVisible();
   await expect(nodes(page)).toHaveText(['新导图']);
   return new URL(page.url()).pathname.slice('/maps/'.length);
+}
+
+async function addManualChild(page: Page) {
+  await node(page, '新导图').click();
+  await page.keyboard.press('Tab');
+  const field = page.getByRole('textbox', { name: '节点标题' });
+  await field.fill('手动添加');
+  await field.press('Enter');
+  await expect(node(page, '手动添加')).toBeVisible();
+  await waitForSaved(page);
 }
 
 async function submit(page: Page, topic: string) {
@@ -95,6 +109,43 @@ test.describe('topic-generation', () => {
   });
 
   for (const theme of ['light', 'dark'] as const) {
+    for (const available of [true, false]) {
+      const variant = available ? 'all' : 'manual';
+      test(`Empty canvas guide: ${variant} (${theme})`, async ({ page }) => {
+        await seedTheme(page, theme);
+        if (!available) {
+          await page.route('**/api/ai/status', (route) => route.fulfill({ json: { available } }));
+        }
+        await page.goto('/');
+        await expect(page.getByText('还没有导图')).toBeVisible();
+        const before = await storageNames(page);
+        await createMap(page);
+        const heading = page.getByRole('heading', { name: '开始方式' });
+        const settings = page.getByRole('link', { name: '去模型设置' });
+        for (const reload of [false, true]) {
+          if (reload) await page.reload();
+          await expect(heading).toBeVisible();
+          if (!available) {
+            await expect(settings).toHaveAttribute('href', '/settings');
+            await expect(page.getByText('AI 未配置', { exact: true })).toHaveCount(1);
+          } else {
+            await expect(page.getByRole('textbox', { name: '主题' })).toBeVisible();
+            await expect(settings).toHaveCount(0);
+          }
+          for (const line of ['输入主题，AI 生成导图骨架', '粘贴文本，AI 提炼成导图']) {
+            await expect(page.getByText(line, { exact: true })).toHaveCount(available ? 1 : 0);
+          }
+          await expect(page.getByText('按 Tab 给根节点添加子节点，手动搭建')).toBeVisible();
+          await expect(page.locator('html')).toHaveClass(theme);
+          expect(await storageNames(page)).toEqual(before);
+        }
+        await capture(page, '733-' + variant + '-' + theme);
+        await addManualChild(page);
+        await expect(heading).toHaveCount(0);
+        await expect(settings).toHaveCount(0);
+      });
+    }
+
     test(
       'AI status leaves editing available before its answer (' + theme + ')',
       async ({ page, session }) => {
@@ -115,21 +166,12 @@ test.describe('topic-generation', () => {
           await route.fulfill({ json: { available: false } });
         });
         const unavailable = page.getByText('AI 未配置', { exact: true });
-        const child = async () => {
-          await node(page, '新导图').click();
-          await page.keyboard.press('Tab');
-          const field = page.getByRole('textbox', { name: '节点标题' });
-          await field.fill('手动添加');
-          await field.press('Enter');
-          await expect(node(page, '手动添加')).toBeVisible();
-          await waitForSaved(page);
-        };
         try {
           await openNewMap(page);
           await expect.poll(() => bindings.length).toBe(1);
           await expect(page.getByRole('button', { name: '生成', exact: true })).toBeVisible();
           await expect(unavailable).toHaveCount(0);
-          await child();
+          await addManualChild(page);
           await page.getByRole('button', { name: '撤销', exact: true }).click();
           await expect(page.getByRole('textbox', { name: '主题' })).toBeVisible();
         } finally {
@@ -140,7 +182,7 @@ test.describe('topic-generation', () => {
         for (const kind of ['new', 'populated']) {
           if (kind === 'populated') {
             await chat.click();
-            await child();
+            await addManualChild(page);
             await page.reload();
             await expect(node(page, '手动添加')).toBeVisible();
           }
