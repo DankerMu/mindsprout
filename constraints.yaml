@@ -347,6 +347,10 @@ verification:
       command: "pnpm test:integration"
       evidence: "real Postgres schema + RLS + grants + migration atomicity"
       required_at: "L2+"
+    deployment:
+      command: "pnpm deploy:status"
+      evidence: "Running tag and health answer through Caddy"
+      required_at: "deployment" # A server check needs deployment authority, including for read-only status.
     live_ai_acceptance:
       command: "pnpm e2e:live"
       evidence: "one test + one generation + one 展开 + one import + one chat turn; first-node, completion, 展开, import and chat timings recorded in the PR or Epic; owner key; local only (decision 0039)"

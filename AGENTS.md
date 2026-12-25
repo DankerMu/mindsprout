@@ -109,6 +109,8 @@ Boundaries enforced by `dependency-cruiser` (`.dependency-cruiser.cjs`, `pnpm bo
 | Load the shipped bundle's images and stack files on the target         | `pnpm deploy:load`                                                                 |
 | Create the target's secrets file with its generated values             | `pnpm deploy:secrets init`                                                         |
 | Check the target's keys, images and app environment before deployment  | `pnpm deploy:up`                                                                   |
+| Report the running tag, service states, addresses and health           | `pnpm deploy:status`                                                               |
+| Save the proxy's public root certificate locally                       | `pnpm deploy:ca <file>`                                                            |
 | Build / change inventory                                               | `pnpm build` / `pnpm change-scope <base-ref>`                                      |
 | Live AI acceptance (owner key, local only, 0039; [run sizes][live-ai]) | `pnpm e2e:live` / `pnpm e2e:live:user`                                             |
 
@@ -130,6 +132,7 @@ All commands route through `package.json` scripts. Do not invent ad-hoc commands
 | Web page / UI                 | Playwright walk of key routes (`e2e/smoke.spec.ts`)    | `pnpm e2e`              | Screenshot in `.run/ui-evidence/` + zero console errors |
 | License audit                 | Native installed inventory + CLI contracts             | `pnpm anti-drift`       | Contracts pass + version summary + platform recorded    |
 | DB migration                  | Real Postgres schema, RLS, grants, migration atomicity | `pnpm test:integration` | Schema + RLS + grants + atomicity pass                  |
+| Deployment                    | Inspect the stack and probe its HTTPS endpoint         | `pnpm deploy:status`    | Running tag and health answer through Caddy             |
 | Live AI acceptance (platform) | Opt-in live spec, owner key, local only (0039)         | `pnpm e2e:live`         | [Run size + timings][live-ai] in PR or Epic             |
 | Live AI acceptance (user)     | Opt-in live spec, owner key, local only (0039)         | `pnpm e2e:live:user`    | [Run size + timings][live-ai] in PR or Epic; no Grow    |
 
