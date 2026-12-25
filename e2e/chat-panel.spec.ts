@@ -427,7 +427,7 @@ test.describe('chat-panel', () => {
 
     await page.reload();
     await expect(page.getByTestId('map-editor-ready')).toBeVisible();
-    expect(await (await openPanel(page, map.id)).json()).toEqual({ entries: [] });
+    expect(await (await openPanel(page, map.id)).json()).toEqual({ entries: [], hasMore: false });
     await expect(turns(page)).toHaveCount(0);
   });
 

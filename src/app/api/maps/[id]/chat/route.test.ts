@@ -45,7 +45,7 @@ const entries: ChatEntry[] = [
 beforeEach(() => {
   requireUser.mockResolvedValue({ id: 'owner-id' });
   get.mockResolvedValue({ id: 'map-id' });
-  list.mockResolvedValue(entries);
+  list.mockResolvedValue({ entries, hasMore: true });
   mocks.modelView.mockResolvedValue({
     summary: SUMMARY_SENTINEL,
     turns: [],
@@ -76,9 +76,13 @@ function params(id = 'map-id') {
   return { params: ObservedParams.resolve({ id }) };
 }
 
-function chatRequest(method: 'GET' | 'DELETE', headers: Record<string, string> = {}): Request {
+function chatRequest(
+  method: 'GET' | 'DELETE',
+  headers: Record<string, string> = {},
+  query = '',
+): Request {
   const write = method === 'DELETE';
-  return new Request('http://localhost/api/maps/map-id/chat', {
+  return new Request('http://localhost/api/maps/map-id/chat' + query, {
     method,
     headers: {
       cookie: 'mindsprout_session=valid',
@@ -107,22 +111,46 @@ describe('GET /api/maps/{id}/chat', () => {
     expect(mapsForUser).toHaveBeenCalledExactlyOnceWith('owner-id');
     expect(get).toHaveBeenCalledExactlyOnceWith('map-id');
     expect(chatHistoryForUser).toHaveBeenCalledExactlyOnceWith('owner-id');
-    expect(list).toHaveBeenCalledExactlyOnceWith('map-id');
+    expect(list).toHaveBeenCalledExactlyOnceWith('map-id', {});
     expect(get.mock.invocationCallOrder[0]).toBeLessThan(list.mock.invocationCallOrder[0] ?? 0);
     expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toStrictEqual({ entries });
+    await expect(response.json()).resolves.toStrictEqual({ entries, hasMore: true });
     expect(response.headers.get('set-cookie')).toBeNull();
     expect(clear).not.toHaveBeenCalled();
     expectNoMapWrite();
     expect(errorLog).not.toHaveBeenCalled();
   });
 
-  it('returns an empty history as an empty entries list', async () => {
-    list.mockResolvedValue([]);
+  it('returns a terminal empty page after a clear', async () => {
+    expect((await DELETE(chatRequest('DELETE'), params())).status).toBe(204);
+    list.mockResolvedValue({ entries: [], hasMore: false });
     const response = await GET(chatRequest('GET'), params());
     expect(response.status).toBe(200);
-    await expect(response.text()).resolves.toBe('{"entries":[]}');
+    await expect(response.text()).resolves.toBe('{"entries":[],"hasMore":false}');
   });
+
+  it.each(['', 'abc', '-1', '1.5', '1%0A', '1&before=abc'])(
+    'rejects before=%s before checking ownership',
+    async (value) => {
+      get.mockResolvedValue(undefined);
+      const response = await GET(chatRequest('GET', {}, '?before=' + value), params('absent'));
+      expect(response.status).toBe(400);
+      await expect(response.json()).resolves.toStrictEqual({ error: 'invalid-cursor' });
+      expect(mocks.paramsAwaited).not.toHaveBeenCalled();
+      expect(mapsForUser).not.toHaveBeenCalled();
+      expect(chatHistoryForUser).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['0', '00042', '9223372036854775808'])(
+    'passes through the decimal bound %s',
+    async (before) => {
+      const response = await GET(chatRequest('GET', {}, '?before=' + before), params());
+      expect(response.status).toBe(200);
+      expect(list).toHaveBeenCalledExactlyOnceWith('map-id', { before });
+      await expect(response.json()).resolves.toStrictEqual({ entries, hasMore: true });
+    },
+  );
 
   it('never reads the model view, so no summary text or calibration number leaves the server', async () => {
     const response = await GET(chatRequest('GET'), params());
@@ -138,7 +166,7 @@ describe('GET /api/maps/{id}/chat', () => {
     ]) {
       expect(text).not.toContain(secret);
     }
-    expect(text).toBe(JSON.stringify({ entries }));
+    expect(text).toBe(JSON.stringify({ entries, hasMore: true }));
   });
 });
 
@@ -173,10 +201,14 @@ describe.each([
     async (_label, headers) => {
       const denied = Response.json({ error: 'unauthenticated' }, { status: 401 });
       requireUser.mockResolvedValue(denied);
-      const input = chatRequest(method, {
-        ...headers,
-        'content-type': 'application/x-www-form-urlencoded',
-      });
+      const input = chatRequest(
+        method,
+        {
+          ...headers,
+          'content-type': 'application/x-www-form-urlencoded',
+        },
+        '?before=abc',
+      );
       const headersRead = vi.spyOn(input.headers, 'get');
       const bodyRead = vi.spyOn(input, 'body', 'get');
       const response = await handler()(input, params());
@@ -197,7 +229,7 @@ describe.each([
     const response = await handler()(chatRequest(method), params('future'));
     expect(response.status).toBe(method === 'GET' ? 200 : 204);
     expect(chatHistoryForUser).toHaveBeenCalledExactlyOnceWith('owner-id');
-    if (method === 'GET') expect(list).toHaveBeenCalledExactlyOnceWith('future');
+    if (method === 'GET') expect(list).toHaveBeenCalledExactlyOnceWith('future', {});
     else expect(clear).toHaveBeenCalledExactlyOnceWith('future');
     expect(errorLog).not.toHaveBeenCalled();
   });

@@ -5,7 +5,7 @@ import { StorageUnauthorizedError } from '../../domain/errors';
 import { HttpChatHistory } from './http-chat-history';
 
 const turn: ChatEntry = {
-  id: 't1',
+  id: '1',
   kind: 'turn',
   userText: '把第二个分支展开',
   assistantText: '已展开',
@@ -13,7 +13,7 @@ const turn: ChatEntry = {
   status: 'completed',
   createdAt: '2026-12-01T08:00:00.000Z',
 };
-const summary: ChatEntry = { id: 's1', kind: 'summary', createdAt: '2026-12-01T09:00:00.000Z' };
+const summary: ChatEntry = { id: '2', kind: 'summary', createdAt: '2026-12-01T09:00:00.000Z' };
 const deleteInit = {
   method: 'DELETE',
   headers: { 'Content-Type': 'application/json' },
@@ -24,7 +24,7 @@ const methods = [
   { method: 'DELETE', call: (history: ChatHistory) => history.clear('m1') },
 ];
 
-function fakeFetch(respond: () => Response = () => Response.json({ entries: [] })) {
+function fakeFetch(respond: () => Response = () => Response.json({ hasMore: false, entries: [] })) {
   return vi.fn<typeof fetch>(() => Promise.resolve(respond()));
 }
 
@@ -70,7 +70,7 @@ describe('HTTP chat history requests', () => {
   it('binds the default fetch to globalThis without making a real request', async () => {
     const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(function (this: unknown) {
       expect(this).toBe(globalThis);
-      return Promise.resolve(Response.json({ entries: [] }));
+      return Promise.resolve(Response.json({ hasMore: false, entries: [] }));
     });
     try {
       expect(await new HttpChatHistory().list('m1')).toStrictEqual([]);
@@ -98,10 +98,68 @@ describe.each(['list', 'clear'] as const)('HTTP chat history %s path safety', (m
   });
 });
 
+describe('HTTP chat history pagination', () => {
+  const path = '/api/maps/m1/chat';
+  it('returns all 120 turns once, oldest first, binding every page', async () => {
+    const entries = Array.from({ length: 120 }, (_, i) => ({ ...turn, id: String(i + 1) }));
+    const send = fakeFetch()
+      .mockResolvedValueOnce(Response.json({ entries: entries.slice(70), hasMore: true }))
+      .mockResolvedValueOnce(Response.json({ entries: entries.slice(20, 70), hasMore: true }))
+      .mockResolvedValueOnce(Response.json({ entries: entries.slice(0, 20), hasMore: false }));
+    await expect(new HttpChatHistory(send, 'QWxpY2U').list('m1')).resolves.toStrictEqual(entries);
+    expect(send.mock.calls.map(([url]) => url)).toEqual([
+      path,
+      path + '?before=71',
+      path + '?before=21',
+    ]);
+    for (const [, init] of send.mock.calls) {
+      expect(init?.method).toBe('GET');
+      expect(new Headers(init?.headers).get(SESSION_BINDING_HEADER)).toBe('QWxpY2U');
+    }
+  });
+
+  it.each([{ entries: [] }, { entries: [summary] }])(
+    'rejects a continuation without a promised turn but accepts it on a fresh read: %j',
+    async ({ entries }) => {
+      const newest = Array.from({ length: 50 }, (_, i) => ({ ...turn, id: String(i + 3) }));
+      const send = fakeFetch(() =>
+        Response.json({ entries, hasMore: false }),
+      ).mockResolvedValueOnce(Response.json({ entries: newest, hasMore: true }));
+      const history = new HttpChatHistory(send);
+      await expect(history.list('m1')).rejects.toThrow('Missing older turn');
+      await expect(history.list('m1')).resolves.toStrictEqual(entries);
+      expect(send.mock.calls.map(([url]) => url)).toEqual([path, path + '?before=3', path]);
+    },
+  );
+
+  it.each([401, 500])('discards a newer page on HTTP %i after a summary marker', async (status) => {
+    const send = fakeFetch()
+      .mockResolvedValueOnce(Response.json({ entries: [summary], hasMore: true }))
+      .mockResolvedValueOnce(new Response(null, { status }));
+    const result = new HttpChatHistory(send).list('m1');
+    if (status === 401) await expect(result).rejects.toBeInstanceOf(StorageUnauthorizedError);
+    else await plainError(result, '500');
+    expect(send.mock.calls.map(([url]) => url)).toEqual([path, path + '?before=2']);
+  });
+
+  it.each([
+    { entries: [], hasMore: true },
+    { entries: [turn, summary], hasMore: false },
+    { entries: [{ ...turn, id: '3' }], hasMore: true },
+    { entries: [turn] },
+  ])('rejects a malformed or overlapping older page %j', async (body) => {
+    const send = fakeFetch()
+      .mockResolvedValueOnce(Response.json({ entries: [summary], hasMore: true }))
+      .mockResolvedValueOnce(Response.json(body));
+    await plainError(new HttpChatHistory(send).list('m1'), 'unreadable history');
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('HTTP chat history parsing', () => {
   it('keeps both entry kinds in server order', async () => {
     const history = new HttpChatHistory(
-      fakeFetch(() => Response.json({ entries: [turn, summary] })),
+      fakeFetch(() => Response.json({ hasMore: false, entries: [turn, summary] })),
     );
     expect(await history.list('m1')).toStrictEqual([turn, summary]);
   });
@@ -111,11 +169,16 @@ describe('HTTP chat history parsing', () => {
   });
 
   it.each([
-    ['an unknown kind', { entries: [{ ...summary, kind: 'note' }] }],
-    ['an unknown status', { entries: [turn, { ...turn, status: 'pending' }] }],
-    ['an extra key', { entries: [{ ...summary, text: 'leaked summary' }] }],
-    ['missing entries', {}],
-    ['entries that are not an array', { entries: {} }],
+    ['an unknown kind', { hasMore: false, entries: [{ ...summary, kind: 'note' }] }],
+    ['an unknown status', { hasMore: false, entries: [turn, { ...turn, status: 'pending' }] }],
+    ['an extra key', { hasMore: false, entries: [{ ...summary, text: 'leaked summary' }] }],
+    ['missing entries', { hasMore: false }],
+    ['missing hasMore', { entries: [] }],
+    ['a non-boolean flag', { entries: [], hasMore: 'no' }],
+    ['a non-numeric id', { hasMore: false, entries: [{ ...turn, id: '1&x=2' }] }],
+    ['reversed ids', { hasMore: false, entries: [summary, turn] }],
+    ['repeated ids', { hasMore: false, entries: [turn, turn] }],
+    ['entries that are not an array', { hasMore: false, entries: {} }],
     ['a top-level array', [turn]],
     ['null', null],
   ])('rejects %s as a whole', async (_, body) => {
@@ -131,7 +194,7 @@ describe('HTTP chat history parsing', () => {
 
   it('keeps entry text out of a parse failure', async () => {
     const sentinel = 'SENTINEL-user-text-7f3a';
-    const body = { entries: [{ ...turn, userText: sentinel, status: 'pending' }] };
+    const body = { hasMore: false, entries: [{ ...turn, userText: sentinel, status: 'pending' }] };
     const history = new HttpChatHistory(fakeFetch(() => Response.json(body)));
     const error = await plainError(history.list('m1'), 'unreadable history');
     expect(error.message).not.toContain(sentinel);
@@ -154,7 +217,7 @@ describe.each(methods)('HTTP chat history $method failures', ({ method, call }) 
 
   it('rejects a missing map rather than reading its body', async () => {
     const history = new HttpChatHistory(
-      fakeFetch(() => Response.json({ entries: [] }, { status: 404 })),
+      fakeFetch(() => Response.json({ hasMore: false, entries: [] }, { status: 404 })),
     );
     await plainError(call(history), method, path, '404');
   });

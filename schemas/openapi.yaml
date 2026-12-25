@@ -944,14 +944,29 @@ paths:
         schema:
           type: string
     get:
-      summary: Read the chat history of one of the current user's maps
+      summary: Read one page of the chat history of one of the current user's maps
+      parameters:
+        - name: before
+          in: query
+          description: Exclusive decimal entry id, whether or not the entry exists. Omit for the newest page.
+          schema:
+            type: string
+            pattern: "^[0-9]+$"
       responses:
         "200":
-          description: Every turn and summary marker of the map, oldest first; empty when the map has none. Summary text and calibration numbers are never returned
+          description: Up to 50 turns plus summary markers, oldest first. Summary text and calibration numbers are never returned
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ChatHistory"
+        "400":
+          description: The before parameter is empty, repeated or non-decimal. Checked after the session and before map ownership.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: invalid-cursor
         "401":
           description: The session is missing or invalid, or the Session binding differs from the session
           content:
@@ -1528,8 +1543,11 @@ components:
     ChatHistory:
       type: object
       additionalProperties: false
-      required: [entries]
+      required: [entries, hasMore]
       properties:
+        hasMore:
+          type: boolean
+          description: An older turn remains. Use the first entry's id as before for the next page.
         entries:
           type: array
           description: Oldest first
@@ -1544,6 +1562,7 @@ components:
           properties:
             id:
               type: string
+              pattern: "^[0-9]+$"
             kind:
               type: string
               enum: [turn]
@@ -1566,6 +1585,7 @@ components:
           properties:
             id:
               type: string
+              pattern: "^[0-9]+$"
             kind:
               type: string
               enum: [summary]
