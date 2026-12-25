@@ -112,13 +112,13 @@ test('public-form: Signing in as bob over alice lands on the library as bob', as
   const bob = `bob-${randomUUID()}`;
   // The isolated request context keeps alice's browser cookies untouched.
   const registration = await request.post('/api/auth/register', {
-    data: { username: bob, password: 'pw' },
+    data: { username: bob, password: 'pw-test' },
   });
   expect(registration.status()).toBe(201);
 
   await page.goto('/login');
   await expect(page.getByText(`已登录为 ${session.username}`, { exact: true })).toBeVisible();
-  await submitCredentials(page, { action: '登录', username: bob, password: 'pw' });
+  await submitCredentials(page, { action: '登录', username: bob, password: 'pw-test' });
   await expect(page).toHaveURL('/');
   await expect(page.getByTestId('app-ready')).toBeVisible();
   await expect(page.getByTestId('session-username')).toHaveText(bob);

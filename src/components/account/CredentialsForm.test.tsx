@@ -63,7 +63,7 @@ function setup(
   return { fetch, router, button };
 }
 
-function submit(username = 'alice', password = 'pw') {
+function submit(username = 'alice', password = 'pw-test') {
   fireEvent.change(screen.getByLabelText('用户名'), { target: { value: username } });
   fireEvent.change(screen.getByLabelText('密码'), { target: { value: password } });
   fireEvent.click(screen.getByRole('button'));
@@ -91,7 +91,7 @@ describe.each(['login', 'register'] as const)('account-auth: %s', (mode) => {
     const { fetch, router } = setup(mode, '/maps/abc', undefined, true);
     expect(screen.getByRole('alert').textContent).toBe('请启用 JavaScript 或等待页面加载后重试。');
     fetch.mockResolvedValueOnce(new Response(null, { status: 400 }));
-    submit(' Alice ', ' pw ');
+    submit(' Alice ', ' pw-test ');
     await waitFor(() => {
       expect(screen.getByRole('alert').textContent).toBe('请输入用户名和密码');
     });
@@ -99,7 +99,7 @@ describe.each(['login', 'register'] as const)('account-auth: %s', (mode) => {
     expect(fetch).toHaveBeenCalledExactlyOnceWith(`/api/auth/${mode}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: '{"username":" Alice ","password":" pw "}',
+      body: '{"username":" Alice ","password":" pw-test "}',
     });
     expect(router.push).not.toHaveBeenCalled();
   });
@@ -124,8 +124,8 @@ describe.each(['login', 'register'] as const)('account-auth: %s', (mode) => {
   });
 
   it.each([
-    ['用户名', ' Alice ', '密码', ' pw '],
-    ['密码', ' pw ', '用户名', ' Alice '],
+    ['用户名', ' Alice ', '密码', ' pw-test '],
+    ['密码', ' pw-test ', '用户名', ' Alice '],
   ])(
     'retains pre-hydration %s when the other credential changes and submits exact values',
     async (earlyLabel, earlyValue, laterLabel, laterValue) => {
@@ -141,10 +141,10 @@ describe.each(['login', 'register'] as const)('account-auth: %s', (mode) => {
       expect(fetch).toHaveBeenCalledExactlyOnceWith(`/api/auth/${mode}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: '{"username":" Alice ","password":" pw "}',
+        body: '{"username":" Alice ","password":" pw-test "}',
       });
       expect(screen.getByLabelText<HTMLInputElement>('用户名').value).toBe(' Alice ');
-      expect(screen.getByLabelText<HTMLInputElement>('密码').value).toBe(' pw ');
+      expect(screen.getByLabelText<HTMLInputElement>('密码').value).toBe(' pw-test ');
       await act(() => {
         response.resolve(new Response(null, { status: mode === 'login' ? 200 : 201 }));
         return response.promise;
@@ -157,7 +157,7 @@ describe.each(['login', 'register'] as const)('account-auth: %s', (mode) => {
     ['refusal', '请输入用户名和密码'],
     ['network failure', '请求失败，请重试'],
   ])('resubmits pre-hydration credentials unchanged after %s', async (failure, message) => {
-    const { fetch, router, button } = setup(mode, null, { label: '密码', value: ' pw ' });
+    const { fetch, router, button } = setup(mode, null, { label: '密码', value: ' pw-test ' });
     if (failure === 'refusal') {
       fetch.mockResolvedValueOnce(new Response(null, { status: 400 }));
     } else {
@@ -167,7 +167,7 @@ describe.each(['login', 'register'] as const)('account-auth: %s', (mode) => {
     fireEvent.click(button);
     expect((await screen.findByRole('alert')).textContent).toBe(message);
     expect(screen.getByLabelText<HTMLInputElement>('用户名').value).toBe(' Alice ');
-    expect(screen.getByLabelText<HTMLInputElement>('密码').value).toBe(' pw ');
+    expect(screen.getByLabelText<HTMLInputElement>('密码').value).toBe(' pw-test ');
     expect(router.push).not.toHaveBeenCalled();
     expect(button.disabled).toBe(false);
     fetch.mockResolvedValueOnce(new Response(null, { status: mode === 'login' ? 200 : 201 }));
@@ -181,7 +181,7 @@ describe.each(['login', 'register'] as const)('account-auth: %s', (mode) => {
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: '{"username":" Alice ","password":" pw "}',
+          body: '{"username":" Alice ","password":" pw-test "}',
         },
       ],
       [
@@ -189,7 +189,7 @@ describe.each(['login', 'register'] as const)('account-auth: %s', (mode) => {
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: '{"username":" Alice ","password":" pw "}',
+          body: '{"username":" Alice ","password":" pw-test "}',
         },
       ],
     ]);
@@ -204,12 +204,13 @@ describe.each(['login', 'register'] as const)('account-auth: %s', (mode) => {
   ] as const)('%s leaves the visitor on the form', async (_scenario, status, message) => {
     const { fetch, router, button } = setup(mode, '/maps/abc?x=1');
     fetch.mockResolvedValue(new Response(null, { status }));
-    submit('', '');
+    const password = mode === 'register' ? 'pw-test' : '';
+    submit('', password);
     expect((await screen.findByRole('alert')).textContent).toBe(message);
     expect(fetch).toHaveBeenCalledExactlyOnceWith(`/api/auth/${mode}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: '{"username":"","password":""}',
+      body: JSON.stringify({ username: '', password }),
     });
     expect(router.push).not.toHaveBeenCalled();
     expect(button.disabled).toBe(false);
@@ -242,14 +243,14 @@ describe.each(['login', 'register'] as const)('account-auth: %s', (mode) => {
   ])('posts exact credentials and navigates safely from %s', async (next, expected) => {
     const { fetch, router, button } = setup(mode, next);
     fetch.mockResolvedValue(new Response(null, { status: mode === 'login' ? 200 : 201 }));
-    submit(' Alice ', ' pw ');
+    submit(' Alice ', ' pw-test ');
     await waitFor(() => {
       expect(router.push).toHaveBeenCalledExactlyOnceWith(expected);
     });
     expect(fetch).toHaveBeenCalledExactlyOnceWith(`/api/auth/${mode}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: '{"username":" Alice ","password":" pw "}',
+      body: '{"username":" Alice ","password":" pw-test "}',
     });
     expect(button.disabled).toBe(false);
     expect(screen.queryByRole('alert')).toBeNull();

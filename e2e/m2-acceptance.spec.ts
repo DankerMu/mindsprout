@@ -37,7 +37,7 @@ async function authenticate(
   page: Page,
   username: string,
   action: '登录' | '注册' = '登录',
-  password = 'pw',
+  password = 'pw-test',
 ) {
   await submitCredentials(page, { action, username, password });
   await expect(page).toHaveURL('/');
@@ -309,7 +309,7 @@ function seededAliceMap(): MindMap {
 
 async function seedAlice({ contextA, newPage }: Walk) {
   const register = await contextA.request.post('/api/auth/register', {
-    data: { username: `alice-${randomUUID()}`, password: 'pw' },
+    data: { username: `alice-${randomUUID()}`, password: 'pw-test' },
   });
   expect(register.status()).toBe(201);
   const alice = await newPage(contextA);

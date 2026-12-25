@@ -13,10 +13,12 @@ import { submitCredentials } from './support/credential-hydration';
 import { collectExpectedResponses } from './support/expected-responses';
 import { E2E_ADMIN_PASSWORD, E2E_ADMIN_USERNAME } from './support/session';
 
+const password = `pw-${randomUUID()}`;
+
 test('account-auth: Register and land signed in', async ({ page }) => {
   const username = `alice-${randomUUID()}`;
   await page.goto('/register');
-  await submitCredentials(page, { action: '注册', username, password: 'pw' });
+  await submitCredentials(page, { action: '注册', username, password });
   await expect(page).toHaveURL('/');
   await expect(page.getByTestId('app-ready')).toBeVisible();
   await expect(page.getByTestId('session-username')).toHaveText(username);
@@ -82,7 +84,7 @@ test('account-auth: Signed-out visit returns after registration from sign-in', a
   await expect(page).toHaveURL('/login?next=%2F%3Ffrom%3Dfirst-visit%26view%3Dlibrary');
   await page.getByRole('link', { name: '注册', exact: true }).click();
   await expect(page).toHaveURL('/register?next=%2F%3Ffrom%3Dfirst-visit%26view%3Dlibrary');
-  await submitCredentials(page, { action: '注册', username, password: 'pw' });
+  await submitCredentials(page, { action: '注册', username, password });
 
   await expect(page).toHaveURL(next);
   await expect(page.getByTestId('app-ready')).toBeVisible();
@@ -104,7 +106,7 @@ test('account-auth: Sign out wins over a delayed library 401', async ({ page, pl
   const expiryNavigations: string[] = [];
   const isPath = (path: string) => (url: URL) => url.pathname === path;
   const signedUp = await page.request.post('/api/auth/register', {
-    data: { username: `signout-${randomUUID()}`, password: 'pw' },
+    data: { username: `signout-${randomUUID()}`, password },
   });
   expect(signedUp.status()).toBe(201);
   const cookiesBefore = await page.context().cookies();
@@ -173,7 +175,7 @@ test('account-auth: Sign out survives a protected link interrupting login', asyn
     { url: '/api/auth/session', status: 401 },
   ]);
   const account = await page.request.post('/api/auth/register', {
-    data: { username: `signout-interrupt-${randomUUID()}`, password: 'pw' },
+    data: { username: `signout-interrupt-${randomUUID()}`, password },
   });
   expect(account.status()).toBe(201);
   const session = (await page.context().cookies()).find(
@@ -276,7 +278,7 @@ for (const surface of ['library', 'admin list', 'admin reset'] as const) {
     const observed = collectExpectedResponses(page, [{ url: responseUrl, status: 401 }]);
     const account =
       surface === 'library'
-        ? { username: `expiry-${randomUUID()}`, password: 'pw' }
+        ? { username: `expiry-${randomUUID()}`, password }
         : { username: E2E_ADMIN_USERNAME, password: E2E_ADMIN_PASSWORD };
     const mode = surface === 'library' ? 'register' : 'login';
     const setup = await page.request.post(`/api/auth/${mode}`, { data: account });
@@ -338,11 +340,11 @@ for (const surface of ['library', 'admin list', 'admin reset'] as const) {
 test('account-auth: Sign in', async ({ page, request }) => {
   const username = `alice-${randomUUID()}`;
   const registration = await request.post('/api/auth/register', {
-    data: { username, password: 'pw' },
+    data: { username, password },
   });
   expect(registration.status()).toBe(201);
   await page.goto('/login');
-  await submitCredentials(page, { action: '登录', username, password: 'pw' });
+  await submitCredentials(page, { action: '登录', username, password });
   await expect(page).toHaveURL('/');
   await expect(page.getByTestId('app-ready')).toBeVisible();
   const session = await page.request.get('/api/auth/session');
@@ -366,7 +368,6 @@ test('account-auth: Signed-out visit returns after sign-in', async ({ page }) =>
   });
 
   const username = `return-${randomUUID()}`;
-  const password = `pw-${randomUUID()}`;
   await page.goto('/register');
   await submitCredentials(page, { action: '注册', username, password });
   await expect(page).toHaveURL('/');
@@ -399,7 +400,7 @@ for (const mode of ['login', 'register'] as const) {
     const username = `control-${randomUUID()}`;
     if (mode === 'login') {
       const registration = await request.post('/api/auth/register', {
-        data: { username, password: 'pw' },
+        data: { username, password },
       });
       expect(registration.status()).toBe(201);
     }
@@ -407,7 +408,7 @@ for (const mode of ['login', 'register'] as const) {
     await submitCredentials(page, {
       action: mode === 'login' ? '登录' : '注册',
       username,
-      password: 'pw',
+      password,
     });
     await expect(page).toHaveURL('/');
     await expect(page.getByTestId('app-ready')).toBeVisible();
@@ -512,7 +513,7 @@ const mapList = (page: Page) =>
   withFreshRequest(page, async (fresh): Promise<unknown> => (await fresh.get('/api/maps')).json());
 
 async function login(page: Page, username: string) {
-  await submitCredentials(page, { action: '登录', username, password: 'pw' });
+  await submitCredentials(page, { action: '登录', username, password });
   await expect(page.getByTestId('session-username')).toHaveText(username);
 }
 
@@ -524,13 +525,13 @@ for (const transition of ['same-document', 'new-tab'] as const) {
     const alice = `alice-${randomUUID()}`;
     const bob = `bob-${randomUUID()}`;
     expect(
-      (
-        await request.post('/api/auth/register', { data: { username: bob, password: 'pw' } })
-      ).status(),
+      (await request.post('/api/auth/register', { data: { username: bob, password } })).status(),
     ).toBe(201);
     expect(
       (
-        await page.request.post('/api/auth/register', { data: { username: alice, password: 'pw' } })
+        await page.request.post('/api/auth/register', {
+          data: { username: alice, password },
+        })
       ).status(),
     ).toBe(201);
     const map = createMindMap({
@@ -628,13 +629,13 @@ for (const transition of ['same-document', 'new-tab'] as const) {
     const alice = `legacy-alice-${randomUUID()}`;
     const bob = `legacy-bob-${randomUUID()}`;
     expect(
-      (
-        await request.post('/api/auth/register', { data: { username: bob, password: 'pw' } })
-      ).status(),
+      (await request.post('/api/auth/register', { data: { username: bob, password } })).status(),
     ).toBe(201);
     expect(
       (
-        await page.request.post('/api/auth/register', { data: { username: alice, password: 'pw' } })
+        await page.request.post('/api/auth/register', {
+          data: { username: alice, password },
+        })
       ).status(),
     ).toBe(201);
     const map = createMindMap({

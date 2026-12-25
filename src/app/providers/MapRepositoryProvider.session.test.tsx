@@ -395,6 +395,10 @@ it.each(['/login', '/register', 'route boundary'])(
     await t.signOut();
     view.rerender(t.tree(entry === 'route boundary' ? '/login' : entry, { retainAdmin: true }));
     if (entry !== 'route boundary') {
+      if (entry === '/register') {
+        fireEvent.change(screen.getByLabelText('用户名'), { target: { value: 'alice' } });
+        fireEvent.change(screen.getByLabelText('密码'), { target: { value: 'pw-test' } });
+      }
       fireEvent.click(screen.getByRole('button', { name: entry === '/login' ? '登录' : '注册' }));
       await waitFor(() => {
         expect(t.router.push.mock.calls).toEqual([['/login'], ['/']]);

@@ -429,7 +429,7 @@ describe('credential composition', () => {
     '%s retains core invalid-input checks before account or session operations',
     async (operation) => {
       const services = await import('./account-services');
-      await expect(services[operation]({ username: '', password: 'pw' })).rejects.toMatchObject({
+      await expect(services[operation]({ ...credentials, username: '' })).rejects.toMatchObject({
         name: 'AccountError',
         code: 'invalid-input',
       });
