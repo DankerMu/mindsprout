@@ -91,6 +91,14 @@ function summary(text: string) {
   return { kind: 'summary' as const, text };
 }
 
+function turns(first: number, last: number) {
+  return Array.from({ length: last - first + 1 }, (_, i) => turn(String(first + i)));
+}
+
+function labels(entries: ChatEntry[]) {
+  return entries.map((row) => (row.kind === 'turn' ? row.userText : row.kind));
+}
+
 async function appendAll(
   history: History,
   mapId: string,
@@ -111,9 +119,10 @@ function texts(view: Awaited<ReturnType<History['modelView']>>) {
 
 // Asserts the wire shape of the store-generated fields and returns them for a strict comparison.
 function stamped(entry: ChatEntry | undefined) {
-  expect(entry?.id).toMatch(/^\d+$/);
-  expect(entry?.createdAt).toMatch(ISO);
-  return { id: entry?.id, createdAt: entry?.createdAt };
+  if (!entry) throw new Error('Expected a history entry');
+  expect(entry.id).toMatch(/^\d+$/);
+  expect(entry.createdAt).toMatch(ISO);
+  return { id: entry.id, createdAt: entry.createdAt };
 }
 
 async function expectNoPoolIdentity() {
@@ -126,6 +135,109 @@ async function expectNoPoolIdentity() {
 }
 
 describe('PostgresChatHistoryStore under real RLS', () => {
+  it.each([
+    [0, [0]],
+    [50, [50]],
+    [51, [50, 1]],
+    [120, [50, 50, 20]],
+  ] as const)(
+    'pages %i turns newest page first without changing either whole read',
+    async (n, counts) => {
+      const { history } = await userWithMaps('m');
+      const inputs = turns(1, n);
+      await appendAll(history, 'm', ...inputs);
+      const all = await history.list('m');
+      const expected = inputs.map((input) => input.userText);
+      expect(labels(all)).toEqual(expected);
+      const seen: ChatEntry[] = [];
+      for (const [i, count] of counts.entries()) {
+        const page = await history.list('m', seen[0] ? { before: seen[0].id } : {});
+        expect(page.entries).toHaveLength(count);
+        expect(page.hasMore).toBe(i < counts.length - 1);
+        seen.unshift(...page.entries);
+      }
+      expect(seen).toStrictEqual(all);
+      expect(texts(await history.modelView('m'))).toEqual(expected);
+      await history.clear('m');
+      expect(await history.list('m', {})).toStrictEqual({ entries: [], hasMore: false });
+    },
+  );
+
+  it('keeps a divider among the newest 50 turns without counting or disclosing it', async () => {
+    const { history } = await userWithMaps('m');
+    await appendAll(history, 'm', ...turns(1, 30), summary('摘要正文'), ...turns(31, 60));
+    const newest = await history.list('m', {});
+    expect(newest.hasMore).toBe(true);
+    expect(labels(newest.entries)).toEqual([
+      ...turns(11, 30).map((t) => t.userText),
+      'summary',
+      ...turns(31, 60).map((t) => t.userText),
+    ]);
+    expect(newest.entries[20]).toStrictEqual({ ...stamped(newest.entries[20]), kind: 'summary' });
+    const oldest = await history.list('m', { before: stamped(newest.entries[0]).id });
+    expect(labels(oldest.entries)).toEqual(turns(1, 10).map((t) => t.userText));
+    expect(oldest.hasMore).toBe(false);
+  });
+
+  it('puts every intervening divider on the newer page, preserving leading and trailing markers', async () => {
+    const { history } = await userWithMaps('m');
+    await appendAll(
+      history,
+      'm',
+      summary('start'),
+      ...turns(1, 50),
+      summary('boundary'),
+      summary('second'),
+      ...turns(51, 100),
+      summary('end'),
+    );
+    const all = await history.list('m');
+    const newest = await history.list('m', {});
+    expect(newest).toStrictEqual({ entries: all.slice(51), hasMore: true });
+    const older = await history.list('m', { before: stamped(newest.entries[0]).id });
+    expect(older).toStrictEqual({ entries: all.slice(0, 51), hasMore: false });
+    expect([...older.entries, ...newest.entries]).toStrictEqual(all);
+  });
+
+  it('lists only markers when there is no older turn and handles bounds of any length', async () => {
+    const { history } = await userWithMaps('m');
+    await history.append('m', summary('first'));
+    const markers = await history.list('m', {});
+    expect(markers).toStrictEqual({
+      entries: [{ ...stamped(markers.entries[0]), kind: 'summary' }],
+      hasMore: false,
+    });
+    await appendAll(history, 'm', ...turns(1, 3), summary('last'));
+    const all = await history.list('m');
+    expect(labels(all)).toEqual(['summary', 'u-1', 'u-2', 'u-3', 'summary']);
+    for (const before of ['9223372036854775808', '9'.repeat(140000)]) {
+      expect(await history.list('m', { before })).toStrictEqual({ entries: all, hasMore: false });
+    }
+    expect(await history.list('m', { before: '0' })).toStrictEqual({ entries: [], hasMore: false });
+    expect(
+      await history.list('m', { before: '0'.repeat(140000) + stamped(all[1]).id }),
+    ).toStrictEqual(markers);
+  });
+
+  it('ignores other maps and users when choosing a boundary on one pooled connection', async () => {
+    const alice = await userWithMaps('m', 'other');
+    const bob = await userWithMaps('m');
+    const pid = await expectNoPoolIdentity();
+    await alice.history.append('m', turn('a'));
+    await appendAll(bob.history, 'm', ...turns(1, 51));
+    await appendAll(alice.history, 'other', ...turns(1, 51));
+    await alice.history.append('m', turn('b'));
+    const own = await alice.history.list('m', {});
+    expect(labels(own.entries)).toEqual(['u-a', 'u-b']);
+    expect(own.hasMore).toBe(false);
+    const foreign = await bob.history.list('m', {});
+    expect(labels(foreign.entries)).toEqual(turns(2, 51).map((t) => t.userText));
+    expect(foreign.hasMore).toBe(true);
+    const bounded = await alice.history.list('m', { before: stamped(foreign.entries[0]).id });
+    expect(bounded).toStrictEqual({ entries: own.entries.slice(0, 1), hasMore: false });
+    expect(await expectNoPoolIdentity()).toBe(pid);
+  });
+
   it('stores a turn holding what was streamed and lists it with a string id and ISO time', async () => {
     const { history } = await userWithMaps('m1');
     await history.append('m1', {
