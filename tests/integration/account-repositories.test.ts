@@ -270,6 +270,33 @@ describe('self-service password change', () => {
     },
   );
 
+  it('refuses the requesting session exactly at expiry without changing any row', async () => {
+    await withScratchAccounts(async ({ app, users, sessions }) => {
+      const { ports, admin, user, token, other, change } = await passwordSessions(app);
+      const before = await users.findByUsername(user.username);
+      if (!before) throw new Error('Missing registered account');
+      const requester = randomUUID();
+      expect(
+        await sessions.createIfPasswordHashMatches(
+          requester,
+          { userId: user.id, expiresAt: NOW.toISOString() },
+          before.passwordHash,
+        ),
+      ).toBe(true);
+      expect(await sessions.resolve(requester, new Date(NOW.getTime() - 1))).toEqual(user);
+      const rows = await app`select * from sessions order by token_hash`;
+      await expect(changePassword(user, requester, change, ports)).rejects.toMatchObject({
+        code: 'invalid-credentials',
+      });
+      expect(await users.findByUsername(user.username)).toEqual(before);
+      expect(await app`select * from sessions order by token_hash`).toEqual(rows);
+      expect(await resolveSession(requester, ports)).toBeUndefined();
+      expect(await resolveSession(token, ports)).toEqual(user);
+      expect(await resolveSession(other.token, ports)).toEqual(user);
+      expect(await resolveSession(admin.token, ports)).toEqual(admin.user);
+    });
+  });
+
   it('cannot overwrite an admin reset completed between verification and replacement', async () => {
     await withScratchAccounts(async ({ app, databaseUrl }) => {
       const { ports, admin, user, token, input, updated, change } = await passwordSessions(app);
