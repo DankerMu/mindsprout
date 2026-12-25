@@ -104,6 +104,7 @@ Boundaries enforced by `dependency-cruiser` (`.dependency-cruiser.cjs`, `pnpm bo
 | Deployment script tests (bundle commands and wrappers, no Docker)      | `pnpm test:deploy`                                                                 |
 | App image for linux/amd64, tagged by its commit (clean tree only)      | `pnpm deploy:build`                                                                |
 | Offline bundle of the built tag and its checksum file (`deploy/out/`)  | `pnpm deploy:bundle`                                                               |
+| Copy, verify and unpack the bundle on the target                       | `pnpm deploy:ship`                                                                 |
 | Check the target before deployment without changing it                 | `pnpm deploy:preflight`                                                            |
 | Load the shipped bundle's images and stack files on the target         | `pnpm deploy:load`                                                                 |
 | Create the target's secrets file with its generated values             | `pnpm deploy:secrets init`                                                         |
