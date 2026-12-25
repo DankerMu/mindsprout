@@ -20,6 +20,10 @@ export class HttpChatHistory implements ChatHistory {
     let before: string | undefined;
     for (;;) {
       const { entries, hasMore } = await this.readPage(mapId, before);
+      // Another tab may have cleared the history after hasMore promised an older turn.
+      if (pages.length > 0 && !entries.some((entry) => entry.kind === 'turn')) {
+        throw new Error('Missing older turn');
+      }
       pages.push(entries);
       if (!hasMore) return pages.reverse().flat();
       before = entries[0]?.id;

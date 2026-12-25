@@ -118,6 +118,20 @@ describe('HTTP chat history pagination', () => {
     }
   });
 
+  it.each([{ entries: [] }, { entries: [summary] }])(
+    'rejects a continuation without a promised turn but accepts it on a fresh read: %j',
+    async ({ entries }) => {
+      const newest = Array.from({ length: 50 }, (_, i) => ({ ...turn, id: String(i + 3) }));
+      const send = fakeFetch(() =>
+        Response.json({ entries, hasMore: false }),
+      ).mockResolvedValueOnce(Response.json({ entries: newest, hasMore: true }));
+      const history = new HttpChatHistory(send);
+      await expect(history.list('m1')).rejects.toThrow('Missing older turn');
+      await expect(history.list('m1')).resolves.toStrictEqual(entries);
+      expect(send.mock.calls.map(([url]) => url)).toEqual([path, path + '?before=3', path]);
+    },
+  );
+
   it.each([401, 500])('discards a newer page on HTTP %i after a summary marker', async (status) => {
     const send = fakeFetch()
       .mockResolvedValueOnce(Response.json({ entries: [summary], hasMore: true }))
