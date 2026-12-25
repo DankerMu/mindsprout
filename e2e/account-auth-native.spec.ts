@@ -37,9 +37,9 @@ async function submitNatively(
   await expect(page.getByRole('form')).toHaveAttribute('action', action);
   // Submits without waiting for hydration: this journey is the native fallback evidence.
   await page.getByLabel('用户名').fill(username);
-  await page.getByLabel('密码').fill(password);
+  await page.getByLabel('密码', { exact: true }).fill(password);
   const navigation = page.waitForRequest((request) => request.isNavigationRequest());
-  if (via === 'Enter') await page.getByLabel('密码').press('Enter');
+  if (via === 'Enter') await page.getByLabel('密码', { exact: true }).press('Enter');
   else await page.getByRole('button', { name: mode === 'login' ? '登录' : '注册' }).click();
   const submission = await navigation;
   expect(submission.method()).toBe('POST');

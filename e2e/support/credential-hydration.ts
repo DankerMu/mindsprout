@@ -52,12 +52,20 @@ export async function releaseCredentialHydration(page: Page) {
  */
 export async function submitCredentials(
   page: Page,
-  credentials: { action: '登录' | '注册'; username: string; password: string },
+  credentials: {
+    action: '登录' | '注册';
+    username: string;
+    password: string;
+    confirmation?: string;
+  },
 ) {
   const { action, username, password } = credentials;
   const form = page.getByRole('form', { name: action, exact: true });
   await expect(form).toHaveAttribute('data-hydrated', 'true');
   await form.getByLabel('用户名', { exact: true }).fill(username);
   await form.getByLabel('密码', { exact: true }).fill(password);
+  if (action === '注册') {
+    await form.getByLabel('确认密码', { exact: true }).fill(credentials.confirmation ?? password);
+  }
   await form.getByRole('button', { name: action, exact: true }).click();
 }

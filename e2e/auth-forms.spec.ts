@@ -1,5 +1,7 @@
 import * as fs from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
+import { submitCredentials } from './support/credential-hydration';
 import { collectExpectedResponses } from './support/expected-responses';
 import { seedTheme } from './support/theme';
 
@@ -18,6 +20,40 @@ const ROUTES = [
 ] as const;
 
 for (const theme of THEMES) {
+  test(`auth-forms: registration checks both passwords before sending (${theme})`, async ({
+    page,
+  }) => {
+    const expected = collectExpectedResponses(page, []);
+    const posts: string[][] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/auth/register')
+        posts.push(Object.keys(request.postDataJSON() as object).sort());
+    });
+    await seedTheme(page, theme);
+    await page.goto('/register');
+    await expect(page.locator('html')).toHaveClass(theme);
+    const username = 'confirm-' + randomUUID();
+    const password = randomUUID();
+    const credentials = { action: '注册', username, password } as const;
+    const form = page.getByRole('form', { name: '注册' });
+    const alert = form.getByRole('alert');
+    await submitCredentials(page, { ...credentials, password: password.slice(0, 5) });
+    await expect(alert).toHaveText('密码至少 6 位');
+    await expect(page).toHaveURL('/register');
+    expect(posts).toEqual([]);
+    await page.screenshot({ path: `${EVIDENCE}/749-short-${theme}.png` });
+    await submitCredentials(page, { ...credentials, confirmation: randomUUID() });
+    await expect(alert).toHaveText('两次输入的密码不一致');
+    await expect(page).toHaveURL('/register');
+    expect(posts).toEqual([]);
+    await page.screenshot({ path: `${EVIDENCE}/749-mismatch-${theme}.png` });
+    await submitCredentials(page, credentials);
+    await expect(page).toHaveURL('/');
+    await expect(page.getByTestId('session-username')).toHaveText(username);
+    expect(posts).toEqual([['password', 'username']]);
+    expect(await expected.noise()).toEqual([]);
+  });
+
   for (const route of ROUTES) {
     test(`auth-forms: ${route.path} shows the shared controls (${theme})`, async ({ page }) => {
       const expected = collectExpectedResponses(page, []);
