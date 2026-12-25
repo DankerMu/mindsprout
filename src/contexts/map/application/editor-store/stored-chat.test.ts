@@ -608,10 +608,12 @@ describe('loading older chat pages', () => {
     expect(history.lists).toHaveLength(2);
     expect(history.listCall(1)).toMatchObject({ before: 's-2', mapId: 'm1' });
     expect(store.getState().chatOlderStatus).toBe('loading');
-    history.listCall(1).resolve([FIRST], true);
+    const page = [FIRST, { ...SUMMARY, id: 's-1a' }, { ...SECOND, id: 's-1b' }];
+    const listed = [...page, SUMMARY, SECOND];
+    history.listCall(1).resolve(page, true);
     await flush();
     reopen(store);
-    expect(store.getState()).toMatchObject({ chatEntries: STORED, chatHasMore: true });
+    expect(store.getState()).toMatchObject({ chatEntries: listed, chatHasMore: true });
     older();
     expect(history.listCall(2).before).toBe('s-1');
     await startChat(panel).end();
@@ -622,7 +624,7 @@ describe('loading older chat pages', () => {
     older();
     expect(history.lists).toHaveLength(3);
     expect(store.getState()).toMatchObject({
-      chatEntries: [earliest, ...STORED, SENT],
+      chatEntries: [earliest, ...listed, SENT],
       chatOlderStatus: 'idle',
       chatHasMore: false,
     });
