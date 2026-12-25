@@ -103,7 +103,7 @@ test('narrow-pages: the admin page does not scroll horizontally at 390 px', asyn
   const registration = await playwright.request.newContext({ baseURL });
   try {
     const response = await registration.post('/api/auth/register', {
-      data: { username, password: 'pw' },
+      data: { username, password: 'pw-test' },
     });
     expect(response.status()).toBe(201);
   } finally {

@@ -21,7 +21,7 @@ test('account-admin: Admin sees all accounts', async ({ adminPage, playwright, b
   try {
     for (const username of [first, second]) {
       const response = await registration.post('/api/auth/register', {
-        data: { username, password: 'pw' },
+        data: { username, password: 'pw-test' },
       });
       expect(response.status()).toBe(201);
     }

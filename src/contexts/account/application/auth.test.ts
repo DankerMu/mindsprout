@@ -32,9 +32,9 @@ describe.each([
   { name: 'signIn', authenticate: signIn },
 ])('$name credential bounds', ({ authenticate }) => {
   it.each([
-    { username: '', password: 'p' },
-    { username: 'a'.repeat(65), password: 'p' },
-    { username: '😀'.repeat(32) + 'a', password: 'p' },
+    { username: '', password: INPUT.password },
+    { username: 'a'.repeat(65), password: INPUT.password },
+    { username: '😀'.repeat(32) + 'a', password: INPUT.password },
     { username: 'a', password: '' },
     { username: 'a', password: 'p'.repeat(257) },
     { username: 'a', password: '😀'.repeat(128) + 'p' },
@@ -232,13 +232,14 @@ it.each([
 it('keeps case, whitespace and canonically equivalent usernames distinct', async () => {
   const ports = accountPorts();
   const names = ['alice', 'Alice', ' alice', 'alice ', 'é', 'e\u0301'];
+  const { password } = INPUT;
   for (const username of names) {
-    const result = await register({ username, password: username }, ports);
+    const result = await register({ username, password }, ports);
     expect(result.user.username).toBe(username);
-    expect((await signIn({ username, password: username }, ports)).user).toStrictEqual(result.user);
+    expect((await signIn({ username, password }, ports)).user).toStrictEqual(result.user);
   }
   expect((await ports.users.list()).map((user) => user.username)).toEqual(names);
-  await expect(signIn({ username: 'ALICE', password: 'alice' }, ports)).rejects.toMatchObject({
+  await expect(signIn({ username: 'ALICE', password }, ports)).rejects.toMatchObject({
     code: 'invalid-credentials',
   });
   expect(ports.sessions.records.size).toBe(12);
