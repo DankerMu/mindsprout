@@ -1,11 +1,16 @@
-# scripts/deploy/transport.sh: the one transport of design D7, sourced by the wrapper.
+# scripts/deploy/transport.sh: target handling shared by the wrapper and deploy:ship.
+clear_transport_environment() {
+  local name
+  for name in $(compgen -e); do
+    case $name in DEPLOY_SECRET_* | DEPLOY_EMULATED | DEPLOY_REQUIRE_LOOPBACK) unset "$name" ;; esac
+  done
+}
+
 # run_on_target ARG...: runs `./deploy ARG...` in <DEPLOY_DIR>/bundle/ of the target read_target set,
 # over ssh on DEPLOY_SSH with DEPLOY_REQUIRE_LOOPBACK=1, or here with local and DEPLOY_EMULATED=1. It
 # passes DEPLOY_DIR, the output and the exit status, and no DEPLOY_SECRET_ variable (design D6).
 run_on_target() (
-  for name in $(compgen -e); do
-    case $name in DEPLOY_SECRET_* | DEPLOY_EMULATED | DEPLOY_REQUIRE_LOOPBACK) unset "$name" ;; esac
-  done
+  clear_transport_environment
   if [ "$DEPLOY_TRANSPORT" = local ]; then
     cd "$DEPLOY_DIR/bundle" || exit 1
     export DEPLOY_DIR DEPLOY_EMULATED=1
