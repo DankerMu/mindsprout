@@ -58,6 +58,19 @@ outside() {
   ! grep -rqE --exclude-dir="${TARGET##*/}" 'made-up-(value|url|site)-' "$T" || fail "$1: a made-up value of the file is outside the deployment directory"
 }
 
+test_secrets_init_creates_a_private_directory_even_with_a_group_writable_default_acl() {
+  local shell dir="$T/new deployment"
+  # Simulate a parent default ACL granting group access. Observe the mode before init can change it.
+  tool mkdir 'umask 007; "$real" "$@" || exit 1' 'ls -ld "$DEPLOY_DIR" | cut -c 1-10 >"$HOME/mode"'
+  for shell in "${SHELLS[@]}"; do
+    rm -rf "$dir" "$T/home/mode" && DIR="$dir" secrets "$shell" init
+    same "$rc" 0 "$shell: init"
+    [ ! -s "$T/out" ] && [ ! -s "$T/err" ] || fail "$shell: unexpected init output"
+    same "$(cat "$T/home/mode")" drwx------ "$shell: mode at directory creation"
+    same "$(ls -ld "$dir" "$dir/secrets.env" | cut -c 1-10 | tr '\n' ' ')" "drwx------ -rw------- " "$shell: final modes"
+  done
+}
+
 # init refuses a deployment directory whose parent is absent and creates nothing. A first init where the deployment
 # directory is absent, then where it exists with mode 751 and holds bundle/: it prints nothing and writes the seven keys
 # in the order of design D6, mode 600. A second init leaves the file byte for byte, the same inode; over a file of the

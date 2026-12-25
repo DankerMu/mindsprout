@@ -72,7 +72,8 @@ deploy_secrets_init() (
     out=$(chmod 600 "$SECRETS_FILE" 2>&1) || refuse 1 "giving the secrets file mode 600 failed: $(printf '%s\n' "$out" | tail -n 1)"
     exit 0
   fi
-  [ -d "$DEPLOY_DIR" ] || out=$(mkdir "$DEPLOY_DIR" 2>&1) ||
+  # A parent default ACL can override the umask, so request a private directory at creation.
+  [ -d "$DEPLOY_DIR" ] || out=$(mkdir -m 700 "$DEPLOY_DIR" 2>&1) ||
     refuse 1 "cannot create the deployment directory $DEPLOY_DIR: $(printf '%s\n' "$out" | tail -n 1)"
   secrets_replaced "$old$new"
 )
