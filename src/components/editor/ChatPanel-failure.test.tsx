@@ -5,10 +5,12 @@ import { failOnConsoleNoise } from '../../../tests/support/canvas';
 import { FakeChatHistory } from '../../../tests/support/chat-history';
 import { FakeAiSource } from '../../../tests/support/generate-source';
 import { mapOf, node } from '../../../tests/support/map-domain';
+import { heldResult } from '../../../tests/support/map-library';
 import { RecordingRepository } from '../../../tests/support/map-repository-stub';
 import { systemScheme } from '../../../tests/support/system-scheme';
 import type { EditorState } from '../../contexts/map/application/editor-store/editor-store';
 import { GenerateError, StorageUnauthorizedError } from '../../contexts/map/domain/errors';
+import type { AiStatus } from '../../contexts/map/domain/generate-source';
 import { DropdownMenuItem } from '../ui/dropdown-menu';
 import { EditorSession, useEditorStoreApi } from './EditorSession';
 import { EditorView } from './EditorView';
@@ -27,7 +29,7 @@ afterEach(() => {
 const MAP = { ...mapOf(node('r', [node('a')])), title: '对话失败' };
 const REFUSED = '对话失败：AI 拒绝了这个请求，请换个说法';
 
-function setup(narrow = false) {
+function setup(narrow = false, aiStatus?: AiStatus) {
   systemScheme('light', narrow);
   const source = new FakeAiSource();
   const history = new FakeChatHistory();
@@ -42,6 +44,7 @@ function setup(narrow = false) {
       repository={new RecordingRepository()}
       generateSource={source}
       chatHistory={history}
+      {...(aiStatus && { aiStatus })}
     >
       <EditorView
         header={<Probe />}
@@ -195,22 +198,160 @@ describe('a chat failure in the drawer below 640 px', () => {
   });
 });
 
+const divider = { id: '71', kind: 'summary', createdAt: '2026-12-01T08:00:00.000Z' } as const;
+
+const turn = (id: string) =>
+  ({
+    id,
+    kind: 'turn',
+    userText: id,
+    assistantText: '好的',
+    status: 'completed',
+    changes: { added: 0, updated: 0, deleted: 0, moved: 0 },
+    createdAt: divider.createdAt,
+  }) as const;
+
+describe('empty chat guide', () => {
+  const examples = [
+    '总结这张导图的要点',
+    '这张导图还缺哪些方面？',
+    '把选中的节点展开成三个子节点',
+  ] as const;
+  const label = '可以这样问：';
+
+  function expectHidden() {
+    expect(inHolder().queryByText(label)).toBeNull();
+    for (const name of examples) expect(inHolder().queryByRole('button', { name })).toBeNull();
+  }
+
+  function expectExamples(disabled = false) {
+    const group = inHolder().getByRole('group', { name: label });
+    expect(within(group).getByText(label)).toBeTruthy();
+    const buttons = within(group).getAllByRole<HTMLButtonElement>('button');
+    expect(buttons.map((button) => button.textContent)).toStrictEqual(examples);
+    expect(group.querySelectorAll('button, a, input, select, textarea, [tabindex]')).toHaveLength(
+      3,
+    );
+    expect(message().disabled).toBe(disabled);
+    for (const button of buttons) expect(button.disabled).toBe(disabled);
+  }
+
+  it('fills the empty input or replaces the draft, focusing the input without sending', async () => {
+    const { history, source } = setup();
+    await openDocked(history);
+    for (const name of [examples[1], examples[0], examples[2]]) {
+      if (message().value !== '') fireEvent.change(message(), { target: { value: '草稿' } });
+      const button = inHolder().getByRole('button', { name });
+      button.focus();
+      fireEvent.click(button);
+      await during(() => Promise.resolve());
+      expect(message().value).toBe(name);
+      expect(document.activeElement).toBe(message());
+      expect(source.chatRuns).toHaveLength(0);
+      expectExamples();
+    }
+  });
+
+  it('waits for a successful read and returns when the first turn fails before any reply', async () => {
+    const { history, source } = setup();
+    fireEvent.click(toggle());
+    expectHidden();
+    await during(() => {
+      history.listCall(0).reject(new TypeError('network'));
+    });
+    expectHidden();
+    fireEvent.click(toggle());
+    fireEvent.click(toggle());
+    await during(() => {
+      history.listCall(1).resolve([]);
+    });
+    expectExamples();
+    fireEvent.change(message(), { target: { value: 'mock:refused' } });
+    fireEvent.click(inHolder().getByRole('button', { name: '发送' }));
+    expectHidden();
+    await during(() => {
+      source.chatRun(0).fail(new GenerateError('refused'));
+    });
+    expect(inHolder().queryAllByRole('listitem')).toHaveLength(0);
+    expect(message().value).toBe('mock:refused');
+    expectExamples();
+    await failChat(source, new GenerateError('ai-unavailable'), 1);
+    expect(inHolder().getByText('AI 未配置')).toBeTruthy();
+    expectHidden();
+  });
+
+  it('disappears on a negative status answer even without a chat request', async () => {
+    const status = heldResult<boolean>();
+    const { history, source } = setup(false, { read: () => status.promise });
+    await openDocked(history);
+    expectExamples();
+    await during(() => {
+      status.resolve(false);
+    });
+    expect(inHolder().getByText('AI 未配置')).toBeTruthy();
+    expectHidden();
+    expect(source.chatRuns).toHaveLength(0);
+  });
+
+  it('disables each example together with the input during Grow', async () => {
+    const { history, source, state } = setup();
+    await during(() => {
+      void state().grow('expand', 'a');
+    });
+    await openDocked(history);
+    expectExamples(true);
+    await during(() => {
+      source.growRun(0).finish();
+    });
+    expectExamples();
+  });
+
+  it.each([[turn('1'), turn('2')], [divider]].map((entries) => ({ entries })))(
+    'replaces stored entries with the guide only after clearing: $entries.0.kind',
+    async ({ entries }) => {
+      const { history, state } = setup();
+      fireEvent.click(toggle());
+      await during(() => {
+        history.listCall(0).resolve(entries);
+      });
+      expectHidden();
+      await during(() => {
+        void state().clearChat();
+      });
+      expectHidden();
+      await during(() => {
+        history.clearCall(0).resolve();
+      });
+      expectExamples();
+    },
+  );
+
+  it('stays hidden after a turn settles and returns on a successful clear', async () => {
+    const { history, source } = setup();
+    await openDocked(history);
+    fireEvent.click(inHolder().getByRole('button', { name: examples[0] }));
+    fireEvent.click(inHolder().getByRole('button', { name: '发送' }));
+    await during(() => {
+      void source.chatRun(0).pushEvent({ type: 'changes', changes: turn('1').changes });
+      source.chatRun(0).finish();
+    });
+    expect(inHolder().queryAllByRole('listitem')).toHaveLength(1);
+    expectHidden();
+    fireEvent.click(inHolder().getByRole('button', { name: '清空对话' }));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '清空' }));
+    await during(() => {
+      history.clearCall(0).resolve();
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+    expectExamples();
+  });
+});
+
 describe('加载更早', () => {
   const error = '读取更早的对话失败，请重试';
   const older = (name = '加载更早') => inHolder().getByRole<HTMLButtonElement>('button', { name });
-  const divider = { id: '71', kind: 'summary', createdAt: '2026-12-01T08:00:00.000Z' } as const;
-
-  const turn = (id: string) =>
-    ({
-      id,
-      kind: 'turn',
-      userText: id,
-      assistantText: '好的',
-      status: 'completed',
-      changes: { added: 0, updated: 0, deleted: 0, moved: 0 },
-      createdAt: divider.createdAt,
-    }) as const;
-
   async function openPaged() {
     const context = setup();
     fireEvent.click(toggle());
