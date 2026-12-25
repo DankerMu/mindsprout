@@ -10,6 +10,8 @@ deployment_snapshot() {
   rows=$(docker_cleared -- ps -a --no-trunc --filter label=com.docker.compose.project=mindsprout-stack \
     --format "$format" 2>/dev/null) || return 1
   while read -r id service state image ports; do
+    # A rolling replacement of app or db does not prevent reading a unique proxy's CA.
+    if [ "${1:-}" = proxy ] && [ "$service" != proxy ]; then continue; fi
     case $service in app|db|proxy) ;; *) continue ;; esac
     case $state in created|restarting|running|removing|paused|exited|dead) ;; *) return 1 ;; esac
     case $service in
@@ -56,7 +58,7 @@ proxy_root() (
 
 deploy_ca() (
   [ ! -e "$SECRETS_FILE" ] || secrets_checked || exit 1
-  if ! deployment_snapshot || ! proxy_root; then refuse 1 'proxy: cannot read the root certificate'; fi
+  if ! deployment_snapshot proxy || ! proxy_root; then refuse 1 'proxy: cannot read the root certificate'; fi
 )
 
 # One request, shared with the health wait. Keep the site in the URL for TLS, but route

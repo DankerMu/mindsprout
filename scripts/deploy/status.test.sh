@@ -12,15 +12,15 @@ observe_fixture() {
 #!/bin/sh
 cd "$HOME/.." || exit 1
 echo made-up-'value'-7733 >&2
-case "$*" in
-  'ps '*)
-    case "$*" in
-      *'-a '*'label=com.docker.compose.project=mindsprout-stack '*'{{.ID}} {{.Label "com.docker.compose.service"}} {{.State}} {{.Image}} {{.Ports}}'*) cat inventory ;;
-      *) exit 1 ;;
-    esac ;;
-  'exec c01 cat /data/caddy/pki/authorities/local/root.crt') cat root && [ ! -e unreadable ] ;;
-  *) exit 1 ;;
-esac
+if [ "$#" = 7 ] && [ "$1 $2 $3 $4 $5 $6" = 'ps -a --no-trunc --filter label=com.docker.compose.project=mindsprout-stack --format' ] &&
+  [ "$7" = '{{if ne (lower (.Label "com.docker.compose.oneoff")) "true"}}{{.ID}} {{.Label "com.docker.compose.service"}} {{.State}} {{.Image}} {{.Ports}}{{end}}' ]; then
+  cat inventory
+elif [ "$#" = 4 ] && [ "$*" = 'exec c01 cat /data/caddy/pki/authorities/local/root.crt' ]; then
+  cat root && [ ! -e unreadable ]
+else
+  : >unexpected-docker
+  exit 1
+fi
 STUB
   cat >"$CALLS/curl.reply" <<'STUB'
 #!/bin/sh
@@ -45,6 +45,7 @@ observe() {
   run "DEPLOY_DIR=$TARGET" "${LOAD_ENV[@]}" SITE_ADDRESS=override.example LISTEN=loopback:9999 HTTPS_PROXY=made-up-shell \
     "${OSHELL:-sh}" "$TARGET/bundle/deploy" "$@"
   no_leak
+  [ ! -e unexpected-docker ] || fail 'unexpected Docker operation'
   lacks "$T/record.args" made-up-value && lacks "$T/record.args" made-up-shell
   same "$(state)" "$before" "target state"
   for f in "$CALLS"/docker.*.env; do
@@ -162,12 +163,14 @@ test_observe_ca_wrapper_writes_only_on_success() {
   run bash "$CA_WRAPPER" "cert file"
   same "$rc|$(cat "$T/out" "$T/err")" '0|' "wrapped ca"
   cmp root 'cert file' || fail "missing certificate"
+  [ ! -e unexpected-docker ] || fail 'unexpected Docker operation'
   no_leak
 }
 test_observe_ca_wrapper_file_failure() {
   observe_fixture && target DEPLOY_TRANSPORT=local "DEPLOY_DIR=$TARGET"
   run bash "$CA_WRAPPER" missing/file
   refused 'write'
+  [ ! -e unexpected-docker ] || fail 'unexpected Docker operation'
 }
 test_observe_ca_wrapper_needs_one_path() {
   run bash "$CA_WRAPPER"
@@ -209,13 +212,27 @@ test_observe_ca_malformed_file_refused_before_docker() {
 }
 test_observe_status_ignores_one_off_containers() {
   observe_fixture && observe status && observe_report 0 ok
-  has "$CALLS/docker.1.args" 'com.docker.compose.oneoff'
+  has "$CALLS/docker.1.args" '{{if ne (lower (.Label "com.docker.compose.oneoff")) "true"}}'
 }
 test_observe_status_does_not_accept_an_ambiguous_service() {
   observe_fixture && echo 'def app exited mindsprout-app:bbbbbbbbbbbb' >>inventory
   observe status && refused status
+  observe ca
+  same "$rc" 0 'a duplicate app cannot hide the proxy'
+  cmp root "$T/out" || fail 'missing proxy root'
 }
 test_observe_status_requires_a_deployed_tag() {
   observe_fixture && sed -i.bak 's/aaaaaaaaaaaa/made-up-value-7737/' inventory
   observe status && refused status
+  observe ca
+  same "$rc" 0 'an invalid app cannot hide the proxy'
+  cmp root "$T/out" || fail 'missing proxy root'
+}
+test_observe_ca_ignores_an_invalid_db() {
+  observe_fixture && echo 'add db invalid postgres' >>inventory
+  observe ca
+  same "$rc" 0 'an invalid db cannot hide the proxy'
+  cmp root "$T/out" || fail 'missing proxy root'
+  echo 'def proxy running caddy' >>inventory
+  observe ca && refused proxy
 }
