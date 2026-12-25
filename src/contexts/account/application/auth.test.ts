@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { accountPorts, FakeClock } from '../../../../tests/support/account-ports';
 import { AccountError } from '../domain/account';
-import { register, resolveSession, signIn, signOut } from './auth';
+import { changePassword, register, resolveSession, signIn, signOut } from './auth';
 
 const INPUT = { username: 'alice', password: ' pAss e\u0301 ' };
 const USER = {
@@ -112,6 +112,89 @@ it('denies wrong passwords and unknown users identically without issuing a sessi
   }
   expect([...ports.sessions.records]).toStrictEqual(before);
   expect(await ports.users.list()).toStrictEqual([USER]);
+});
+
+describe('changePassword', () => {
+  const change = { currentPassword: INPUT.password, newPassword: INPUT.password.repeat(2) };
+
+  it.each([0, 5, 257])('rejects a %i-unit replacement before looking up the account', async (n) => {
+    const ports = accountPorts();
+    const { user, token } = await register(INPUT, ports);
+    const find = vi.spyOn(ports.users, 'findByUsername');
+    const verify = vi.spyOn(ports.hasher, 'verify');
+    const hash = vi.spyOn(ports.hasher, 'hash');
+    await expect(
+      changePassword(user, token, { ...change, newPassword: 'x'.repeat(n) }, ports),
+    ).rejects.toMatchObject({ code: 'invalid-input' });
+    expect(find).not.toHaveBeenCalled();
+    expect(verify).not.toHaveBeenCalled();
+    expect(hash).not.toHaveBeenCalled();
+    expect(await resolveSession(token, ports)).toEqual(user);
+  });
+
+  it.each([0, 2, 257])('verifies even a %i-unit wrong current password', async (n) => {
+    const ports = accountPorts();
+    const { user, token } = await register(INPUT, ports);
+    const verify = vi.spyOn(ports.hasher, 'verify');
+    const hash = vi.spyOn(ports.hasher, 'hash');
+    const replace = vi.spyOn(ports.users, 'replacePasswordAndEndSessions');
+    await expect(
+      changePassword(user, token, { ...change, currentPassword: 'x'.repeat(n) }, ports),
+    ).rejects.toMatchObject({ code: 'invalid-credentials' });
+    expect(verify).toHaveBeenCalledTimes(1);
+    expect(hash).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it.each(['😀'.repeat(3), 'x'.repeat(256), INPUT.password])(
+    'changes from a short or equal password and keeps only the requesting session, case %#',
+    async (newPassword) => {
+      const ports = accountPorts();
+      const currentPassword =
+        newPassword === INPUT.password ? newPassword : INPUT.password.slice(0, 2);
+      const input = { username: INPUT.username, password: currentPassword };
+      const old = await ports.hasher.hash(currentPassword);
+      const user = await ports.users.register(input.username, old);
+      const other = await signIn(input, ports);
+      const { token } = await signIn(input, ports);
+      const peer = await register({ ...INPUT, username: 'bob' }, ports);
+      await changePassword(user, token, { currentPassword, newPassword }, ports);
+      expect((await ports.users.findByUsername(input.username))?.passwordHash).not.toBe(old);
+      expect(await resolveSession(token, ports)).toEqual(user);
+      expect(await resolveSession(other.token, ports)).toBeUndefined();
+      expect(await resolveSession(peer.token, ports)).toEqual(peer.user);
+      expect((await signIn({ ...input, password: newPassword }, ports)).user).toEqual(user);
+    },
+  );
+
+  it.each(['missing', 'reused name', 'foreign session', 'expired'])(
+    'refuses a stale identity or session without writes: %s',
+    async (scenario) => {
+      const ports = accountPorts();
+      const { user, token } = await register(INPUT, ports);
+      const peer = await register({ ...INPUT, username: 'bob' }, ports);
+      if (scenario === 'expired') ports.clock.instant = '2026-03-03T00:00:00.000Z';
+      const username =
+        scenario === 'missing' ? 'missing' : scenario === 'reused name' ? 'bob' : user.username;
+      const session = scenario === 'foreign session' ? peer.token : token;
+      const before = structuredClone([ports.users.records, ports.sessions.records]);
+      await expect(
+        changePassword({ ...user, username }, session, change, ports),
+      ).rejects.toMatchObject({
+        code: 'invalid-credentials',
+      });
+      expect([ports.users.records, ports.sessions.records]).toEqual(before);
+    },
+  );
+
+  it('propagates a failed write without issuing or ending sessions', async () => {
+    const ports = accountPorts();
+    const { user, token } = await register(INPUT, ports);
+    const error = new Error('write failed');
+    vi.spyOn(ports.users, 'replacePasswordAndEndSessions').mockRejectedValueOnce(error);
+    await expect(changePassword(user, token, change, ports)).rejects.toBe(error);
+    expect([...ports.sessions.records.keys()]).toEqual([token]);
+  });
 });
 
 describe('password replacement ordering', () => {

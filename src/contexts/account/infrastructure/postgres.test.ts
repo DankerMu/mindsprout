@@ -155,6 +155,31 @@ describe('PostgresUserRepository', () => {
     expect(db.query).not.toHaveBeenCalled();
   });
 
+  it('checks the verified hash under lock before revoking any other sessions', async () => {
+    const db = database();
+    const change = { expectedPasswordHash: 'original', sessionToken: 'abc', now: new Date() };
+    const users = new PostgresUserRepository(db.sql);
+    db.transaction.mockResolvedValueOnce([{ password_hash: 'changed' }]);
+    expect(await users.replacePasswordAndEndSessions(SESSION.userId, 'next', change)).toBe(false);
+    expect(db.transaction.mock.calls.map(statement)).toEqual([
+      'select password_hash from users where id = ? for update',
+    ]);
+  });
+
+  it('requires the requesting session and excludes its digest from deletion', async () => {
+    const db = database();
+    const change = { expectedPasswordHash: 'original', sessionToken: 'abc', now: new Date() };
+    const users = new PostgresUserRepository(db.sql);
+    db.transaction.mockResolvedValueOnce([ROW]);
+    expect(await users.replacePasswordAndEndSessions(SESSION.userId, 'next', change)).toBe(false);
+    expect(db.transaction).toHaveBeenCalledTimes(2);
+    db.transaction.mockResolvedValueOnce([ROW]).mockResolvedValueOnce([{}]);
+    expect(await users.replacePasswordAndEndSessions(SESSION.userId, 'next', change)).toBe(true);
+    const deletion = db.transaction.mock.calls.at(-1);
+    expect(statement(deletion)).toBe('delete from sessions where user_id = ? and token_hash <> ?');
+    expect(deletion?.slice(1)).toEqual([SESSION.userId, HASH]);
+  });
+
   it('leaves state unchanged when the replacement target is absent', async () => {
     const db = database();
     expect(

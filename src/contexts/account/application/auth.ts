@@ -75,6 +75,26 @@ export async function signIn(
   return result;
 }
 
+export async function changePassword(
+  user: User,
+  sessionToken: string,
+  { currentPassword, newPassword }: { currentPassword: string; newPassword: string },
+  { users, hasher, clock }: Pick<AuthPorts, 'users' | 'hasher' | 'clock'>,
+): Promise<void> {
+  validatePassword(newPassword, 'set');
+  const record = await users.findByUsername(user.username);
+  if (record?.user.id !== user.id || !(await hasher.verify(currentPassword, record.passwordHash))) {
+    throw new AccountError('invalid-credentials');
+  }
+  const newHash = await hasher.hash(newPassword);
+  const changed = await users.replacePasswordAndEndSessions(user.id, newHash, {
+    expectedPasswordHash: record.passwordHash,
+    sessionToken,
+    now: clock.now(),
+  });
+  if (!changed) throw new AccountError('invalid-credentials');
+}
+
 export async function resolveSession(
   token: string | undefined,
   { sessions, clock }: { sessions: SessionRepository; clock: Clock },

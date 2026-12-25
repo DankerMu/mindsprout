@@ -23,6 +23,12 @@ export interface Session {
   expiresAt: string;
 }
 
+export interface PasswordChange {
+  expectedPasswordHash: string;
+  sessionToken: string;
+  now: Date;
+}
+
 export interface UserRepository {
   // Only the configured name can become admin, atomically with insertion if no admin exists.
   // The repository assigns id and creation time. Exact duplicates throw username-taken.
@@ -30,8 +36,13 @@ export interface UserRepository {
   findByUsername(username: string): Promise<{ user: User; passwordHash: string } | undefined>;
   // Oldest-created first; credentials never appear in the list.
   list(): Promise<User[]>;
-  // Atomic replacement and target-only session deletion; unknown id returns false without changes.
-  replacePasswordAndEndSessions(userId: string, newHash: string): Promise<boolean>;
+  // Admin reset ends all target sessions. Self-service requires the verified hash and a live
+  // session of that user, which it preserves. A failed check returns false without writes.
+  replacePasswordAndEndSessions(
+    userId: string,
+    newHash: string,
+    change?: PasswordChange,
+  ): Promise<boolean>;
 }
 
 export interface SessionRepository {
