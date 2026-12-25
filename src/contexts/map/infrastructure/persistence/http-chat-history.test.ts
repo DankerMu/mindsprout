@@ -135,49 +135,20 @@ describe('HTTP chat history pagination', () => {
     },
   );
 
-  it('returns all 120 turns once, oldest first, binding every page', async () => {
+  it('reads only the newest 50 of 120 turns on first open', async () => {
     const entries = Array.from({ length: 120 }, (_, i) => ({ ...turn, id: String(i + 1) }));
-    const send = fakeFetch()
-      .mockResolvedValueOnce(Response.json({ entries: entries.slice(70), hasMore: true }))
-      .mockResolvedValueOnce(Response.json({ entries: entries.slice(20, 70), hasMore: true }))
-      .mockResolvedValueOnce(Response.json({ entries: entries.slice(0, 20), hasMore: false }));
-    await expect(new HttpChatHistory(send, 'QWxpY2U').list('m1')).resolves.toStrictEqual({
-      entries,
-      hasMore: false,
-    });
-    expect(send.mock.calls.map(([url]) => url)).toEqual([
-      path,
-      path + '?before=71',
-      path + '?before=21',
-    ]);
-    for (const [, init] of send.mock.calls) {
-      expect(init?.method).toBe('GET');
-      expect(new Headers(init?.headers).get(SESSION_BINDING_HEADER)).toBe('QWxpY2U');
-    }
+    const page = { entries: entries.slice(70), hasMore: true };
+    const send = fakeFetch().mockResolvedValueOnce(Response.json(page));
+    await expect(new HttpChatHistory(send).list('m1')).resolves.toStrictEqual(page);
+    expect(send).toHaveBeenCalledExactlyOnceWith(path, { method: 'GET' });
   });
 
-  it.each([{ entries: [] }, { entries: [summary] }])(
-    'rejects a continuation without a promised turn but accepts it on a fresh read: %j',
-    async ({ entries }) => {
-      const newest = Array.from({ length: 50 }, (_, i) => ({ ...turn, id: String(i + 3) }));
-      const send = fakeFetch(() =>
-        Response.json({ entries, hasMore: false }),
-      ).mockResolvedValueOnce(Response.json({ entries: newest, hasMore: true }));
-      const history = new HttpChatHistory(send);
-      await expect(history.list('m1')).rejects.toThrow('Missing older turn');
-      await expect(history.list('m1')).resolves.toStrictEqual({ entries, hasMore: false });
-      expect(send.mock.calls.map(([url]) => url)).toEqual([path, path + '?before=3', path]);
-    },
-  );
-
-  it.each([401, 500])('discards a newer page on HTTP %i after a summary marker', async (status) => {
-    const send = fakeFetch()
-      .mockResolvedValueOnce(Response.json({ entries: [summary], hasMore: true }))
-      .mockResolvedValueOnce(new Response(null, { status }));
-    const result = new HttpChatHistory(send).list('m1');
+  it.each([401, 500])('rejects HTTP %i on an older page', async (status) => {
+    const send = fakeFetch(() => new Response(null, { status }));
+    const result = new HttpChatHistory(send).list('m1', summary.id);
     if (status === 401) await expect(result).rejects.toBeInstanceOf(StorageUnauthorizedError);
     else await plainError(result, '500');
-    expect(send.mock.calls.map(([url]) => url)).toEqual([path, path + '?before=2']);
+    expect(send).toHaveBeenCalledExactlyOnceWith(path + '?before=2', { method: 'GET' });
   });
 
   it.each([
@@ -186,11 +157,9 @@ describe('HTTP chat history pagination', () => {
     { entries: [{ ...turn, id: '3' }], hasMore: true },
     { entries: [turn] },
   ])('rejects a malformed or overlapping older page %j', async (body) => {
-    const send = fakeFetch()
-      .mockResolvedValueOnce(Response.json({ entries: [summary], hasMore: true }))
-      .mockResolvedValueOnce(Response.json(body));
-    await plainError(new HttpChatHistory(send).list('m1'), 'unreadable history');
-    expect(send).toHaveBeenCalledTimes(2);
+    const send = fakeFetch(() => Response.json(body));
+    await plainError(new HttpChatHistory(send).list('m1', summary.id), 'unreadable history');
+    expect(send).toHaveBeenCalledTimes(1);
   });
 });
 

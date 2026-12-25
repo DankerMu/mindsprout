@@ -8,7 +8,7 @@ import { mapOf, node } from '../../../tests/support/map-domain';
 import { RecordingRepository } from '../../../tests/support/map-repository-stub';
 import { systemScheme } from '../../../tests/support/system-scheme';
 import type { EditorState } from '../../contexts/map/application/editor-store/editor-store';
-import { GenerateError } from '../../contexts/map/domain/errors';
+import { GenerateError, StorageUnauthorizedError } from '../../contexts/map/domain/errors';
 import { DropdownMenuItem } from '../ui/dropdown-menu';
 import { EditorSession, useEditorStoreApi } from './EditorSession';
 import { EditorView } from './EditorView';
@@ -192,5 +192,147 @@ describe('a chat failure in the drawer below 640 px', () => {
     fireEvent.click(dismiss());
     expect(panelAlert()).toBeNull();
     expect(document.activeElement).toBe(message());
+  });
+});
+
+describe('加载更早', () => {
+  const error = '读取更早的对话失败，请重试';
+  const older = (name = '加载更早') => inHolder().getByRole<HTMLButtonElement>('button', { name });
+  const divider = { id: '71', kind: 'summary', createdAt: '2026-12-01T08:00:00.000Z' } as const;
+
+  const turn = (id: string) =>
+    ({
+      id,
+      kind: 'turn',
+      userText: id,
+      assistantText: '好的',
+      status: 'completed',
+      changes: { added: 0, updated: 0, deleted: 0, moved: 0 },
+      createdAt: divider.createdAt,
+    }) as const;
+
+  async function openPaged() {
+    const context = setup();
+    fireEvent.click(toggle());
+    expect(inHolder().queryByText('加载更早')).toBeNull();
+    await during(() => {
+      context.history.listCall(0).resolve([divider, turn('72')], true);
+    });
+    return context;
+  }
+
+  async function failedRead() {
+    const context = await openPaged();
+    fireEvent.click(older());
+    await during(() => {
+      context.history.listCall(1).reject(new Error());
+    });
+    expect(inHolder().getByText(error)).toBeTruthy();
+    return context;
+  }
+
+  it('reads once before the oldest divider during Grow and disappears on the last page', async () => {
+    const { history, source, state } = await openPaged();
+    const marker = inHolder().getByText('以上对话已总结');
+    expect(older().compareDocumentPosition(marker)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    await during(() => {
+      void state().grow('expand', 'a');
+    });
+    expect(older().disabled).toBe(false);
+    fireEvent.click(older());
+    const busy = older('正在加载…');
+    expect(busy.disabled).toBe(true);
+    fireEvent.click(busy);
+    expect(history.lists.map((call) => call.before)).toEqual([undefined, '71']);
+    await during(() => {
+      history.listCall(1).resolve([turn('21')], true);
+    });
+    expect(older().disabled).toBe(false);
+    fireEvent.click(older());
+    expect(history.listCall(2).before).toBe('21');
+    await during(() => {
+      history.listCall(2).resolve([turn('1')]);
+    });
+    expect(inHolder().queryByText(/加载更早|正在加载…/)).toBeNull();
+    expect(
+      inHolder()
+        .getAllByRole('listitem')
+        .map((item) => item.firstChild?.textContent),
+    ).toEqual(['1', '21', '以上对话已总结', '72']);
+    await during(() => {
+      source.growRun(0).finish();
+    });
+  });
+
+  it('offers the same cursor again and removes its inline error on retry or close', async () => {
+    const { history } = await failedRead();
+    expect(editorNotices()).toHaveLength(0);
+    expect(panelAlert()?.textContent).toBe(error);
+    expect(panelAlert()?.querySelector('button, [role="button"], input, a')).toBeNull();
+    expect(inHolder().getByText('72')).toBeTruthy();
+    expect(panelAlert()?.compareDocumentPosition(message())).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(older().disabled).toBe(false);
+    fireEvent.click(older());
+    expect(screen.queryByText(error)).toBeNull();
+    expect(history.listCall(2).before).toBe('71');
+    await during(() => {
+      history.listCall(2).reject(new Error());
+    });
+    expect(inHolder().getByText(error)).toBeTruthy();
+    fireEvent.click(toggle());
+    fireEvent.click(toggle());
+    expect(screen.queryByText(error)).toBeNull();
+    expect(older().disabled).toBe(false);
+    expect(history.lists).toHaveLength(3);
+  });
+
+  it('retains the error through a sent turn, chat failure and failed clear until cleared', async () => {
+    const { history, source, state } = await failedRead();
+    fireEvent.change(message(), { target: { value: '问' } });
+    fireEvent.click(inHolder().getByRole('button', { name: '发送' }));
+    expect(older().disabled).toBe(true);
+    fireEvent.click(older());
+    await during(() => {
+      void source
+        .chatRun(0)
+        .pushEvent({ type: 'changes', changes: { added: 0, updated: 0, deleted: 0, moved: 0 } });
+      source.chatRun(0).finish();
+    });
+    expect(older().disabled).toBe(false);
+    expect(inHolder().getByText(error)).toBeTruthy();
+    await failChat(source, new GenerateError('refused'), 1);
+    expect(inHolder().getByText(error)).toBeTruthy();
+    expect(inHolder().getByText(REFUSED)).toBeTruthy();
+    await during(() => {
+      void state().clearChat();
+    });
+    expect(older().disabled).toBe(true);
+    fireEvent.click(older());
+    expect(history.lists).toHaveLength(2);
+    await during(() => {
+      history.clearCall(0).reject(new Error());
+    });
+    expect(inHolder().getByText(error)).toBeTruthy();
+    expect(older().disabled).toBe(false);
+    await during(() => {
+      void state().clearChat();
+    });
+    await during(() => {
+      history.clearCall(1).resolve();
+    });
+    expect(inHolder().queryByText(error)).toBeNull();
+    expect(inHolder().queryByText('加载更早')).toBeNull();
+  });
+
+  it('routes a 401 to the editor alone and keeps the page and button', async () => {
+    const { history } = await openPaged();
+    fireEvent.click(older());
+    await during(() => {
+      history.listCall(1).reject(new StorageUnauthorizedError('401'));
+    });
+    expect(editorNotices()[0]?.textContent).toContain('登录已过期，请在新标签页重新登录后继续编辑');
+    expect(panelAlert()).toBeNull();
+    expect(inHolder().getByText('以上对话已总结')).toBeTruthy();
+    expect(older().disabled).toBe(false);
   });
 });

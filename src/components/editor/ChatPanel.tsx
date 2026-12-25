@@ -39,7 +39,7 @@ function canSend(state: EditorState): boolean {
   );
 }
 
-// A read or a clear in flight, or any AI session, keeps the history as it is.
+// An older read may overlap a clear. Only the newest read blocks it.
 function clearBusy(state: EditorState): boolean {
   return state.generating || state.chatClearing || state.chatHistoryStatus === 'loading';
 }
@@ -80,15 +80,41 @@ const END_SLACK_PX = 4;
 
 type HistoryStatus = EditorState['chatHistoryStatus'];
 
+// Measure the first entry relative to the list, independent of any scrolling while a read
+// is pending. React retains its keyed element when a page arrives above it. Account for
+// the removed button too and disable native scroll anchoring so the shift applies once.
+interface Anchor {
+  element: HTMLElement;
+  top: number;
+  entry: ChatPanelEntry;
+}
+
+function anchorPage(
+  list: HTMLOListElement,
+  anchor: RefObject<Anchor | null>,
+  entry: ChatPanelEntry | undefined,
+  hasMore: boolean,
+): boolean {
+  const previous = anchor.current;
+  if (hasMore && previous?.entry === entry) return false;
+  const element = hasMore ? list.querySelector<HTMLElement>(':scope > li[role="none"] + li') : null;
+  anchor.current = element && entry ? { element, entry, top: element.offsetTop } : null;
+  if (previous?.element.parentElement !== list) return false;
+  list.scrollTop += previous.element.offsetTop - previous.top;
+  return true;
+}
+
 // The list follows the newest turn (chat-panel spec). A commit that mounts the list, completes a
-// history read or starts a turn scrolls it to its end; any other commit that changes the entries
+// newest-page read or starts a turn scrolls it to its end; except for a prepend, changing entries
 // or the pending turn scrolls it there only if the list was at its end before. A scroll this hook
 // makes marks the list at its end itself, without waiting for its scroll event. Focus never moves.
 function useFollowNewest(
   status: HistoryStatus,
   entries: readonly ChatPanelEntry[],
   pending: ChatPending | null,
+  hasMore: boolean,
 ) {
+  const anchor = useRef<Anchor | null>(null);
   const list = useRef<HTMLOListElement>(null);
   const atEnd = useRef(true);
   const before = useRef<{ status: HistoryStatus; pending: ChatPending | null } | null>(null);
@@ -100,10 +126,11 @@ function useFollowNewest(
       (status === 'loaded' && previous.status !== 'loaded') ||
       (pending !== null && previous.pending === null);
     const element = list.current;
-    if (element === null || !(jump || atEnd.current)) return;
+    if (element === null || anchorPage(element, anchor, entries[0], hasMore)) return;
+    if (!(jump || atEnd.current)) return;
     element.scrollTop = element.scrollHeight;
     atEnd.current = true;
-  }, [status, entries, pending]);
+  }, [status, entries, pending, hasMore]);
   const onScroll = ({ currentTarget }: UIEvent<HTMLOListElement>) => {
     const { scrollHeight, scrollTop, clientHeight } = currentTarget;
     atEnd.current = scrollHeight - scrollTop - clientHeight <= END_SLACK_PX;
@@ -121,14 +148,25 @@ function EntryList({
   entries: readonly ChatPanelEntry[];
   pending: ChatPending | null;
 }) {
-  const { list, onScroll } = useFollowNewest(status, entries, pending);
+  const hasMore = useEditorStore((state) => state.chatHasMore);
+  const loading = useEditorStore((state) => state.chatOlderStatus === 'loading');
+  const clearing = useEditorStore((state) => state.chatClearing);
+  const older = useEditorStore((state) => state.loadOlderChat);
+  const { list, onScroll } = useFollowNewest(status, entries, pending, hasMore);
   return (
     <ol
       ref={list}
-      className="min-h-0 flex-1 list-none overflow-auto px-3 py-2"
+      className="relative min-h-0 flex-1 list-none overflow-auto px-3 py-2 [overflow-anchor:none]"
       aria-label="对话记录"
       onScroll={onScroll}
     >
+      {hasMore && (
+        <li role="none" className="flex justify-center py-1">
+          <Button disabled={loading || clearing || pending !== null} onClick={older}>
+            {loading ? '正在加载…' : '加载更早'}
+          </Button>
+        </li>
+      )}
       {entries.map((entry) => (
         <Entry key={entry.id} entry={entry} />
       ))}
@@ -274,6 +312,7 @@ function ChatPanelBody({ panel }: { panel: RefObject<HTMLElement | null> }) {
   const pending = useEditorStore((state) => state.chatPending);
   const notice = useEditorStore((state) => state.chatHistoryNotice);
   const status = useEditorStore((state) => state.chatHistoryStatus);
+  const olderFailed = useEditorStore((state) => state.chatOlderStatus === 'failed');
   return (
     <>
       <EntryList status={status} entries={entries} pending={pending} />
@@ -283,6 +322,11 @@ function ChatPanelBody({ panel }: { panel: RefObject<HTMLElement | null> }) {
         </p>
       )}
       <ClearControl />
+      {olderFailed && (
+        <p role="alert" className="px-3 py-1 text-sm text-destructive">
+          读取更早的对话失败，请重试
+        </p>
+      )}
       <FailureNotice panel={panel} />
       <Composer panel={panel} />
     </>
