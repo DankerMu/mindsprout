@@ -7,7 +7,7 @@ import { entry, more } from './support/overflow-menu';
 import * as save from './support/save-status';
 import { envelopeOf, readRecord, seedRecords } from './support/seed';
 import { test } from './support/session';
-import { declaredColor, seedTheme } from './support/theme';
+import { declaredColor, prepareDevIndicatorFont, seedTheme } from './support/theme';
 import { viewportOf } from './support/viewport';
 
 const book = { id: 'a', text: '文学', note: '每月两本', children: [] };
@@ -60,7 +60,7 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(undo(page)).toBeEnabled();
       await expect(redo(page)).toBeDisabled();
       await expect(nodeAt(page, 'aa')).toHaveCount(0);
-      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      await prepareDevIndicatorFont(page);
       await trackDownloadType(page);
       const requests: string[] = [];
       const observe = (request: Request) => requests.push(request.url());
@@ -138,6 +138,7 @@ for (const theme of ['light', 'dark'] as const) {
     try {
       await save.renameRoot(page, '新标题');
       await expect.poll(() => writes.writes).toBe(1);
+      await prepareDevIndicatorFont(page);
       await trackDownloadType(page);
       const requests: string[] = [];
       page.on('request', (request) => requests.push(request.url()));
@@ -212,7 +213,7 @@ test('SVG export includes hidden and floating trees regardless of zoom, pan or t
   await expect(nodeAt(page, 'a')).toBeVisible();
   await expect(nodeAt(page, 'aa')).toHaveCount(0);
   await expect(page.locator('html')).toHaveClass('light');
-  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  await prepareDevIndicatorFont(page);
   await trackDownloadType(page);
   async function svg() {
     const requests: string[] = [];
