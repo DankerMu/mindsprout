@@ -1274,7 +1274,7 @@ components:
           description: Exact string, 1–64 UTF-16 code units; no trimming or normalization
         password:
           type: string
-          description: Exact string, 1–256 UTF-16 code units
+          description: Exact string, 6–256 UTF-16 code units for registration and 1–256 for sign-in
     Health:
       type: object
       required: [status, checks]

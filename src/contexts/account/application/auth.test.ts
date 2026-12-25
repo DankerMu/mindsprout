@@ -12,6 +12,19 @@ const USER = {
 };
 
 describe('register', () => {
+  it.each([1, 2, 3, 4, 5])('refuses a %i-unit password before any port effects', async (length) => {
+    const ports = accountPorts();
+    const hash = vi.spyOn(ports.hasher, 'hash');
+    const persist = vi.spyOn(ports.users, 'register');
+    const token = vi.spyOn(ports.tokens, 'sessionToken');
+    const input = { ...INPUT, password: 'x'.repeat(length) };
+    await expect(register(input, ports)).rejects.toMatchObject({ code: 'invalid-input' });
+    expect(hash).not.toHaveBeenCalled();
+    expect(persist).not.toHaveBeenCalled();
+    expect(token).not.toHaveBeenCalled();
+    expect(ports.sessions.records.size).toBe(0);
+  });
+
   it('returns the repository user and creates a thirty-day session without credentials', async () => {
     const ports = accountPorts();
     const result = await register(INPUT, ports);
@@ -53,6 +66,21 @@ describe.each([
 });
 
 describe('signIn', () => {
+  it.each([1, 2, 5, 256])(
+    'signs in an existing account with a %i-unit password',
+    async (length) => {
+      const ports = accountPorts();
+      const input = { ...INPUT, password: 'x'.repeat(length) };
+      const user = await ports.users.register(
+        input.username,
+        await ports.hasher.hash(input.password),
+      );
+      const session = await signIn(input, ports);
+      expect(session.user).toStrictEqual(user);
+      expect(await resolveSession(session.token, ports)).toStrictEqual(user);
+    },
+  );
+
   it('issues a fresh session for exact credentials without returning their hash', async () => {
     const ports = accountPorts();
     await register(INPUT, ports);
@@ -217,11 +245,12 @@ it('signs out only the chosen session and accepts absent, unknown and repeated t
 });
 
 it.each([
-  { username: 'a', password: 'p' },
+  { username: 'a', password: 'p'.repeat(6) },
+  { username: INPUT.username, password: '😀'.repeat(3) },
   { username: 'a'.repeat(64), password: 'p'.repeat(256) },
   { username: '😀'.repeat(32), password: '😀'.repeat(128) },
-  { username: ' ', password: ' ' },
-])('accepts exact UTF-16 endpoints for registration and sign-in: %j', async (input) => {
+  { username: ' ', password: ' '.repeat(6) },
+])('accepts exact UTF-16 endpoints for registration and sign-in, case %#', async (input) => {
   const ports = accountPorts();
   const registered = await register(input, ports);
   expect(registered.user.username).toBe(input.username);

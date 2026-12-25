@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as AccountServices from '@/app/server/account-services';
+import { register } from '@/contexts/account/application/auth';
 import { AccountError } from '@/contexts/account/domain/account';
+import { accountPorts } from '../../../../../tests/support/account-ports';
 
 const { registerAccount, errorLog, actual } = vi.hoisted(() => ({
   registerAccount: vi.fn(),
@@ -38,6 +40,42 @@ afterEach(() => {
 });
 
 describe('POST /api/auth/register', () => {
+  it.each([
+    { ...credentials, username: '' },
+    { ...credentials, username: 'a'.repeat(65) },
+    { ...credentials, password: '' },
+    { ...credentials, password: 'x'.repeat(5) },
+    { ...credentials, password: 'x'.repeat(257) },
+  ])('rejects invalid bounds without an account or cookie, case %#', async (input) => {
+    const ports = accountPorts();
+    registerAccount.mockImplementation((body: typeof credentials) => register(body, ports));
+    const response = await POST(request(JSON.stringify(input)));
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toStrictEqual({ error: 'invalid-input' });
+    expect(response.headers.has('set-cookie')).toBe(false);
+    expect(await ports.users.list()).toEqual([]);
+    expect(ports.sessions.records.size).toBe(0);
+    expect(errorLog).not.toHaveBeenCalled();
+  });
+
+  it.each(['x'.repeat(6), '😀'.repeat(3), 'x'.repeat(256)])(
+    'registers and signs in at the UTF-16 password bounds, case %#',
+    async (password) => {
+      const ports = accountPorts();
+      registerAccount.mockImplementation((body: typeof credentials) => register(body, ports));
+      const response = await POST(request(JSON.stringify({ ...credentials, password })));
+      expect(response.status).toBe(201);
+      const users = await ports.users.list();
+      expect(users).toHaveLength(1);
+      await expect(response.json()).resolves.toStrictEqual({
+        username: credentials.username,
+        isAdmin: users[0]?.isAdmin,
+      });
+      expect(response.headers.has('set-cookie')).toBe(true);
+      expect(ports.sessions.records.size).toBe(1);
+    },
+  );
+
   it.each([undefined, 'application/x-www-form-urlencoded', 'text/plain'])(
     'refuses media type %s before reading credentials or creating an account',
     async (contentType) => {
