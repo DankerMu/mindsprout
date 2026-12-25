@@ -128,6 +128,15 @@ HTTP 404
 [Asserts]
 header "Set-Cookie" not exists
 
+POST {{base_url}}/api/auth/password
+Content-Type: application/json
+{}
+
+HTTP 401
+[Asserts]
+body == "{\"error\":\"unauthenticated\"}"
+header "Set-Cookie" not exists
+
 # While signed out, declared JSON overflow is rejected before the first account is created.
 POST {{base_url}}/api/auth/register
 Content-Type: application/json
@@ -539,6 +548,40 @@ password: smoke-password
 HTTP 415
 [Asserts]
 body == "{\"error\":\"unsupported-media-type\"}"
+header "Set-Cookie" not exists
+
+# Change only the signed-in user's password and keep the session for logout below.
+POST {{base_url}}/api/auth/password
+Content-Type: text/plain
+{}
+
+HTTP 415
+[Asserts]
+body == "{\"error\":\"unsupported-media-type\"}"
+
+POST {{base_url}}/api/auth/password
+Content-Type: application/json
+{"currentPassword":"","newPassword":"short"}
+
+HTTP 400
+[Asserts]
+body == "{\"error\":\"invalid-input\"}"
+
+POST {{base_url}}/api/auth/password
+Content-Type: application/json
+{"currentPassword":"","newPassword":"{{newUuid}}"}
+
+HTTP 403
+[Asserts]
+body == "{\"error\":\"invalid-credentials\"}"
+
+POST {{base_url}}/api/auth/password
+Content-Type: application/json
+{"currentPassword":"smoke-password","newPassword":"{{newUuid}}"}
+
+HTTP 204
+[Asserts]
+body == ""
 header "Set-Cookie" not exists
 
 # A cross-site form must not end the current session.
