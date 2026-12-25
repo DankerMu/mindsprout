@@ -210,6 +210,7 @@ test.describe('layout motion', () => {
   });
 
   test('A click during a slide commits nothing', async ({ page }) => {
+    type MotionWindow = typeof window & { slide: Animation; rate: number; pressed: unknown[] };
     const history = (name: string) => page.getByRole('button', { name, exact: true });
     await open(page, SIBLINGS, 'b');
     await nodeAt(page, 'a').click();
@@ -221,8 +222,9 @@ test.describe('layout motion', () => {
         'mousedown',
         (event) => {
           const wrapper = (event.target as Element).closest<HTMLElement>('.react-flow__node');
+          const { slide } = window as MotionWindow;
           Object.assign(window, {
-            pressed: [wrapper?.dataset.id, wrapper?.getAnimations().length],
+            pressed: [wrapper?.dataset.id, wrapper?.getAnimations().length, slide.playState],
           });
         },
         true,
@@ -232,7 +234,14 @@ test.describe('layout motion', () => {
     const sliding = await page.waitForFunction(
       () => {
         const sibling = document.querySelector('.react-flow__node[data-id="b"]');
-        if (sibling === null || sibling.getAnimations().length === 0) return false;
+        const slide = sibling
+          ?.getAnimations()
+          .find((a) => a instanceof CSSTransition && a.transitionProperty === 'transform');
+        if (!sibling || slide?.playState !== 'running') return false;
+        Object.assign(window, { slide, rate: slide.playbackRate });
+        // Keep the moving box under the pointer across Playwright round trips.
+        slide.playbackRate = 0.05;
+        slide.currentTime = 20;
         const box = sibling.getBoundingClientRect();
         return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
       },
@@ -245,11 +254,15 @@ test.describe('layout motion', () => {
     await page.mouse.down();
     await page.mouse.move(point.x + 1, point.y);
     await page.mouse.up();
-    const pressed = await page.evaluate(
-      () => (window as unknown as { pressed: unknown[] }).pressed,
-    );
+    const pressed = await page.evaluate(() => {
+      const { slide, rate, pressed } = window as MotionWindow;
+      slide.playbackRate = rate;
+      return pressed;
+    });
+    await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
     expect(pressed[0]).toBe('b');
     expect(pressed[1]).toBeGreaterThan(0);
+    expect(pressed[2]).toBe('running');
     await expect(history('撤销')).toBeDisabled();
     await expect(history('重做')).toBeEnabled();
     const roots = async () => ((await readRecord(page, SIBLINGS.id)) as { map: MindMap }).map.roots;
