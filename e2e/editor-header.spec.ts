@@ -24,7 +24,7 @@ interface Rect {
   height: number;
 }
 type Rects = Record<
-  'back' | 'title' | 'saveStatus' | 'aiStatus' | 'chat' | 'menu' | 'header',
+  'back' | 'title' | 'saveStatus' | 'aiStatus' | 'export' | 'versions' | 'chat' | 'menu' | 'header',
   Rect
 >;
 interface Sample {
@@ -69,6 +69,8 @@ async function sample(page: Page, generating: boolean): Promise<Sample> {
           title: box(root.querySelector('[data-testid="editor-title"]')),
           saveStatus: box(root.querySelector('[data-testid="save-status"]')),
           aiStatus: box(aiStatus),
+          export: box(byText('button', '导出')),
+          versions: box(byText('button', '版本')),
           chat: box(byText('button', '对话')),
           menu: box(root.querySelector('[data-testid="session-username"]')?.parentElement),
           header: box(root),
@@ -160,6 +162,8 @@ test.describe('editor-header', () => {
     const before = await sample(page, false);
     expect(before.statusText).toBe(false);
     expect(before.stop).toBe(false);
+    // At 1280 px even the trailing session menu shares the title's row.
+    expect(before.rects.menu.y).toBeLessThan(before.rects.title.y + before.rects.title.height);
 
     await submit(page);
     const during = await sample(page, true);
@@ -210,6 +214,50 @@ test.describe('editor-header', () => {
   });
 
   for (const theme of ['light', 'dark'] as const) {
+    test(`widening the tablet header keeps the title visible (${theme})`, async ({ page }) => {
+      const title = '图书馆阅读计划';
+      const id = 'tablet-header';
+      await seedTheme(page, theme);
+      await page.setViewportSize({ width: 767, height: 800 });
+      await seedRecords(page, [envelopeOf(seededMap(id, title))]);
+      await openSeeded(page, id, title);
+      await expect(page.locator('html')).toHaveClass(theme);
+
+      async function measure(width: number) {
+        await page.setViewportSize({ width, height: 800 });
+        const { rects } = await sample(page, false);
+        const facts = await titleFacts(page);
+        expect(rects.header.width).toBe(width);
+        expect(facts.headerFits && facts.pageFits).toBe(true);
+        // The title shares a row with the same controls at both widths.
+        const { back, title, saveStatus, aiStatus, versions, chat, menu } = rects;
+        const row = [back, title, saveStatus, aiStatus, rects.export, versions, chat];
+        for (const box of row) {
+          expect(box.width).toBeGreaterThan(0);
+          expect(Math.abs(box.y + box.height / 2 - title.y - title.height / 2)).toBeLessThan(2);
+        }
+        expect(menu.y).toBeGreaterThanOrEqual(chat.y + chat.height);
+        await page.screenshot({ path: `${EVIDENCE}/966-header-${String(width)}-${theme}.png` });
+        return { rects, truncated: facts.truncated };
+      }
+
+      const before = await measure(767);
+      const after = await measure(768);
+      fs.writeFileSync(`${EVIDENCE}/966-header-${theme}.json`, JSON.stringify({ before, after }));
+      expect(before.truncated).toBe(false);
+      expect(after.rects.title.width).toBeGreaterThanOrEqual(before.rects.title.width);
+      expect(after.truncated).toBe(false);
+
+      await nodes(page).first().click();
+      await header(page).getByRole('button', { name: '对话', exact: true }).click();
+      for (const width of [768, 640]) {
+        await page.setViewportSize({ width, height: 800 });
+        for (const name of ['备注', '对话']) {
+          await expect(page.getByRole('complementary', { name })).toBeVisible();
+        }
+      }
+    });
+
     test(`evidence: idle with a long title and generating (${theme})`, async ({ page }) => {
       await page.setViewportSize({ width: 1280, height: 800 });
       await seedTheme(page, theme);
