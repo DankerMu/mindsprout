@@ -421,7 +421,7 @@ Minimal mergeable slice: 8.1a - the paged store read merges alone, the route sti
 
 ## 9. Account
 
-- [ ] 9.1 Require 6 characters when a password is set by registration (design D10).
+- [x] 9.1 Require 6 characters when a password is set by registration (design D10).
   - Registration rejects a password shorter than 6 with 400 `invalid-input`; sign-in keeps 1–256. This task adds the rule as one function in the account context; the password change (9.4) reuses it and adds no second one. `schemas/openapi.yaml` states the bound.
   - Every test, fixture and e2e journey that registers with a shorter password takes one of at least 6 characters, with the sign-ins that reuse it. Among them: the unit tests of the register route, of `account-services` and of the account context's `auth`; the registration cases of `CredentialsForm.test.tsx`; and the registrations with `pw`, through the API and through the form, in `e2e/account-auth.spec.ts`, `e2e/m2-acceptance.spec.ts` and `e2e/account-admin.spec.ts`. A test that proves a short password still signs in keeps it and stores that account without the registration rule.
   - TECH §3.1, the sentence `Registration and sign-in accept exact strings: username 1–64 and password 1–256 UTF-16 code units`: registration accepts a password of 6–256, sign-in 1–256.

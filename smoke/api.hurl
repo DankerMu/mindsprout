@@ -139,6 +139,16 @@ HTTP 413
 body == "{\"error\":\"too-large\"}"
 header "Set-Cookie" not exists
 
+# A five-unit password cannot create an account or start a session.
+POST {{base_url}}/api/auth/register
+Content-Type: application/json
+{"username": "smoke-short-{{newUuid}}", "password": "xxxxx"}
+
+HTTP 400
+[Asserts]
+body == "{\"error\":\"invalid-input\"}"
+header "Set-Cookie" not exists
+
 # Hurl's cookie jar carries the issued session into subsequent requests.
 POST {{base_url}}/api/auth/register
 Content-Type: application/json

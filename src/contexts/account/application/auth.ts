@@ -25,7 +25,8 @@ export async function register(
   input: Credentials,
   ports: AuthPorts,
 ): Promise<{ user: User; token: string }> {
-  validateCredentials(input);
+  validateUsername(input.username);
+  validatePassword(input.password, 'set');
   const hash = await ports.hasher.hash(input.password);
   const user = await ports.users.register(input.username, hash);
   const result = await createSession(user, hash, ports);
@@ -49,17 +50,22 @@ async function createSession(
   return { user, token };
 }
 
-function validateCredentials({ username, password }: Credentials): void {
-  if (username.length < 1 || username.length > 64 || password.length < 1 || password.length > 256) {
-    throw new AccountError('invalid-input');
-  }
+function validateUsername(username: string): void {
+  if (username.length < 1 || username.length > 64) throw new AccountError('invalid-input');
+}
+
+// Existing accounts may have shorter passwords. String.length counts UTF-16 code units.
+function validatePassword(password: string, purpose: 'set' | 'sign-in'): void {
+  const minimum = purpose === 'set' ? 6 : 1;
+  if (password.length < minimum || password.length > 256) throw new AccountError('invalid-input');
 }
 
 export async function signIn(
   input: Credentials,
   ports: AuthPorts,
 ): Promise<{ user: User; token: string }> {
-  validateCredentials(input);
+  validateUsername(input.username);
+  validatePassword(input.password, 'sign-in');
   const record = await ports.users.findByUsername(input.username);
   if (record === undefined || !(await ports.hasher.verify(input.password, record.passwordHash))) {
     throw new AccountError('invalid-credentials');
