@@ -1,4 +1,4 @@
-import { expect } from '@playwright/test';
+import { expect, type Request } from '@playwright/test';
 import postgres from 'postgres';
 import { assertDevelopmentDatabaseSetup } from '../scripts/db-setup.mjs';
 import { deriveTestDatabaseTarget } from '../scripts/test-database.mjs';
@@ -9,7 +9,7 @@ import { chooseFromMore, more } from './support/overflow-menu';
 import { renameRoot, waitForSaved } from './support/save-status';
 import { envelopeOf, seedRecords } from './support/seed';
 import { test } from './support/session';
-import { seedTheme } from './support/theme';
+import { prepareDevIndicatorFont, seedTheme } from './support/theme';
 
 test.use({ timezoneId: 'UTC' });
 const map = {
@@ -134,12 +134,17 @@ for (const theme of ['light', 'dark'] as const) {
     });
     await expect(ask).toBeVisible();
     await page.screenshot({ path: '.run/ui-evidence/741-confirm-' + theme + '.png' });
+    await prepareDevIndicatorFont(page);
     const release = await holdAi(page, '/api/maps/history/versions/*/restore');
+    const restore = /^POST \/api\/maps\/history\/versions\/\d+\/restore$/;
+    const describe = (request: Request) => request.method() + ' ' + new URL(request.url()).pathname;
     const requests: string[] = [];
-    page.on('request', (r) => requests.push(r.method() + ' ' + new URL(r.url()).pathname));
+    page.on('request', (request) => requests.push(describe(request)));
     try {
-      await ask.getByRole('button', { name: '恢复' }).click();
-      await expect.poll(() => requests.length).toBe(1);
+      await Promise.all([
+        page.waitForRequest((request) => restore.test(describe(request))),
+        ask.getByRole('button', { name: '恢复' }).click(),
+      ]);
       await page.keyboard.press('Escape');
       for (const [x, y] of behind) await page.mouse.click(x, y);
       for (const key of ['Control+Enter', 'Meta+Enter', 'Control+/', 'Meta+/'])
@@ -162,9 +167,7 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(page).toHaveURL(url);
     await expect(page.getByTestId('editor-title')).toHaveText(map.title);
     await expect(turns).toHaveText(savedTurns, { useInnerText: true });
-    expect(requests).toEqual([
-      expect.stringMatching(/^POST \/api\/maps\/history\/versions\/\d+\/restore$/),
-    ]);
+    expect(requests).toEqual([expect.stringMatching(restore)]);
     await page.reload();
     await expect(root).toHaveText('初稿');
     expect(await errors.noise()).toEqual([]);

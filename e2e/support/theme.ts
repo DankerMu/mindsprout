@@ -10,6 +10,17 @@ export async function seedTheme(page: Page, theme: 'light' | 'dark') {
   }, theme);
 }
 
+// Next's dev indicator loads its Latin face only when it first shows “Compiling”.
+// fonts.ready alone can resolve earlier. Load that face before counting every request.
+export async function prepareDevIndicatorFont(page: Page): Promise<void> {
+  await page.waitForFunction(async () => {
+    const faces = await document.fonts.load('500 13px "__nextjs-Geist"', 'Compiling');
+    if (!faces.length) return false; // The overlay has not registered its @font-face yet.
+    await document.fonts.ready;
+    return true;
+  });
+}
+
 // Every external script is refused, so React never hydrates and only the inline scripts of the
 // server HTML run: what the browser shows at first paint (fixture #663 Revision 2).
 export async function blockAppScripts(page: Page): Promise<() => number> {
