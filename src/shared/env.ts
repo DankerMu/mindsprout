@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { decodeCanonical } from './canonical-base64';
 
-// `cp .env.example .env` leaves AI variables as `KEY=`; an empty value means unset, not invalid.
+// Optional settings left as `KEY=` in .env.example count as unset.
 const emptyToUndefined = (value: unknown) => (value === '' ? undefined : value);
 function emptyAsUnset<T extends z.ZodType>(schema: T) {
   return z.preprocess(emptyToUndefined, schema.optional());
@@ -59,6 +59,7 @@ const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
     DATABASE_URL: z.url().optional(),
+    ADMIN_USERNAME: emptyAsUnset(z.string().min(1).max(64)),
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
     AI_PROVIDER: emptyAsUnset(z.enum(AI_PROVIDERS)),
     AI_MODEL: emptyAsUnset(z.string().min(1)),

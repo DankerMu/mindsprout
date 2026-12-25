@@ -15,7 +15,7 @@ const ADMIN_INPUT = { username: 'owner', password: 'admin-password' };
 const USER_INPUT = { username: 'alice', password: 'user-password' };
 
 async function accounts() {
-  const ports = accountPorts();
+  const ports = accountPorts(ADMIN_INPUT.username);
   const admin = await register(ADMIN_INPUT, ports);
   const user = await register(USER_INPUT, ports);
   return { ports, admin, user };
@@ -81,7 +81,7 @@ describe('listUsers', () => {
   });
 
   it('returns oldest-first public accounts without credentials or application reordering', async () => {
-    const ports = accountPorts();
+    const ports = accountPorts('z-owner');
     const { user: admin } = await register(
       { username: 'z-owner', password: 'admin-secret' },
       ports,

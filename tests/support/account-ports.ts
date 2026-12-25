@@ -23,6 +23,7 @@ class InMemoryUsers implements UserRepository {
   constructor(
     private readonly clock: Clock,
     private readonly sessions: Map<string, Session>,
+    private readonly adminUsername?: string,
   ) {}
 
   register(username: string, passwordHash: string): Promise<User> {
@@ -32,7 +33,9 @@ class InMemoryUsers implements UserRepository {
     const user: User = {
       id: `user-${String(this.records.size + 1)}`,
       username,
-      isAdmin: this.records.size === 0,
+      isAdmin:
+        username === this.adminUsername &&
+        ![...this.records.values()].some(({ user }) => user.isAdmin),
       createdAt: this.clock.now().toISOString(),
     };
     this.records.set(user.id, { user, passwordHash });
@@ -129,10 +132,10 @@ class DeterministicTokens implements TokenSource {
   }
 }
 
-export function accountPorts() {
+export function accountPorts(adminUsername?: string) {
   const clock = new FakeClock();
   const records = new Map<string, Session>();
-  const users = new InMemoryUsers(clock, records);
+  const users = new InMemoryUsers(clock, records, adminUsername);
   return {
     users,
     sessions: new InMemorySessions(records, users),

@@ -59,14 +59,19 @@ describe('PostgresUserRepository', () => {
       release = resolve;
     });
     db.transaction.mockReturnValueOnce(lock).mockResolvedValueOnce([ROW]);
-    const result = new PostgresUserRepository(db.sql).register(ROW.username, 'original');
+    const result = new PostgresUserRepository(db.sql, ROW.username).register(
+      ROW.username,
+      'original',
+    );
     expect(db.transaction).toHaveBeenCalledTimes(1);
     expect(statement(db.transaction.mock.calls[0])).toBe('select pg_advisory_xact_lock(608259634)');
     expect(db.events).toEqual(['begin']);
     release([]);
     expect(await result).toEqual(USER);
-    expect(statement(db.transaction.mock.calls[1])).toContain('not exists (select 1 from users)');
-    expect(db.transaction.mock.calls[1]?.slice(1)).toEqual([ROW.username, 'original']);
+    expect(statement(db.transaction.mock.calls[1])).toContain(
+      '? and not exists (select 1 from users where is_admin)',
+    );
+    expect(db.transaction.mock.calls[1]?.slice(1)).toEqual([ROW.username, 'original', true]);
     expect(db.events).toEqual(['begin', 'commit']);
     expect(db.query).not.toHaveBeenCalled();
   });

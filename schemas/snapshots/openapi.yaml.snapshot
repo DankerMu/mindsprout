@@ -82,7 +82,7 @@ paths:
               $ref: "#/components/schemas/Credentials"
       responses:
         "201":
-          description: The account and session were created
+          description: The account and session were created. isAdmin is true only when the username exactly matches the configured ADMIN_USERNAME and no administrator exists.
           headers:
             Set-Cookie:
               $ref: "#/components/headers/SessionCookie"

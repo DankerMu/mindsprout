@@ -64,6 +64,24 @@ describe('loadEnv', () => {
   });
 });
 
+describe('ADMIN_USERNAME', () => {
+  it('does not designate an administrator when absent or empty', () => {
+    expect(loadEnv({}).ADMIN_USERNAME).toBeUndefined();
+    expect(loadEnv({ ADMIN_USERNAME: '' }).ADMIN_USERNAME).toBeUndefined();
+  });
+
+  it.each(['x', ' Owner ', '😀'.repeat(32)])('keeps the exact name %#', (name) => {
+    expect(loadEnv({ ADMIN_USERNAME: name }).ADMIN_USERNAME).toBe(name);
+  });
+
+  it('rejects 65 UTF-16 units without echoing the value', () => {
+    const name = 'x'.repeat(65);
+    const message = loadError({ ADMIN_USERNAME: name });
+    expect(message).toContain('ADMIN_USERNAME');
+    expect(message).not.toContain(name);
+  });
+});
+
 describe('AI not configured', () => {
   it('loads an environment without AI variables', () => {
     expect(loadEnv({}).AI_PROVIDER).toBeUndefined();
@@ -109,6 +127,7 @@ describe('Example environment loads', () => {
       'LOG_LEVEL',
       'DATABASE_URL',
       'MIGRATION_DATABASE_URL',
+      'ADMIN_USERNAME',
       'OTEL_EXPORTER_OTLP_ENDPOINT',
       'AI_CONTEXT_TOKENS',
       ...AI_KEYS,
@@ -116,6 +135,7 @@ describe('Example environment loads', () => {
     expect(Object.keys(example).sort()).toEqual(declared.sort());
     for (const key of AI_KEYS) expect(example[key]).toBe('');
     expect(example.AI_CONTEXT_TOKENS).toBe('');
+    expect(example.ADMIN_USERNAME).toBe('');
   });
 
   it('loads a verbatim copy with AI unconfigured and the encryption secret unset', () => {

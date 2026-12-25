@@ -47,13 +47,13 @@ let resources: AccountResources | undefined;
 
 function accountResources(): AccountResources {
   if (resources) return resources;
-  const { DATABASE_URL, PROVIDER_KEY_ENCRYPTION_SECRET } = loadEnv(process.env);
+  const { DATABASE_URL, ADMIN_USERNAME, PROVIDER_KEY_ENCRYPTION_SECRET } = loadEnv(process.env);
   if (!DATABASE_URL) throw new Error('DATABASE_URL is required for account services');
   const secret = decodeCanonical(PROVIDER_KEY_ENCRYPTION_SECRET, 32);
   const sql = postgres(DATABASE_URL, { max: 5 });
   resources = {
     ports: {
-      users: new PostgresUserRepository(sql),
+      users: new PostgresUserRepository(sql, ADMIN_USERNAME),
       sessions: new PostgresSessionRepository(sql),
       hasher: new ScryptPasswordHasher(),
       tokens: new CryptoTokenSource(),

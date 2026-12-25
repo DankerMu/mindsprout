@@ -75,7 +75,7 @@ beforeEach(() => {
   vi.resetModules();
   vi.resetAllMocks();
   vi.stubEnv('DATABASE_URL', 'postgres://app:local@localhost/accounts');
-  vi.stubEnv('NODE_ENV', 'development');
+  vi.stubEnv('NODE_ENV', 'development').stubEnv('ADMIN_USERNAME', undefined);
   vi.stubEnv('PROVIDER_KEY_ENCRYPTION_SECRET', undefined);
   vi.useFakeTimers();
   vi.setSystemTime(now);
@@ -144,6 +144,7 @@ describe('request session composition', () => {
   );
 
   it('lazily shares one five-connection pool and complete account ports', async () => {
+    vi.stubEnv('ADMIN_USERNAME', ' Exact ');
     const { resolveRequestUser, requireUser } = await import('./account-services');
     expect(mocks.postgres).not.toHaveBeenCalled();
     mocks.resolve.mockResolvedValue(user);
@@ -153,7 +154,7 @@ describe('request session composition', () => {
       'postgres://app:local@localhost/accounts',
       { max: 5 },
     );
-    expect(mocks.users).toHaveBeenCalledExactlyOnceWith(mocks.sql);
+    expect(mocks.users).toHaveBeenCalledExactlyOnceWith(mocks.sql, ' Exact ');
     expect(mocks.sessions).toHaveBeenCalledExactlyOnceWith(mocks.sql);
     expect(mocks.hasher).toHaveBeenCalledOnce();
     expect(mocks.tokens).toHaveBeenCalledOnce();
@@ -179,7 +180,7 @@ describe('request session composition', () => {
       { max: 5 },
     );
     expect(mocks.maps).toHaveBeenCalledExactlyOnceWith(mocks.sql);
-    expect(mocks.users).toHaveBeenCalledExactlyOnceWith(mocks.sql);
+    expect(mocks.users).toHaveBeenCalledExactlyOnceWith(mocks.sql, undefined);
     expect(mocks.sessions).toHaveBeenCalledExactlyOnceWith(mocks.sql);
   });
 
@@ -287,7 +288,7 @@ describe('admin composition', () => {
       'postgres://app:local@localhost/accounts',
       { max: 5 },
     );
-    expect(mocks.users).toHaveBeenCalledExactlyOnceWith(mocks.sql);
+    expect(mocks.users).toHaveBeenCalledExactlyOnceWith(mocks.sql, undefined);
     expect(mocks.sessions).toHaveBeenCalledExactlyOnceWith(mocks.sql);
     expect(mocks.maps).toHaveBeenCalledExactlyOnceWith(mocks.sql);
     expect(mocks.hasher).toHaveBeenCalledOnce();

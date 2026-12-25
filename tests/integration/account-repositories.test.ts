@@ -1,6 +1,13 @@
+import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import postgres, { type Sql, type TransactionSql } from 'postgres';
 import { afterAll, describe, expect, it } from 'vitest';
+import { signIn } from '../../src/contexts/account/application/auth';
+import {
+  CryptoTokenSource,
+  ScryptPasswordHasher,
+} from '../../src/contexts/account/infrastructure/crypto';
+import { loadEnv } from '../../src/shared/env';
 import { setupDatabase } from '../../scripts/db-setup.mjs';
 import { withScratchDatabase } from '../../scripts/test-database.mjs';
 import {
@@ -187,76 +194,127 @@ async function withScratchAccounts(
 }
 
 describe('Postgres account repositories as the application role', () => {
-  it('first registrant is admin and second is regular in a bootstrapped scratch database', async () => {
-    await withScratchDatabase(
-      async ({
-        databaseUrl,
-        migrationDatabaseUrl,
-      }: {
-        databaseUrl: string;
-        migrationDatabaseUrl: string;
-      }) => {
-        await setupDatabase({ databaseUrl: migrationDatabaseUrl });
-        const sql = postgres(databaseUrl, { max: 1 });
-        try {
-          expect(await sql`select current_user as name`).toEqual([{ name: 'mindsprout_app' }]);
-          const repository = new PostgresUserRepository(sql);
-          const first = await repository.register('first', 'first-hash');
-          const second = await repository.register('second', 'second-hash');
-          expect(first.isAdmin).toBe(true);
-          expect(second.isAdmin).toBe(false);
-          expect(await repository.list()).toEqual([first, second]);
-        } finally {
-          await sql.end();
-        }
-      },
-    );
+  it('grants admin to the named first registrant and keeps it across configuration changes', async () => {
+    await withScratchAccounts(async ({ app, users }) => {
+      const named = new PostgresUserRepository(app, 'owner');
+      const first = await named.register('owner', 'first-hash');
+      const second = await named.register('second', 'second-hash');
+      expect(first.isAdmin).toBe(true);
+      expect(second.isAdmin).toBe(false);
+      expect(await users.list()).toEqual([first, second]);
+      const changed = new PostgresUserRepository(app, 'alice');
+      const alice = await changed.register('alice', 'other-hash');
+      expect(alice.isAdmin).toBe(false);
+      expect(await changed.list()).toEqual([first, second, alice]);
+    });
   });
 
-  it('racing first registrations wait on the advisory lock before taking the insert snapshot', async () => {
-    await withScratchDatabase(
-      async ({
-        databaseUrl,
-        migrationDatabaseUrl,
-      }: {
-        databaseUrl: string;
-        migrationDatabaseUrl: string;
-      }) => {
-        await setupDatabase({ databaseUrl: migrationDatabaseUrl });
-        const first = postgres(databaseUrl, { max: 1 });
+  it('leaves earlier registrations regular until the exact name registers', async () => {
+    await withScratchAccounts(async ({ app }) => {
+      const named = new PostgresUserRepository(app, 'owner');
+      for (const username of ['alice', 'Owner', 'owner ']) {
+        expect((await named.register(username, 'hash')).isAdmin).toBe(false);
+      }
+      expect((await named.register('owner', 'hash')).isAdmin).toBe(true);
+      expect((await named.list()).map((u) => u.isAdmin)).toEqual([false, false, false, true]);
+    });
+  });
+
+  it.each([undefined, ''])(
+    'creates no admin with key %j, even after a later sign-in with the key set',
+    async (value) => {
+      await withScratchAccounts(async ({ app, sessions }) => {
+        const unset = loadEnv({ ADMIN_USERNAME: value }).ADMIN_USERNAME;
+        const users = new PostgresUserRepository(app, unset);
+        const hasher = new ScryptPasswordHasher();
+        const input = { username: 'alice', password: randomUUID() };
+        const alice = await users.register(input.username, await hasher.hash(input.password));
+        const second = await users.register('second', 'hash');
+        expect([alice.isAdmin, second.isAdmin]).toEqual([false, false]);
+        const named = new PostgresUserRepository(app, input.username);
+        const session = await signIn(input, {
+          users: named,
+          sessions,
+          hasher,
+          tokens: new CryptoTokenSource(),
+          clock: { now: () => NOW },
+        });
+        expect(session.user).toEqual(alice);
+        expect(await named.list()).toEqual([alice, second]);
+      });
+    },
+  );
+
+  it('allows the migration role to promote one registered account using the documented statement', async () => {
+    await withScratchAccounts(async ({ owner, users }) => {
+      const alice = await users.register('alice', 'hash');
+      const second = await users.register('second', 'hash');
+      expect(alice.isAdmin).toBe(false);
+      const statement =
+        "UPDATE users SET is_admin = true WHERE username = 'alice' RETURNING username;";
+      expect(await readFile('docs/engineering/database.md', 'utf8')).toContain(statement);
+      expect(await owner.unsafe(statement)).toEqual([{ username: 'alice' }]);
+      await expect(
+        owner`update users set is_admin = true where id = ${second.id}`,
+      ).rejects.toMatchObject({
+        code: '23505',
+        constraint_name: 'users_single_admin',
+      });
+      expect(await users.list()).toEqual([{ ...alice, isAdmin: true }, second]);
+    });
+  });
+
+  it.each([
+    { firstName: 'alice', nextName: 'owner', firstKey: 'owner' },
+    { firstName: 'owner', nextName: 'owner', firstKey: 'owner' },
+    { firstName: 'alice', nextName: 'owner', firstKey: 'alice' },
+  ])(
+    'serializes $firstName then $nextName with first key $firstKey before the insert snapshot',
+    async ({ firstName, nextName, firstKey }) => {
+      await withScratchAccounts(async ({ app: first, owner: monitor, databaseUrl, users }) => {
         const second = postgres(databaseUrl, { max: 1 });
-        const monitor = postgres(migrationDatabaseUrl, { max: 1 });
         const gate = barrier(first, /pg_advisory_xact_lock/);
         const pending: Promise<unknown>[] = [];
         try {
-          expect(await first`select current_user as name`).toEqual([{ name: 'mindsprout_app' }]);
           expect(await second`select current_user as name`).toEqual([{ name: 'mindsprout_app' }]);
           const holder = await backend(first);
           const contender = await backend(second);
-          const registrationA = new PostgresUserRepository(gate.client).register('first', 'hash-a');
+          const registrationA = new PostgresUserRepository(gate.client, firstKey).register(
+            firstName,
+            'hash-a',
+          );
           pending.push(registrationA);
           const xid = await beforeCompletion(gate.reached, registrationA);
-          const registrationB = new PostgresUserRepository(second).register('second', 'hash-b');
+          const registrationB = new PostgresUserRepository(second, 'owner').register(
+            nextName,
+            'hash-b',
+          );
           pending.push(registrationB);
           await observeWait(monitor, holder, contender, xid, 'advisory', registrationB);
           gate.release();
-          const [a, b] = await Promise.all([registrationA, registrationB]);
-          expect(a.isAdmin).toBe(true);
-          expect(b.isAdmin).toBe(false);
-          expect(await new PostgresUserRepository(first).list()).toEqual([a, b]);
+          const a = await registrationA;
+          if (firstName === nextName) {
+            await expect(registrationB).rejects.toMatchObject({ code: 'username-taken' });
+            expect(a.isAdmin).toBe(true);
+            expect(await users.list()).toEqual([a]);
+          } else {
+            const b = await registrationB;
+            expect([a.isAdmin, b.isAdmin]).toEqual(
+              firstKey === 'owner' ? [false, true] : [true, false],
+            );
+            expect(await users.list()).toEqual([a, b]);
+          }
           expect(await first`select count(*)::int as count from users where is_admin`).toEqual([
             { count: 1 },
           ]);
         } finally {
           gate.release();
           await Promise.allSettled(pending);
-          await first.end();
           await second.end();
-          await monitor.end();
         }
-      },
-    );
-  });
+      });
+    },
+  );
 
   it('preserves exact username spelling, credentials on duplicate, timestamps and ordered public lists', async () => {
     expect(await app`select current_user as name`).toEqual([{ name: 'mindsprout_app' }]);
