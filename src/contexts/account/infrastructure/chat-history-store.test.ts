@@ -40,6 +40,12 @@ const TURN = {
 } as const;
 const AT = new Date('2026-12-01T08:00:00.000Z');
 const LATER = new Date('2026-12-01T08:05:00.000Z');
+const HISTORY_QUERY =
+  'with history as not materialized (select * from chat_turns where map_id = ? and id <= ?), ' +
+  "boundary as (select id from history where ? and kind = 'turn' order by id desc offset ? limit 1) " +
+  'select id, kind, user_text, assistant_text, changes, status, created_at, ' +
+  'exists (select from boundary) as more from history ' +
+  'where id > coalesce((select id from boundary), 0) order by id';
 
 // [name, call, statements per call including the identity statement]
 const operations: [string, (history: History) => Promise<unknown>, number][] = [
@@ -177,12 +183,72 @@ describe('PostgresChatHistoryStore', () => {
       { id: '42', kind: 'summary', createdAt: '2026-12-01T08:05:00.000Z' },
     ]);
     expect(JSON.stringify(entries)).not.toContain('摘要正文');
-    expect(statement(db.transaction.mock.calls[1])).toBe(
-      'select id, kind, user_text, assistant_text, changes, status, created_at from chat_turns where map_id = ? order by id',
-    );
-    expect(db.transaction.mock.calls[1]?.slice(1)).toEqual(['m1']);
+    expect(statement(db.transaction.mock.calls[1])).toBe(HISTORY_QUERY);
+    expect(db.transaction.mock.calls[1]?.slice(1)).toEqual([
+      'm1',
+      '9223372036854775807',
+      false,
+      50,
+    ]);
     expect(await history.list('m1')).toStrictEqual([]);
   });
+
+  it('reads a page and its older-turn flag in one statement after binding the user', async () => {
+    const db = database();
+    const history = new PostgresChatHistoryStore(db.sql).forUser('alice');
+    let release!: (rows: unknown[]) => void;
+    db.transaction
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+      )
+      .mockResolvedValueOnce([
+        { id: '9007199254740992', kind: 'summary', created_at: AT, more: true },
+      ]);
+    const page = history.list('m1', { before: '0009007199254740993' });
+    expect(db.transaction).toHaveBeenCalledTimes(1);
+    expect(statement(db.transaction.mock.calls[0])).toBe(IDENTITY);
+    expect(db.transaction.mock.calls[0]?.slice(1)).toEqual(['alice']);
+    release([]);
+    expect(await page).toStrictEqual({
+      entries: [{ id: '9007199254740992', kind: 'summary', createdAt: AT.toISOString() }],
+      hasMore: true,
+    });
+    expect(db.transaction).toHaveBeenCalledTimes(2);
+    expect(statement(db.transaction.mock.calls[1])).toBe(HISTORY_QUERY);
+    expect(db.transaction.mock.calls[1]?.slice(1)).toEqual(['m1', '9007199254740992', true, 50]);
+    expect(db.query).not.toHaveBeenCalled();
+    const failure = new Error('page read failed');
+    db.transaction.mockResolvedValueOnce([]).mockRejectedValueOnce(failure);
+    await expect(history.list('m1', {})).rejects.toBe(failure);
+  });
+
+  it.each([
+    ['0', '-1'],
+    ['000000', '-1'],
+    ['9223372036854775807', '9223372036854775806'],
+    ['9223372036854775808', '9223372036854775807'],
+    ['99999999999999999999999999999999', '9223372036854775807'],
+  ])(
+    'binds the exclusive decimal cursor %s without rounding or overflowing bigint',
+    async (before, through) => {
+      const db = database();
+      const history = new PostgresChatHistoryStore(db.sql).forUser('alice');
+      expect(await history.list('m1', { before })).toStrictEqual({ entries: [], hasMore: false });
+      expect(db.transaction.mock.calls[1]?.slice(1)).toEqual(['m1', through, true, 50]);
+    },
+  );
+
+  it.each(['', 'abc', '-1', '1.5', '1\n'])(
+    'rejects a non-decimal bound %j before issuing SQL',
+    async (before) => {
+      const db = database();
+      const history = new PostgresChatHistoryStore(db.sql).forUser('alice');
+      await expect(history.list('m1', { before })).rejects.toThrow(RangeError);
+      expect(db.begin).not.toHaveBeenCalled();
+    },
+  );
 
   it('builds the model view from the latest summary, the turns after it and the latest calibrated pair', async () => {
     const db = database();
