@@ -4,11 +4,12 @@ set +ax -u
 unset CDPATH TAR_OPTIONS
 export LC_ALL=C
 umask 077
-[ -d "$1" ] || mkdir "$1" || exit 10
+# An inherited default ACL can override the umask. Request private modes explicitly.
+[ -d "$1" ] || mkdir -m 700 "$1" || exit 10
 cd -P "$1" || exit 10
 [ "$PWD" != / ] || exit 10
 # Exclusive staging in the same directory keeps the final moves on one filesystem.
-mkdir .ship || exit 11
+mkdir -m 700 .ship || exit 11
 cleanup() {
   status=$?
   trap - 0
@@ -17,7 +18,8 @@ cleanup() {
   if [ -d .ship/previous ] && [ ! -e bundle ]; then
     mv .ship/previous bundle || exit 15
   fi
-  rm -rf .ship || exit 16
+  # Keep the original step code when cleanup also fails (decoded by ship.sh).
+  rm -rf .ship || exit $((20 + status))
   exit "$status"
 }
 trap cleanup 0
@@ -40,7 +42,7 @@ tar -tf .ship/copy >.ship/list && awk '
   END { if (entries != 8 || !libs) exit 1 }
 ' .ship/list || exit 13
 tar -tvf .ship/copy >.ship/types && awk '!/^[-d]/ { exit 1 } END { if (!NR) exit 1 }' .ship/types || exit 13
-mkdir .ship/new && tar -xf .ship/copy -C .ship/new || exit 13
+mkdir -m 700 .ship/new && tar -xf .ship/copy -C .ship/new || exit 13
 (
   cd .ship/new && [ -d lib ] && [ -x deploy ] || exit 1
   for file in deploy lib/*.sh images.tar compose.yaml compose.http.yaml Caddyfile MANIFEST DEPLOY.md; do

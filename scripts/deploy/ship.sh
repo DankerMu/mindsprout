@@ -43,6 +43,10 @@ case $? in
   13) ship_fail 'unpack: cannot unpack the expected bundle' ;;
   14) ship_fail 'replace: cannot replace the previous bundle' ;;
   15) ship_fail 'replace: previous bundle retained in .ship/previous; check before retrying' ;;
-  16) ship_fail 'cleanup: cannot remove the staging directory' ;;
+  20) ship_fail 'cleanup failed after the new bundle was installed' ;;
+  31) ship_fail 'copy failed and staging cleanup failed' ;;
+  32) ship_fail 'checksum failed and staging cleanup failed' ;;
+  33) ship_fail 'unpack failed and staging cleanup failed' ;;
+  34) ship_fail 'replace failed and staging cleanup failed' ;;
   *) ship_fail 'copy: cannot deliver the bundle' ;;
 esac

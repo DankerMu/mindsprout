@@ -211,3 +211,35 @@ test_ship_rejects_links_and_keeps_their_destinations_intact() {
   ship_local && ship_stopped replace
   [ -L "$TARGET/bundle" ] && grep -qx 'TAG=aaaaaaaaaaaa' "$T/prior/MANIFEST" || fail "changed prior bundle"
 }
+
+test_ship_private_modes_even_when_parent_acl_overrides_umask() {
+  ship_fixture
+  TARGET="$T/absent"
+  # Simulate a default ACL allowing all permissions requested by mkdir.
+  tool mkdir 'umask 000; "$real" "$@" || exit 1' 'for path; do :; done' \
+    'ls -ld "$path" | cut -c 1-10 >>"$HOME/../modes"'
+  ship_local && shipped
+  same "$(cat "$T/modes")" "$(printf '%s\n' drwx------ drwx------ drwx------)" "target, staging and new bundle"
+}
+
+ship_cleanup_failure() {
+  local tag=aaaaaaaaaaaa
+  ship_fixture
+  tool rm 'echo made-up-value-4770 >&2; exit 1'
+  case $1 in
+    copy) tool cat 'if [ "$#" = 0 ]; then exit 1; fi' 'exec "$real" "$@"' ;;
+    checksum) printf '%064d  %s\n' 0 "${OUT##*/}" >"$OUT.sha256" ;;
+    unpack) tar -cf "$OUT" README && printf '%s  %s\n' "$(sha "$OUT")" "${OUT##*/}" >"$OUT.sha256" ;;
+    replace) stand_in mv 'exit 1' ;;
+    installed) tag=0123456789ab ;;
+  esac
+  ship_local && refused "$1" && has "$T/err" cleanup
+  grep -qx "TAG=$tag" "$TARGET/bundle/MANIFEST" || fail "wrong installed bundle after $1"
+  [ -d "$TARGET/.ship" ] || fail "cleanup did not fail"
+}
+
+test_ship_cleanup_after_copy_failure() { ship_cleanup_failure copy; }
+test_ship_cleanup_after_checksum_failure() { ship_cleanup_failure checksum; }
+test_ship_cleanup_after_unpack_failure() { ship_cleanup_failure unpack; }
+test_ship_cleanup_after_replace_failure() { ship_cleanup_failure replace; }
+test_ship_cleanup_after_success() { ship_cleanup_failure installed; }
