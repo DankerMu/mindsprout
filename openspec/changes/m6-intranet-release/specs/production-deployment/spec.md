@@ -784,6 +784,13 @@ The file SHALL be written only by `secrets init` and `secrets set`. It SHALL NOT
 - **WHEN** the secrets file passes the check, with values that hold `$`, `#`, `"`, `=`, `:`, blanks and bytes outside ASCII, and `docker compose config --environment` reads it through `--env-file` from an environment that holds none of its keys
 - **THEN** Compose reads from the file its keys and no other, each with exactly the value between the quotes of its line
 
+#### Scenario: The installed Compose parser is checked before each start
+
+- **WHEN** all static file checks of `up` succeed, including on a later deployment or with `--tag`
+- **THEN** before starting any container the command SHALL verify the installed Compose parser with a synthetic file of this dialect and the cleared environment, without exposing real configuration values
+- **AND** a missing, extra or changed entry or failure to complete the check SHALL stop the command with one line naming Compose, without a value, leaving the running stack unchanged
+- **AND** the check SHALL remove its temporary files and SHALL require neither a network nor a running stack
+
 #### Scenario: A value with special characters reaches the app unchanged
 
 - **WHEN** `secrets set OPENAI_API_KEY` wrote the value `made-up$value#4711` and the rehearsal's stack is deployed

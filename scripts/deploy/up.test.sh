@@ -14,7 +14,52 @@ up_fixture() {
   up_setting SITE_ADDRESS localhost
   compose_with_pins >"$TARGET/bundle/compose.yaml" && cp "$REPO/deploy/compose.http.yaml" "$TARGET/bundle/" &&
     cp "$TARGET"/bundle/compose*.yaml "$TARGET/" || fail "no Compose files"
-  tool_recorder args && record_tools && db_fixture
+  tool_recorder args && record_tools && db_fixture && parser_fixture
+}
+
+# Require a private synthetic input and a separate project, even when the deployment has secrets.
+# Return the values out of order, with the non-sample keys printed by the local Compose plugin.
+parser_fixture() {
+  cat >"$CALLS/parser.reply" <<'STUB'
+#!/bin/sh
+set -eu
+cd "$HOME/.."
+dir=${3%/compose.yaml}
+case "$dir" in "$PWD/deploy target"/.parser.??????) ;; *) exit 2 ;; esac
+printf '%s\n' "$dir" >parser-dir
+[ "$(ls -ld "$dir" | cut -c 1-10)" = drwx------ ]
+grep -qx 'name: parser-check' "$dir/compose.yaml"
+[ "$1 $2" = 'compose -f' ] && [ "$3" = "$dir/compose.yaml" ] || exit 2
+shift 3
+if [ "$HTTPS_PUBLISH" = 443 ]; then
+  [ "$1" = -f ] && [ "$2" = "$dir/compose.http.yaml" ] && [ -f "$2" ] || exit 2
+  shift 2
+fi
+[ "$#" = 4 ] && [ "$1" = --env-file ] && [ "$2" = "$dir/sample" ] && [ "$3 $4" = 'config --environment' ] || exit 2
+printf "SITE_ADDRESS='localhost'\nLISTEN='loopback:8443'\nAI_MODEL='  \\044SITE_ADDRESS # = : \" 文 \\001\\200  '\n" | cmp -s - "$2"
+printf 'made-up-%s\n' value-927 >&2
+echo 'COMPOSE_PROJECT_NAME=parser-check'
+echo 'DOCKER_CLI_PLUGIN_ORIGINAL_CLI_COMMAND=docker'
+echo 'DOCKER_CLI_PLUGIN_SOCKET=/tmp/synthetic'
+printf 'PATH=%s\nHOME=%s\nHTTPS_PUBLISH=%s\n' "$PATH" "$HOME" "$HTTPS_PUBLISH"
+scenario=$(cat parser-mode)
+case $scenario in
+  unsupported) exit 2 ;;
+  cut) echo 'AI_MODEL=  $SITE_ADDRESS ' ;;
+  expanded) printf 'AI_MODEL=  localhost # = : " 文 \001\200  \n' ;;
+  changed) printf 'AI_MODEL=  $SITE_ADDRESS # = : " 文 \001\201  \n' ;;
+  nul) printf 'AI_MODEL=  $SITE_ADDRESS # = : " 文 \001\200  \000\n' ;;
+  *) printf 'AI_MODEL=  $SITE_ADDRESS # = : " 文 \001\200  \n' ;;
+esac
+[ "$scenario" = missing ] || echo 'LISTEN=loopback:8443'
+echo 'SITE_ADDRESS=localhost'
+case $scenario in
+  extra) printf 'EXTRA=made-up-%s\n' value-928 ;;
+  duplicate) echo 'SITE_ADDRESS=localhost' ;;
+  failed) exit 1 ;;
+esac
+STUB
+  chmod +x "$CALLS/parser.reply" && echo match >parser-mode
 }
 
 # The Docker stub gives the real compiled check the keys of the app service. As in Compose,
@@ -52,21 +97,27 @@ STUB
 
 # Compare every call and its full environment before checking each step.
 up_run() {
-  local shell before i ref expected extra=() host port=443 n=$1 tag=$2 v k
+  local shell before i ref expected extra=() host port=443 n=$1 tag=$2 v k bootstrap=''
   shift 2
-  local base compose migration= exclude=() ending=${ENDING:-} action total=$n probes=0
+  local base compose migration= exclude=() ending=${ENDING:-} action total=$n probes=0 parser=0
+  if [ "$n" -gt 0 ] || [ "${ERROR:-}" = 'Compose parser' ]; then parser=1; total=$((total+1)); fi
+  # For closed/broken stderr, run_err passes the test inputs to sh and env
+  # before invoking the bundle. No other process may receive them as arguments.
+  if [ -n "${CLOSE:-}" ]; then
+    bootstrap=$(printf '%s\n' "${UP_ENV[@]}" "${UP_ENV[@]}" | grep -F made-up-shell)
+  fi
   if [ -z "${ERROR:-}" ]; then ending=${ENDING:-start listen root health}; fi
   for action in $ending; do
     if [ "$action" = health ]; then probes=$((probes+1)); else total=$((total+1)); fi
   done
   # Only the migration Docker environment holds the URL. Its full inventory is compared below.
   if [[ "${ORDER:-db table migrate role}" == *migrate* && $n -gt 4 ]]; then
-    migration=7; [ "$n" -lt 10 ] || migration=10
+    migration=8; [ "$n" -lt 10 ] || migration=11
     exclude=(--exclude="docker.$migration.env")
   fi
-  [ -z "$(value LISTEN)" ] && extra=(-f "$TARGET/compose.http.yaml") || port=127.0.0.1:8443
+  [ -z "$(value LISTEN)" ] && extra=(-f "$TARGET/compose.http.yaml") || port=127.0.0.1:${EXPECTED_PORT:-8443}
   for shell in "${SHELLS[@]}"; do
-    rm -f "$CALLS"/{docker,curl}.*.{args,env} "$T/checked" trusted trust-dir reader timers
+    rm -f "$CALLS"/{docker,curl}.*.{args,env} "$T/checked" trusted trust-dir reader timers parser-dir
     echo 1000 >clock
     if [ -e warm ]; then touch warming; fi
     before=$(up_state) && : >"$T/order"
@@ -80,13 +131,14 @@ up_run() {
       while read -r pid; do ! kill -0 "$pid" 2>/dev/null || fail "$shell: orphan timer"; done <timers
     fi
     no_leak
+    [ "$(grep -F made-up-shell "$T/record.args")" = "$bootstrap" ] || fail "$shell: shell values in arguments"
+    same "$(calls docker)|$(calls curl)" "$total|$probes" "$shell up $*: calls"
     [ "$n" -eq 0 ] || has "$T/record.args" "$HB/awk"
     for k in "${SEVEN[@]:0:5}" OPENAI_API_KEY ANTHROPIC_API_KEY; do
       v=$(value "$k") && [ -n "$v" ] || continue
       ! grep -rqF "${exclude[@]}" -f - "$T/out" "$T/err" "$CALLS" "$T/record.args" <<<"$v" || fail "$shell: $k leaked"
     done
     [ "$before" = "$(up_state)" ] || fail "$shell: up changed the deployment directory"
-    same "$(calls docker)|$(calls curl)" "$total|$probes" "$shell up $*: calls"
     [ ! -e unexpected-docker ] || fail 'unexpected Docker operation'
     if [ "$probes" -gt 0 ]; then
       observe_probe localhost "${port##*:}" "$probes" "${LAST_CAP:-5}"
@@ -94,9 +146,16 @@ up_run() {
     fi
     host=$(printf '%s\n' "HOME=$T/home" "PATH=$HB" "${UP_ENV[@]: -2}")
     base=$host && compose=$(printf '%s\n' compose -f "$TARGET/compose.yaml" "${extra[@]}" --env-file "$TARGET/secrets.env")
-    i=0
+    if [ "$parser" = 1 ]; then
+      [ -s parser-dir ] && [ ! -e "$(cat parser-dir)" ] || fail "$shell: parser isolation and cleanup"
+      same "$(LC_ALL=C sort "$CALLS/docker.1.env")" "$(printf '%s\n' "$host" "HTTPS_PUBLISH=$port" | LC_ALL=C sort)" "parser environment"
+      has "$CALLS/docker.1.args" 'config'
+      lacks "$T/err" 'loopback:8443'
+      lacks "$T/err" 'AI_MODEL='
+    fi
+    i=$parser
     for ref in "mindsprout-app:$tag" "$DB_B" "$PROXY_B" check; do
-      [ "$i" -lt "$n" ] || break
+      [ "$i" -lt "$((n+parser))" ] || break
       i=$((i+1))
       if [ "$ref" = check ]; then
         expected=$(printf '%s\n' compose -f "$TARGET/compose.yaml" "${extra[@]}" --env-file "$TARGET/secrets.env" \
@@ -118,6 +177,36 @@ up_run() {
       same "$rc|$(cat "$T/out")|$(cat "$T/err")" "0|$UP_END|${NOTES:-}" "$shell up $*"
     fi
   done
+}
+
+test_up_checks_the_installed_compose_parser_for_each_publication_and_tag() {
+  up_fixture && up_setting ADMIN_USERNAME operator && up_setting AI_PROVIDER anthropic
+  up_run 8 bbbbbbbbbbbb
+  up_setting LISTEN loopback:9555
+  REQUIRE=1 EXPECTED_PORT=9555 up_run 8 "$UP_TAG" --tag "$UP_TAG"
+}
+
+parser_refusal() {
+  up_fixture && echo "$1" >parser-mode
+  ERROR='Compose parser' up_run 0 -
+  up_setting LISTEN loopback:8443
+  REQUIRE=1 ERROR='Compose parser' up_run 0 - --tag "$UP_TAG"
+}
+
+test_up_refuses_compose_hash_truncation() { parser_refusal cut; }
+test_up_refuses_compose_dollar_expansion() { parser_refusal expanded; }
+test_up_refuses_compose_changed_high_byte() { parser_refusal changed; }
+test_up_refuses_compose_nul() { parser_refusal nul; }
+test_up_refuses_compose_missing_setting() { parser_refusal missing; }
+test_up_refuses_compose_added_setting() { parser_refusal extra; }
+test_up_refuses_compose_duplicate_setting() { parser_refusal duplicate; }
+test_up_refuses_unsupported_compose_check() { parser_refusal unsupported; }
+test_up_refuses_compose_error_after_matching_output() { parser_refusal failed; }
+
+test_up_refuses_compose_check_without_private_staging() {
+  up_fixture
+  tool mktemp 'echo made-up-value-927 >&2; exit 1'
+  ERROR='Compose parser check' up_run 0 -
 }
 
 test_up_checks_the_manifest_tag_and_the_app_environment_before_touching_the_stack() {

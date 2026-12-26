@@ -128,7 +128,7 @@ up_state() { if [ -n "${CHANGES:-}" ]; then state | grep -vE '\./backups(/20[0-9
 check_db_calls() {
   local n=$1 tag=$2 base=$3 host=$4 compose=$5 call got i expected
   same "$(tr '\n' ' ' <"$T/order")" "${ORDER:-db table migrate role}${ending:+ $ending} " "step order"
-  for ((i=5;i<=n;i++)); do
+  for ((i=6;i<=n;i++)); do
     call=$(cat "$CALLS/docker.$i.args") got=$(LC_ALL=C sort "$CALLS/docker.$i.env")
     if [[ $call == compose$'\n'* ]]; then
       [[ $call == "$compose"$'\n'* ]] || fail "Compose arguments $i"

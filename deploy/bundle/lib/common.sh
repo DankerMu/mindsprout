@@ -137,12 +137,18 @@ site_address() (
 # A secrets file that deploy_setting refuses and a LISTEN of another shape, which secrets set never
 # writes, are refused with one line, and nothing runs.
 deploy_compose() (
+  listen=$(deploy_setting LISTEN) || exit 2
+  compose_for "$listen" "$@"
+)
+
+# The parser check uses the same publication mode with its own isolated files.
+compose_for() (
   set -f
+  listen=$1 && shift
   names=
   while [ $# -gt 0 ] && [ "$1" != -- ]; do names="$names $1" && shift; done
   [ $# -gt 0 ] || refuse 2 "deploy_compose takes -- before the compose arguments"
   shift && set -- --env-file "$SECRETS_FILE" "$@"
-  listen=$(deploy_setting LISTEN) || exit 2
   if [ -z "$listen" ]; then
     HTTPS_PUBLISH=443 && set -- -f "$DEPLOY_DIR/compose.http.yaml" "$@"
   else
