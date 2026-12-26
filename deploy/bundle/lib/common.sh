@@ -57,12 +57,13 @@ deploy_setting() {
   [ ! -e "$SECRETS_FILE" ] || { secrets_checked && LC_ALL=C sed -n "s/^$1='\(.*\)'\$/\1/p" "$SECRETS_FILE"; }
 }
 
-# docker_cleared [NAME...|--migration-url] -- ARG...: runs `docker ARG...` with the cleared environment of design D6:
+# docker_cleared [NAME...|--migration-url|--until EPOCH] -- ARG...: runs Docker with the cleared environment of D6:
 # PATH, HOME, the DOCKER_* variables and the variables NAME... the step set. Every other variable is
 # removed by name, so no value, a key read from the secrets file included, is ever an argument.
 docker_cleared() (
   set -f
-  keep=" PATH HOME "
+  keep=" PATH HOME " until_epoch=''
+  if [ "${1:-}" = --until ]; then until_epoch=$2; shift 2; fi
   if [ "${1:-}" = --migration-url ] && [ "${2:-}" = -- ]; then
     # Read only after env removed the caller's variables. Docker takes the name alone.
     shift 2
@@ -83,7 +84,27 @@ docker_cleared() (
   done <<EOF
 $names
 EOF
-  exec env "$@"
+  [ -n "$until_epoch" ] || exec env "$@"
+  # POSIX sh has no timed wait. Supervise env directly: it execs Docker in the
+  # same PID, so a stalled client cannot outlive the health probe's deadline.
+  now=$(date +%s) || exit 1
+  remaining=$((until_epoch - now))
+  [ "$remaining" -gt 0 ] || exit 1
+  env "$@" &
+  reader=$!
+  (
+    trap 'if [ -n "${!:-}" ]; then kill -KILL "$!" || :; wait "$!" || :; fi; exit' TERM
+    sleep "$remaining" &
+    wait "$!" || :
+    kill -KILL "$reader"
+  ) </dev/null >/dev/null 2>&1 &
+  timer=$!
+  trap 'kill -TERM "$timer" 2>/dev/null || :; wait "$timer" 2>/dev/null || :' EXIT
+  trap 'kill -KILL "$reader" || :; wait "$reader" || :; exit 1' HUP INT TERM
+  result=0
+  wait "$reader" || result=$?
+  trap - HUP INT TERM
+  exit "$result"
 )
 
 # The same loopback-only address for set and Compose (D1, D6).

@@ -1,4 +1,4 @@
-# deploy/bundle/lib/up.sh: the initial checks and database steps (design D7).
+# deploy/bundle/lib/up.sh: the eleven deployment steps (design D7).
 # shellcheck shell=sh
 
 # Check presence by name, never from the caller's environment. Reject unknown names
@@ -67,6 +67,38 @@ up_environment() (
   refuse 1 "environment check failed"
 )
 
+# Charge both the request and the pause between attempts to the same deadline.
+up_wait() (
+  began=$(date +%s) || exit 1
+  deadline=$((began + 120))
+  now=$began
+  while [ "$now" -ge "$began" ] && [ "$now" -lt "$deadline" ]; do
+    if deployment_health "$site" "$listen" "$proxy_id" "$deadline"; then
+      now=$(date +%s) && [ "$now" -le "$deadline" ] && exit 0
+      exit 1
+    fi
+    now=$(date +%s) && [ "$now" -lt "$deadline" ] && sleep 1 || exit 1
+    now=$(date +%s) || exit 1
+  done
+  exit 1
+)
+
+up_services() (
+  site=$(deploy_setting SITE_ADDRESS) && listen=$(deploy_setting LISTEN) || exit 2
+  publication=''
+  if [ -n "$listen" ]; then publication=127.0.0.1:${listen#loopback:}; fi
+  # Compose recreates services when their image or environment changed.
+  deploy_compose APP_TAG -- up -d --pull never app proxy </dev/null >/dev/null 2>&1 ||
+    refuse 1 'start step failed: cannot start app and proxy'
+  if ! proxy_id=$(started_proxy "$APP_TAG" "$publication"); then
+    [ -n "$publication" ] || refuse 1 'start step failed: cannot confirm the running services'
+    deploy_compose APP_TAG -- stop proxy </dev/null >/dev/null 2>&1 ||
+      refuse 1 'listen check: cannot stop proxy'
+    refuse 1 'listen check failed: proxy stopped'
+  fi
+  up_wait 2>/dev/null || refuse 1 'health check failed: no verified answer within 120 s'
+)
+
 deploy_up() (
   set -f
   case $# in
@@ -84,6 +116,7 @@ deploy_up() (
   up_images
   up_environment
   up_database
+  up_services
   [ -z "$notes" ] || diagnostic "$notes"
-  printf '%s\n' 'deploy: up stops after step 8 (role login); app and proxy were not started or replaced'
+  printf '%s\n' 'deploy: health: ok'
 )

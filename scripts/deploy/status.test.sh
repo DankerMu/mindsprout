@@ -6,6 +6,10 @@ observe_fixture() {
   if [ "$#" = 0 ]; then echo "LISTEN='loopback:8443'" >>"$TARGET/secrets.env"; fi
   printf '%s\n' 'abc app running mindsprout-app:aaaaaaaaaaaa 3000/tcp' 'def db running postgres 5432/tcp' \
     'c01 proxy running caddy 80/tcp, 127.0.0.1:8443->443/tcp, 443/udp' >inventory
+  observe_stubs
+}
+
+observe_stubs() {
   printf '%s\n' '-----BEGIN CERTIFICATE-----' 'ZmFrZQ==' '-----END CERTIFICATE-----' >root
   printf '%s' '{"status":"ok","checks":{"db":"ok"}}200' >answer
   cat >"$CALLS/docker.reply" <<'STUB'
@@ -26,13 +30,16 @@ STUB
 #!/bin/sh
 cd "$HOME/.." || exit 1
 echo made-up-'value'-7734 >&2
+[ ! -f order ] || echo health >>order
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --cacert) shift; cmp "$1" root || exit 8; echo "$1" >trusted ;;
+    --cacert) shift; cmp "$1" root || exit 8; echo "$1" >>trusted ;;
     --capath) shift; ls -A "$1" >trust-dir ;;
   esac
   shift
 done
+if [ -e warming ]; then rm warming; exit 7; fi
+if [ -e late ]; then echo 1121 >clock; fi
 cat answer && [ ! -e tls-failure ]
 STUB
   chmod +x "$CALLS"/{curl,docker}.reply
@@ -55,12 +62,20 @@ observe() {
 }
 
 observe_probe() {
-  local path
-  same "$(calls curl)" 1 "one health request"
-  if ! path=$(cat trusted) || [ -e "$path" ]; then fail "certificate cleanup"; fi
-  same "$(cat trust-dir)" "${path##*/}" "only the proxy root"
-  same "$(cat "$CALLS/curl.1.args")" "$(printf '%s\n' -q --silent --fail --noproxy '*' --max-time 5 --max-filesize 2048 \
-    --cacert "$path" --capath "${path%/*}" --connect-to "$1:$2:127.0.0.1:$2" --write-out '%{http_code}' "https://$1:$2/api/healthz")" "verified HTTPS"
+  same "$(calls curl)" "${3:-1}" "health requests"
+  local path n file cap
+  for ((n=1;n<=${3:-1};n++)); do
+    file=$CALLS/curl.$n.args
+    path=$(sed -n "${n}p" trusted)
+    [ -n "$path" ] && [ ! -e "$path" ] || fail "certificate cleanup"
+    cap=5
+    if [ "$n" = "${3:-1}" ]; then
+      cap=${4:-5}
+      same "$(cat trust-dir)" "${path##*/}" "only the proxy root"
+    fi
+    same "$(cat "$file")" "$(printf '%s\n' -q --silent --fail --noproxy '*' --max-time "$cap" --max-filesize 2048 \
+      --cacert "$path" --capath "${path%/*}" --connect-to "$1:$2:127.0.0.1:$2" --write-out '%{http_code}' "https://$1:$2/api/healthz")" "verified HTTPS"
+  done
 }
 
 observe_report() {
@@ -186,6 +201,7 @@ test_observe_ssh_wrappers() {
 case $3 in
   *"'ca'") cat root ;;
   *"'status'") echo health: ok ;;
+  *"'secrets' 'list'"|*"'preflight'"|*"'load'"|*"'up'") echo recorded ;;
   *) exit 8 ;;
 esac
 STUB
@@ -196,10 +212,15 @@ STUB
   run bash "$WRAPPER" status
   same "$rc|$(cat "$T/out")|$(calls ssh)|$(calls curl)" '0|health: ok|2|0' 'server health only'
   local n=1 cmd
-  for cmd in ca status; do
+  for cmd in ca status preflight load up "secrets' 'list"; do
+    if [ "$n" -gt 2 ]; then
+      if [ "$n" = 6 ]; then run bash "$SECRETS_SH" list; else run bash "$WRAPPER" "$cmd"; fi
+      same "$rc|$(cat "$T/out" "$T/err")" '0|recorded' "server reply"
+    fi
     same "$(cat "$CALLS/ssh.$n.args")" "$(expected_ssh_args "'$cmd'")" 'one bundle command'
     n=$((n+1))
   done
+  same "$(calls ssh)|$(calls docker)|$(calls curl)" '6|0|0' 'wrappers do no local work'
   no_leak
 }
 test_observe_ca_extra_pem_delimiter() {
