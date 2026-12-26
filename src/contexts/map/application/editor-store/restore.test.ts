@@ -9,11 +9,15 @@ import {
   type Store,
 } from '../../../../../tests/support/editor-store';
 import { FakeAiSource } from '../../../../../tests/support/generate-source';
-import { mapOf, node, sampleMap } from '../../../../../tests/support/map-domain';
+import { mapOf, node, sampleMap, undo as applied } from '../../../../../tests/support/map-domain';
 import { sessionPorts } from '../../../../../tests/support/map-fetch';
 import { heldResult } from '../../../../../tests/support/map-library';
 import { RecordingRepository } from '../../../../../tests/support/map-repository-stub';
-import { StorageUnauthorizedError, UnsupportedSchemaVersionError } from '../../domain/errors';
+import {
+  GenerateError,
+  StorageUnauthorizedError,
+  UnsupportedSchemaVersionError,
+} from '../../domain/errors';
 import type { MapVersions, MapVersionSummary } from '../../domain/map-versions';
 import type { MindMap } from '../../domain/types';
 import { HistoryError } from '../history/history';
@@ -134,6 +138,50 @@ describe('restoreVersion: the flush, then the restore', () => {
     const notice = failure instanceof StorageUnauthorizedError ? SESSION_EXPIRED : {};
     expect(dataOf(store.getState())).toStrictEqual({ ...before, ...notice });
     expect(store.getState()).toMatchObject({ saveState: 'failed', restoring: false });
+  });
+
+  it('does not overwrite a restored version when a retry of the saved edit failed', async () => {
+    const { store, repository, versions } = restoring();
+    const first = repository.holdNext();
+    const second = repository.holdNext();
+    const retry = repository.holdNext();
+    const state = store.getState();
+    state.dispatch(RENAME_A);
+    const olderSave = state.flush();
+    state.dispatch(ADD_C);
+    const currentSave = state.flush();
+    const restored = state.restoreVersion(VERSION);
+    await settle();
+    expect(store.getState().restoring).toBe(true);
+    expect(repository.puts).toHaveLength(2);
+
+    first.reject(new Error('first save failed'));
+    await olderSave;
+    expect(store.getState().saveState).toBe('failed');
+    const leaving = state.flush();
+    const earlier = applied(sampleMap(), [RENAME_A]);
+    const latest = applied(earlier, [ADD_C]);
+    expect(repository.puts.map((map) => map.roots)).toStrictEqual([
+      earlier.roots,
+      latest.roots,
+      latest.roots,
+    ]);
+    expect(versions.restores).toHaveLength(0);
+
+    second.resolve();
+    await currentSave;
+    await settle();
+    expect(store.getState().saveState).toBe('saved');
+    expect(versions.restores).toHaveLength(1);
+    retry.reject(new Error('retry failed'));
+    await leaving;
+    expect(store.getState()).toMatchObject({ saveState: 'failed', restoring: true });
+    versions.call(0).resolve(ANSWER);
+
+    await expect(restored).resolves.toBe('restored');
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(repository.puts).toHaveLength(3);
+    expect(store.getState()).toMatchObject({ map: ANSWER, saveState: 'saved', restoring: false });
   });
 
   it('posts at once without a repository: there is no save to flush', async () => {
@@ -298,13 +346,69 @@ describe('restoreVersion: map changes during the flight', () => {
     ['grow', (state) => state.grow('expand', 'a')],
     ['importText', (state) => state.importText('文本', 'node', 'a')],
     ['sendChat', (state) => state.sendChat()],
+    ['clearChat', (state) => state.clearChat()],
+    [
+      'beginGroup',
+      (state) => {
+        state.beginGroup('edit');
+      },
+    ],
+    [
+      'endGroup',
+      (state) => {
+        state.endGroup();
+      },
+    ],
+    [
+      'cancelGroup',
+      (state) => {
+        state.cancelGroup();
+      },
+    ],
+    [
+      'runGrouped',
+      (state) => {
+        state.runGrouped('edit', () => expect.unreachable('group ran'));
+      },
+    ],
+    [
+      'commitTitle',
+      (state) => {
+        state.commitTitle('标题');
+      },
+    ],
+    [
+      'cancelEdit',
+      (state) => {
+        state.cancelEdit();
+      },
+    ],
+    [
+      'undoAndRetry',
+      (state) => {
+        state.undoAndRetry();
+      },
+    ],
   ];
 
   describe.each(['flush', 'restore'])('while the %s is held', (phase) => {
-    it.each(REFUSED)('refuses %s; no put follows the restore', async (_, act) => {
-      const { store, repository, versions } = restoring({ generateSource: new FakeAiSource() });
+    it.each(REFUSED)('refuses %s; no put follows the restore', async (name, act) => {
+      const generateSource = new FakeAiSource();
+      const chatHistory = new FakeChatHistory();
+      const { store, repository, versions } = restoring({ generateSource, chatHistory });
       const held = repository.holdNext();
-      edit(store);
+      if (name === 'undoAndRetry') {
+        store.getState().load(mapOf(node('p')));
+        const generated = store.getState().generate('主题');
+        await generateSource.run(0).push(ADD_C);
+        generateSource.run(0).fail(new GenerateError('provider-error'));
+        await generated;
+        expect(store.getState()).toMatchObject({
+          canUndo: true,
+          groupOpen: false,
+          noticeAction: { kind: 'undo-retry' },
+        });
+      } else edit(store);
       const restored = store.getState().restoreVersion(VERSION);
       await settle();
       if (phase === 'flush') {
@@ -321,6 +425,7 @@ describe('restoreVersion: map changes during the flight', () => {
         expect(error).toHaveProperty('code', 'restoring');
       }
       // Route B: a timed put of a change would be queued behind the restore.
+      expect(chatHistory.clears).toHaveLength(0);
       await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
       versions.call(0).resolve(ANSWER);
 

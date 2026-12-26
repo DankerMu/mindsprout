@@ -78,6 +78,37 @@ describe('createAutosave', () => {
     expect(repository.puts).toHaveLength(1);
   });
 
+  it.each(['saved', 'failed'])(
+    'on load, detaches a failed retry only if the stable edit was never saved (first attempt %s)',
+    async (outcome) => {
+      const { repository, autosave } = setup();
+      autosave.rebase(version('0'));
+      repository.rejectNext(new Error('older save failed'));
+      autosave.observe(version('1'));
+      const older = autosave.flush();
+      const held = repository.holdNext();
+      const edit = version('2');
+      autosave.observe(edit);
+      const current = autosave.flush();
+      await expect(older).resolves.toBe('failed');
+      const retry = repository.holdNext();
+      const retried = autosave.flush();
+      if (outcome === 'saved') held.resolve();
+      else held.reject(new Error('save failed'));
+      await expect(current).resolves.toBe(outcome);
+      retry.reject(new Error('retry failed'));
+      await expect(retried).resolves.toBe('failed');
+      expect(autosave.stateOf(edit)).toBe('failed');
+
+      const next = { ...version('other'), id: 'm2' };
+      autosave.rebase(next);
+      await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+      const pending = outcome === 'saved' ? [] : [{ ...edit, updatedAt: START }];
+      expect(repository.puts.slice(3)).toStrictEqual(pending);
+      expect(autosave.stateOf(next)).toBe('saved');
+    },
+  );
+
   it('keeps a generic rejection failed and pending, reported as neither unauthorized nor saved', async () => {
     const { repository, onUnauthorized, onSaved, autosave } = setup();
     autosave.rebase(version('0'));
