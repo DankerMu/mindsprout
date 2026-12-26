@@ -8,8 +8,8 @@ PG=postgres:// DB=db:5432/mindsprout SECRETS_SH=$REPO/scripts/deploy/secrets.sh 
 # secrets SHELL ARG...: under umask 022, SHELL runs ./deploy secrets ARG... with DEPLOY_DIR=$DIR ($TARGET unless set),
 # then the variables CALLER names exported, and stderr as run_err makes it for CLOSE (closed, broken or open).
 secrets() { umask 022 && run_err "${CLOSE:-}" "DEPLOY_DIR=${DIR:-$TARGET}" "${CALLER[@]}" "$1" "$TARGET/bundle/deploy" secrets "${@:2}"; }
-# value KEY: the value of KEY in the secrets file.
-value() { sed -n "s/^$1='\(.*\)'\$/\1/p" "$TARGET/secrets.env"; }
+# value KEY [FILE]: the value of KEY in the secrets file or the staged test file.
+value() { sed -n "s/^$1='\(.*\)'\$/\1/p" "${2:-$TARGET/secrets.env}"; }
 # paths: the names in $T, but the run's output, and in the deployment directory. kept: the secrets file's type, mode
 # and checksum.
 paths() { ls -A "$T" "$TARGET" | grep -vxE 'out|err'; }
@@ -42,16 +42,16 @@ added() {
   done < <(printf %s "$text")
   [ "$(value POSTGRES_PASSWORD)" != "$(value APP_DB_PASSWORD)" ] || fail "the two passwords are one"
 }
-# outside LABEL: no file under $T outside the deployment directory holds a value of the secrets file but NODE_ENV and
+# outside LABEL [FILE]: no file under $T outside the deployment directory holds a value of the secrets file but NODE_ENV and
 # LOG_LEVEL, the bytes in hexadecimal of an encryption secret init generated (44 characters of base64), or a made-up
 # value of the fixture's file.
 outside() {
-  local k v
+  local k v file=${2:-$TARGET/secrets.env}
   for k in "${SEVEN[@]:0:5}" bytes; do
     case $k in
-      bytes) v=$(value "${SEVEN[4]}") && [[ $v =~ ^[A-Za-z0-9+/]{43}=$ ]] || continue
+      bytes) v=$(value "${SEVEN[4]}" "$file") && [[ $v =~ ^[A-Za-z0-9+/]{43}=$ ]] || continue
         v=$(printf %s "$v" | base64 -d | od -A n -t x1 -v | tr -d ' \n') && [ ${#v} -eq 64 ] || fail "$1: the generated secret decodes to no 32 bytes" ;;
-      *) v=$(value "$k") && [ -n "$v" ] || fail "$1: the secrets file holds no $k" ;;
+      *) v=$(value "$k" "$file") && [ -n "$v" ] || fail "$1: the secrets file holds no $k" ;;
     esac
     ! grep -rqF --exclude-dir="${TARGET##*/}" -- "$v" "$T" || fail "$1: $k is outside the deployment directory"
   done
@@ -308,8 +308,11 @@ test_secrets_init_uses_recorded_tools_only() {
   cat >"$T/check" <<'CHECK'
 shopt -s extdebug
 check_tool() {
-  local word=${1#LC_ALL=C }
-  word=${word#exec }
+  local word=$1 prefix="^[a-zA-Z_][a-zA-Z_0-9]*=([^[:space:]'\"(]|'[^']*'|\"[^\"]*\"|\\([^()]*\\))*[[:space:]]+"
+  # Peel off environment assignments and command prefixes. Nested
+  # substitutions trigger DEBUG separately. Never evaluate or print the arguments.
+  while [[ $word =~ $prefix ]]; do word=${word:${#BASH_REMATCH[0]}}; done
+  while [[ $word == command\ * || $word == exec\ * ]]; do word=${word#* }; done
   word=${word%%[[:space:]]*}
   case $word in *=*) return 0 ;; esac
   case $(type -t -- "$word") in
@@ -324,18 +327,56 @@ check_tool() {
 }
 trap 'check_tool "$BASH_COMMAND"' DEBUG
 CHECK
-  # Exercise the create, complete and partial-file branches of init.
-  local dir name shell
-  for shell in /bin/bash "$(command -v bash)"; do
-    fixture && record_tools && rm -f "$T/home/tools" && rm -rf "$T/empty"
-    for dir in "$T/empty" "$T/empty" "$TARGET"; do
-      # Set extdebug after startup so Bash never tries to load a debugger.
-      run "DEPLOY_DIR=$dir" "$shell" -c 'set -T; . "$1"; set -- secrets init; . "$0"' "$TARGET/bundle/deploy" "$T/check"
-      [ ! -e "$T/home/unrecorded" ] || fail 'init bypassed the recorder'
-      [ "$rc" = 0 ] && [ ! -s "$T/out" ] && [ ! -s "$T/err" ] || fail 'cannot check init tools'
+  # Use the real entry point outside the target so mkdir runs under the recorder.
+  local name shell cmd before saved
+  checked_writer() {
+    rm -f "$T"/record.* "$T/home/tools"
+    # Set extdebug after startup so Bash never tries to load a debugger.
+    run "DEPLOY_DIR=$TARGET" "$shell" -c 'set -T; . "$1"; shift; . "$0"' "$REPO/deploy/bundle/deploy" "$T/check" secrets "$@"
+    [ ! -e "$T/home/unrecorded" ] || fail "$shell $1 bypassed the recorder"
+    [ ! -s "$T/out" ] || fail "$shell $1: unexpected output"
+  }
+  recorded() {
+    for name; do
+      # Bash 5 can suppress DEBUG inside EXIT. Always require the actual
+      # recorder invocation, including the trap's rm, on this specific run.
+      { [ "$name" = rm ] || grep -qx "$name" "$T/home/tools"; } && grep -Fxq "$HB/$name" "$T/record.args" ||
+        fail "$shell: the command check missed $name"
     done
-    for name in od tr awk mkdir mktemp mv chmod; do
-      grep -qx "$name" "$T/home/tools" || fail "$shell: the command check missed $name"
+  }
+  for shell in /bin/bash "$(command -v bash)"; do
+    ln -sf "$(command -v mv)" "$T/real/mv" && record_tools && rm -rf "$TARGET" || fail 'no recorder'
+    for cmd in mkdir complete partial; do
+      if [ "$cmd" = partial ]; then fixture && record_tools; fi
+      checked_writer init
+      [ "$rc" = 0 ] && [ ! -s "$T/err" ] || fail "$shell: cannot check $cmd"
+      case $cmd in
+        mkdir) recorded od tr awk mkdir mktemp mv ;;
+        complete) recorded chmod ;;
+        partial) recorded mktemp mv ;;
+      esac
+      outside "$shell init $cmd"
+    done
+    # Retain the staged bytes only inside the synthetic target for the leak
+    # check. Make the host mv fail by giving it a missing parent directory.
+    rm "$T/real/mv" || fail 'cannot replace the recorded mv'
+    cat >"$T/real/mv" <<'MV'
+#!/bin/sh
+cp "$2" "$DEPLOY_DIR/staged" || exit 1
+"$TMPDIR/host/mv" -f "$2" "$DEPLOY_DIR/absent/destination" 2>/dev/null && exit 0
+echo failed >&2
+exit 1
+MV
+    chmod +x "$T/real/mv" || fail 'no failing rename'
+    for cmd in set init; do
+      if [ "$cmd" = init ]; then fixture && record_tools; fi
+      saved=$(kept) before=$(ls -A "$TARGET")
+      if [ "$cmd" = set ]; then checked_writer set AI_MODEL made-up-value-4827; else checked_writer init; fi
+      [ "$rc" = 1 ] && [ "$(kept)" = "$saved" ] && printf 'deploy: renaming the secrets file into place failed: failed\n' |
+        cmp -s - "$T/err" || fail "$shell $cmd: failed rename"
+      recorded mktemp mv tail rm
+      outside "$shell $cmd rename" "$TARGET/staged"
+      rm "$TARGET/staged" && [ "$(ls -A "$TARGET")" = "$before" ] || fail "$shell $cmd: temporary file left"
     done
   done
 }
@@ -467,6 +508,21 @@ test_secrets_init_never_writes_or_removes_an_unrelated_mktemp_path() {
         [ -f "$TARGET/$path" ] && [ ! -s "$TARGET/$path" ] && [ -L "$TARGET/.secrets.linked" ] &&
         printf 'deploy: mktemp did not return a new file in the deployment directory\n' |
         cmp -s - "$T/err" || fail "$shell: unrelated path $path"
+    done
+  done
+}
+
+test_secrets_refuse_a_link_created_by_mktemp_after_the_directory_check() {
+  local shell cmd saved
+  for shell in "${SHELLS[@]}"; do
+    for cmd in init set; do
+      fixture && saved=$(kept) && printf 'untouched\n' >"$TARGET/other" || fail 'no fixture'
+      tool mktemp 'link="$DEPLOY_DIR/.secrets.linked"' 'ln -s other "$link" && echo "$link"'
+      if [ "$cmd" = init ]; then secrets "$shell" init; else secrets "$shell" set AI_MODEL made-up-model; fi
+      [ "$rc" = 1 ] && [ ! -s "$T/out" ] && [ "$(kept)" = "$saved" ] &&
+        [ "$(readlink "$TARGET/.secrets.linked")" = other ] && printf 'untouched\n' | cmp -s - "$TARGET/other" &&
+        printf 'deploy: mktemp did not return a new file in the deployment directory\n' |
+        cmp -s - "$T/err" || fail "$shell $cmd: followed or removed a new symlink"
     done
   done
 }
