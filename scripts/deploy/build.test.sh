@@ -168,6 +168,27 @@ test_build_refuses_a_tool_versions_without_a_pin() {
   same "$([ "$rc" -ne 0 ] && echo refused)|$(calls docker)" "refused|0" "with stderr closed: status and docker calls"
 }
 
+test_build_defaults_the_locale_only_when_missing_or_empty() {
+  local setting
+  repo
+  for setting in unset empty explicit; do
+    case $setting in
+      unset) run_host env -u LANG bash "$BUILD" ;;
+      empty) run_host LANG= bash "$BUILD" ;;
+      explicit) run_host LANG=POSIX LC_ALL=C bash "$BUILD" ;;
+    esac
+    builds_tag
+    if [ "$setting" = explicit ]; then
+      has "$CALLS/docker.1.env" 'LANG=POSIX'
+      has "$CALLS/docker.1.env" 'LC_ALL=C'
+    else
+      has "$CALLS/docker.1.env" 'LANG=C'
+      lacks "$CALLS/docker.1.env" 'LC_ALL='
+    fi
+    rm "$CALLS"/docker.*.*
+  done
+}
+
 test_build_tags_the_commit_for_amd64_without_a_target_and_with_the_ignored_target_and_bundle() {
   repo
   run_host bash "$BUILD" && builds_tag

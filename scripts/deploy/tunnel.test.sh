@@ -146,7 +146,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { setTimeout as pause } from 'node:timers/promises';
 import assert from 'node:assert/strict';
 const [script, PATH, HOME] = process.argv.slice(2);
-const command = spawn('bash', [script], { env: { PATH, HOME }, detached: true, stdio: 'ignore' });
+// Match the harness locale even though Node starts this Bash outside run().
+const command = spawn('bash', [script], { env: { PATH, HOME, LANG: 'C' }, detached: true, stdio: 'ignore' });
 const exited = once(command, 'exit');
 const deadline = Date.now() + 5000;
 try {
@@ -163,5 +164,6 @@ try {
 }
 NODE
   tunnel_forward 8443 ops@acceptance.example
+  has "$CALLS/ssh.1.env" 'LANG=C'
   same "$(state)" "$before" 'interrupted tunnel changed the target'
 }

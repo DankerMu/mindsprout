@@ -6,6 +6,8 @@
 # that deploy/compose.yaml pins and gives each its local tag (design D3). It reads no target file and
 # reaches no server but the official image registry.
 set -u
+# The image reader uses LC_ALL=C for awk. Give Homebrew bash a locale to restore after the fork.
+export LANG=${LANG:-C}
 CMD=deploy:build && . "$(dirname "${BASH_SOURCE[0]}")/commit.sh"
 # pin TOOL: the version .tool-versions pins for TOOL, or one line naming TOOL and return 1.
 pin() {
