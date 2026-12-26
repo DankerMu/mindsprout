@@ -78,6 +78,36 @@ test_build_refuses_a_pinned_image_that_is_not_linux_amd64() {
   rm "$CALLS"/docker.*.* && HB="$T/host:$HB" run_err closed bash "$BUILD"
   same "$([ "$rc" -ne 0 ] && echo refused)|$(calls docker)" "refused|3" "with stderr closed: status and docker calls"
   ! grep -qx tag "$CALLS"/docker.*.args || fail "with stderr closed, an image not linux/amd64 was tagged"
+  quiet_dev_refusal "$BUILD"
+  ! grep -qx tag "$CALLS"/docker.*.args || fail "a failed diagnostic allowed tagging"
+}
+
+test_clean_tree_stops_without_stdout_when_stderr_fails() {
+  repo && printf 'notes\n' >notes.txt
+  quiet_dev_refusal -c 'CMD=deploy:build; . "$1" && clean_tree' _ "$REPO/scripts/deploy/commit.sh"
+  same "$(calls docker)" 0 'docker calls for a dirty tree'
+}
+
+test_commit_refusal_after_cd_preserves_the_callers_settings_and_signal_handler() {
+  repo && printf 'notes\n' >notes.txt
+  run_host bash -c '
+    CMD=deploy:build DEPLOY_DIR=
+    trap "exit 3" PIPE
+    handler=$(trap -p PIPE)
+    cd "$1" && . scripts/deploy/commit.sh && cd "$2" || exit 2
+    clean_tree
+    status=$?
+    [ -z "$DEPLOY_DIR" ] && [ "$(trap -p PIPE)" = "$handler" ] || exit 2
+    exit "$status"
+  ' _ "$REPO" "$PWD"
+  same "$rc" 1 'original status, settings and SIGPIPE handler'
+  refused 'deploy:build: the working tree is not clean'
+}
+
+test_bundle_preserves_an_existing_archive_without_stdout_when_stderr_fails() {
+  bundle_repo && mkdir deploy/out && echo 'winning archive' >"$OUT" || fail 'no archive'
+  quiet_dev_refusal "$BUNDLE"
+  same "$(calls docker)|$(cat "$OUT")|$(ls -A deploy/out)" "0|winning archive|${OUT##*/}" 'no further steps'
 }
 
 test_build_refuses_a_modified_tracked_file_and_an_untracked_file() {

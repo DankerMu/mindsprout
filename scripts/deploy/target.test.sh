@@ -11,6 +11,7 @@ refuse_case() {
   [ "$1" != deploy/target.conf ] || lacks "$T/err" DEPLOY_
   same "$(calls ssh)" 0 "$1: ssh calls"
   [ ! -e "$T/record.args" ] || fail "$1: a bundle command ran"
+  quiet_dev_refusal -c '. "$1" && read_target' _ "$REPO/scripts/deploy/target.sh"
   run_err closed DEPLOY_SSH=made-up@elsewhere.example bash -c \
     '. "$1"; read_target; echo "$?|$DEPLOY_DIR|$DEPLOY_TRANSPORT|$DEPLOY_TUNNEL_PORT"' _ "$REPO/scripts/deploy/target.sh"
   [[ $(cat "$T/out") == 1\|* ]] || fail "$1: read_target with stderr closed: $(cat "$T/out")"

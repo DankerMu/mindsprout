@@ -47,14 +47,27 @@ test_scripts_name_no_host_but_loopback_and_made_up_example_names() {
   hosts 'localhost|127\.[0-9.]+|::1|\[::1\]|[A-Za-z0-9.-]+\.example' scripts/deploy
 }
 
-# A refusal of the bundle command goes through refuse: a write to stderr chained by && to exit or return,
-# on its line or the next, goes on when the write fails.
+# Review every direct stderr write. Looking only for an adjacent && exit misses
+# redirections on a group, before the message, or split from && by a newline.
 test_bundle_holds_no_refusal_that_needs_its_line_written() {
-  local ere='[>]&2[[:space:]]*&&[[:space:]]*(exit|return|$)' s
-  for s in 'echo x >&2 && exit 2' 'echo x >&2 && return 2' 'echo x >&2 &&'; do
+  local ere='>&[[:space:]]*2|/dev/stderr' s writes
+  for s in 'echo x >&2 && exit 2' 'echo x >&2 && return 2' 'echo x >&2 &&' 'echo x >&2&&exit 2' \
+    'echo x 1>&2 && exit 2' 'printf "%s\n" x >&2 && exit 2' 'echo x >&2 && { exit 2; }' \
+    'echo >&2 "deploy: x" && exit 2' 'echo x >/dev/stderr && exit 2' 'echo x >& 2 && exit 2' \
+    $'echo x >&2 \\\n&& exit 2' '{ echo x && exit 2; } >&2'; do
     grep -qE -- "$ere" <<<"$s" || fail "[$ere] misses [$s]"
   done
-  none "$ere" deploy/bundle
+  # Keep the redirection on the subshell in diagnostic. Only bash 3.2 as sh
+  # retries a failed printf on stdout in the bundle tests, outside Linux CI.
+  writes=$(files deploy/bundle | (cd "$REPO" && tr '\n' '\0' | xargs -0 grep -HE -- "$ere")) || fail 'cannot list stderr writes'
+  same "$writes" "$(cat <<'WRITES'
+deploy/bundle/lib/common.sh:diagnostic() { (trap '' PIPE; printf '%s\n' "$1") >&2 || :; }
+deploy/bundle/lib/images.sh:    { printf '%s\n' "${CMD:-deploy}: the $2 image of deploy/compose.yaml is not $1:sha256-<digest>: ${ref:-none}" >&2; exit 1; }
+deploy/bundle/lib/secrets.sh:      printf 'value of %s: ' "$key" >&2 || :
+deploy/bundle/lib/secrets.sh:    [ -z "$saved" ] || printf '\n' >&2 || :
+WRITES
+)" 'bundle stderr writes'
+  none "$ere" scripts/deploy/{target,commit,build,bundle}.sh
 }
 
 test_tracked_files_hold_no_forbidden_step() {
