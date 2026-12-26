@@ -29,6 +29,13 @@ GET {{base_url}}/api/healthz`;
 const walk = `const routes = [{path: '/'}, {path: '/maps/[id]'}];
 for (const route of routes) await page.goto(route.path);
 await adminPage.goto('/admin');`;
+const editorWalk = `const routes = [{path: '/'}, {path: '/maps/[id]', map: EDITOR_MAP}];
+for (const route of routes) {
+  const map = route.map ? { ...route.map, id: randomUUID() } : undefined;
+  const path = map ? \`/maps/\${map.id}\` : route.path;
+  await page.goto(path);
+}
+await adminPage.goto('/admin');`;
 
 function run(t, changes) {
   const cwd = mkdtempSync(join(tmpdir(), 'key-routes-'));
@@ -42,16 +49,9 @@ function run(t, changes) {
     'e2e/account-auth.spec.ts': "throw Error('do not execute'); await page.goto('/register');",
     ...changes,
   };
-  for (const path of [
-    'admin/users',
-    'admin/users/[id]/reset',
-    'admin/users/details',
-    'admin/[id]/summary',
-    'maps/[id]',
-    'tomorrow',
-    'healthz',
-  ])
-    files[`src/app/api/${path}/route.ts`] = '';
+  const admin = ['users', 'users/[id]/reset', 'users/details', '[id]/summary'];
+  const api = ['maps/[id]', 'tomorrow', 'healthz', ...admin.map((p) => 'admin/' + p)];
+  for (const path of api) files[`src/app/api/${path}/route.ts`] = '';
   for (const path of ['', 'maps/[id]', 'admin', 'register', 'later'])
     files[`src/app/${path}/page.tsx`] = '';
   for (const [path, text] of Object.entries(files)) {
@@ -64,44 +64,42 @@ function run(t, changes) {
 }
 
 test('the documentation gate accepts matching routes and pending declarations', (t) => {
-  const result = run(t, {});
-  assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /7 API routes, 5 pages/);
+  for (const source of [walk, editorWalk]) {
+    const result = run(t, { 'e2e/smoke.spec.ts': source });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /7 API routes, 5 pages/);
+  }
 });
 
+const smoke = 'e2e/smoke.spec.ts';
+const editor = '/maps/[id]';
+const reset = '/api/admin/users/{id}/reset';
+const traversal = inventory.replace('health.hurl', '../smoke/api.hurl');
+const mention = walk.replace('await adminPage', "page.screenshot({path:'/admin'}); // adminPage");
 for (const [reason, path, file, value] of [
+  ['fixed editor', editor, smoke, editorWalk.replace('`/maps/${map.id}`', "'/maps/foo'")],
+  ['fixed fallback', '/: no visit', smoke, editorWalk.replace('route.path', "'/login'")],
+  ['missing map', editor, smoke, editorWalk.replace(', map: EDITOR_MAP', '')],
+  ['fake map', editor, smoke, editorWalk.replace('route.map ?', 'null ?')],
+  ['unrelated variable', editor, smoke, editorWalk.replace(/const path = .+/, "const path = '/';")],
+  ['wrong loop item', editor, smoke, walk.replace('route of', 'other of')],
   ['missing handler entry', '/api/new', 'src/app/api/new/route.ts', ''],
   ['missing page entry', '/new', 'src/app/new/page.tsx', ''],
-  [
-    'wildcard sibling',
-    '/api/admin/users/{id}/reset',
-    'smoke/api.hurl',
-    requests.replace('POST', '# POST'),
-  ],
+  ['wildcard sibling', reset, 'smoke/api.hurl', requests.replace('POST', '# POST')],
   ['wrong file', '/api/healthz', 'smoke/health.hurl', '# GET {{base_url}}/api/healthz'],
   ['body line', '/api/healthz', 'smoke/health.hurl', '```\nGET {{base_url}}/api/healthz\n```'],
   ['missing file', '/api/healthz', 'smoke/health.hurl', undefined],
   ['symlink', '/api/healthz', 'smoke/health.hurl', null],
-  [
-    'traversal',
-    '/api/healthz',
-    'constraints.yaml',
-    inventory.replace('health.hurl', '../smoke/api.hurl'),
-  ],
+  ['traversal', '/api/healthz', 'constraints.yaml', traversal],
   ['stale pending entry', '/next', 'constraints.yaml', inventory.replace('/later', '/next')],
   ['duplicate', '/admin', 'constraints.yaml', inventory.replace('/later', '/admin')],
   ['bad inventory', 'key_ui_paths', 'constraints.yaml', inventory.replace('key_ui_paths', 'typo')],
   ['syntax error', '/register', 'e2e/account-auth.spec.ts', "await page.goto('/register'"],
   ['unknown status', '/api/tomorrow', 'constraints.yaml', inventory.replace('pending', 'unknown')],
-  [
-    'page mention only',
-    '/admin',
-    'e2e/smoke.spec.ts',
-    walk.replace('await adminPage', "page.screenshot({path:'/admin'}); // adminPage"),
-  ],
-  ['missing route row', '/maps/[id]', 'e2e/smoke.spec.ts', walk.replace('/maps/[id]', '/other')],
-  ['unused route table', '/maps/[id]', 'e2e/smoke.spec.ts', walk.replace('page.goto', 'page.log')],
-  ['unrelated method', '/admin', 'e2e/smoke.spec.ts', walk.replace('adminPage', 'slides')],
+  ['page mention only', '/admin', smoke, mention],
+  ['missing route row', editor, smoke, walk.replace(editor, '/other')],
+  ['unused route table', editor, smoke, walk.replace('page.goto', 'page.log')],
+  ['unrelated method', '/admin', smoke, walk.replace('adminPage', 'slides')],
   ['static sibling', '/api/maps/{id}', 'src/app/api/maps/abc/route.ts', ''],
 ]) {
   test(`the documentation gate names the path on ${reason}`, (t) => {

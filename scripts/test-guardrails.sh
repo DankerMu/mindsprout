@@ -162,10 +162,8 @@ expect_accept() {
 expect_accept "naming guard (clean tree)" bash .git-hooks/check-naming.sh
 expect_accept "secret guard (clean tree)" bash scripts/check-secrets.sh
 expect_accept "test-pairing guard (clean tree)" bash scripts/check-test-pairing.sh
-# Use the checkout's inventory and checker together. Only that checkout has the parsers.
-cp "$repo_root/constraints.yaml" constraints.yaml || exit 1
+# Use the installed checker with the worktree's matching inventory, routes and tests.
 expect_accept "docs gate (clean tree)" node "$repo_root/scripts/check-docs.mjs"
-git checkout --quiet -- constraints.yaml || exit 1
 expect_accept "decisions gate (clean tree)" node scripts/check-decisions.mjs
 expect_accept --what "the deterministic Changesets release contract" \
   "changesets release publication contract" \

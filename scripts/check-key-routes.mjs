@@ -27,49 +27,67 @@ function literal(node) {
   if (node && ts.isStringLiteralLike(node)) return node.text.split(/[?#]/)[0];
 }
 
-function routeTable(node) {
-  return (
-    ts.isVariableDeclaration(node) &&
-    node.name.text === 'routes' &&
-    node.initializer &&
-    ts.isArrayLiteralExpression(node.initializer)
-  );
-}
-
 function pageNavigation(node) {
   if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression)) return;
   const { expression, name } = node.expression;
   if (name.text === 'goto' && /^(?:page|\w+Page)$/.test(expression.text)) return node.arguments[0];
 }
 
+// Accept the two smoke walk forms only. A variable named path may point anywhere.
+function walkForm(target) {
+  const loop = ts.findAncestor(target, ts.isForOfStatement);
+  const header = 'for (const route of routes)';
+  if (loop?.parent !== target.getSourceFile() || !loop.getText().startsWith(header)) return;
+  if (target.getText() === 'route.path') return 'direct';
+  if (target.getText() !== 'path') return;
+  const block = ts.findAncestor(target, ts.isBlock);
+  const declarations = block?.statements
+    .filter((s) => ts.isVariableStatement(s) && s.end < target.pos)
+    .map((s) => s.getText());
+  const map = 'const map = route.map ? { ...route.map, id: randomUUID() } : undefined;';
+  const path = 'const path = map ? `/maps/${map.id}` : route.path;';
+  if (declarations?.includes(map) && declarations.includes(path)) return 'mapped';
+}
+
 // Match Playwright navigation and the smoke walk's route table. Test titles,
 // screenshots, anchor assertions and comments can all mention unvisited URLs.
 function pageVisits(file) {
-  const source = ts.createSourceFile(file, read(file), ts.ScriptTarget.Latest);
+  const source = ts.createSourceFile(file, read(file), ts.ScriptTarget.Latest, true);
   if (source.parseDiagnostics.length) throw Error(`invalid TypeScript in ${file}`);
   const visits = new Set();
   const rows = [];
-  let walked = false;
-  function visit(node, inWalk = false) {
+  let walked;
+  function visit(node) {
     const target = pageNavigation(node);
     if (target) {
       visits.add(literal(target));
-      if (inWalk && ['path', 'route.path'].includes(target.getText(source))) walked = true;
+      walked ||= walkForm(target);
     }
-    if (routeTable(node)) {
-      for (const entry of node.initializer.elements) {
-        if (!ts.isObjectLiteralExpression(entry)) continue;
+    if (
+      ts.isVariableDeclaration(node) &&
+      node.name.text === 'routes' &&
+      node.parent.parent.parent === source &&
+      node.initializer &&
+      ts.isArrayLiteralExpression(node.initializer)
+    ) {
+      for (const entry of node.initializer.elements.filter(ts.isObjectLiteralExpression)) {
         const prop = entry.properties.find(
           (p) => ts.isPropertyAssignment(p) && p.name.text === 'path',
         );
-        rows.push(literal(prop?.initializer));
+        rows.push({
+          path: literal(prop?.initializer),
+          map: entry.properties.find((p) => p.name?.text === 'map'),
+        });
       }
     }
-    const loop = ts.isForOfStatement(node) && node.expression.text === 'routes';
-    ts.forEachChild(node, (child) => visit(child, inWalk || loop));
+    ts.forEachChild(node, visit);
   }
   visit(source);
-  if (walked) for (const path of rows) visits.add(path);
+  if (walked)
+    for (const { path, map } of rows) {
+      const valid = path === '/maps/[id]' ? map?.initializer?.getText() === 'EDITOR_MAP' : !map;
+      if (walked === 'direct' || valid) visits.add(path);
+    }
   return visits;
 }
 
