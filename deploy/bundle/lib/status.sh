@@ -78,7 +78,7 @@ single_root() {
 
 proxy_root() (
   [ -n "$proxy_id" ] || exit 1
-  pem=$(docker_cleared -- exec "$proxy_id" cat /data/caddy/pki/authorities/local/root.crt 2>/dev/null) &&
+  pem=$(docker_cleared "$@" -- exec "$proxy_id" cat /data/caddy/pki/authorities/local/root.crt 2>/dev/null) &&
     printf '%s\n' "$pem" | single_root && printf '%s\n' "$pem"
 )
 
@@ -100,13 +100,16 @@ deployment_health() (
   trust=$(mktemp -d "$DEPLOY_DIR/.health.XXXXXX") || exit 1
   trap 'rm -rf "$trust"' EXIT
   trap 'exit 1' HUP INT TERM
-  proxy_root >"$trust/root.crt" || exit 1
+  deadline=${4:-}
+  set --
+  if [ -n "$deadline" ]; then set -- --until "$deadline"; fi
+  proxy_root "$@" >"$trust/root.crt" || exit 1
   # Cap both time and bytes: a stuck proxy or an error page must not stall status.
   budget=5
-  if [ "$#" -eq 4 ]; then
+  if [ -n "$deadline" ]; then
     # Fetching the root also consumes time from up's health wait.
     now=$(date +%s) || exit 1
-    left=$(($4 - now))
+    left=$((deadline - now))
     [ "$left" -gt 0 ] || exit 1
     [ "$left" -ge "$budget" ] || budget=$left
   fi

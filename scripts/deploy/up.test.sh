@@ -66,12 +66,19 @@ up_run() {
   fi
   [ -z "$(value LISTEN)" ] && extra=(-f "$TARGET/compose.http.yaml") || port=127.0.0.1:8443
   for shell in "${SHELLS[@]}"; do
-    rm -f "$CALLS"/{docker,curl}.*.{args,env} "$T/checked" trusted trust-dir
+    rm -f "$CALLS"/{docker,curl}.*.{args,env} "$T/checked" trusted trust-dir reader timers
     echo 1000 >clock
     if [ -e warm ]; then touch warming; fi
     before=$(up_state) && : >"$T/order"
     : >"$T/record.args"
     run_err "${CLOSE:-}" "${UP_ENV[@]}" "DEPLOY_DIR=$TARGET" "DEPLOY_REQUIRE_LOOPBACK=${REQUIRE:-0}" "$shell" "$TARGET/bundle/deploy" up "$@"
+    if [ -e block ]; then
+      [ -s reader ] && ! kill -0 "$(cat reader)" 2>/dev/null || fail "$shell: stalled reader survived"
+      [ $(($(date +%s) - $(cat began))) -lt 6 ] || fail "$shell: reader outlived its one-second budget"
+    fi
+    if [ -f timers ]; then
+      while read -r pid; do ! kill -0 "$pid" 2>/dev/null || fail "$shell: orphan timer"; done <timers
+    fi
     no_leak
     [ "$n" -eq 0 ] || has "$T/record.args" "$HB/awk"
     for k in "${SEVEN[@]:0:5}" OPENAI_API_KEY ANTHROPIC_API_KEY; do
@@ -341,6 +348,10 @@ test_up_accepts_a_healthy_retry_before_the_deadline() {
 }
 test_up_charges_the_root_read_to_the_health_deadline() {
   finish_fixture && touch slow-root
+  ERROR='health check' ENDING='start listen root' up_run 8 bbbbbbbbbbbb
+}
+test_up_stops_and_reaps_a_blocked_root_reader_at_the_deadline() {
+  finish_fixture && touch block
   ERROR='health check' ENDING='start listen root' up_run 8 bbbbbbbbbbbb
 }
 test_up_refuses_a_healthy_response_after_the_deadline() {
