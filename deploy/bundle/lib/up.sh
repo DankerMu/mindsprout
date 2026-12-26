@@ -21,8 +21,8 @@ up_keys() (
   listed AI_PROVIDER "$names" || printf '%s\n' 'deploy: AI_PROVIDER is absent; AI 未配置'
 )
 
-# Compose adds CLI and project metadata to the environment it reports. Compare
-# every other line with the original quoted bytes, independent of line order.
+# Compose reports CLI and project metadata, including GODEBUG on Docker Desktop's
+# default context. Ignore it only here, after checking for duplicate names.
 parser_matches() {
   env LC_ALL=C awk '
     FILENAME != "-" {
@@ -39,7 +39,7 @@ parser_matches() {
         if (substr($0, p+1) != expected[k]) exit 1
         matched++
       } else if ($0 != "COMPOSE_PROJECT_NAME=parser-check" &&
-                 k !~ /^(DOCKER_CLI_PLUGIN_(SOCKET|ORIGINAL_CLI_COMMAND)|HTTPS_PUBLISH|PWD)$/ &&
+                 k !~ /^(DOCKER_CLI_PLUGIN_(SOCKET|ORIGINAL_CLI_COMMAND)|GODEBUG|HTTPS_PUBLISH|PWD)$/ &&
                  !(k ~ /^(HOME$|PATH$|DOCKER_)/ && (k in ENVIRON))) exit 1
     }
     END { if (!done || matched != 3) exit 1 }' "$SECRETS_FILE" -
