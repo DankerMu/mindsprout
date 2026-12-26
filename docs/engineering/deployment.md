@@ -128,6 +128,8 @@ Consult [authority and failure handling](../../AGENTS.md#servers) before retryin
 
 ## Known Limitations
 
+Run one `secrets` command at a time. Concurrent writes can overwrite each other. A power loss just after `secrets init` may leave the file incomplete. Recovery may require the operator's protected copy.
+
 The local rehearsal leaves three checks for the acceptance deployment.
 
 - SSH transport to a real server.
