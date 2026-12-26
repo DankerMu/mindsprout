@@ -111,6 +111,7 @@ Boundaries enforced by `dependency-cruiser` (`.dependency-cruiser.cjs`, `pnpm bo
 | Check the target's keys, images and app environment before deployment  | `pnpm deploy:up`                                                                   |
 | Report the running tag, service states, addresses and health           | `pnpm deploy:status`                                                               |
 | Save the proxy's public root certificate locally                       | `pnpm deploy:ca <file>`                                                            |
+| Open the loopback tunnel (SSH ignores config, use a direct target)     | `pnpm deploy:tunnel`                                                               |
 | Build / change inventory                                               | `pnpm build` / `pnpm change-scope <base-ref>`                                      |
 | Live AI acceptance (owner key, local only, 0039; [run sizes][live-ai]) | `pnpm e2e:live` / `pnpm e2e:live:user`                                             |
 

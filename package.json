@@ -67,6 +67,7 @@
     "deploy:up": "bash scripts/deploy/wrapper.sh up",
     "deploy:status": "bash scripts/deploy/wrapper.sh status",
     "deploy:ca": "bash scripts/deploy/ca.sh",
+    "deploy:tunnel": "bash scripts/deploy/tunnel.sh",
     "mutation": "stryker run",
     "changeset": "changeset"
   },
