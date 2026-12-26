@@ -144,23 +144,23 @@ test_compose_takes_the_address_and_the_files_from_listen_and_names_the_secrets_f
 SHAPES=(
   "1|SITE_ADDRESS='localhost'LISTEN='loopback:8443'\n" "1|SITE_ADDRESS='localhost' LISTEN='loopback:8443'\n"
   "1|POSTGRES_PASSWORD='made-up-value-4711'\rSITE_ADDRESS='localhost'\rLISTEN='loopback:8443'\r"
-  "1|LISTEN='loopback:8443'\r\nSITE_ADDRESS='localhost'\r\n" "2|SITE_ADDRESS='localhost'\nA='made-up\rloopback'\n"
-  "1|A='made-up\000value-4711'\nLISTEN='loopback:8443'\n" "1|LISTEN='loopback:8443'\000x\nSITE_ADDRESS='localhost'\n"
+  "1|LISTEN='loopback:8443'\r\nSITE_ADDRESS='localhost'\r\n" "2|SITE_ADDRESS='localhost'\nAI_MODEL='made-up\rloopback'\n"
+  "1|AI_MODEL='made-up\000value-4711'\nLISTEN='loopback:8443'\n" "1|LISTEN='loopback:8443'\000x\nSITE_ADDRESS='localhost'\n"
   "1|LISTEN: 'loopback:8443'\n" "1|LISTEN:'loopback:8443'\n" "1|export LISTEN: 'loopback:8443'\n"
   "1|export LISTEN='loopback:8443'\n" "2|LISTEN='loopback:8443'\nexport LISTEN='public'\n"
   "1|  LISTEN='loopback:8443'\n" "1|\tLISTEN='loopback:8443'\n" "1|LISTEN ='loopback:8443'\n"
   "1|listen='loopback:8443'\n" "1|\"LISTEN\"='loopback:8443'\n" "1|\357\273\277LISTEN='loopback:8443'\n"
   "1|\302\240LISTEN='loopback:8443'\n" "1|\377LISTEN='loopback:8443'\n"
-  "1|LISTEN=loopback:8443\n" "1|LISTEN=\"loopback:8443\"\n" "1|LISTEN=''\n" "1|A='made-up's-4711'\n"
-  "1|OPENAI_API_KEY='made-up-value-4711\\\\'\nLISTEN='loopback:8443'\n" "1|A='made-up\\\\value-4711'\n"
+  "1|LISTEN=loopback:8443\n" "1|LISTEN=\"loopback:8443\"\n" "1|LISTEN=''\n" "1|AI_MODEL='made-up's-4711'\n"
+  "1|OPENAI_API_KEY='made-up-value-4711\\\\'\nLISTEN='loopback:8443'\n" "1|AI_MODEL='made-up\\\\value-4711'\n"
   "1|# LISTEN='loopback:8443'\nSITE_ADDRESS='localhost'\n" "2|SITE_ADDRESS='localhost'\n\nLISTEN='loopback:8443'\n"
   "2|SITE_ADDRESS='localhost'\n \t\nLISTEN='loopback:8443'\n" "1|LISTEN='loopback:8443' \n"
   "1|LISTEN='loopback:8443' # made-up-value-4711\n"
-  "2|LISTEN='loopback:8443'\nLISTEN='loopback:8443'\n" "3|LISTEN='loopback:8443'\nA='x'\nLISTEN='loopback:9443'\n"
+  "2|LISTEN='loopback:8443'\nLISTEN='loopback:8443'\n" "3|LISTEN='loopback:8443'\nAI_MODEL='x'\nLISTEN='loopback:9443'\n"
   "2|OPENAI_API_KEY='made-up-value-4711'\nOPENAI_API_KEY='made-up-value-4712'\n"
   "2|SITE_ADDRESS='localhost'\nLISTEN=loopback:8443"
   "3|SITE_ADDRESS='localhost'\nNODE_ENV='production'\n# made-up-value-4711\nLISTEN='loopback:8443'\n"
-  "5|SITE_ADDRESS='localhost'\nNODE_ENV='production'\nLOG_LEVEL='info'\nA='x'\nLISTEN: 'loopback:8443'\n"
+  "5|SITE_ADDRESS='localhost'\nNODE_ENV='production'\nLOG_LEVEL='info'\nAI_MODEL='x'\nLISTEN: 'loopback:8443'\n"
 )
 
 # A file outside the dialect is refused whole, by deploy_compose and both settings, with exit status 2,
@@ -193,24 +193,54 @@ file_refused() {
   done
 }
 
-# A secrets file the check cannot read or check is refused too: a directory, then a canonical file with a
-# tr that fails, saying so, and with an awk that fails and prints nothing.
-test_a_secrets_file_that_cannot_be_checked_is_refused() {
+reject_file_at_every_reader() (
   cd "$TARGET/bundle" || fail "no staged bundle"
-  local tool
-  mkdir "$TARGET/secrets.env"
-  run "DEPLOY_DIR=$TARGET" sh -c "$LIB"'deploy_compose -- config'
-  file_refused "a directory" "deploy: cannot read the secrets file$"
-  rmdir "$TARGET/secrets.env" && canonical "LISTEN='loopback:8443'" >"$TARGET/secrets.env"
-  for tool in "tr|echo made-up >&2|deploy: line 1 of the secrets file is not KEY='value'$" \
-    "awk|:|deploy: cannot check the secrets file$"; do
-    set -- "${tool%%|*}" "${tool#*|}" && set -- "$1" "${2%%|*}" "${2#*|}"
-    rm "$HB/$1" && printf '%s\n' '#!/bin/sh' "$2; exit 4" >"$HB/$1" && chmod +x "$HB/$1"
-    run "DEPLOY_DIR=$TARGET" sh -c "$LIB"'deploy_compose -- config'
-    file_refused "a failing $1" "$3"
+  local shell cmd
+  for shell in "${SHELLS[@]}"; do
+    for cmd in 'deploy_compose -- config' 'deploy_setting LISTEN' 'deploy_setting SITE_ADDRESS'; do
+      run "DEPLOY_DIR=$TARGET" "$shell" -c "$LIB$cmd"
+      file_refused "$shell: $cmd" "deploy: $1$"
+    done
+    same "$(calls docker)" 0 "$shell: docker calls"
   done
-  same "$(calls docker)" 0 "docker calls"
+)
+
+test_secrets_cannot_override_the_compose_project() {
+  canonical "LISTEN='loopback:8443'" "COMPOSE_PROJECT_NAME='made-up-other'" >"$TARGET/secrets.env"
+  reject_file_at_every_reader 'line 19 of the secrets file has an unknown key'
 }
+
+test_unknown_deployment_key_is_refused_by_line_number_only() {
+  printf '%s\n' "SITE_ADDRESS='localhost'" "LOG_LEVEL='info'" "AI_MODE='made-up-value'" >"$TARGET/secrets.env"
+  reject_file_at_every_reader 'line 3 of the secrets file has an unknown key'
+}
+
+test_duplicate_deployment_key_names_the_original_line() {
+  printf '%s\n' "SITE_ADDRESS='localhost'" "LISTEN='loopback:8443'" "NODE_ENV='production'" "LISTEN='loopback:9443'" >"$TARGET/secrets.env"
+  reject_file_at_every_reader 'line 4 of the secrets file repeats the key of line 2'
+}
+
+test_a_directory_is_not_a_secrets_file() {
+  mkdir "$TARGET/secrets.env" && reject_file_at_every_reader 'cannot read the secrets file'
+}
+
+test_an_unreadable_secrets_file_is_refused_without_echoing_its_path() {
+  # Root can still read mode 000. Only an unprivileged user exercises this refusal.
+  [ "$EUID" -ne 0 ] || return 0
+  canonical >"$TARGET/secrets.env" && chmod 000 "$TARGET/secrets.env" &&
+    reject_file_at_every_reader 'cannot read the secrets file'
+}
+
+check_tool_failure() {
+  canonical "LISTEN='loopback:8443'" >"$TARGET/secrets.env"
+  tool "$@" 'echo made-up >&2; exit 4'
+  reject_file_at_every_reader 'cannot check the secrets file'
+}
+
+# Even a tool that fails after producing a valid stream must not blame a line in that stream.
+test_secrets_check_refuses_failed_tr() { check_tool_failure tr; }
+test_secrets_check_refuses_failed_tr_after_output() { check_tool_failure tr cat; }
+test_secrets_check_refuses_failed_awk() { check_tool_failure awk; }
 
 # Read as bytes under a UTF-8 locale: a byte that is not UTF-8 in a value is accepted, and one in LISTEN
 # is the LISTEN of another shape, never the absent LISTEN of the public mode.
