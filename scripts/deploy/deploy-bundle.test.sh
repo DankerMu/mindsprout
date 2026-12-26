@@ -12,7 +12,8 @@ bundle_repo() {
   for f in deploy/compose.http.yaml deploy/Caddyfile docs/engineering/deployment-operator.md; do
     { cat "$REPO/$f" && printf '# made-up line\n'; } >"$f" || fail "no $f"
   done
-  commit && answers none && stand_in git \
+  commit && saved_images clean || fail 'creating docker save fixture'
+  answers none && stand_in git \
     "[ \"\$*\" != 'rev-parse HEAD' ] || { echo 0123456789abcdef0123456789abcdef01234567 && exit 0; }" 'exec "$real" "$@"'
 }
 # stand_in TOOL LINE...: $T/host/TOOL becomes a script of LINE..., in which $real is this machine's TOOL.
@@ -21,11 +22,45 @@ stand_in() {
   real=$(readlink "$T/host/$1") && rm "$T/host/$1" && printf '%s\n' '#!/bin/sh' "real='$real'" "${@:2}" >"$T/host/$1" &&
     chmod +x "$T/host/$1" || fail "no stand-in for $1"
 }
-# answers HOW: the docker stub's reply. `image inspect HOW` fails, printing on both streams; `save -o FILE`
-# writes made-up bytes to FILE and then, when HOW is fail or term, fails or sends TERM to its caller.
+# A docker save archive. Put the app second and a server map in a different image.
+# Its two app layers exercise both Docker's plain tar and containerd's compressed blobs.
+saved_images() (
+  set -e
+  mkdir -p "$T/saved/blobs/sha256" "$T/saved/base" "$T/tree/app/.next/"{server/chunks,build,static}
+  cd "$T/tree"
+  touch app/.next/server/chunks/page.js app/.next/static/client.js.map app/.next/build/cache.map.txt
+  touch app/.next/server/chunks/private.js.map
+  tar -cf "$T/saved/other.tar" app/.next/server/chunks/private.js.map
+  if [ "$1" != hidden ]; then rm app/.next/server/chunks/private.js.map; fi
+  tar -cf "$T/saved/base/layer.tar" ./app
+  if [ "$1" = hidden ]; then mv app/.next/server/chunks/{private.js.map,.wh..wh..opq}; fi
+  if [ "$1" = build ] || [ "$1" = zstd-map ]; then touch app/.next/build/private.map; fi
+  tar -czf "$T/saved/blobs/sha256/$PG_DIGEST" app/.next/build app/.next/server
+  cd "$T/saved"
+  local layers='["base/layer.tar","blobs/sha256/'"$PG_DIGEST"'"]' ref=$APP extra=''
+  case "$1" in
+    wrong-tag) ref=mindsprout-app:aaaaaaaaaaaa ;;
+    ambiguous) extra=',{"RepoTags":["'"$APP"'"],"Layers":["base/layer.tar"]}' ;;
+    missing) rm base/layer.tar ;;
+    malformed) echo 'invalid layer' >base/layer.tar ;;
+    empty) : >"blobs/sha256/$PG_DIGEST" ;;
+    zstd | zstd-map)
+      node -e 'const z=require("node:zlib"), f=require("node:fs"), p=process.argv[1];
+        f.writeFileSync(p, z.zstdCompressSync(z.gunzipSync(f.readFileSync(p))))' "blobs/sha256/$PG_DIGEST" || exit 1 ;;
+    no-layers) layers='[]' ;;
+    unsafe) layers='["../other.tar"]' ;;
+  esac
+  printf '[{"RepoTags":["other"],"Layers":["other.tar"]},{"RepoTags":["another","%s"],"Layers":%s}%s]\n' \
+    "$ref" "$layers" "$extra" >manifest.json
+  if [ "$1" = invalid ]; then echo 'invalid manifest' >manifest.json; fi
+  local entries=(manifest.json other.tar base blobs)
+  if [ "$1" = repeated ]; then entries+=(base/layer.tar); fi
+  tar -cf "$T/saved.tar" "${entries[@]}"
+)
+# The docker stub writes the fixture before returning the requested save status.
 answers() {
   printf '%s\n' '#!/bin/sh' "[ \"\$1 \$2 \$3\" != 'image inspect $1' ] || { echo '[]' && echo 'No such image' >&2 && exit 1; }" \
-    "[ \"\$1\" = save ] || exit 0" "printf 'made-up images\n' >\"\$3\"" "case $1 in fail) exit 1 ;; term) kill -TERM \$PPID ;; esac" \
+    "[ \"\$1\" = save ] || exit 0" 'cat "$HOME/../saved.tar" >"$3" || exit 1' "case $1 in fail) exit 1 ;; term) kill -TERM \$PPID ;; esac" \
     >"$CALLS/docker.reply" && chmod +x "$CALLS/docker.reply"
 }
 # sha FILE: the SHA-256 of FILE, computed by node, not by the tool the command uses.
@@ -63,7 +98,7 @@ test_bundle_holds_the_eight_entries_and_nothing_of_the_target_env_git_or_source(
   unpacked
   for e in compose.yaml compose.http.yaml Caddyfile; do cmp "deploy/$e" "$T/u/$e" || fail "$e is not deploy/$e"; done
   cmp docs/engineering/deployment-operator.md "$T/u/DEPLOY.md" || fail "DEPLOY.md is not the operator's document"
-  same "$(cat "$T/u/images.tar")" "made-up images" "images.tar"
+  cmp "$T/saved.tar" "$T/u/images.tar" || fail "images.tar differs from docker save"
   same "$(cat "$T/u/MANIFEST")" "$(printf '%s\n' TAG=0123456789ab "APP_IMAGE=$APP" "DB_IMAGE=$db" "PROXY_IMAGE=$proxy" \
     "IMAGES_SHA256=$(sha "$T/u/images.tar")")" "MANIFEST"
   same "$(calls docker)|$(calls ssh)|$(calls curl)" "4|0|0" "docker, ssh and curl calls"
@@ -73,6 +108,56 @@ test_bundle_holds_the_eight_entries_and_nothing_of_the_target_env_git_or_source(
     lacks "$T/u" "$e" && lacks "$T/out" "$e" && lacks "$T/err" "$e" && lacks "$CALLS" "$e"
   done
 }
+
+map_check_refused() {
+  refused 'source map check'
+  same "$(cat "$T/err")" 'deploy:bundle: source map check failed' "$1: one safe diagnostic"
+  same "$(ls -A deploy/out)" '' "$1: no partial or final bundle"
+}
+
+bundle_map_refusal() {
+  bundle_repo && saved_images "$1" || fail "invalid test archive"
+  run_host bash "$BUNDLE"
+  map_check_refused "$1"
+}
+
+# bsdtar ignores TAR_OPTIONS. Apply the single synthetic GNU tar option explicitly
+# on both hosts, only when it reaches tar from the bundle command.
+tar_with_defaults() {
+  stand_in tar 'if [ -n "${TAR_OPTIONS:-}" ]; then set -- "$TAR_OPTIONS" "$@"; unset TAR_OPTIONS; fi' 'exec "$real" "$@"'
+}
+
+test_bundle_refuses_a_map_even_when_tar_options_would_hide_it() {
+  bundle_repo && saved_images hidden && tar_with_defaults || fail 'hidden map fixture'
+  run_host 'TAR_OPTIONS=--exclude=*.map' bash "$BUNDLE"
+  map_check_refused 'inherited exclusion'
+}
+
+test_bundle_ignores_tar_options_during_publication() {
+  bundle_repo && tar_with_defaults || fail 'clean archive fixture'
+  run_host 'TAR_OPTIONS=--exclude=images.tar' bash "$BUNDLE"
+  same "$rc" 0 'clean bundle despite inherited exclusion'
+  unpacked && cmp "$T/saved.tar" "$T/u/images.tar" || fail 'missing saved images'
+}
+
+test_bundle_refuses_a_server_map_hidden_by_a_later_layer() { bundle_map_refusal hidden; }
+test_bundle_refuses_a_map_in_a_compressed_build_layer() { bundle_map_refusal build; }
+test_bundle_checks_zstd_layers_and_keeps_only_clean_ones() {
+  bundle_map_refusal zstd-map
+  rm "$T/tree/app/.next/build/private.map" && saved_images zstd || fail 'clean zstd fixture'
+  run_host bash "$BUNDLE"
+  same "$rc" 0 'clean zstd layer'
+  unpacked && cmp "$T/saved.tar" "$T/u/images.tar" || fail 'zstd archive changed'
+}
+test_bundle_refuses_a_missing_app_tag() { bundle_map_refusal wrong-tag; }
+test_bundle_refuses_an_ambiguous_app_tag() { bundle_map_refusal ambiguous; }
+test_bundle_refuses_an_ambiguous_layer_member() { bundle_map_refusal repeated; }
+test_bundle_refuses_an_unreadable_image_manifest() { bundle_map_refusal invalid; }
+test_bundle_refuses_an_app_with_no_layers() { bundle_map_refusal no-layers; }
+test_bundle_refuses_an_unsafe_layer_reference() { bundle_map_refusal unsafe; }
+test_bundle_refuses_a_missing_layer() { bundle_map_refusal missing; }
+test_bundle_refuses_a_malformed_layer() { bundle_map_refusal malformed; }
+test_bundle_refuses_an_empty_blob() { bundle_map_refusal empty; }
 
 test_bundle_needs_no_target_runs_unpacked_outside_a_repository_and_stays_ignored() {
   bundle_repo && run_host bash "$BUNDLE"

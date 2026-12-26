@@ -35,7 +35,10 @@ COPY scripts/native-installed.mjs scripts/native-package.mjs ./scripts/
 FROM inputs AS build
 RUN pnpm install --frozen-lockfile
 COPY . .
-RUN pnpm build && rm -rf .next/cache && sh scripts/deploy/env-check-build.sh env-check
+# Remove maps before COPY: a deletion in the runtime stage would leave source text in a saved layer.
+RUN pnpm build && rm -rf .next/cache \
+  && find .next/server .next/build -name '*.map' -delete \
+  && sh scripts/deploy/env-check-build.sh env-check
 
 # runtime: the production dependencies, installed with lifecycle scripts disabled, cleared of the
 # development dependencies that production packages name as peers by prune-dev-dependencies.mjs (bound
