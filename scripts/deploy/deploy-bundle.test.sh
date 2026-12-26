@@ -13,6 +13,10 @@ bundle_repo() {
     { cat "$REPO/$f" && printf '# made-up line\n'; } >"$f" || fail "no $f"
   done
   commit && saved_images clean || fail 'creating docker save fixture'
+  # Resolve the made-up id to this exact commit for real Git object reads, even if HEAD moves.
+  run_host git update-ref refs/replace/0123456789abcdef0123456789abcdef01234567 HEAD
+  same "$rc" 0 'registering the fixture commit'
+  ln -s "$(command -v rmdir)" "$T/host/rmdir" || fail 'no rmdir'
   answers none && stand_in git \
     "[ \"\$*\" != 'rev-parse HEAD' ] || { echo 0123456789abcdef0123456789abcdef01234567 && exit 0; }" 'exec "$real" "$@"'
 }
@@ -57,9 +61,10 @@ saved_images() (
   if [ "$1" = repeated ]; then entries+=(base/layer.tar); fi
   tar -cf "$T/saved.tar" "${entries[@]}"
 )
-# The docker stub writes the fixture before returning the requested save status.
+# The docker stub can simulate a change at the last inspect, then writes the fixture on save.
 answers() {
   printf '%s\n' '#!/bin/sh' "[ \"\$1 \$2 \$3\" != 'image inspect $1' ] || { echo '[]' && echo 'No such image' >&2 && exit 1; }" \
+    "if [ \"\$*\" = 'image inspect mindsprout-caddy:sha256-$CADDY_DIGEST' ]; then ${2:-:}; exit \$?; fi" \
     "[ \"\$1\" = save ] || exit 0" 'cat "$HOME/../saved.tar" >"$3" || exit 1' "case $1 in fail) exit 1 ;; term) kill -TERM \$PPID ;; esac" \
     >"$CALLS/docker.reply" && chmod +x "$CALLS/docker.reply"
 }
@@ -75,6 +80,64 @@ headers() {
 unpacked() {
   mkdir "$T/u" && tar -xf "$OUT" -C "$T/u" || fail "cannot unpack $OUT"
   ! git -C "$T/u" rev-parse --git-dir >/dev/null 2>&1 || fail "$T/u is in a git repository"
+}
+
+bundle_refused() {
+  refused "$1"
+  grep -q '^deploy:bundle: ' "$T/err" || fail 'missing deploy:bundle: prefix'
+}
+
+test_bundle_omits_an_ignored_shell_file() {
+  bundle_repo && echo /deploy/bundle/lib/ignored.sh >>.git/info/exclude &&
+    echo 'ignored-script' >deploy/bundle/lib/ignored.sh || fail 'ignored file'
+  run_host bash "$BUNDLE"
+  same "$rc" 0 'bundle with ignored file'
+  unpacked && [ ! -e "$T/u/lib/ignored.sh" ] || fail 'bundle holds ignored.sh'
+}
+
+test_bundle_uses_the_original_commit_when_head_moves_during_inspection() {
+  bundle_repo && cp deploy/Caddyfile "$T/original" && answers none 'git checkout -q HEAD^' || fail 'moving HEAD fixture'
+  run_host bash "$BUNDLE"
+  [ ! -e deploy/Caddyfile ] || fail 'HEAD did not move'
+  same "$rc" 0 'bundle after HEAD moved'
+  unpacked && cmp "$T/original" "$T/u/Caddyfile" || fail 'lost the original stack file'
+}
+
+test_bundle_refuses_missing_committed_entries_without_falling_back_to_local_files() {
+  bundle_repo && run_host git update-ref refs/replace/0123456789abcdef0123456789abcdef01234567 HEAD^
+  same "$rc" 0 'commit without the bundle command'
+  run_host bash "$BUNDLE" && bundle_refused 'cannot stage the committed bundle files'
+  same "$(ls -A deploy/out)|$(calls docker)" '|3' 'no files or docker save'
+}
+
+test_bundle_copies_only_committed_bytes_despite_hidden_edits() {
+  local paths=(deploy/Caddyfile deploy/compose.http.yaml deploy/bundle/deploy deploy/bundle/lib/images.sh docs/engineering/deployment-operator.md)
+  local entries=(Caddyfile compose.http.yaml deploy lib/images.sh DEPLOY.md) i
+  bundle_repo && run_host git update-index --skip-worktree "${paths[@]}"
+  same "$rc" 0 'hiding the local edits'
+  for i in "${!paths[@]}"; do
+    cp "${paths[i]}" "$T/original-$i" && echo 'working copy' >>"${paths[i]}" || fail 'hidden edit'
+  done
+  run_host bash "$BUNDLE"
+  same "$rc" 0 'bundle with hidden edits'
+  unpacked
+  for i in "${!paths[@]}"; do
+    cmp "$T/original-$i" "$T/u/${entries[i]}" || fail "uncommitted ${entries[i]}"
+  done
+}
+
+test_bundle_uses_the_committed_pins_even_if_the_working_pins_are_hidden() {
+  local db=mindsprout-postgres:sha256-$PG_DIGEST proxy=mindsprout-caddy:sha256-$CADDY_DIGEST
+  bundle_repo && run_host git update-index --skip-worktree deploy/compose.yaml
+  same "$rc" 0 'hiding the local pins'
+  cp deploy/compose.yaml "$T/original" &&
+    sed -E "s/[0-9a-f]{64}/$(printf '%064d' 7)/g" "$T/original" >deploy/compose.yaml || fail 'hidden pin'
+  run_host bash "$BUNDLE"
+  same "$rc" 0 'bundle with hidden pins'
+  unpacked
+  same "$(tail -n 3 "$CALLS/docker.4.args")" "$(printf '%s\n' "$APP" "$db" "$proxy")" 'docker save references'
+  same "$(sed -n '3,4p' "$T/u/MANIFEST")" "$(printf '%s\n' "DB_IMAGE=$db" "PROXY_IMAGE=$proxy")" 'manifest pins'
+  cmp "$T/original" "$T/u/compose.yaml" || fail 'uncommitted compose.yaml'
 }
 
 test_bundle_holds_the_eight_entries_and_nothing_of_the_target_env_git_or_source() {
@@ -174,7 +237,7 @@ test_bundle_refuses_each_image_missing_from_the_daemon_and_saves_nothing() {
   local ref f
   for ref in "$APP" "mindsprout-postgres:sha256-$PG_DIGEST" "mindsprout-caddy:sha256-$CADDY_DIGEST"; do
     rm -f "$CALLS"/docker.[0-9]* && answers "$ref"
-    run_host bash "$BUNDLE" && refused "pnpm deploy:build" && has "$T/err" "$ref"
+    run_host bash "$BUNDLE" && bundle_refused "pnpm deploy:build" && has "$T/err" "$ref"
     for f in "$CALLS"/docker.*.args; do same "$(head -n 2 "$f" | tr '\n' ' ')" "image inspect " "a docker call for $ref"; done
     [ ! -e deploy/out ] || fail "deploy/out written without $ref"
   done
@@ -182,9 +245,9 @@ test_bundle_refuses_each_image_missing_from_the_daemon_and_saves_nothing() {
 
 test_bundle_refuses_a_modified_tracked_file_and_an_untracked_file() {
   bundle_repo && printf 'y\n' >>README
-  run_host bash "$BUNDLE" && refused "working tree is not clean"
+  run_host bash "$BUNDLE" && bundle_refused "working tree is not clean"
   run_host git checkout -q -- README && printf 'notes\n' >notes.txt
-  run_host bash "$BUNDLE" && refused "working tree is not clean"
+  run_host bash "$BUNDLE" && bundle_refused "working tree is not clean"
   same "$(calls docker)" 0 "docker calls"
   [ ! -e deploy/out ] || fail "deploy/out written from a dirty tree"
 }
@@ -194,7 +257,7 @@ test_bundle_refuses_a_tag_whose_bundle_or_checksum_file_is_there_and_keeps_both(
   local files f
   for files in ".tar .tar.sha256" .tar .tar.sha256; do
     rm -f deploy/out/* && for f in $files; do printf 'made-up %s\n' "$f" >"deploy/out/mindsprout-0123456789ab$f"; done
-    run_host bash "$BUNDLE" && refused "deploy/out/mindsprout-0123456789ab${files%% *} exists"
+    run_host bash "$BUNDLE" && bundle_refused "deploy/out/mindsprout-0123456789ab${files%% *} exists"
     same "$(cd deploy/out && ls -A && cat ./*)" "$(for f in $files; do echo "mindsprout-0123456789ab$f"; done
       for f in $files; do echo "made-up $f"; done)" "deploy/out holding $files"
   done
@@ -204,9 +267,54 @@ test_bundle_refuses_a_tag_whose_bundle_or_checksum_file_is_there_and_keeps_both(
 test_bundle_refuses_while_the_partial_directory_of_the_tag_is_there_and_keeps_it() {
   local p=deploy/out/.mindsprout-0123456789ab.partial
   bundle_repo && mkdir -p "$p" && printf 'made-up\n' >"$p/x"
-  run_host bash "$BUNDLE" && refused "$p exists"
+  run_host bash "$BUNDLE" && bundle_refused "$p exists"
   same "$(ls -A deploy/out)|$(ls -A "$p")|$(cat "$p/x")" "${p#deploy/out/}|x|made-up" "deploy/out"
   ! grep -qx save "$CALLS"/docker.*.args || fail "docker save called"
+}
+
+# A competitor acts at the last inspect, after the early checks but before mkdir.
+race_at_last_inspect() {
+  local p=deploy/out/.mindsprout-0123456789ab.partial action
+  bundle_repo && mkdir deploy/out && echo 'winning archive' >"$T/archive" && echo 'winning checksum' >"$T/sum" ||
+    fail 'race fixture'
+  case $1 in
+    lock) action="mkdir '$p' && cp '$T/archive' '$p/owner'" ;;
+    pair) action="cp '$T/archive' '$OUT' && cp '$T/sum' '$OUT.sha256'" ;;
+    checksum) action="cp '$T/sum' '$OUT.sha256'" ;;
+  esac
+  answers none "$action" || fail 'race reply'
+  run_host bash "$BUNDLE"
+  same "$(calls docker)" 3 'three inspections without a save'
+  same "$(cat "$CALLS/docker.3.args")" "$(printf '%s\n' image inspect "mindsprout-caddy:sha256-$CADDY_DIGEST")" 'last inspect'
+}
+
+test_bundle_losing_the_lock_race_preserves_the_winners_directory() {
+  local p=deploy/out/.mindsprout-0123456789ab.partial
+  race_at_last_inspect lock
+  bundle_refused "$p"
+  same "$(ls -A deploy/out)|$(ls -A "$p")" "${p##*/}|owner" 'winner owns the only directory'
+  cmp "$T/archive" "$p/owner" || fail 'changed the winning file'
+}
+
+test_bundle_keeps_the_pair_finished_before_lock_acquisition() {
+  race_at_last_inspect pair
+  bundle_refused "$OUT exists"
+  same "$(ls -A deploy/out)" "$(printf '%s\n' "${OUT##*/}" "${OUT##*/}.sha256")" 'no partial directory'
+  cmp "$T/archive" "$OUT" && cmp "$T/sum" "$OUT.sha256" || fail 'changed the winning pair'
+}
+
+test_bundle_rechecks_the_checksum_even_without_the_archive() {
+  race_at_last_inspect checksum
+  bundle_refused "$OUT.sha256 exists"
+  same "$(ls -A deploy/out)" "${OUT##*/}.sha256" 'checksum only'
+  cmp "$T/sum" "$OUT.sha256" || fail 'changed the winning checksum'
+}
+
+test_bundle_refuses_wrong_names_even_when_the_listing_length_matches() {
+  bundle_repo && stand_in tar 'if [ "$*" = "-tf ../bundle.tar" ]; then' \
+    '  "$real" "$@" | sed "s/^Caddyfile$/wrongname/"' 'else exec "$real" "$@"; fi'
+  run_host bash "$BUNDLE" && bundle_refused 'the bundle does not hold its entries'
+  same "$(ls -A deploy/out)" '' 'deploy/out after a wrong listing'
 }
 
 test_bundle_that_fails_after_the_first_rename_or_whose_tar_lacks_an_entry_leaves_no_file_of_the_tag() {
@@ -214,7 +322,7 @@ test_bundle_that_fails_after_the_first_rename_or_whose_tar_lacks_an_entry_leaves
   run_host bash "$BUNDLE"
   same "$([ "$rc" -ne 0 ] && echo refused)|$(ls -A deploy/out)" "refused|" "a second rename that fails"
   ln -sf "$(command -v mv)" "$T/host/mv" && stand_in tar 'for a; do shift && [ "$a" = images.tar ] || set -- "$@" "$a"; done' 'exec "$real" "$@"'
-  run_host bash "$BUNDLE" && refused "the bundle does not hold its entries"
+  run_host bash "$BUNDLE" && bundle_refused "the bundle does not hold its entries"
   same "$(ls -A deploy/out)" "" "deploy/out after a tar without images.tar"
 }
 

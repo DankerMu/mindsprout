@@ -84,6 +84,7 @@ test_build_refuses_a_modified_tracked_file_and_an_untracked_file() {
   repo
   printf 'y\n' >>README
   run_host bash "$BUILD" && refused "working tree is not clean"
+  grep -q '^deploy:build: ' "$T/err" || fail 'missing deploy:build: prefix'
   run_host git checkout -q -- README && printf 'notes\n' >notes.txt
   run_host bash "$BUILD" && refused "working tree is not clean"
   rm notes.txt && mkdir "$T/plain" && cd "$T/plain" || fail "no directory"

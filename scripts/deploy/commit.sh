@@ -7,9 +7,18 @@ clean_tree() {
   status=$(git status --porcelain --untracked-files=all) || return 1
   [ -z "$status" ] || { echo "$CMD: the working tree is not clean; commit or stash first" >&2 && return 1; }
 }
-# commit_tag: the tag of the commit, its first 12 characters.
+# Resolve HEAD once. Bundle needs the complete id as well as the 12-character image tag.
+read_commit() {
+  commit=$(git rev-parse HEAD) && tag=${commit:0:12}
+}
 commit_tag() {
-  local commit
-  commit=$(git rev-parse HEAD) && echo "${commit:0:12}"
+  local commit tag
+  read_commit && echo "$tag"
 }
 . "$(dirname "${BASH_SOURCE[0]}")/../../deploy/bundle/lib/images.sh"
+
+committed_blob() { git cat-file blob "$commit:$1"; }
+committed_pin() (
+  set -o pipefail
+  committed_blob deploy/compose.yaml 2>/dev/null | pinned "$1" "$2" -
+)

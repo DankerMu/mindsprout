@@ -6,7 +6,7 @@
 # and pulls nothing, reads no target file and reaches no server. A run that fails leaves neither file.
 set -u
 unset TAR_OPTIONS # inherited GNU tar exclusions could hide a map or omit a bundle entry
-export LC_ALL=C # one collation, so that the glob of lib/ lists its files in one order on every machine
+export LC_ALL=C # ASCII ranges in file names and digests
 CMD=deploy:bundle && . "$(dirname "${BASH_SOURCE[0]}")/commit.sh"
 # sha256 FILE: the 64 lowercase hexadecimal characters of the SHA-256 of FILE.
 sha256() {
@@ -15,6 +15,14 @@ sha256() {
 }
 # absent FILE: returns 0 when FILE does not exist; otherwise one line naming it, and 1.
 absent() { [ ! -e "$1" ] || { echo "$CMD: $1 exists; a tag is bundled once" >&2 && return 1; }; }
+lock_failure() {
+  if [ -e "$tmp" ]; then
+    echo "$CMD: $tmp exists: a run of the tag is under way or was stopped; remove it if none is under way" >&2
+  else
+    echo "$CMD: cannot create $tmp" >&2
+  fi
+  exit 1
+}
 # loaded REF: returns 0 when the local daemon holds REF; otherwise one line naming pnpm deploy:build, and 1.
 loaded() {
   docker image inspect "$1" >/dev/null 2>&1 ||
@@ -76,22 +84,43 @@ check_image_maps() (
   done <"$tmp/layers"
 )
 
-# stage DIR APP DB PROXY: writes the entries into the new directory DIR, with the modes of the bundle:
-# 755 for deploy and lib/, 644 for every file. lib/ holds the shell files of deploy/bundle/lib/ only.
+# Read raw blobs, including the library list, from the same commit as the pins.
+# Preserve Git's byte order for tar and accept only the simple names ship receives.
+stage_files() {
+  local name
+  libs=()
+  mkdir "$1" "$1/lib" && committed_blob deploy/bundle/deploy >"$1/deploy" &&
+    committed_blob docs/engineering/deployment-operator.md >"$1/DEPLOY.md" || return 1
+  for name in compose.yaml compose.http.yaml Caddyfile; do
+    committed_blob "deploy/$name" >"$1/$name" || return 1
+  done
+  git ls-tree -z --name-only "$commit:deploy/bundle/lib" >"$tmp/lib-list" || return 1
+  while IFS= read -r -d '' name; do
+    [[ $name == *.sh ]] || continue
+    [[ $name =~ ^[a-z0-9-]+[.]sh$ ]] && committed_blob "deploy/bundle/lib/$name" >"$1/lib/$name" || return 1
+    libs+=("lib/$name")
+  done <"$tmp/lib-list"
+  [ "${#libs[@]}" -gt 0 ]
+}
+
+# stage DIR APP DB PROXY: 755 for deploy and lib/, 644 for every other file.
 stage() {
   local images
-  mkdir "$1" "$1/lib" && cp deploy/bundle/deploy "$1/deploy" && cp deploy/bundle/lib/*.sh "$1/lib/" &&
-    cp deploy/compose.yaml deploy/compose.http.yaml deploy/Caddyfile "$1/" &&
-    cp docs/engineering/deployment-operator.md "$1/DEPLOY.md" && docker save -o "$1/images.tar" "$2" "$3" "$4" &&
+  stage_files "$1" 2>/dev/null || { echo "$CMD: cannot stage the committed bundle files" >&2; return 1; }
+  docker save -o "$1/images.tar" "$2" "$3" "$4" &&
     { check_image_maps "$1/images.tar" "$2" 2>/dev/null || { echo "$CMD: source map check failed" >&2; return 1; }; } &&
     images=$(sha256 "$1/images.tar") && printf '%s\n' "TAG=$tag" "APP_IMAGE=$2" "DB_IMAGE=$3" "PROXY_IMAGE=$4" \
     "IMAGES_SHA256=$images" >"$1/MANIFEST" && chmod 755 "$1/deploy" "$1/lib" && chmod 644 "$1"/lib/*.sh \
     "$1"/{images.tar,compose.yaml,compose.http.yaml,Caddyfile,MANIFEST,DEPLOY.md}
 }
-clean_tree && tag=$(commit_tag) && db=$(pinned mindsprout-postgres db) && proxy=$(pinned mindsprout-caddy proxy) &&
+clean_tree && read_commit && db=$(committed_pin mindsprout-postgres db) && proxy=$(committed_pin mindsprout-caddy proxy) &&
   out=deploy/out/mindsprout-$tag.tar && absent "$out" && absent "$out.sha256" && tmp=deploy/out/.mindsprout-$tag.partial &&
-  { [ ! -e "$tmp" ] || { echo "$CMD: $tmp exists: a run of the tag is under way or was stopped; remove it if none is under way" >&2 && false; }; } &&
-  loaded "mindsprout-app:$tag" && loaded "$db" && loaded "$proxy" && mkdir -p deploy/out && mkdir "$tmp" || exit 1
+  { [ ! -e "$tmp" ] || lock_failure; } &&
+  loaded "mindsprout-app:$tag" && loaded "$db" && loaded "$proxy" || exit 1
+mkdir -p deploy/out 2>/dev/null && mkdir "$tmp" 2>/dev/null || lock_failure
+# A competitor may have published and released its lock during inspection. Only
+# remove our empty directory in that case, before the trap can touch its files.
+absent "$out" && absent "$out.sha256" || { rmdir "$tmp"; exit 1; }
 # $tmp, the one staging directory of the tag, is its lock: mkdir fails when another run made it. It is in
 # deploy/out/ so that each rename stays on one file system. On an exit before both renames, by a signal
 # too, the trap removes $tmp and whichever of the two was renamed.
@@ -99,9 +128,10 @@ ok=
 trap '[ -n "$ok" ] || rm -f "$out" "$out.sha256"; rm -rf "$tmp"' EXIT
 # ustar holds no extended attribute and no pax header, so macOS tar adds no AppleDouble ._ entry either;
 # numeric owner 0:0; the names in the bundle's fixed order. A tar that drops an entry (bsdtar does, exit
-# 0, for a file over ustar's 8 GiB) is caught by the listing.
+# 0, for a file over ustar's 8 GiB) is caught by the listing. macOS bsdtar can
+# hide ._ entries from -tf, so the tests check the raw headers too.
 stage "$tmp/b" "mindsprout-app:$tag" "$db" "$proxy" &&
-  (cd "$tmp/b" && set -- deploy lib/ lib/*.sh images.tar compose.yaml compose.http.yaml Caddyfile MANIFEST DEPLOY.md &&
+  (cd "$tmp/b" && set -- deploy lib/ "${libs[@]}" images.tar compose.yaml compose.http.yaml Caddyfile MANIFEST DEPLOY.md &&
     tar --format=ustar --owner=0 --group=0 --numeric-owner --no-recursion -cf ../bundle.tar "$@" &&
     { [ "$(tar -tf ../bundle.tar)" = "$(printf '%s\n' "$@")" ] || { echo "$CMD: the bundle does not hold its entries" >&2 && false; }; }) &&
   sum=$(sha256 "$tmp/bundle.tar") && printf '%s  %s\n' "$sum" "${out##*/}" >"$tmp/bundle.sha256" &&
