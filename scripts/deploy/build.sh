@@ -11,7 +11,7 @@ CMD=deploy:build && . "$(dirname "${BASH_SOURCE[0]}")/commit.sh"
 pin() {
   local version
   version=$(awk -v tool="$1" '$1 == tool { print $2 }' .tool-versions)
-  [ -n "$version" ] || { echo "deploy:build: .tool-versions pins no $1" >&2; return 1; }
+  [ -n "$version" ] || { echo "$CMD: .tool-versions pins no $1" >&2; return 1; }
   echo "$version"
 }
 # build_app: builds mindsprout-app:<tag> for linux/amd64 from the Dockerfile of the current directory.
@@ -29,7 +29,7 @@ pull_pin() {
   local from="${2}@sha256:${1##*:sha256-}" platform
   docker pull --platform linux/amd64 "$from" &&
     platform=$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$from") || return 1
-  [ "$platform" = linux/amd64 ] || { echo "deploy:build: $1 is $platform, not linux/amd64" >&2; return 1; }
+  [ "$platform" = linux/amd64 ] || { echo "$CMD: $1 is $platform, not linux/amd64" >&2; return 1; }
   docker tag "$from" "$1"
 }
 clean_tree && db=$(pinned mindsprout-postgres db) && proxy=$(pinned mindsprout-caddy proxy) && build_app &&
