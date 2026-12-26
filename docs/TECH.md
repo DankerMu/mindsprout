@@ -317,7 +317,7 @@ db/
 docs/                           PRD、技术与工程文档
 ```
 
-数据库角色、RLS、迁移与部署见[数据库与部署](engineering/database.md)。
+数据库角色、RLS 与迁移见[数据库与部署](engineering/database.md)。构建离线包与部署见[开发机部署手册](engineering/deployment.md)。
 
 ## 8. 安全与限流
 

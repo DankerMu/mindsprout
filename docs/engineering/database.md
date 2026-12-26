@@ -1,6 +1,6 @@
 # 数据库与部署
 
-本文说明本地开发、迁移和首次部署所需的 Postgres 角色与操作顺序。账号、RLS 与数据模型的设计契约见 `CONTEXT.md`、`docs/TECH.md` 和决策 0023；本文不替代这些定义。
+本文说明本地开发与迁移使用的 Postgres 角色。部署流程见[开发机部署手册](deployment.md)和[现场操作手册](deployment-operator.md)。账号、RLS 与数据模型的设计契约见 `CONTEXT.md`、`docs/TECH.md` 和决策 0023。
 
 ## 角色与连接 URL
 
@@ -9,7 +9,7 @@
 | `DATABASE_URL`           | Next.js 运行时使用 `mindsprout_app`，访问账号、会话与当前用户的导图、导图版本和对话历史 | 不是表 owner，不得为 `SUPERUSER` 或 `BYPASSRLS`；只能执行 migration 授予的表权限，导图、导图版本与对话历史访问由 `app.user_id` 和 RLS 隔离 |
 | `MIGRATION_DATABASE_URL` | 迁移与本地测试生命周期使用的 owner；本地示例角色为 `app`                                | 可执行 migration SQL；集成/E2E 生命周期还需要创建测试数据库的权限，不应作为应用运行时角色                                                  |
 
-两个 URL 都必须使用 `postgres://` 或 `postgresql://`。密码只通过部署平台的 secret 设置或本地未提交的 `.env` 提供，不写入仓库、命令记录或日志。导出的环境变量优先于 `.env`。
+两个 URL 都必须使用 `postgres://` 或 `postgresql://`。本地密码由未提交的 `.env` 提供，导出的环境变量优先。服务器密码由部署命令生成并保存在部署目录的 `secrets.env` 中。不得把密码写入仓库、命令记录或日志。
 
 Migration 会为不存在的 `mindsprout_app` 创建 `NOLOGIN` 角色，并拒绝已有角色带有 `SUPERUSER` 或 `BYPASSRLS`。部署时必须为该角色单独设置强密码和 `LOGIN`，不能使用 owner URL 启动应用。
 
@@ -38,27 +38,9 @@ Migration 按文件名顺序执行并记录在 `schema_migrations`，已应用�
 
 ## 部署
 
-### 1. 备份
+离线包的构建、传输和验收见[开发机部署手册](deployment.md)。服务器上的配置、备份、迁移、应用角色登录、启动和故障处理见[现场操作手册](deployment-operator.md)。生产环境禁止运行 `pnpm db:setup`。
 
-在每次迁移前，使用部署平台的备份能力或 `pg_dump` 创建目标数据库备份，并确认备份可用于恢复。不要把备份或其中的凭据提交到仓库。Migration 不提供自动备份或回滚。
-
-### 2. 创建应用登录角色
-
-由数据库管理员在目标集群创建 `mindsprout_app` 登录角色并设置独立强密码；若 migration 已创建 `NOLOGIN` 角色，则改为设置 `LOGIN` 和密码。使用部署平台提供的安全密码输入方式，不把真实密码写入 SQL 文件或 shell 历史。角色不得拥有 `SUPERUSER`、`BYPASSRLS` 或表 owner 权限。
-
-将运行时 `DATABASE_URL` 指向该角色和目标数据库，将 `MIGRATION_DATABASE_URL` 指向迁移 owner。两个 URL 分别保存为独立 secret；应用启动时只使用 `DATABASE_URL`。
-
-### 3. 迁移并启动
-
-在部署环境运行：
-
-```bash
-pnpm db:migrate && pnpm build && pnpm start
-```
-
-任一命令失败都必须停止，不得继续启动或开放注册；修复失败原因后再从相应步骤继续。生产环境禁止使用 `pnpm db:setup`：它会拒绝运行，且其开发 bootstrap 不应成为生产密码管理路径。
-
-### 4. 指定管理员
+### 指定管理员
 
 需要管理员时，在启动服务前设置 `ADMIN_USERNAME`（1–64 个 UTF-16 代码单元）。只有在尚无管理员且注册用户名与该值完全一致时，系统才会授予管理员权限。大小写和空格都必须一致。未设置或留空时，注册只创建普通用户。注册入口对外开放前，请先通过受信任的路径打开 `/register` 并注册指定账号，防止他人抢注。
 

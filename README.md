@@ -61,7 +61,7 @@ cd mindsprout
 
 启动 `pnpm dev` 前，执行[开发工作流](AGENTS.md#development-workflow)中的完整本地 setup；环境配置与日常命令也以该页为准。
 原生 HMR 修复的构建、验证、安装和故障处理见 [原生开发说明](docs/engineering/native-hmr.md)。
-数据库角色、迁移、部署与 smoke 顺序见 [数据库与部署](docs/engineering/database.md)。
+数据库角色、迁移与 smoke 顺序见[数据库与部署](docs/engineering/database.md)。构建离线包与部署见[开发机部署手册](docs/engineering/deployment.md)。
 依赖补丁（pnpm `patchedDependencies`）的维护与移除见 [依赖补丁说明](docs/engineering/dependency-patches.md)。
 
 ### E2E
