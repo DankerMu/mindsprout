@@ -162,7 +162,10 @@ expect_accept() {
 expect_accept "naming guard (clean tree)" bash .git-hooks/check-naming.sh
 expect_accept "secret guard (clean tree)" bash scripts/check-secrets.sh
 expect_accept "test-pairing guard (clean tree)" bash scripts/check-test-pairing.sh
-expect_accept "docs gate (clean tree)" node scripts/check-docs.mjs
+# Use the checkout's inventory and checker together. Only that checkout has the parsers.
+cp "$repo_root/constraints.yaml" constraints.yaml || exit 1
+expect_accept "docs gate (clean tree)" node "$repo_root/scripts/check-docs.mjs"
+git checkout --quiet -- constraints.yaml || exit 1
 expect_accept "decisions gate (clean tree)" node scripts/check-decisions.mjs
 expect_accept --what "the deterministic Changesets release contract" \
   "changesets release publication contract" \
@@ -535,8 +538,10 @@ rm -f src/shared/orphan.ts
 # 5. Docs gate — a dead relative link.
 printf '# Broken\n\nSee [missing](./does-not-exist.md).\n' > docs/guardrail-fixture.md
 expect_reject "docs gate (dead link)" "dead link" \
-  node scripts/check-docs.mjs
+  node "$repo_root/scripts/check-docs.mjs"
 rm -f docs/guardrail-fixture.md
+expect_accept --what "matching routes and the expected rejection of inventory drift" \
+  "key-route inventory guard" node --test "$repo_root/scripts/check-key-routes.test.mjs"
 
 # 6. Decisions gate — a record with an unknown kind.
 mkdir -p decisions/proposed

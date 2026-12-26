@@ -19,6 +19,7 @@ Detail relocated from `AGENTS.md ## Enforcement Index`, which keeps the strictne
 | Duplicate code (2%)                                     | `jscpd.json`                                                               | `pnpm duplicate-code` + CI layer4                                  | block           |
 | Dead code                                               | `knip.json`                                                                | `pnpm dead-code` + CI layer4                                       | block           |
 | Documentation gate                                      | `scripts/check-docs.mjs` + `docs/.docgate.json`                            | `pnpm docs:check` + CI layer4                                      | block           |
+| Key API routes and UI paths                             | `constraints.yaml` → `scripts/check-key-routes.mjs`                        | `pnpm docs:check` + CI layer4                                      | block           |
 | Decision-record gate                                    | `scripts/check-decisions.mjs` + `decisions/archived/MANIFEST.json`         | `pnpm decisions:check` + CI layer4                                 | block           |
 | PR diff size (400 lines)                                | `constraints.yaml` (size_limits.max_pr_diff_lines)                         | CI layer6 (`.github/workflows/pr-diff-guard.yml`)                  | block           |
 | Forbidden naming + scratchpad dirs + `src/` CSS Modules | `constraints.yaml` → `.git-hooks/check-naming.sh`                          | pre-commit hook + Claude Code write-time (`.claude/settings.json`) | block           |
@@ -38,6 +39,7 @@ Detail relocated from `AGENTS.md ## Enforcement Index`, which keeps the strictne
 
 ## Known blind spots (handed to review)
 
+- The route check recognises Hurl request lines, literal Playwright `goto` calls and the smoke walk's `routes` table. Reviewers check that tests exercise the intended behavior and that `pending` entries still need that status.
 - Coverage gate: proves lines ran, not that assertions are meaningful — the reviewer agent checks test strength; Stryker reports survivors weekly.
 - Docs gate: verifies file existence and section presence, not content accuracy. Contract snapshot: catches drift in `schemas/openapi.yaml` only — a route never registered there is invisible; `AGENTS.md ## Where new behavior goes` makes registration part of adding a route.
 - Secret regex guard: catches known credential shapes only; gitleaks in CI is the broader net, and neither sees a secret pasted into a decision record's prose. A declared blind spot is a review obligation; an undeclared one is a hole nobody owns.

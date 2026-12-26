@@ -270,8 +270,8 @@ ci:
     ["All checks passed", "Lockfile–manifest consistency", "PR diff size guard"]
 
 # ── Runtime Verification ───────────────────────────────────────
-# Machine-readable mirror of the AGENTS.md Verification Matrix — harnesses
-# execute from here, humans read AGENTS.md. Keep the two in sync.
+# Machine-readable mirror of the AGENTS.md Verification Matrix.
+# pnpm docs:check verifies the key routes against the application and named tests.
 
 verification:
   health_url: "http://localhost:3000/api/healthz"
@@ -322,6 +322,9 @@ verification:
       status: "covered by e2e/smoke.spec.ts"
     - path: "/login"
       status: "covered by e2e/smoke.spec.ts"
+    # Registration creates an account, so the sign-up walk owns this visit.
+    - path: "/register"
+      status: "covered by e2e/account-auth.spec.ts"
     - path: "/admin"
       status: "covered by e2e/smoke.spec.ts"
     - path: "/settings"
