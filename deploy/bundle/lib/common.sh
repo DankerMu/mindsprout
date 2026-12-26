@@ -24,11 +24,13 @@ refuse() {
 listed() { case " $2 " in *" $1 "*) ;; *) return 1 ;; esac; }
 
 # manifest NAME: prints the value of the one line NAME=<value> of the bundle's MANIFEST. With no MANIFEST,
-# no such line, two of them or an empty value it prints nothing and returns non-zero: the caller names its step.
+# no such line, two of them, an empty value, CR or NUL, it fails silently so the caller can name its step.
 manifest() {
-  LC_ALL=C awk -v k="$1=" 'index($0, k) == 1 { n++; v = substr($0, length(k) + 1) }
-    END { if (n != 1 || v == "") exit 1; print v }' "$BUNDLE_DIR/MANIFEST" 2>/dev/null
-}
+  # Some awks stop at NUL. Check tr's status before parsing the five-line manifest.
+  lines=$(env LC_ALL=C tr '\000' '\r' <"$BUNDLE_DIR/MANIFEST") || return 1
+  printf '%s\n' "$lines" | env LC_ALL=C awk -v k="$1=" 'index($0, k) == 1 { n++; v = substr($0, length(k) + 1) }
+    END { if (n != 1 || v == "" || index(v, "\r")) exit 1; print v }'
+} 2>/dev/null
 
 # secrets_checked: each KEY='value' uses a listed key once and a nonempty literal value
 # without single quotes, backslashes, CR or NUL (D6). Refuse with status 2 and one line:
