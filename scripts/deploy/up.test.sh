@@ -43,6 +43,7 @@ echo 'DOCKER_CLI_PLUGIN_ORIGINAL_CLI_COMMAND=docker'
 echo 'DOCKER_CLI_PLUGIN_SOCKET=/tmp/synthetic'
 printf 'PATH=%s\nHOME=%s\nHTTPS_PUBLISH=%s\n' "$PATH" "$HOME" "$HTTPS_PUBLISH"
 scenario=$(cat parser-mode)
+if [ -e desktop ]; then printf 'GODEBUG=made-up-%s=1,other=0\n' value-996; fi
 case $scenario in
   unsupported) exit 2 ;;
   cut) echo 'AI_MODEL=  $SITE_ADDRESS ' ;;
@@ -56,6 +57,8 @@ echo 'SITE_ADDRESS=localhost'
 case $scenario in
   extra) printf 'EXTRA=made-up-%s\n' value-928 ;;
   duplicate) echo 'SITE_ADDRESS=localhost' ;;
+  duplicate-metadata) echo 'GODEBUG=second' ;;
+  similar-metadata) echo 'GODEBUG_EXTRA=unknown' ;;
   failed) exit 1 ;;
 esac
 STUB
@@ -152,6 +155,8 @@ up_run() {
       has "$CALLS/docker.1.args" 'config'
       lacks "$T/err" 'loopback:8443'
       lacks "$T/err" 'AI_MODEL='
+      lacks "$T/record.args" 'made-up-value-996'
+      lacks "$T/record.args" '$SITE_ADDRESS # = :'
     fi
     i=$parser
     for ref in "mindsprout-app:$tag" "$DB_B" "$PROXY_B" check; do
@@ -171,7 +176,10 @@ up_run() {
       if [ -n "${CLOSE:-}" ]; then [ ! -s "$T/err" ] || fail "$shell: unexpected error output"
       else
         refused "$ERROR"
-        case $ERROR in 'environment check'*) [ "$(cat "$T/err")" = "deploy: $ERROR" ] || fail "$shell: expected fields only" ;; esac
+        case $ERROR in
+          'environment check'*) [ "$(cat "$T/err")" = "deploy: $ERROR" ] || fail "$shell: expected fields only" ;;
+          'Compose parser'*) same "$(cat "$T/err")" 'deploy: Compose parser check failed' "$shell: parser diagnostic" ;;
+        esac
       fi
     else
       same "$rc|$(cat "$T/out")|$(cat "$T/err")" "0|$UP_END|${NOTES:-}" "$shell up $*"
@@ -182,14 +190,22 @@ up_run() {
 test_up_checks_the_installed_compose_parser_for_each_publication_and_tag() {
   up_fixture && up_setting ADMIN_USERNAME operator && up_setting AI_PROVIDER anthropic
   up_run 8 bbbbbbbbbbbb
+  touch desktop
+  up_run 8 bbbbbbbbbbbb
   up_setting LISTEN loopback:9555
+  REQUIRE=1 EXPECTED_PORT=9555 up_run 8 "$UP_TAG" --tag "$UP_TAG"
+  rm desktop
   REQUIRE=1 EXPECTED_PORT=9555 up_run 8 "$UP_TAG" --tag "$UP_TAG"
 }
 
 parser_refusal() {
   up_fixture && echo "$1" >parser-mode
   ERROR='Compose parser' up_run 0 -
+  touch desktop
+  ERROR='Compose parser' up_run 0 -
   up_setting LISTEN loopback:8443
+  REQUIRE=1 ERROR='Compose parser' up_run 0 - --tag "$UP_TAG"
+  rm desktop
   REQUIRE=1 ERROR='Compose parser' up_run 0 - --tag "$UP_TAG"
 }
 
@@ -202,6 +218,21 @@ test_up_refuses_compose_added_setting() { parser_refusal extra; }
 test_up_refuses_compose_duplicate_setting() { parser_refusal duplicate; }
 test_up_refuses_unsupported_compose_check() { parser_refusal unsupported; }
 test_up_refuses_compose_error_after_matching_output() { parser_refusal failed; }
+
+test_up_only_accepts_one_exact_desktop_metadata_key() {
+  up_fixture && touch desktop
+  local scenario
+  for scenario in duplicate-metadata similar-metadata; do
+    echo "$scenario" >parser-mode
+    ERROR='Compose parser' up_run 0 -
+  done
+}
+
+test_up_refuses_desktop_metadata_in_the_deployment_file() {
+  up_fixture
+  printf "GODEBUG='made-up-value-996'\n" >>"$TARGET/secrets.env"
+  ERROR='unknown key' up_run 0 -
+}
 
 test_up_refuses_compose_check_without_private_staging() {
   up_fixture
