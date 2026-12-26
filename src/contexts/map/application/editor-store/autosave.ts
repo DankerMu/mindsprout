@@ -26,7 +26,7 @@ interface AutosaveOptions {
 export interface Autosave {
   // A stable map was observed; a new identity restarts the debounce timer.
   observe(map: MindMap): void;
-  // load: start the write of a pending map, then take `map` as the unwritten-but-saved baseline.
+  // Write an unstored pending map before adopting the loaded or restored baseline.
   rebase(map: MindMap): void;
   // Write a pending map now, or else wait for the write of this baseline still in flight; resolves
   // once that write settles and never rejects.
@@ -107,10 +107,11 @@ export function createAutosave(options: AutosaveOptions): Autosave {
       timer = setTimeout(() => void writePending(), AUTOSAVE_DELAY_MS);
     },
 
-    // The previous map's pending write is detached: it can never change the new map's state.
+    // A failed retry can leave an already stored map pending. Writing it again here
+    // would queue the old document after a successful version restore.
     rebase(map) {
       const previous = pending();
-      if (previous !== null) void write(previous, DETACHED_WRITE);
+      if (previous !== null && !tracker.isStored(previous)) void write(previous, DETACHED_WRITE);
       clearTimer();
       inFlight = undefined;
       stable = map;
