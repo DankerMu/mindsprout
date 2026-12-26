@@ -30,20 +30,35 @@ manifest() {
     END { if (n != 1 || v == "") exit 1; print v }' "$BUNDLE_DIR/MANIFEST" 2>/dev/null
 }
 
-# secrets_checked: the secrets file, read as bytes, is in the one dialect of design D6, in which Compose
-# reads what the commands read. Every line is KEY='value', the value not empty and without a single quote
-# or a backslash; there is no other line, no carriage return, no NUL and no key twice. Otherwise one line
-# names the number of the first line that is not, and nothing of its content, and the status is 2.
+# secrets_checked: each KEY='value' uses a listed key once and a nonempty literal value
+# without single quotes, backslashes, CR or NUL (D6). Refuse with status 2 and one line:
+# cannot read the file, cannot run the check, or the first invalid line number
+# (and the original line number for a duplicate). Never include the input.
 secrets_checked() (
   [ -f "$SECRETS_FILE" ] && [ -r "$SECRETS_FILE" ] || refuse 2 "cannot read the secrets file"
-  # Some awks end a line at a NUL, so tr makes it a carriage return; a failed tr leaves one at the end.
-  why=$({ LC_ALL=C tr '\000' '\r' <"$SECRETS_FILE" 2>/dev/null || printf '\r'; } | LC_ALL=C awk -v q="'" '
-    BEGIN { re = "^[A-Z_][A-Z0-9_]*=" q "[^" q "\\\\]+" q "$" }
-    index($0, "\r") || $0 !~ re { print "line " NR " of the secrets file is not KEY=" q "value" q; exit 1 }
-    { k = substr($0, 1, index($0, "=") - 1) }
-    k in seen { print "line " NR " of the secrets file repeats the key of line " seen[k]; exit 1 }
-    { seen[k] = NR }') && exit 0
-  refuse 2 "${why:-cannot check the secrets file}"
+  # Some awks stop at NUL, so map it to forbidden CR. POSIX pipelines report only
+  # awk's status. A successful tr writes a prefix outside the data stream on fd 3
+  # before awk sees EOF, even when the last line has no newline.
+  why=$({
+    { env LC_ALL=C tr '\000' '\r' <"$SECRETS_FILE" && printf 'read ' >&3; } |
+      env LC_ALL=C awk -v q="'" -v keys=" $INIT_KEYS $PLAIN_KEYS $API_KEYS " '
+        BEGIN { re = "^[A-Z_][A-Z0-9_]*=" q "[^" q "\\\\]+" q "$" }
+        error { next }
+        {
+          k = substr($0, 1, index($0, "=") - 1)
+          line = "line " NR " of the secrets file "
+          if (index($0, "\r") || $0 !~ re) error = line "is not KEY=" q "value" q
+          else if (!index(keys, " " k " ")) error = line "has an unknown key"
+          else if (k in seen) error = line "repeats the key of line " seen[k]
+          else seen[k] = NR
+        }
+        END { print error ? error : "valid" }'
+  } 3>&1 2>/dev/null) || refuse 2 "cannot check the secrets file"
+  case $why in
+    'read valid') ;;
+    'read line '*) refuse 2 "${why#read }" ;;
+    *) refuse 2 "cannot check the secrets file" ;;
+  esac
 )
 
 # deploy_setting LISTEN|SITE_ADDRESS: prints that setting of the secrets file, nothing when the file or

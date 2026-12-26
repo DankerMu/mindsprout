@@ -1,15 +1,11 @@
 # deploy/bundle/lib/up.sh: the eleven deployment steps (design D7).
 # shellcheck shell=sh
 
-# Check presence by name, never from the caller's environment. Reject unknown names
-# before Compose can interpret one as a project or file override.
+# Check required names from the validated file, never from the caller's environment.
 up_keys() (
   keys=$(deploy_secrets_list) || exit 2
   names=
-  for key in $keys; do
-    listed "$key" "$INIT_KEYS $PLAIN_KEYS $API_KEYS" || refuse 2 "an unknown key is in the secrets file"
-    names="$names $key"
-  done
+  for key in $keys; do names="$names $key"; done
   for key in $INIT_KEYS SITE_ADDRESS; do
     listed "$key" "$names" || refuse 1 "key check: $key is missing"
   done
