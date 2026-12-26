@@ -152,6 +152,7 @@ The app image SHALL be built from one `Dockerfile` at the repository root, for `
 
 - The build stage SHALL install with the frozen lockfile and run `pnpm build`, except on the host-built path of "The build path is measured and the runbook records it".
 - The runtime stage SHALL hold the build output, the production dependencies, `db/migrations`, `scripts/db-migrate.mjs`, the environment check and what `next start` needs. It SHALL hold no development dependency.
+- The build stage SHALL remove source maps under `.next/server` and `.next/build` before copying the output into the runtime stage. The image MAY retain generated types and diagnostics, `next.config.ts`, package metadata and lockfile, dependency patches and native installation scripts.
 - The environment check SHALL be one command of the image that runs `loadEnv` of `src/shared/env.ts` on the container's environment, prints the name of each invalid field and no value, and exits non-zero when a field is invalid and 0 otherwise. The build stage SHALL compile it from `src/shared/env.ts` as that file is: the environment check SHALL change no file under `src/`, and the schema SHALL NOT be restated in another file. `up` runs it ("up refuses an invalid environment before it changes anything").
 - The production install SHALL run with lifecycle scripts disabled and SHALL be followed by `pnpm native:installed`; when `pnpm native:installed` fails, the image build SHALL fail.
 - The runtime stage SHALL run as a non-root user and SHALL declare a health check on `/api/healthz`.
@@ -182,6 +183,11 @@ How the image is named and tagged is defined in "deploy:build builds from a clea
 - **WHEN** the image's file system is inspected
 - **THEN** it holds `db/migrations` and `scripts/db-migrate.mjs`
 - **AND** it holds no `.env` file and no package that `package.json` lists only under `devDependencies`, for example `vitest`
+
+#### Scenario: Every saved app layer excludes server and build source maps
+
+- **WHEN** a saved layer of the app image contains a `*.map` under `app/.next/server/` or `app/.next/build/`, even if a later layer hides it, or the layer check cannot finish
+- **THEN** bundling SHALL fail with one line naming the source map check and publish neither output file
 
 #### Scenario: The environment check accepts a valid environment
 
@@ -322,7 +328,7 @@ Everything a deployment needs SHALL travel in one file, the bundle `mindsprout-<
 | `MANIFEST`          | the tag, the three image references and the SHA-256 of `images.tar`                           |
 | `DEPLOY.md`         | the operator's document, byte for byte `docs/engineering/deployment-operator.md` as committed |
 
-The bundle SHALL hold no secrets file, no target file, no key, nothing of `.git` and no source file of the application. `lib/` SHALL hold shell files that `deploy` reads and nothing else.
+The bundle SHALL hold no secrets file, no target file, no key, nothing of `.git` and no loose `src/` tree. The image within `images.tar` carries the runtime files described in “The app image is linux/amd64 on Ubuntu 24.04”. Every saved app layer SHALL exclude server and build source maps. `lib/` SHALL hold shell files that `deploy` reads and nothing else.
 
 `deploy` SHALL be executable: in the directory the bundle was unpacked into, `./deploy <subcommand>` runs a bundle command.
 

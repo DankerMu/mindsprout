@@ -79,6 +79,7 @@ Whether metrics stay not built is not settled here: see Open Questions.
 
 - One `Dockerfile` at the repository root, for `linux/amd64` only, on Ubuntu 24.04, the one Linux base the native package is qualified on. Node and pnpm are the versions `.tool-versions` pins.
 - The build stage installs with the frozen lockfile and runs `pnpm build`. The runtime stage holds the build output, the production dependencies, `db/migrations`, `scripts/db-migrate.mjs`, the environment check (below) and what `next start` needs; it runs as a non-root user and declares a health check on `/api/healthz`.
+- Remove source maps under `.next/server` and `.next/build` in the build stage before copying the output. A later deletion would leave the original source text in a shipped layer. Keep the compiled application, generated types and diagnostics, package manifest, lockfile, dependency patches, native installation scripts and `next.config.ts` alongside the required runtime files. Stack traces may identify compiled locations only.
 - A production install with lifecycle scripts disabled is followed by `pnpm native:installed`, as `native-hmr.md` requires.
 - **Environment check.** The image holds one command that runs `loadEnv` of `src/shared/env.ts` on the container's environment, prints the names of the invalid fields and no value, and exits non-zero when a field is invalid. The build stage compiles `src/shared/env.ts` to plain JavaScript with the repository's TypeScript compiler; the check edits no file under `src/` and the schema is not copied. `up` runs it before it replaces a container (D7), because health does not see an invalid environment (Context).
 - `.dockerignore` keeps `.env*`, `.git`, `node_modules`, `.next`, test output, `deploy/target.conf` and `deploy/out/` out of the build context. It is the same file on both build paths.
@@ -104,7 +105,7 @@ Whether metrics stay not built is not settled here: see Open Questions.
   | `MANIFEST`                                       | the tag, the three image references and the SHA-256 of `images.tar`  |
   | `DEPLOY.md`                                      | the operator's document (D10)                                        |
 
-  and nothing else: no secrets file, no target file, no key, no `.git`, no source.
+  The archive has no other entries and carries no secrets file, target file, key, Git data or loose application source tree. The application inside `images.tar` includes the runtime files in D2. Packaging checks every saved app layer for the excluded maps before publishing either file.
 
 - **What a bundle command needs on the server:** amd64 Linux, a POSIX shell with the usual core utilities, `curl`, and Docker Engine with the compose plugin, usable by the user without `sudo`. It needs no Node, no pnpm, no git, no repository and no network.
 - **The server never resolves a registry reference.** `docker load` restores a tag in every image store, but a digest reference only in some, and the server's store is not known. So the stack names all three images by a local tag:

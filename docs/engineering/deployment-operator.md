@@ -24,7 +24,9 @@ PROXY_IMAGE=mindsprout-caddy:sha256-<64 hexadecimal characters>
 IMAGES_SHA256=<64 hexadecimal characters>
 ```
 
-The two pinned references name the official Postgres and Caddy images by their digests, under a local tag, so the server never asks a registry for an image. The bundle holds no secret, no key and no setting of a server: those are never carried in it. The application travels as its built image inside `images.tar`, and that image includes source text of the application in its server source maps, so handle the bundle as you would the application's code.
+The two pinned references name the official Postgres and Caddy images by their digests under local tags. The server never asks a registry for an image. The bundle contains no server secrets, settings or loose application source tree.
+
+Treat `images.tar` as application code. Its app image contains the compiled application, generated types and diagnostics, `next.config.ts`, package manifest and lockfile, dependency patches, native installation scripts, database migrations and their runner, and the compiled environment check. Packaging checks every app layer for source maps under `.next/server` and `.next/build` and rejects any that remain. Stack traces may identify compiled locations only.
 
 ## What the server needs
 
