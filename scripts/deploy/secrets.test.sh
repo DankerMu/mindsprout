@@ -537,8 +537,7 @@ STUB
       same "$rc|$(cat "$T/out")|$(tail -1 "$T/err")|$(calls ssh)" '7|recorded-out|recorded-err|1' "$shell: $source"
       cmp -s input <(printf '%s\n' "$SECRET") || fail 'wrong SSH input'
       lacks "$CALLS/ssh.1.env" DEPLOY_SECRET_
-      same "$(cat "$CALLS/ssh.1.args")" "$(printf '%s\n' -- ops@acceptance.example \
-        "cd '$TARGET/bundle' && DEPLOY_DIR='$TARGET' DEPLOY_REQUIRE_LOOPBACK=1 ./deploy 'secrets' 'set' '$key'")" 'SSH command'
+      same "$(cat "$CALLS/ssh.1.args")" "$(expected_ssh_args "'secrets' 'set' '$key'")" 'SSH command'
     done
   done
 }
@@ -589,3 +588,58 @@ test_wrapper_set_nul_at_the_prompt_is_refused() { wrapper_terminal nul; }
 test_wrapper_set_requires_echo_off() { wrapper_terminal stty; }
 test_wrapper_set_interrupted_prompt_restores_echo() { wrapper_terminal TERM; }
 test_wrapper_set_ctrl_c_restores_echo() { wrapper_terminal INT; }
+
+# Inspect the actual exec boundary while still handing the complete stream to the staged bundle.
+record_set_entry() {
+  mv "$TARGET/bundle/deploy" "$TARGET/bundle/entry" || fail 'cannot stage deploy'
+  cat >"$TARGET/bundle/deploy" <<'ENTRY'
+#!/bin/sh
+printf '%s\n' "$@" >"$HOME/argv"
+env >"$HOME/arrival"
+cat >"$HOME/stdin"
+exec ./entry "$@" <"$HOME/stdin"
+ENTRY
+  chmod +x "$TARGET/bundle/deploy"
+}
+
+check_set_entry() {
+  wrapper_private
+  same "$rc" 0 'set exit'
+  cmp -s "$T/home/argv" <(printf '%s\n' secrets set "$1") || fail 'unexpected bundle arguments'
+  cmp -s "$T/home/stdin" <(printf '%s\n' "$SECRET") || fail 'wrong bundle input'
+  [ "$(value "$1")" = "$SECRET" ] || fail 'the selected source did not reach the file'
+  lacks "$T/home/arrival" DEPLOY_SECRET_
+  lacks "$T/home/arrival" made-up-value
+  has "$T/home/arrival" "PATH=$HB"
+  has "$T/home/arrival" "HOME=$T/home"
+}
+
+test_wrapper_set_local_plain_setting_reaches_the_bundle_only_on_stdin() {
+  wrapper_tools local && record_set_entry
+  run /bin/bash "$SECRETS_SH" set AI_MODEL "$SECRET"
+  check_set_entry AI_MODEL
+  same "$(calls ssh)" 0 'local transport'
+  has "$T/home/arrival" DEPLOY_EMULATED=1
+  lacks "$T/home/arrival" DEPLOY_REQUIRE_LOOPBACK
+}
+
+test_wrapper_set_ignores_remote_login_defaults_before_the_bundle_starts() {
+  local shell
+  wrapper_tools ssh && record_set_entry
+  cat >"$CALLS/ssh.reply" <<'STUB'
+#!/bin/sh
+export DEPLOY_SECRET_OPENAI_API_KEY=conflicting-source DEPLOY_SECRET_other=unused DEPLOY_EMULATED=1
+export DOCKER_HOST=unix:///made-up/docker.sock
+exec "$REMOTE_SHELL" -c "$3"
+STUB
+  chmod +x "$CALLS/ssh.reply"
+  for shell in "${SHELLS[@]}" /bin/bash; do
+    rm -f "$CALLS"/ssh.1.* "$T/home/"{argv,arrival,stdin}
+    run REMOTE_SHELL="$shell" MADE_UP_SOURCE="$SECRET" /bin/bash "$SECRETS_SH" set OPENAI_API_KEY --from-env MADE_UP_SOURCE
+    check_set_entry OPENAI_API_KEY
+    same "$(calls ssh)|$(sed -n 2p "$CALLS/ssh.1.args")" '1|ops@acceptance.example' "one SSH destination"
+    has "$T/home/arrival" DEPLOY_REQUIRE_LOOPBACK=1
+    has "$T/home/arrival" 'DOCKER_HOST=unix:///made-up/docker.sock'
+    lacks "$T/home/arrival" DEPLOY_EMULATED
+  done
+}

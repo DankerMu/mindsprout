@@ -197,7 +197,7 @@ STUB
   same "$rc|$(cat "$T/out")|$(calls ssh)|$(calls curl)" '0|health: ok|2|0' 'server health only'
   local n=1 cmd
   for cmd in ca status; do
-    same "$(cat "$CALLS/ssh.$n.args")" "$(printf '%s\n' -- ops@acceptance.example "cd '$TARGET/bundle' && DEPLOY_DIR='$TARGET' DEPLOY_REQUIRE_LOOPBACK=1 ./deploy '$cmd'")" 'one bundle command'
+    same "$(cat "$CALLS/ssh.$n.args")" "$(expected_ssh_args "'$cmd'")" 'one bundle command'
     n=$((n+1))
   done
   no_leak
