@@ -19,12 +19,12 @@ AI provider adapters have a narrower composition boundary: only `src/app/server/
 
 ### Bounded contexts
 
-| Context | Path                    | Owns                                                                                  | Anti-corruption layer to                             |
-| ------- | ----------------------- | ------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| map     | `src/contexts/map/`     | MindMap, MindNode, TreeOp reducer, undo grouping, layout model                        | ai (consumes TreeOps), export (hands tree snapshots) |
-| ai      | `src/contexts/ai/`      | Provider port, adapters, prompt assembly, capability router                           | map (emits TreeOps and reply text)                   |
-| account | `src/contexts/account/` | identity, user-supplied provider credentials (encrypted), persistence of maps via RLS | map, ai                                              |
-| export  | `src/contexts/export/`  | serialisers (PNG/SVG/Markdown/OPML)                                                   | map (read-only)                                      |
+| Context | Path                    | Owns                                                                                  | Anti-corruption layer to                                                                       |
+| ------- | ----------------------- | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| map     | `src/contexts/map/`     | MindMap, MindNode, TreeOp reducer, undo grouping, layout model                        | ai (consumes TreeOps), export (hands tree snapshots)                                           |
+| ai      | `src/contexts/ai/`      | Provider port, adapters, prompt assembly, capability router                           | map (emits TreeOps and reply text)                                                             |
+| account | `src/contexts/account/` | identity, user-supplied provider credentials (encrypted), persistence of maps via RLS | map, ai                                                                                        |
+| export  | `src/contexts/export/`  | Markdown, OPML and SVG serialisers over its own read model, plus PNG scale            | map only via `acl/map.ts` (read-only). The adapter in `src/components/` rasterises SVG to PNG. |
 
 Contexts never import each other's domain types directly. Translation lives in `src/contexts/<ctx>/acl/<other>.ts`; foreign types do not leak past it.
 
