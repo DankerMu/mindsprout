@@ -83,7 +83,7 @@ mkdir -m 700 bundle &&
   cd bundle
 ```
 
-Run every bundle command from `$DEPLOY_DIR/bundle/`. Keep `secrets.env` (mode 600), the installed stack files and `backups/` (mode 700) in the parent. Each dump has mode 600.
+Run every bundle command from `$DEPLOY_DIR/bundle/`. Before each command, verify that `DEPLOY_DIR` names the parent of the bundle you intend to use. Keep `secrets.env` (mode 600), the installed stack files and `backups/` (mode 700) in the parent. Each dump has mode 600.
 
 ## First deployment
 
@@ -251,6 +251,8 @@ If restoration fails, keep access blocked and the application stopped. A partial
 
 ## Known Limitations
 
+- Bundle commands trust `DEPLOY_DIR` without checking the bundle's location. An unset or incorrect value can change another deployment, including the default one at `/opt/mindsprout`.
+- Give `load` exclusive access to the stack files. It checks all three paths before replacing the files one at a time. A concurrent change can redirect a rename, and a failed rename leaves earlier replacements in place. Repeat the full load after correcting the cause.
 - Before the deployment on site, nothing has proven these on a production server: the host itself; serving on ports 80 and 443 without the `LISTEN` setting, with HTTP redirected to HTTPS and a host name or an IP address as the site address; and the intranet model endpoint.
 - Nothing backs up the database between deployments: there is no scheduled copy and no off-site copy. A failure of the server's disk loses the data, and every copy kept on that disk with it.
 - The checksum file shows damage in transit; it is not a signature. The two files travel together, so whoever can change the bundle on the way can change its checksum file too.
