@@ -172,6 +172,7 @@ Whether metrics stay not built is not settled here: see Open Questions.
   - every line is `KEY='value'`: a key of capital letters, digits and underscores at the start of the line that does not begin with a digit, a value that is not empty and holds no single quote, no backslash and no line break, and nothing after the closing quote;
   - there is no other line (no comment, no empty line), no carriage return, no NUL byte, and no key twice.
   - A file of another shape is refused with one line that names the number of the line and nothing of its content, and no `docker` command runs. `init` and `set` write no other shape.
+  - Every `up` checks the installed Compose parser as the first Docker call, after the static checks of the settings, manifest and stack files. A private, disposable sample exercises literal special characters and non-ASCII bytes. The check compares the sample keys and values in both directions, without passing the deployment file to the parser probe. No container or network is needed. A mismatch or an unsupported check stops the deployment. Testing the parser on every start covers plugin changes between deployments, including upgrades that skip preflight.
 - **Where `set` takes a value from**, the first that applies:
   1. the command's second argument, `secrets set <KEY> <value>`, for a plain setting only. A secret key with a value argument is refused before anything is read;
   2. the variable `DEPLOY_SECRET_<KEY>` of the command's environment, when it is set and not empty;

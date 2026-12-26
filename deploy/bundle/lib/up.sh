@@ -25,6 +25,48 @@ up_keys() (
   listed AI_PROVIDER "$names" || printf '%s\n' 'deploy: AI_PROVIDER is absent; AI 未配置'
 )
 
+# Compose adds CLI and project metadata to the environment it reports. Compare
+# every other line with the original quoted bytes, independent of line order.
+parser_matches() {
+  env LC_ALL=C awk '
+    FILENAME != "-" {
+      p = index($0, "=")
+      expected[substr($0, 1, p-1)] = substr($0, p+2, length($0)-p-2)
+      next
+    }
+    $0 == ":done:" && !done { done=1; next }
+    {
+      p = index($0, "=")
+      k = substr($0, 1, p-1)
+      if (!p || seen[k]++ || done || index($0, "\r")) exit 1
+      if (k in expected) {
+        if (substr($0, p+1) != expected[k]) exit 1
+        matched++
+      } else if ($0 != "COMPOSE_PROJECT_NAME=parser-check" &&
+                 k !~ /^(DOCKER_CLI_PLUGIN_(SOCKET|ORIGINAL_CLI_COMMAND)|HTTPS_PUBLISH|PWD)$/ &&
+                 !(k ~ /^(HOME$|PATH$|DOCKER_)/ && (k in ENVIRON))) exit 1
+    }
+    END { if (!done || matched != 3) exit 1 }' "$SECRETS_FILE" -
+}
+
+# Probe only synthetic settings, including a control byte and a non-UTF-8
+# byte allowed by the file grammar. The real file never goes to config.
+up_compose_parser() (
+  umask 077
+  DEPLOY_DIR=$(mktemp -d "$DEPLOY_DIR/.parser.XXXXXX") || exit 1
+  trap 'rm -rf "$DEPLOY_DIR" || exit 1' EXIT
+  trap 'exit 1' HUP INT TERM
+  SECRETS_FILE=$DEPLOY_DIR/sample
+  printf '%s\n' 'name: parser-check' 'services:' '  probe:' '    image: scratch' >"$DEPLOY_DIR/compose.yaml" &&
+    printf '%s\n' 'services: {}' >"$DEPLOY_DIR/compose.http.yaml" &&
+    printf "SITE_ADDRESS='localhost'\nLISTEN='loopback:8443'\nAI_MODEL='  \\044SITE_ADDRESS # = : \" 文 \\001\\200  '\n" >"$SECRETS_FILE" &&
+    secrets_checked || exit 1
+  # Only a successful command can finish the stream. Map NUL to a forbidden
+  # byte so an awk that truncates at NUL cannot accept a corrupt reply.
+  { compose_for "$1" -- config --environment && printf ':done:\n' || printf '\r\n'; } |
+    env LC_ALL=C tr '\000' '\r' | parser_matches
+)
+
 # The two digest tags travel with this bundle even when --tag selects a previous app.
 up_images() (
   for f in compose.yaml compose.http.yaml; do
@@ -43,6 +85,9 @@ up_images() (
       refuse 1 "image check: $name is absent or does not match the stack's pin"
     set -- "$@" "$ref"
   done
+  # Finish all file checks before the first Docker call, including on rollback.
+  listen=$(deploy_setting LISTEN) || exit 2
+  up_compose_parser "$listen" 2>/dev/null || refuse 1 "Compose parser check failed"
   for ref; do
     docker_cleared -- image inspect "$ref" >/dev/null 2>&1 || refuse 1 "image check: $ref is not available locally"
   done

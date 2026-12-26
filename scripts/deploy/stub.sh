@@ -9,6 +9,10 @@ while [ -e "$calls/$tool.$n.args" ]; do n=$((n + 1)); done
 printf '%s\n' "$@" >"$calls/$tool.$n.args"
 # PWD, SHLVL and _ are set by this stub's own shell, not by its caller.
 env | grep -v -e '^PWD=' -e '^SHLVL=' -e '^_=' >"$calls/$tool.$n.env"
+# The parser has a separate reply even when a test simulates an unavailable image or container.
+case "$tool $*" in
+  'docker compose '*' config --environment') [ ! -x "$calls/parser.reply" ] || exec "$calls/parser.reply" "$@" ;;
+esac
 [ ! -x "$calls/$tool.reply" ] || exec "$calls/$tool.reply" "$@"
 [ "$tool" = ssh ] || exit 0
 while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done
