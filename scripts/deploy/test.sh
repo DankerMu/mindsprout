@@ -6,14 +6,19 @@
 # and tar, which only run_host puts in the PATH, before $HB, so that a test's stand-in there is the one
 # found. Nothing is written outside the run's directory.
 set -u
+# A forked Homebrew bash can crash restoring an unset locale after LC_ALL=C cmd.
+# Set a fallback before the first fork. Use CLEAN_ENV for fresh shells, including
+# terminal tests, and pass explicit locale overrides after the default.
+export LANG=${LANG:-C}
+CLEAN_ENV=(/usr/bin/env -i LANG=C)
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
 ROOT=$(mktemp -d "${TMPDIR:-/tmp}/test-deploy.XXXXXX") && ROOT=$(cd "$ROOT" && pwd -P) || exit 1
 trap 'rm -rf "$ROOT"' EXIT
 TOOLS="awk bash cat chmod cmp cp cut date dd dirname env grep head ln ls mkdir mktemp mv od rm sed sh sha256sum sort stty tail tr wc"
 WRAPPER=$REPO/scripts/deploy/wrapper.sh
 
-# run [NAME=value]... CMD...: CMD with the harness PATH from an otherwise empty environment; sets rc.
-run() { env -i PATH="$HB" HOME="$T/home" TMPDIR="$T" "$@" >"$T/out" 2>"$T/err"; rc=$?; }
+# run [NAME=value]... CMD...: CMD with the harness PATH, home, temporary directory and locale. Sets rc.
+run() { "${CLEAN_ENV[@]}" PATH="$HB" HOME="$T/home" TMPDIR="$T" "$@" >"$T/out" 2>"$T/err"; rc=$?; }
 # run_host [NAME=value]... CMD...: run with $T/host before the harness PATH, for the commands of the
 # development machine (pnpm deploy:build, the environment check's build); $T/host holds no stub's name.
 run_host() { HB="$T/host:$HB" run "$@"; }

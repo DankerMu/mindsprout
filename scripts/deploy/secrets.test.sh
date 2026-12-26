@@ -257,7 +257,7 @@ test_secrets_set_in_a_terminal_prompts_without_echo_and_turns_the_echo_on_again(
       case $mode in variable) CALLER=(DEPLOY_SECRET_OPENAI_API_KEY=made-up-value-4742) ;; before) rm "$TARGET/secrets.env" ;;
         stty) tool stty '[ "$1" != -echo ] || exit 1' 'exec "$real" "$@"' ;; esac
       kept=$(kept) paths=$(paths) && got=$("$T/pty/bin/python3" -c "$PTY" "$(case $mode in type | enter | nul | INT | TERM) echo "$mode" ;; *) echo none ;; esac)" \
-        made-up-value-4741 "$T/out" /usr/bin/env -i "PATH=$HB" "HOME=$T/home" "${CALLER[@]}" "DEPLOY_DIR=$TARGET" "$shell" \
+        made-up-value-4741 "$T/out" "${CLEAN_ENV[@]}" "PATH=$HB" "HOME=$T/home" "${CALLER[@]}" "DEPLOY_DIR=$TARGET" "$shell" \
         "$TARGET/bundle/deploy" secrets set OPENAI_API_KEY) && read -r st off on <<<"$got" || fail "$1: python3 failed"
       case $mode in INT | TERM) [[ $st =~ ^-?[1-9][0-9]*$ ]] && st=- ;; esac
       same "$st $off $on|$(cat "$T/out")|$(paths)" "$want||$paths" "$1: status, echo off at the prompt and on at the end, stdout, names"
@@ -559,7 +559,7 @@ wrapper_terminal() {
     fixture && target DEPLOY_TRANSPORT=local "DEPLOY_DIR=$TARGET"
     kept=$(kept)
     if [ "$mode" = stty ]; then tool stty '[ "$1" != -echo ] || exit 1' 'exec "$real" "$@"'; fi
-    got=$("$T/pty/bin/python3" -c "$PTY" "$action" "$input" "$T/out" /usr/bin/env -i "PATH=$HB" "HOME=$T/home" \
+    got=$("$T/pty/bin/python3" -c "$PTY" "$action" "$input" "$T/out" "${CLEAN_ENV[@]}" "PATH=$HB" "HOME=$T/home" \
       "${CALLER[@]}" "$shell" "$SECRETS_SH" set OPENAI_API_KEY "$@") && read -r st off on <<<"$got" || fail 'terminal failed'
     [ ! -s "$T/out" ] || fail 'unexpected terminal stdout'
     [[ $got != *made-up* ]] || fail 'terminal disclosed a value'

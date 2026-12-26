@@ -6,6 +6,18 @@ test_harness_path_has_no_node_pnpm_git_and_stubs_docker_curl_ssh() {
   same "$(cat "$T/out")" "$(printf '%s\n' "$HB/docker" "$HB/curl" "$HB/ssh")" "commands found"
 }
 
+test_harness_gives_forked_commands_a_locale() {
+  bash -c '[ -n "${LANG:-}" ]' || fail 'harness started without a fallback locale'
+}
+
+test_harness_starts_bash_with_a_default_locale_and_allows_overrides() {
+  local probe='printf "%s|%s" "${LANG-}" "${LC_ALL-}"'
+  run bash -c "$probe"
+  same "$rc|$(cat "$T/out")" '0|C|' 'default locale'
+  run LANG=POSIX LC_ALL=C bash -c "$probe"
+  same "$rc|$(cat "$T/out")" '0|POSIX|C' 'explicit locales'
+}
+
 test_unknown_subcommand_is_refused_with_one_line() {
   run "$TARGET/bundle/deploy" frobnicate && refused frobnicate
   run "$TARGET/bundle/deploy" && refused subcommand
