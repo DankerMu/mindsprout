@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // scripts/check-docs.mjs — documentation gate (AGENTS.md ## Conventions → Documentation discipline).
-// One invariant per run: committed Markdown under README.md + docs/ has no dead relative links and
+// Checks the key-route inventory and verifies that Markdown under README.md + docs/ has no dead relative links and
 // every durable consumer surface carries its required sections (docs/.docgate.json). Read-only.
 // Exit 0 = conform, 1 = violation, 2 = usage/config error. Self-proof: scripts/test-guardrails.sh.
 import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs';
 import { dirname, join, resolve, relative } from 'node:path';
+import { checkKeyRoutes } from './check-key-routes.mjs';
 
 const root = process.cwd();
 const configPath = join(root, 'docs', '.docgate.json');
@@ -77,9 +78,16 @@ for (const entry of allowlisted.values()) {
   }
 }
 
+let inventory;
+try {
+  inventory = checkKeyRoutes(violations);
+} catch (error) {
+  violations.push(`constraints.yaml: ${error.message}`);
+}
+
 if (violations.length > 0) {
   console.error(`check-docs: ${violations.length} documentation violation(s):`);
   for (const v of violations) console.error(v);
   process.exit(1);
 }
-console.log(`check-docs: ${files.length} files checked, all conform.`);
+console.log(`check-docs: ${files.length} files checked, ${inventory}, all conform.`);

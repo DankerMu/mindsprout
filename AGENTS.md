@@ -81,7 +81,7 @@ Boundaries enforced by `dependency-cruiser` (`.dependency-cruiser.cjs`, `pnpm bo
 | Any change to a MindMap | a new or existing `TreeOp` applied through the map reducer (decision 0003)                          |
 | A new model vendor      | one adapter in `src/contexts/ai/infrastructure/providers/` behind the Provider port (decision 0002) |
 | A new export format     | a pure serialiser in `src/contexts/export/`                                                         |
-| A new HTTP route        | `src/app/api/**/route.ts` + `schemas/openapi.yaml` + its hurl smoke entry                           |
+| A new HTTP route        | `src/app/api/**/route.ts` + `schemas/openapi.yaml` + Hurl request + `verification.key_api_routes`   |
 
 ## Development Workflow
 
@@ -137,7 +137,7 @@ All commands route through `package.json` scripts. Do not invent ad-hoc commands
 | Live AI acceptance (platform) | Opt-in live spec, owner key, local only (0039)         | `pnpm e2e:live`         | [Run size + timings][live-ai] in PR or Epic             |
 | Live AI acceptance (user)     | Opt-in live spec, owner key, local only (0039)         | `pnpm e2e:live:user`    | [Run size + timings][live-ai] in PR or Epic; no Grow    |
 
-- Key routes: `constraints.yaml` `verification.key_api_routes` / `key_ui_paths`; `/` and `/maps/[id]` have e2e coverage. Add `pending` routes to `smoke/api.hurl` and `e2e/smoke.spec.ts` when they land.
+- Register API routes and pages in `constraints.yaml` under `verification.key_api_routes` and `verification.key_ui_paths`. Replace `pending` with `covered by <file>` when the Hurl request or Playwright visit lands. `pnpm docs:check` checks both lists.
 - Every command above resolves to a `package.json` script and is mirrored in `constraints.yaml` `verification`. A surface with no verification command is review-only, and the PR must say so.
 
 Every row requires fresh evidence from the current session — see `## Agent Operating Rules → Evidence requirements`.
