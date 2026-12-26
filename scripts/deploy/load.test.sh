@@ -143,11 +143,13 @@ test_load_refuses_invalid_manifest_bytes_before_docker_without_echoing_them() {
   local shell before row name text close
   for shell in "${SHELLS[@]}"; do
     for row in "IMAGES_SHA256=$SUM_B\000junk junk" "APP_IMAGE=$APP_B\033[31mRED\033[0m" "DB_IMAGE=$DB_B\r" \
-      "PROXY_IMAGE=$PROXY_B\000junk" "APP_IMAGE=$APP_B+" "APP_IMAGE=$APP_B\377" tr; do
+      "PROXY_IMAGE=$PROXY_B\000junk" "APP_IMAGE=$APP_B+" "APP_IMAGE=$APP_B\377" tr \
+      'TAG=bbbbbbbbbbbb\000junk' 'EXTRA=value\000junk' 'EXTRA=value\r'; do
       name=${row%%=*}
       case $name in
-        IMAGES_SHA256 | tr) text='IMAGES_SHA256 of 64 lowercase hexadecimal characters' ;;
-        *) text="$name that is one word not starting with -" ;;
+        IMAGES_SHA256 | tr) text='holds no one IMAGES_SHA256 of 64 lowercase hexadecimal characters' ;;
+        TAG | EXTRA) text='cannot be read or contains a NUL or carriage return' ;;
+        *) text="holds no one $name that is one word not starting with -" ;;
       esac
       for close in "" closed broken; do
         fresh A
@@ -160,9 +162,20 @@ test_load_refuses_invalid_manifest_bytes_before_docker_without_echoing_them() {
         CLOSE=$close load_under "$shell"
         same "$rc|$(calls docker)|$(state)" "1|0|$before" "$shell, $row, $close: status, docker calls and directory"
         [ ! -s "$T/out" ] || fail "$shell, $row: stdout"
-        { [ -n "$close" ] || printf 'deploy: images.tar is not loaded: MANIFEST holds no one %s\n' "$text"; } |
+        { [ -n "$close" ] || printf 'deploy: images.tar is not loaded: MANIFEST %s\n' "$text"; } |
           cmp -s - "$T/err" || fail "$shell, $row, $close: stderr bytes"
       done
+    done
+  done
+}
+
+test_load_does_not_require_or_parse_the_tag() {
+  local shell tag
+  for shell in "${SHELLS[@]}"; do
+    for tag in '' TAG=other; do
+      fresh A && (cd "$TARGET/bundle" && edit TAG ${tag:+"$tag"}) || fail "no manifest"
+      load_under "$shell"
+      same "$rc|$(cat "$T/out" "$T/err")|$(calls docker)" '0||4' "$shell: $tag"
     done
   done
 }

@@ -29,6 +29,8 @@ deploy_load() (
       refuse 1 "images.tar is not loaded: MANIFEST holds no one $name that is one word not starting with -"
     set -- "$@" "$ref"
   done
+  # Keep field-specific errors above, then check the remaining bytes before starting Docker.
+  manifest || refuse 1 "images.tar is not loaded: MANIFEST cannot be read or contains a NUL or carriage return"
   out=$(docker_cleared -- load -i "$BUNDLE_DIR/images.tar" 2>&1) ||
     refuse 1 "docker load of images.tar failed: $(printf '%s\n' "$out" | tail -n 1)"
   for ref; do

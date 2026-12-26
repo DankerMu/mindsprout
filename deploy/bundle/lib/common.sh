@@ -25,12 +25,17 @@ listed() { case " $2 " in *" $1 "*) ;; *) return 1 ;; esac; }
 
 # manifest NAME: prints the value of the one line NAME=<value> of the bundle's MANIFEST. With no MANIFEST,
 # no such line, two of them, an empty value, CR or NUL, it fails silently so the caller can name its step.
-manifest() {
+# Without NAME, check for CR and NUL anywhere, including fields load does not use.
+manifest() (
+  unset lines # An inherited export must not put the manifest in a child process's environment.
   # Some awks stop at NUL. Check tr's status before parsing the five-line manifest.
   lines=$(env LC_ALL=C tr '\000' '\r' <"$BUNDLE_DIR/MANIFEST") || return 1
+  if [ "$#" -eq 0 ]; then
+    case $lines in *"$(printf '\r')"*) return 1 ;; *) return 0 ;; esac
+  fi
   printf '%s\n' "$lines" | env LC_ALL=C awk -v k="$1=" 'index($0, k) == 1 { n++; v = substr($0, length(k) + 1) }
     END { if (n != 1 || v == "" || index(v, "\r")) exit 1; print v }'
-} 2>/dev/null
+) 2>/dev/null
 
 # secrets_checked: each KEY='value' uses a listed key once and a nonempty literal value
 # without single quotes, backslashes, CR or NUL (D6). Refuse with status 2 and one line:
