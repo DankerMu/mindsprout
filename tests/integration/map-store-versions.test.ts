@@ -5,6 +5,7 @@ import type * as AccountServices from '@/app/server/account-services';
 import { setupDatabase } from '../../scripts/db-setup.mjs';
 import { withScratchDatabase } from '../../scripts/test-database.mjs';
 import { type MindMap, UnsupportedSchemaVersionError } from '../../src/contexts/account/acl/map';
+import { PostgresChatHistoryStore } from '../../src/contexts/account/infrastructure/chat-history-store';
 import { PostgresMapStore } from '../../src/contexts/account/infrastructure/map-store';
 import { mapOf, node } from '../support/map-domain';
 
@@ -59,7 +60,7 @@ async function withDatabase(run: (database: Database) => Promise<void>) {
   });
 }
 
-// Runs `before` and `after` inside put's own transaction, around its statements.
+// Runs `before` and `after` around the repository statements, inside their transaction.
 function hooked(sql: Sql, before: Hook, after: Hook = () => undefined): Sql {
   const begin = (callback: (tx: TransactionSql) => Promise<unknown>) =>
     sql.begin(async (tx) => {
@@ -150,6 +151,17 @@ describe('PostgresMapStore stores the overwritten roots as a version on save', (
     });
   });
 
+  it('keeps both versions when only the lower id is old enough', async () => {
+    await withDatabase(async (database) => {
+      const maps = database.store.forUser(database.userId);
+      await maps.put(ONE);
+      const [lower = '', higher = ''] = await seed(database, 'm1', 2, '0 minutes');
+      await aged(database, { [lower]: '11 minutes', [higher]: '1 minute' }).put(SIX);
+      expect((await versions(database)).map(({ id }) => id)).toEqual([lower, higher]);
+      expect(await maps.get('m1')).toEqual(SIX);
+    });
+  });
+
   it('stores none for a title-only, an unchanged or a key-order-only save', async () => {
     await withDatabase(async (database) => {
       const maps = database.store.forUser(database.userId);
@@ -184,9 +196,24 @@ describe('PostgresMapStore stores the overwritten roots as a version on save', (
     });
   });
 
-  it('stores one version of the roots before both of two concurrent changed saves', async () => {
+  it.each([
+    { name: 'existing map keeps only the original roots', existing: true, second: SIX, prior: ONE },
+    {
+      name: 'new map keeps the first roots',
+      existing: false,
+      second: SIX,
+      prior: changed('first'),
+    },
+    {
+      name: 'new map with identical roots stores no version',
+      existing: false,
+      second: { ...changed('first'), title: 'Renamed' },
+      prior: undefined,
+    },
+  ])('serializes concurrent saves: $name', async ({ existing, second, prior }) => {
     await withDatabase(async (database) => {
-      await database.store.forUser(database.userId).put(ONE);
+      const maps = database.store.forUser(database.userId);
+      if (existing) await maps.put(ONE);
       let held!: () => void;
       let release!: () => void;
       const holding = new Promise<void>((resolve) => (held = resolve));
@@ -200,13 +227,107 @@ describe('PostgresMapStore stores the overwritten roots as a version on save', (
         },
       );
       const firstSave = new PostgresMapStore(first).forUser(database.userId).put(changed('first'));
-      await holding;
-      const secondSave = database.store.forUser(database.userId).put(SIX);
-      await expect.poll(() => lockWaits(database)).toBe(1);
-      release();
-      await Promise.all([firstSave, secondSave]);
-      expect(await contents(database)).toEqual([{ roots: ONE.roots, nodeCount: 1 }]);
-      expect(await database.store.forUser(database.userId).get('m1')).toEqual(SIX);
+      await Promise.race([holding, firstSave]);
+      const secondSave = maps.put(second);
+      try {
+        await expect.poll(() => lockWaits(database)).toBe(1);
+      } finally {
+        release();
+        await Promise.all([firstSave, secondSave]);
+      }
+      expect(await contents(database)).toEqual(prior ? [{ roots: prior.roots, nodeCount: 1 }] : []);
+      expect(await maps.get('m1')).toEqual(second);
+    });
+  });
+
+  it.each(['put', 'restore'])(
+    'allows a chat turn to commit while %s holds the map lock',
+    async (write) => {
+      await withDatabase(async ({ app, store, userId }) => {
+        const maps = store.forUser(userId);
+        await maps.put(ONE);
+        await maps.put(SIX);
+        const [version] = await store.versionsForUser(userId).list('m1');
+        const chat = new PostgresChatHistoryStore(
+          hooked(app, async (tx) => {
+            // Fail on a conflicting foreign-key lock instead of waiting for the outer transaction.
+            await tx`set local lock_timeout = '1s'`;
+          }),
+        ).forUser(userId);
+        const writer = new PostgresMapStore(
+          hooked(
+            app,
+            () => undefined,
+            () =>
+              chat.append('m1', {
+                kind: 'turn',
+                userText: 'question',
+                assistantText: 'answer',
+                status: 'completed',
+                changes: { added: 0, updated: 0, deleted: 0, moved: 0 },
+                inputTokens: null,
+                estimatedTokens: null,
+              }),
+          ),
+        );
+        if (write === 'put') await writer.forUser(userId).put(ONE);
+        else await writer.versionsForUser(userId).restore('m1', version?.id ?? '');
+        expect((await maps.get('m1'))?.roots).toEqual(ONE.roots);
+        expect((await chat.list('m1', {})).entries).toMatchObject([
+          { kind: 'turn', userText: 'question', assistantText: 'answer', status: 'completed' },
+        ]);
+      });
+    },
+  );
+
+  it("trims only this user's history when another owner has 20 versions of the same map id", async () => {
+    await withDatabase(async (database) => {
+      const bob = randomUUID();
+      await database.owner`insert into users (id, username, password_hash) values (${bob}, ${bob}, 'h')`;
+      const other = { ...database, userId: bob };
+      await database.store.forUser(bob).put(FLOATING);
+      await seed(other, 'm1', 20, '11 minutes');
+      const untouched = await versions(other);
+      expect(untouched).toHaveLength(20);
+      const maps = database.store.forUser(database.userId);
+      await maps.put(SIX);
+      const ids = await seed(database, 'm1', 20, '11 minutes');
+      await maps.put(ONE);
+      const kept = await versions(database);
+      expect(kept).toHaveLength(20);
+      expect(kept.slice(0, 19).map(({ id }) => id)).toEqual(ids.slice(1));
+      expect(kept.at(-1)).toMatchObject({ roots: SIX.roots, nodeCount: 6 });
+      expect(await versions(other)).toEqual(untouched);
+      expect(await database.store.forUser(bob).get('m1')).toEqual(FLOATING);
+    });
+  });
+
+  it('rolls back the snapshot, trim and replacement together on a late save failure', async () => {
+    await withDatabase(async (database) => {
+      const maps = database.store.forUser(database.userId);
+      await maps.put(SIX);
+      await seed(database, 'm1', 20, '11 minutes');
+      const before = await versions(database);
+      const failing = hooked(
+        database.app,
+        () => undefined,
+        async (tx) => {
+          const [saved] = await tx`select map from maps where id = 'm1'`;
+          expect(saved?.map).toEqual(ONE);
+          const rows = await tx`select id, roots from map_versions where map_id = 'm1' order by id`;
+          expect(rows).toHaveLength(20);
+          expect(rows[0]?.id).toBe(before[1]?.id);
+          expect(rows.at(-1)?.roots).toEqual(SIX.roots);
+          await tx`select 1 / 0`;
+        },
+      );
+      await expect(
+        new PostgresMapStore(failing).forUser(database.userId).put(ONE),
+      ).rejects.toMatchObject({
+        code: '22012',
+      });
+      expect(await versions(database)).toEqual(before);
+      expect(await maps.get('m1')).toEqual(SIX);
     });
   });
 

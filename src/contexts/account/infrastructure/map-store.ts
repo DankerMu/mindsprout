@@ -11,6 +11,15 @@ import {
 type MapRow = { map: MindMap } & Record<'schema_version', number>;
 type VersionRow = { id: string } & Record<'created_at', Date> & Record<'node_count', number>;
 
+// Serialize saves and restores without blocking the foreign key check of a chat turn.
+// Read map_versions in a later statement so it sees changes committed while this lock waited.
+async function lockMap(tx: TransactionSql, mapId: string) {
+  const [row] = await tx<Pick<MapRow, 'schema_version'>[]>`
+    select schema_version from maps where id = ${mapId} for no key update
+  `;
+  return row;
+}
+
 // Stores the map's current roots as a version; they never leave the database: compared and
 // counted where stored. Given a save's incoming document, it stores one only when the roots differ
 // and the newest version is at least 10 minutes old (design D7); without one it always stores.
@@ -79,17 +88,22 @@ export class PostgresMapStore {
         this.sql.begin(async (tx) => {
           await tx`select set_config('app.user_id', ${userId}, true)`;
           const document = tx.json(map);
-          // Its own statement: a statement that waits for the lock keeps its pre-wait snapshot
-          // of map_versions, so the snapshot below must start only after the lock is held.
-          const stored = await tx`select 1 from maps where id = ${map.id} for update`;
-          const inserted = stored.length ? await snapshot(tx, map.id, document) : [];
+          // A missing row cannot be locked. If another first save wins, lock its row
+          // before versioning it, or try the insert again if it was deleted meanwhile.
+          while (!(await lockMap(tx, map.id))) {
+            const created = await tx`
+              insert into maps (owner_id, id, schema_version, map)
+              values (${userId}, ${map.id}, 1, ${document})
+              on conflict (owner_id, id) do nothing returning id
+            `;
+            if (created.length) return;
+          }
+          const inserted = await snapshot(tx, map.id, document);
           if (inserted.length) await trim(tx, map.id);
           await tx`
-          insert into maps (owner_id, id, schema_version, map)
-          values (${userId}, ${map.id}, 1, ${document})
-          on conflict (owner_id, id) do update
-          set schema_version = excluded.schema_version, map = excluded.map
-        `;
+            update maps set schema_version = 1, map = ${document}
+            where owner_id = ${userId} and id = ${map.id}
+          `;
         }),
       delete: (id) =>
         this.sql.begin(async (tx) => {
@@ -120,10 +134,7 @@ export class PostgresMapStore {
       restore: (mapId, versionId) =>
         this.sql.begin(async (tx) => {
           await tx`select set_config('app.user_id', ${userId}, true)`;
-          // Locked as put locks it, in its own statement, for put's reason.
-          const [locked] = await tx<Pick<MapRow, 'schema_version'>[]>`
-          select schema_version from maps where id = ${mapId} for update
-        `;
+          const locked = await lockMap(tx, mapId);
           if (!locked) return undefined;
           if (locked.schema_version !== 1)
             throw new UnsupportedSchemaVersionError(locked.schema_version, 1);
