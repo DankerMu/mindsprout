@@ -28,16 +28,16 @@ function statement(call: [TemplateStringsArray, ...unknown[]] | undefined): stri
 }
 
 const MAP = mapOf(node('root'));
-const LOCK = 'select 1 from maps where id = ? for update';
+const LOCK = 'select schema_version from maps where id = ? for no key update';
 const SNAPSHOT =
   "insert into map_versions (owner_id, map_id, roots, node_count) select m.owner_id, m.id, m.map->'roots', ( with recursive nodes(node) as ( select jsonb_array_elements(m.map->'roots') union all select jsonb_array_elements(node->'children') from nodes ) select count(*) from nodes ) from maps m where m.id = ? and m.schema_version = 1 and (? or ( m.map->'roots' <> (?::jsonb)->'roots' and coalesce(( select v.created_at <= now() - interval '10 minutes' from map_versions v where v.owner_id = m.owner_id and v.map_id = m.id order by v.id desc limit 1 ), true) )) returning id";
 const TRIM =
   'delete from map_versions where id in ( select id from map_versions where map_id = ? order by id desc offset 20 )';
-const UPSERT =
-  'insert into maps (owner_id, id, schema_version, map) values (?, ?, 1, ?) on conflict (owner_id, id) do update set schema_version = excluded.schema_version, map = excluded.map';
+const INSERT =
+  'insert into maps (owner_id, id, schema_version, map) values (?, ?, 1, ?) on conflict (owner_id, id) do nothing returning id';
+const UPDATE = 'update maps set schema_version = 1, map = ? where owner_id = ? and id = ?';
 const VERSIONS =
   'select id, created_at, node_count from map_versions where map_id = ? order by id desc limit 20';
-const RESTORE_LOCK = 'select schema_version from maps where id = ? for update';
 const VERSION = 'select 1 from map_versions where id = ? and map_id = ?';
 const RESTORE =
   "update maps m set map = m.map || jsonb_build_object( 'roots', v.roots, 'updatedAt', to_char(now() at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') ) from map_versions v where m.id = ? and v.id = ? and v.owner_id = m.owner_id and v.map_id = m.id returning m.map";
@@ -57,8 +57,10 @@ const operations: [string, (facade: ReturnType<typeof facades>) => Promise<unkno
 describe('PostgresMapStore', () => {
   it.each(operations)(
     '%s awaits transaction-local identity before map SQL on every call',
-    async (_, run) => {
+    async (operation, run) => {
       const db = database();
+      // Empty results for both locking and insertion would simulate endless contention.
+      if (operation === 'put') db.transaction.mockResolvedValue([{ schema_version: 1 }]);
       const store = new PostgresMapStore(db.sql);
       const alice = facades(store, 'alice');
       let resolve!: (rows: unknown[]) => void;
@@ -92,12 +94,16 @@ describe('PostgresMapStore', () => {
     },
   );
 
-  it('upserts verbatim JSON under the facade owner and current schema', async () => {
+  it('creates a missing map with verbatim JSON under the facade owner and current schema', async () => {
     const db = database();
+    db.transaction
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValue([{ id: 'm1' }]);
     const input = { ...MAP, ownerId: 'untrusted-owner' };
     await expect(new PostgresMapStore(db.sql).forUser('alice').put(input)).resolves.toBeUndefined();
     expect(db.json).toHaveBeenCalledExactlyOnceWith(input);
-    expect(db.transaction.mock.calls.map(statement).slice(1)).toEqual([LOCK, UPSERT]);
+    expect(db.transaction.mock.calls.map(statement).slice(1)).toEqual([LOCK, INSERT]);
     expect(db.transaction.mock.calls[1]?.slice(1)).toEqual(['m1']);
     expect(db.transaction.mock.calls[2]?.slice(1)).toEqual([
       'alice',
@@ -107,20 +113,55 @@ describe('PostgresMapStore', () => {
   });
 
   it.each([
-    ['stores no version', [], [LOCK, SNAPSHOT, UPSERT]],
-    ['trims after storing a version', [{ id: '7' }], [LOCK, SNAPSHOT, TRIM, UPSERT]],
-  ])('over a stored row %s, all before the upsert', async (_, inserted, statements) => {
+    ['stores no version', [], [LOCK, SNAPSHOT, UPDATE]],
+    ['trims after storing a version', [{ id: '7' }], [LOCK, SNAPSHOT, TRIM, UPDATE]],
+  ])('over a stored row %s, all before the update', async (_, inserted, statements) => {
     const db = database();
     db.transaction
       .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([{ '?column?': 1 }])
-      .mockResolvedValueOnce(inserted);
+      .mockResolvedValueOnce([{ schema_version: 1 }])
+      .mockResolvedValueOnce(inserted)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockRejectedValue(new Error('unexpected retry'));
     await new PostgresMapStore(db.sql).forUser('alice').put(MAP);
     expect(db.transaction.mock.calls.map(statement).slice(1)).toEqual(statements);
     const document = { serialized: JSON.stringify(MAP) };
     expect(db.transaction.mock.calls[2]?.slice(1)).toEqual(['m1', false, document]);
     if (inserted.length) expect(db.transaction.mock.calls[3]?.slice(1)).toEqual(['m1']);
-    expect(db.transaction.mock.calls.at(-1)?.slice(1)).toEqual(['alice', 'm1', document]);
+    expect(db.transaction.mock.calls.at(-1)?.slice(1)).toEqual([document, 'alice', 'm1']);
+  });
+
+  it.each([
+    ['locks the winner before checking versions', [{ schema_version: 1 }], [SNAPSHOT, UPDATE]],
+    ['creates the map if the winner was deleted before the lock', [], [INSERT]],
+  ])('after losing the first insert, %s', async (_, winner, remaining) => {
+    const db = database();
+    db.transaction
+      .mockResolvedValueOnce([]) // identity
+      .mockResolvedValueOnce([]) // missing map
+      .mockResolvedValueOnce([]) // conflicting insert
+      .mockResolvedValueOnce(winner)
+      .mockResolvedValueOnce(winner.length ? [] : [{ id: 'm1' }])
+      .mockResolvedValueOnce([])
+      .mockRejectedValue(new Error('unexpected retry'));
+    await new PostgresMapStore(db.sql).forUser('alice').put(MAP);
+    expect(db.begin).toHaveBeenCalledTimes(1);
+    const calls = db.transaction.mock.calls.slice(1);
+    expect(calls.map(statement)).toEqual([LOCK, INSERT, LOCK, ...remaining]);
+    expect(calls[2]?.slice(1)).toEqual(['m1']);
+    if (!winner.length) expect(calls[3]?.slice(1)).toEqual(calls[1]?.slice(1));
+  });
+
+  it('propagates a failed first insert without retrying it as a conflict', async () => {
+    const db = database();
+    const failure = new Error('insert refused');
+    db.transaction
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(failure);
+    await expect(new PostgresMapStore(db.sql).forUser('alice').put(MAP)).rejects.toBe(failure);
+    expect(db.transaction.mock.calls.map(statement).slice(1)).toEqual([LOCK, INSERT]);
   });
 
   it('gets stored JSON and reports absence without translating errors', async () => {
@@ -196,7 +237,7 @@ describe('PostgresMapStore', () => {
     const versions = new PostgresMapStore(db.sql).versionsForUser('alice');
     expect(await versions.restore('m1', '9223372036854775807')).toBe(restored);
     expect(db.transaction.mock.calls.map(statement).slice(1)).toEqual([
-      RESTORE_LOCK,
+      LOCK,
       VERSION,
       SNAPSHOT,
       RESTORE,
@@ -222,7 +263,7 @@ describe('PostgresMapStore', () => {
     db.transaction.mockResolvedValueOnce([]).mockResolvedValueOnce(locked);
     const versions = new PostgresMapStore(db.sql).versionsForUser('alice');
     expect(await versions.restore('m1', versionId)).toBeUndefined();
-    expect(db.transaction.mock.calls.map(statement).slice(1)).toEqual([RESTORE_LOCK]);
+    expect(db.transaction.mock.calls.map(statement).slice(1)).toEqual([LOCK]);
   });
 
   it('restores nothing for an id naming no version of the map', async () => {
@@ -230,7 +271,7 @@ describe('PostgresMapStore', () => {
     db.transaction.mockResolvedValueOnce([]).mockResolvedValueOnce([{ schema_version: 1 }]);
     const versions = new PostgresMapStore(db.sql).versionsForUser('alice');
     expect(await versions.restore('m1', '0')).toBeUndefined();
-    expect(db.transaction.mock.calls.map(statement).slice(1)).toEqual([RESTORE_LOCK, VERSION]);
+    expect(db.transaction.mock.calls.map(statement).slice(1)).toEqual([LOCK, VERSION]);
   });
 
   it.each([2, 0])(
