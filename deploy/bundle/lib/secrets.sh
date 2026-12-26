@@ -38,6 +38,7 @@ database_url() {
 # the file as it was and no temporary file: status 2 for a symlink or a file secrets_checked refuses; 1 for a URL
 # without its password key, which a new password would not match, a value random_value gives none of, and a failed
 # mkdir (a missing parent among the causes), mktemp, write, rename or chmod, named with the tool's last line.
+# No flush precedes the rename. A power loss just after init may require the operator's protected copy.
 deploy_secrets_init() (
   umask 077
   unset have old new pg ap nl line key value url out
@@ -78,17 +79,36 @@ deploy_secrets_init() (
   secrets_replaced "$old$new"
 )
 
-# secrets_replaced TEXT: TEXT, written whole to a temporary file of the deployment directory, mode 600 from its creation,
-# is renamed over the secrets file. A failed mktemp, write or rename (status 1, refuse), HUP, INT or TERM leaves the old.
+# Check the path on both write and cleanup, including a failed mktemp that printed
+# a path. A refusal can run the EXIT trap with its own arguments, so keep the
+# names that already matched the template in a variable local to the writer.
+secrets_temporary_file() {
+  [ "${tmp%/*}" = "$DEPLOY_DIR" ] && [ -f "$tmp" ] && [ ! -L "$tmp" ] || return 1
+  case ${tmp##*/} in .secrets.??????) ;; *) return 1 ;; esac
+  ! listed "${tmp##*/}" "$existing"
+}
+
+# secrets_replaced TEXT: write a private file and rename it over the secrets file.
+# An interruption before the rename leaves the old file. After it, the new file is in place.
 secrets_replaced() (
-  unset tmp out # an exported name keeps its export when assigned: mktemp and mv would get it
-  # Set before mktemp; tmp names a file to remove only once it holds a path of the template, not mktemp's message.
-  tmp='' && trap 'case $tmp in "$DEPLOY_DIR"/.secrets.?*) rm -f "$tmp" ;; esac' EXIT && trap 'exit 1' HUP INT TERM
-  tmp=$(mktemp "$DEPLOY_DIR/.secrets.XXXXXX" 2>&1) ||
-    refuse 1 "cannot make a temporary file in the deployment directory $DEPLOY_DIR: $(printf '%s\n' "$tmp" | tail -n 1)"
+  unset tmp out prior existing GLOBIGNORE # exported names keep their export when assigned
+  set +f
+  [ -z "${BASH_VERSION:-}" ] || shopt -u failglob # A first write has no matching file.
+  tmp='' existing=''
+  for prior in "$DEPLOY_DIR"/.secrets.??????; do existing="$existing ${prior##*/}"; done
+  trap 'secrets_temporary_file && rm -f "$tmp" || :' EXIT
+  trap 'exit 1' HUP INT TERM
+  # Only the path travels on fd 3. Keep stderr for a refusal, even if mktemp
+  # also wrote a path. exec makes each tool's parent unambiguous under sh.
+  tmp=$({
+    out=$(exec mktemp "$DEPLOY_DIR/.secrets.XXXXXX" 2>&1 >&3) ||
+      refuse 1 "cannot make a temporary file in the deployment directory $DEPLOY_DIR: $(printf '%s\n' "$out" | tail -n 1)"
+  } 3>&1) || exit 1
+  secrets_temporary_file || refuse 1 "mktemp did not return a new file in the deployment directory"
   out=$({ printf '%s' "$1" >"$tmp"; } 2>&1) ||
     refuse 1 "writing the secrets file failed: $(printf '%s\n' "$out" | tail -n 1)"
-  out=$(mv -f "$tmp" "$SECRETS_FILE" 2>&1) || refuse 1 "renaming the secrets file into place failed: $(printf '%s\n' "$out" | tail -n 1)"
+  out=$(exec mv -f "$tmp" "$SECRETS_FILE" 2>&1) || refuse 1 "renaming the secrets file into place failed: $(printf '%s\n' "$out" | tail -n 1)"
+  trap - EXIT
 )
 
 # secrets_path [list|set [KEY]]: check before touching any value or starting a tool.
