@@ -109,12 +109,35 @@ test_bundle_holds_the_eight_entries_and_nothing_of_the_target_env_git_or_source(
   done
 }
 
-bundle_map_refusal() {
-  bundle_repo && saved_images "$1" || fail "invalid test archive"
-  run_host bash "$BUNDLE"
+map_check_refused() {
   refused 'source map check'
   same "$(cat "$T/err")" 'deploy:bundle: source map check failed' "$1: one safe diagnostic"
   same "$(ls -A deploy/out)" '' "$1: no partial or final bundle"
+}
+
+bundle_map_refusal() {
+  bundle_repo && saved_images "$1" || fail "invalid test archive"
+  run_host bash "$BUNDLE"
+  map_check_refused "$1"
+}
+
+# bsdtar ignores TAR_OPTIONS. Apply the single synthetic GNU tar option explicitly
+# on both hosts, only when it reaches tar from the bundle command.
+tar_with_defaults() {
+  stand_in tar 'if [ -n "${TAR_OPTIONS:-}" ]; then set -- "$TAR_OPTIONS" "$@"; unset TAR_OPTIONS; fi' 'exec "$real" "$@"'
+}
+
+test_bundle_refuses_a_map_even_when_tar_options_would_hide_it() {
+  bundle_repo && saved_images hidden && tar_with_defaults || fail 'hidden map fixture'
+  run_host 'TAR_OPTIONS=--exclude=*.map' bash "$BUNDLE"
+  map_check_refused 'inherited exclusion'
+}
+
+test_bundle_ignores_tar_options_during_publication() {
+  bundle_repo && tar_with_defaults || fail 'clean archive fixture'
+  run_host 'TAR_OPTIONS=--exclude=images.tar' bash "$BUNDLE"
+  same "$rc" 0 'clean bundle despite inherited exclusion'
+  unpacked && cmp "$T/saved.tar" "$T/u/images.tar" || fail 'missing saved images'
 }
 
 test_bundle_refuses_a_server_map_hidden_by_a_later_layer() { bundle_map_refusal hidden; }

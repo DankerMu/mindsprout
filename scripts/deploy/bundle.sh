@@ -5,6 +5,7 @@
 # refuses when either file is there, and when an image of the tag is not in the local daemon; it builds
 # and pulls nothing, reads no target file and reaches no server. A run that fails leaves neither file.
 set -u
+unset TAR_OPTIONS # inherited GNU tar exclusions could hide a map or omit a bundle entry
 export LC_ALL=C # one collation, so that the glob of lib/ lists its files in one order on every machine
 CMD=deploy:bundle && . "$(dirname "${BASH_SOURCE[0]}")/commit.sh"
 # sha256 FILE: the 64 lowercase hexadecimal characters of the SHA-256 of FILE.
