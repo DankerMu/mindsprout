@@ -14,19 +14,19 @@ sha256() {
   sum=$(shasum -a 256 <"$1") && [[ ${sum:0:64} =~ ^[0-9a-f]{64}$ ]] && echo "${sum:0:64}"
 }
 # absent FILE: returns 0 when FILE does not exist; otherwise one line naming it, and 1.
-absent() { [ ! -e "$1" ] || { dev_diagnostic "$CMD: $1 exists; a tag is bundled once"; return 1; }; }
+absent() { [ ! -e "$1" ] || dev_refuse "$CMD: $1 exists; a tag is bundled once"; }
 lock_failure() {
   if [ -e "$tmp" ]; then
-    dev_diagnostic "$CMD: $tmp exists: a run of the tag is under way or was stopped; remove it if none is under way"
+    dev_refuse "$CMD: $tmp exists: a run of the tag is under way or was stopped; remove it if none is under way"
   else
-    dev_diagnostic "$CMD: cannot create $tmp"
+    dev_refuse "$CMD: cannot create $tmp"
   fi
   exit 1
 }
 # loaded REF: returns 0 when the local daemon holds REF; otherwise one line naming pnpm deploy:build, and 1.
 loaded() {
   docker image inspect "$1" >/dev/null 2>&1 ||
-    { dev_diagnostic "$CMD: $1 is not in the local daemon; run pnpm deploy:build first"; return 1; }
+    dev_refuse "$CMD: $1 is not in the local daemon; run pnpm deploy:build first"
 }
 
 # Select by the exact app tag in docker save's manifest, independent of image order.
@@ -106,14 +106,14 @@ stage_files() {
 # stage DIR APP DB PROXY: 755 for deploy and lib/, 644 for every other file.
 stage() {
   local images
-  stage_files "$1" 2>/dev/null || { dev_diagnostic "$CMD: cannot stage the committed bundle files"; return 1; }
+  stage_files "$1" 2>/dev/null || { dev_refuse "$CMD: cannot stage the committed bundle files"; return 1; }
   docker save -o "$1/images.tar" "$2" "$3" "$4" &&
-    { check_image_maps "$1/images.tar" "$2" 2>/dev/null || { dev_diagnostic "$CMD: source map check failed"; return 1; }; } &&
+    { check_image_maps "$1/images.tar" "$2" 2>/dev/null || dev_refuse "$CMD: source map check failed"; } &&
     images=$(sha256 "$1/images.tar") && printf '%s\n' "TAG=$tag" "APP_IMAGE=$2" "DB_IMAGE=$3" "PROXY_IMAGE=$4" \
     "IMAGES_SHA256=$images" >"$1/MANIFEST" && chmod 755 "$1/deploy" "$1/lib" && chmod 644 "$1"/lib/*.sh \
     "$1"/{images.tar,compose.yaml,compose.http.yaml,Caddyfile,MANIFEST,DEPLOY.md}
 }
-clean_tree && read_commit && db=$(committed_pin mindsprout-postgres db) && proxy=$(committed_pin mindsprout-caddy proxy) &&
+clean_tree && load_image_reader && read_commit && db=$(committed_pin mindsprout-postgres db) && proxy=$(committed_pin mindsprout-caddy proxy) &&
   out=deploy/out/mindsprout-$tag.tar && absent "$out" && absent "$out.sha256" && tmp=deploy/out/.mindsprout-$tag.partial &&
   { [ ! -e "$tmp" ] || lock_failure; } &&
   loaded "mindsprout-app:$tag" && loaded "$db" && loaded "$proxy" || exit 1
@@ -133,6 +133,6 @@ trap '[ -n "$ok" ] || rm -f "$out" "$out.sha256"; rm -rf "$tmp"' EXIT
 stage "$tmp/b" "mindsprout-app:$tag" "$db" "$proxy" &&
   (cd "$tmp/b" && set -- deploy lib/ "${libs[@]}" images.tar compose.yaml compose.http.yaml Caddyfile MANIFEST DEPLOY.md &&
     tar --format=ustar --owner=0 --group=0 --numeric-owner --no-recursion -cf ../bundle.tar "$@" &&
-    { [ "$(tar -tf ../bundle.tar)" = "$(printf '%s\n' "$@")" ] || { dev_diagnostic "$CMD: the bundle does not hold its entries"; false; }; }) &&
+    { [ "$(tar -tf ../bundle.tar)" = "$(printf '%s\n' "$@")" ] || dev_refuse "$CMD: the bundle does not hold its entries"; }) &&
   sum=$(sha256 "$tmp/bundle.tar") && printf '%s  %s\n' "$sum" "${out##*/}" >"$tmp/bundle.sha256" &&
   mv "$tmp/bundle.tar" "$out" && mv "$tmp/bundle.sha256" "$out.sha256" && ok=1

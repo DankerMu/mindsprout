@@ -64,7 +64,7 @@ test_build_refuses_a_pinned_reference_of_another_shape_and_runs_no_docker() {
     sed -E "/^  ${ref%%|*}:/,/^    image:/ s#^    image: .*#    image: ${ref#*|}#" "$REPO/deploy/compose.yaml" >deploy/compose.yaml
     commit && run_host bash "$BUILD" && refused "${ref#*|}"
     same "$(calls docker)" 0 "docker calls for ${ref#*|}"
-    run_err closed CMD=deploy:build bash -c '. "$1" && pinned "mindsprout-$2" "$3"' _ "$REPO/scripts/deploy/commit.sh" \
+    run_err closed CMD=deploy:build bash -c '. "$1" && load_image_reader && pinned "mindsprout-$2" "$3"' _ "$REPO/scripts/deploy/commit.sh" \
       "$([ "${ref%%|*}" = db ] && echo postgres || echo caddy)" "${ref%%|*}"
     same "$rc|$(cat "$T/out")" "1|" "pinned ${ref#*|} with stderr closed"
   done
@@ -86,6 +86,37 @@ test_clean_tree_stops_without_stdout_when_stderr_fails() {
   repo && printf 'notes\n' >notes.txt
   quiet_dev_refusal -c 'CMD=deploy:build; . "$1" && clean_tree' _ "$REPO/scripts/deploy/commit.sh"
   same "$(calls docker)" 0 'docker calls for a dirty tree'
+}
+
+# Run the scripts in the dirty repository itself. Sourcing a modified helper
+# even to report that the tree is dirty would execute its uncommitted contents.
+test_build_and_bundle_reject_dirty_libraries_before_sourcing_them() {
+  local file change cmd
+  repo && mkdir -p scripts/deploy deploy/bundle/lib &&
+    cp "$REPO"/scripts/deploy/{build,bundle,commit,target}.sh scripts/deploy/ &&
+    cp "$REPO"/deploy/bundle/lib/{common,images}.sh deploy/bundle/lib/ && commit || fail 'no scripts in fixture'
+  for file in deploy/bundle/lib/common.sh scripts/deploy/target.sh deploy/bundle/lib/images.sh; do
+    for change in removed edited; do
+      case $change in
+        removed) rm "$file" || fail "remove $file" ;;
+        edited) printf '%s\n' 'echo unexpected-output' >>"$file" || fail "change $file" ;;
+      esac
+      for cmd in build bundle; do
+        run_host bash "scripts/deploy/$cmd.sh"
+        same "$rc|$(calls docker)" '1|0' "$cmd with $file $change"
+        [ ! -s "$T/out" ] && [ ! -e deploy/out ] || fail "$cmd with $file $change produced output"
+        printf 'deploy:%s: the working tree is not clean; commit or stash first\n' "$cmd" |
+          cmp -s - "$T/err" || fail "$cmd with $file $change: wrong diagnostic"
+      done
+      if [ "$file" != scripts/deploy/target.sh ]; then
+        run_host bash -c '. scripts/deploy/target.sh && read_target'
+        same "$rc" 1 'missing target status'
+        refused 'deploy/target.conf: missing'
+      fi
+      run_host git checkout -q -- "$file"
+      same "$rc" 0 "restore $file in fixture"
+    done
+  done
 }
 
 test_commit_refusal_after_cd_preserves_the_callers_settings_and_signal_handler() {
