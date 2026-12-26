@@ -65,12 +65,12 @@ decisions/          decision records (four-zone lifecycle)   docs/ PRD, TECH, en
 
 ### Module Boundaries
 
-| Context | Path                    | Owns                                                                                  | Anti-corruption to                 |
-| ------- | ----------------------- | ------------------------------------------------------------------------------------- | ---------------------------------- |
-| map     | `src/contexts/map/`     | MindMap, MindNode, TreeOp reducer, undo grouping                                      | ai, export                         |
-| ai      | `src/contexts/ai/`      | Provider port, adapters, prompt assembly, router                                      | map (emits TreeOps and reply text) |
-| account | `src/contexts/account/` | identity, encrypted user keys, RLS persistence of maps, map versions and chat history | map, ai                            |
-| export  | `src/contexts/export/`  | PNG/SVG/Markdown/OPML serialisers                                                     | map (read-only)                    |
+| Context | Path                    | Owns                                                                                  | Anti-corruption to                                                                             |
+| ------- | ----------------------- | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| map     | `src/contexts/map/`     | MindMap, MindNode, TreeOp reducer, undo grouping                                      | ai, export                                                                                     |
+| ai      | `src/contexts/ai/`      | Provider port, adapters, prompt assembly, router                                      | map (emits TreeOps and reply text)                                                             |
+| account | `src/contexts/account/` | identity, encrypted user keys, RLS persistence of maps, map versions and chat history | map, ai                                                                                        |
+| export  | `src/contexts/export/`  | Markdown, OPML and SVG serialisers over its own read model, plus PNG scale            | map only via `acl/map.ts` (read-only). The adapter in `src/components/` rasterises SVG to PNG. |
 
 Boundaries enforced by `dependency-cruiser` (`.dependency-cruiser.cjs`, `pnpm boundaries`): no cycles, domain purity, no framework in domain/application, cross-context imports only through `acl/`. Full clauses: `docs/engineering/architecture-discipline.md`.
 
