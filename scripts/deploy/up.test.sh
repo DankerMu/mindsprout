@@ -1,10 +1,10 @@
-# scripts/deploy/up.test.sh: the first eight steps of up (D7). The target lives outside git.
+# scripts/deploy/up.test.sh: the eleven steps of up (D7). The target lives outside git.
 UP_TAG=0123456789ab
 UP_ENV=(OPENAI_API_KEY=made-up-shell-4711 DATABASE_URL=made-up-shell-4712 SITE_ADDRESS=made-up.example
   AI_PROVIDER=mock APP_TAG=aaaaaaaaaaaa TAG=aaaaaaaaaaaa LISTEN=loopback:1234 ADMIN_USERNAME=made-up-shell-admin
   MIGRATION_DATABASE_URL=made-up-shell-migration APP_DB_PASSWORD=made-up-shell-password NODE_ENV=development
   DOCKER_HOST=unix:///made-up/docker.sock DOCKER_CONTEXT=example)
-UP_END='deploy: up stops after step 8 (role login); app and proxy were not started or replaced'
+UP_END='deploy: health: ok'
 
 up_setting() { secrets sh set "$@" && same "$rc" 0 "preparing $1"; }
 
@@ -54,7 +54,11 @@ STUB
 up_run() {
   local shell before i ref expected extra=() host port=443 n=$1 tag=$2 v k
   shift 2
-  local base compose migration= exclude=()
+  local base compose migration= exclude=() ending=${ENDING:-} action total=$n probes=0
+  if [ -z "${ERROR:-}" ]; then ending=${ENDING:-start listen root health}; fi
+  for action in $ending; do
+    if [ "$action" = health ]; then probes=$((probes+1)); else total=$((total+1)); fi
+  done
   # Only the migration Docker environment holds the URL. Its full inventory is compared below.
   if [[ "${ORDER:-db table migrate role}" == *migrate* && $n -gt 4 ]]; then
     migration=7; [ "$n" -lt 10 ] || migration=10
@@ -62,18 +66,25 @@ up_run() {
   fi
   [ -z "$(value LISTEN)" ] && extra=(-f "$TARGET/compose.http.yaml") || port=127.0.0.1:8443
   for shell in "${SHELLS[@]}"; do
-    rm -f "$CALLS"/docker.*.args "$CALLS"/docker.*.env "$T/checked"
+    rm -f "$CALLS"/{docker,curl}.*.{args,env} "$T/checked" trusted trust-dir
+    echo 1000 >clock
+    if [ -e warm ]; then touch warming; fi
     before=$(up_state) && : >"$T/order"
     : >"$T/record.args"
     run_err "${CLOSE:-}" "${UP_ENV[@]}" "DEPLOY_DIR=$TARGET" "DEPLOY_REQUIRE_LOOPBACK=${REQUIRE:-0}" "$shell" "$TARGET/bundle/deploy" up "$@"
     no_leak
     [ "$n" -eq 0 ] || has "$T/record.args" "$HB/awk"
-    for k in "${SEVEN[@]:0:5}" OPENAI_API_KEY; do
+    for k in "${SEVEN[@]:0:5}" OPENAI_API_KEY ANTHROPIC_API_KEY; do
       v=$(value "$k") && [ -n "$v" ] || continue
       ! grep -rqF "${exclude[@]}" -f - "$T/out" "$T/err" "$CALLS" "$T/record.args" <<<"$v" || fail "$shell: $k leaked"
     done
     [ "$before" = "$(up_state)" ] || fail "$shell: up changed the deployment directory"
-    same "$(calls docker)|$(calls curl)" "$n|0" "$shell up $*: calls"
+    same "$(calls docker)|$(calls curl)" "$total|$probes" "$shell up $*: calls"
+    [ ! -e unexpected-docker ] || fail 'unexpected Docker operation'
+    if [ "$probes" -gt 0 ]; then
+      observe_probe localhost "${port##*:}" "$probes" "${LAST_CAP:-5}"
+      has inventory "app running mindsprout-app:$tag "
+    fi
     host=$(printf '%s\n' "HOME=$T/home" "PATH=$HB" "${UP_ENV[@]: -2}")
     base=$host && compose=$(printf '%s\n' compose -f "$TARGET/compose.yaml" "${extra[@]}" --env-file "$TARGET/secrets.env")
     i=0
@@ -88,7 +99,7 @@ up_run() {
       same "$(cat "$CALLS/docker.$i.args")" "$expected" "$shell: docker $i"
       same "$(LC_ALL=C sort "$CALLS/docker.$i.env")" "$(LC_ALL=C sort <<<"$host")" "$shell: environment $i"
     done
-    [ "$n" -le 4 ] || check_db_calls "$n" "$tag" "$base" "$host" "$compose" || fail "database calls"
+    [ "$n" -le 4 ] || check_db_calls "$total" "$tag" "$base" "$host" "$compose" || fail "database calls"
     if [ -n "${ERROR:-}" ]; then
       [ "$rc" -ne 0 ] && [ ! -s "$T/out" ] || fail "$shell up $*: expected refusal $ERROR"
       if [ -n "${CLOSE:-}" ]; then [ ! -s "$T/err" ] || fail "$shell: unexpected error output"
@@ -254,5 +265,110 @@ test_deploy_up_runs_once_at_the_target_and_passes_the_tag_and_loopback_requireme
         has "$T/record.env" DEPLOY_REQUIRE_LOOPBACK=1
       else same "$(calls ssh)" 0 "local" && lacks "$T/record.env" DEPLOY_REQUIRE_LOOPBACK; fi
     done
+  done
+}
+
+finish_fixture() {
+  up_fixture && up_setting LISTEN loopback:8443 && up_setting ADMIN_USERNAME operator &&
+    up_setting AI_PROVIDER anthropic && up_setting ANTHROPIC_API_KEY <<<made-up-value-7721
+}
+
+test_up_stops_after_a_failed_start_without_leaking_docker_output() {
+  finish_fixture && touch start-failed
+  ERROR='start' ENDING=start up_run 8 bbbbbbbbbbbb
+}
+
+bad_publication() {
+  finish_fixture
+  printf '%s\n' 'abc app running mindsprout-app:bbbbbbbbbbbb 3000/tcp' "def db running postgres ${DB_PORT:-5432/tcp}" \
+    "c01 proxy running caddy $1" >reply
+  if [ -n "${2:-}" ]; then echo "$2" >>reply; fi
+  ERROR="${3:-listen}" ENDING='start listen stop' up_run 8 bbbbbbbbbbbb
+}
+
+test_up_stops_proxy_for_an_external_listener() { bad_publication "0.0.0"'.0:8443->443/tcp'; }
+test_up_stops_proxy_for_a_published_database_port() {
+  DB_PORT='[::]:5432->5432/tcp' bad_publication '127.0.0.1:8443->443/tcp'
+}
+test_up_stops_proxy_for_an_extra_ipv6_port() { bad_publication '127.0.0.1:8443->443/tcp, [::]:80->80/tcp'; }
+test_up_stops_proxy_for_another_project_container_on_all_interfaces() {
+  bad_publication '127.0.0.1:8443->443/tcp' 'd01 other running service [::]:9080->80/tcp'
+}
+test_up_stops_proxy_if_the_project_has_no_reported_containers() {
+  finish_fixture && : >reply
+  ERROR=listen ENDING='start listen stop' up_run 8 bbbbbbbbbbbb
+}
+test_up_never_reports_a_previous_app_as_the_requested_deployment() {
+  finish_fixture
+  printf '%s\n' 'abc app running mindsprout-app:aaaaaaaaaaaa' 'def db running postgres' \
+    'c01 proxy running caddy 127.0.0.1:8443->443/tcp' >reply
+  ERROR=listen ENDING='start listen stop' up_run 8 bbbbbbbbbbbb
+}
+test_up_stops_proxy_if_no_port_is_published() { bad_publication '443/tcp'; }
+test_up_stops_proxy_for_the_wrong_host_port() { bad_publication '127.0.0.1:8444->443/tcp'; }
+test_up_stops_proxy_for_the_wrong_container_port() { bad_publication '127.0.0.1:8443->80/tcp'; }
+test_up_stops_proxy_for_ambiguous_proxies() {
+  bad_publication '127.0.0.1:8443->443/tcp' 'd01 proxy running caddy 443/tcp'
+}
+test_up_stops_proxy_when_the_inventory_is_unavailable() {
+  touch inspect-failed && bad_publication '127.0.0.1:8443->443/tcp'
+}
+test_up_reports_a_failed_stop_with_the_listen_failure() {
+  touch stop-failed && bad_publication '[::]:8443->443/tcp' '' 'listen check: cannot stop proxy'
+}
+
+health_timeout() {
+  ERROR='health check' ENDING='start listen root health root health' LAST_CAP=3 up_run 8 bbbbbbbbbbbb
+  same "$(cat clock)" 1120 "waited 120 seconds"
+}
+test_up_health_timeout_leaves_the_stack_and_never_replays_database_steps() {
+  finish_fixture && echo made-up-value-7722 >answer
+  health_timeout
+}
+test_up_untrusted_tls_never_accepts_an_ok_body() {
+  finish_fixture && touch tls-failure
+  health_timeout
+}
+test_up_never_skips_verification_when_the_root_is_unreadable() {
+  finish_fixture && touch unreadable
+  ERROR='health check' ENDING='start listen root root' up_run 8 bbbbbbbbbbbb
+  same "$(cat clock)" 1120 "waited for root"
+}
+test_up_accepts_a_healthy_retry_before_the_deadline() {
+  finish_fixture && touch warm
+  ENDING='start listen root health root health' LAST_CAP=3 up_run 8 bbbbbbbbbbbb
+  same "$(cat clock)" 1117 "stopped on success"
+}
+test_up_charges_the_root_read_to_the_health_deadline() {
+  finish_fixture && touch slow-root
+  ERROR='health check' ENDING='start listen root' up_run 8 bbbbbbbbbbbb
+}
+test_up_refuses_a_healthy_response_after_the_deadline() {
+  finish_fixture && touch late
+  ERROR='health check' ENDING='start listen root health' up_run 8 bbbbbbbbbbbb
+}
+
+test_up_replaces_A_with_B_goes_back_and_applies_changed_settings_at_the_selected_tag() {
+  local shell all=("${SHELLS[@]}") SHELLS=() tag
+  finish_fixture
+  for shell in "${all[@]}"; do
+    SHELLS=("$shell")
+    up_setting LOG_LEVEL info
+    printf '%s\n' "abc app running mindsprout-app:$UP_TAG" 'def db running postgres' \
+      'c01 proxy running caddy 127.0.0.1:8443->443/tcp' >inventory
+    OSHELL=$shell observe status && same "$rc" 0 'starting tag' && has "$T/out" "tag: $UP_TAG"
+    for tag in bbbbbbbbbbbb "$UP_TAG" "$UP_TAG"; do
+      echo known >mode && echo "$tag" >"$T/tag"
+      if [ "$tag" = bbbbbbbbbbbb ]; then set --; else set -- --tag "$tag"; fi
+      CHANGES=dump ORDER='db table rows image dump migrate role' up_run 11 "$tag" "$@"
+      rm "$TARGET/backups/20261212T093000Z-$tag.dump" || fail "missing dump"
+      OSHELL=$shell observe status && same "$rc" 0 'healthy stack'
+      has "$T/out" "tag: $tag" && has "$T/out" 'health: ok' && observe_probe localhost 8443
+      if [ "$tag" = "$UP_TAG" ] && [ "$(value LOG_LEVEL)" = info ]; then
+        up_setting LOG_LEVEL warn
+        has applied "LOG_LEVEL='info'"
+      fi
+    done
+    has applied "LOG_LEVEL='warn'"
   done
 }

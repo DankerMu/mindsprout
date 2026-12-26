@@ -6,13 +6,22 @@
 deployment_snapshot() {
   set -f
   app=absent db=absent proxy=absent proxy_id='' addresses='' tag=unknown
-  format='{{if ne (lower (.Label "com.docker.compose.oneoff")) "true"}}{{.ID}} {{.Label "com.docker.compose.service"}} {{.State}} {{.Image}} {{.Ports}}{{end}}'
-  rows=$(docker_cleared -- ps -a --no-trunc --filter label=com.docker.compose.project=mindsprout-stack \
+  scope=${1:-report} expected=${2:-}
+  format='{{.ID}} {{.Label "com.docker.compose.service"}} {{.State}} {{.Image}} {{.Ports}}'
+  # At launch inspect every active project container, even one-offs and orphans.
+  # Status and ca instead report the deployed services, including stopped ones.
+  if [ "$scope" = start ]; then
+    set --
+  else
+    set -- -a
+    format='{{if ne (lower (.Label "com.docker.compose.oneoff")) "true"}}'"$format"'{{end}}'
+  fi
+  rows=$(docker_cleared -- ps "$@" --no-trunc --filter label=com.docker.compose.project=mindsprout-stack \
     --format "$format" 2>/dev/null) || return 1
   while read -r id service state image ports; do
     # A rolling replacement of app or db does not prevent reading a unique proxy's CA.
-    if [ "${1:-}" = proxy ] && [ "$service" != proxy ]; then continue; fi
-    case $service in app|db|proxy) ;; *) continue ;; esac
+    if [ "$scope" = proxy ] && [ "$service" != proxy ]; then continue; fi
+    case $service in app|db|proxy) ;; *) [ "$scope" != start ] || return 1; continue ;; esac
     case $state in created|restarting|running|removing|paused|exited|dead) ;; *) return 1 ;; esac
     case $service in
       app)
@@ -31,6 +40,14 @@ deployment_snapshot() {
         proxy=$state proxy_id=$id ;;
     esac
     for port in $ports; do
+      if [ -n "$expected" ]; then
+        case ${port%,} in
+          *'->'*) [ "$service:${port%,}" = "proxy:$expected->443/tcp" ] || return 1 ;;
+          *:*) return 1 ;;
+          [0-9]*/tcp | [0-9]*/udp | [0-9]*/sctp) continue ;;
+          *) return 1 ;;
+        esac
+      fi
       case $port in *'->'*) address=${port%%->*} ;; *) continue ;; esac
       case $address in *[!0-9a-fA-F:.\[\]]*) return 1 ;; esac
       addresses="${addresses:+$addresses }$address"
@@ -39,6 +56,15 @@ deployment_snapshot() {
 $rows
 EOF_ROWS
 }
+
+# Print only the verified proxy ID. In loopback mode the one expected port
+# must be present, even if the rest of the inventory looks healthy.
+started_proxy() (
+  deployment_snapshot start "$2" && [ "$tag" = "$1" ] &&
+    [ "$app:$db:$proxy" = running:running:running ] &&
+    { [ -z "$2" ] || [ "$addresses" = "$2" ]; } &&
+    printf '%s\n' "$proxy_id"
+)
 
 # Reject partial reads, other PEM objects or multiple roots before publishing anything.
 single_root() {
@@ -76,7 +102,15 @@ deployment_health() (
   trap 'exit 1' HUP INT TERM
   proxy_root >"$trust/root.crt" || exit 1
   # Cap both time and bytes: a stuck proxy or an error page must not stall status.
-  answer=$(env -i PATH="$PATH" HOME="$HOME" curl -q --silent --fail --noproxy '*' --max-time 5 --max-filesize 2048 \
+  budget=5
+  if [ "$#" -eq 4 ]; then
+    # Fetching the root also consumes time from up's health wait.
+    now=$(date +%s) || exit 1
+    left=$(($4 - now))
+    [ "$left" -gt 0 ] || exit 1
+    [ "$left" -ge "$budget" ] || budget=$left
+  fi
+  answer=$(env -i PATH="$PATH" HOME="$HOME" curl -q --silent --fail --noproxy '*' --max-time "$budget" --max-filesize 2048 \
     --cacert "$trust/root.crt" --capath "$trust" --connect-to "$site:$port:127.0.0.1:$port" \
     --write-out '%{http_code}' "https://$site:$port/api/healthz") || exit 1
   # The compact JSON emitted by the health route followed by the HTTP status.

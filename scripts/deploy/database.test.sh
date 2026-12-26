@@ -1,8 +1,19 @@
-# scripts/deploy/database.test.sh: steps 4–8 of up. Only the Docker boundary and UTC clock are simulated.
+# scripts/deploy/database.test.sh: the database steps and the Docker boundary shared with up.
 db_fixture() {
   mkdir -p "$T/image/db" && cp -R "$REPO/db/migrations" "$T/image/db/" || fail "no image"
   grep -qx 'ENV NODE_ENV=production' "$REPO/Dockerfile" || fail "image environment changed"
-  tool date '[ "$*" = "-u +%Y%m%dT%H%M%SZ" ] && echo 20261212T093000Z'
+  observe_stubs
+  mv "$CALLS/docker.reply" "$CALLS/report"
+  tool date 'if [ "$*" = "+%s" ]; then cat "$HOME/../clock"; else [ "$*" = "-u +%Y%m%dT%H%M%SZ" ] && echo 20261212T093000Z; fi'
+  # The first retry gets three seconds of budget. The second reaches the deadline.
+  cat >"$HB/sleep" <<'STUB'
+#!/bin/sh
+cd "$HOME/.." || exit 1
+[ "$*" = 1 ] || exit 1
+case $(cat clock) in 1000) echo 1117 >clock ;; 1117) echo 1120 >clock ;; *) exit 1 ;; esac
+STUB
+  chmod +x "$HB/sleep"
+  echo 1000 >clock
   cat >"$CALLS/docker.reply" <<'STUB'
 #!/bin/sh
 set -eu
@@ -11,12 +22,37 @@ step() { printf '%s\n' "$1" >>"$root/order"; }
 die() { printf 'made-up-%s\n' value-7890 >&2; exit 1; }
 case $1 in
   image) exit 0 ;;
+  ps)
+    if [ "$2" = -a ]; then exec "$root/calls/report" "$@"; fi
+    step listen
+    [ "$#" = 6 ] && [ "$2 $3 $4 $5" = '--no-trunc --filter label=com.docker.compose.project=mindsprout-stack --format' ] &&
+      [ "$6" = '{{.ID}} {{.Label "com.docker.compose.service"}} {{.State}} {{.Image}} {{.Ports}}' ] || die
+    [ ! -e "$root/inspect-failed" ] || die
+    cat "$root/inventory" ;;
+  exec)
+    step root
+    if [ -e "$root/slow-root" ]; then echo 1120 >"$root/clock"; fi
+    exec "$root/calls/report" "$@" ;;
   compose)
     while [ "$1" != --env-file ]; do shift; done
     shift 2
     case $1 in
       run) [ ! -x "$root/calls/container.reply" ] || exec "$root/calls/container.reply" compose -f "$dir/compose.yaml" --env-file "$dir/secrets.env" "$@"; exit 0 ;;
-      up) step db; [ "$*" = 'up -d --no-deps --pull never --wait --wait-timeout 120 db' ] && [ "$mode" != timeout ] || die ;;
+      up)
+        if [ "$*" = 'up -d --pull never app proxy' ]; then
+          step start
+          [ ! -e "$root/start-failed" ] || die
+          case $HTTPS_PUBLISH in
+            443) ports="[::]:443->443/tcp, [::]:80->80/tcp" ;;
+            *) ports="$HTTPS_PUBLISH->443/tcp" ;;
+          esac
+          sed -n '/^LOG_LEVEL=/p' "$dir/secrets.env" >"$root/applied"
+          printf '%s\n' "abc app running mindsprout-app:$APP_TAG 3000/tcp" 'def db running postgres 5432/tcp' \
+            "c01 proxy running caddy 80/tcp, $ports, 443/udp" >"$root/inventory"
+          if [ -e "$root/reply" ]; then cp "$root/reply" "$root/inventory"; fi
+          printf 'made-up-%s\n' value-7720
+        else step db; [ "$*" = 'up -d --no-deps --pull never --wait --wait-timeout 120 db' ] && [ "$mode" != timeout ] || die; fi ;;
+      stop) step stop; [ "$*" = 'stop proxy' ] && [ ! -e "$root/stop-failed" ] || die ;;
       exec)
         [ "$2 $3" = '-T db' ] && shift 3 || die
         if [ "$1" = pg_dump ]; then
@@ -76,7 +112,7 @@ up_state() { if [ -n "${CHANGES:-}" ]; then state | grep -vE '\./backups(/20[0-9
 # Each Compose call reuses the same files and environment as step 3. The two one-offs have no inherited keys.
 check_db_calls() {
   local n=$1 tag=$2 base=$3 host=$4 compose=$5 call got i expected
-  same "$(tr '\n' ' ' <"$T/order")" "${ORDER:-db table migrate role} " "step order"
+  same "$(tr '\n' ' ' <"$T/order")" "${ORDER:-db table migrate role}${ending:+ $ending} " "step order"
   for ((i=5;i<=n;i++)); do
     call=$(cat "$CALLS/docker.$i.args") got=$(LC_ALL=C sort "$CALLS/docker.$i.env")
     if [[ $call == compose$'\n'* ]]; then
@@ -87,7 +123,8 @@ check_db_calls() {
       if [ "$i" = "${migration:-}" ]; then
         expected=$(printf '%s\n' "$base" "MIGRATION_DATABASE_URL=$(value MIGRATION_DATABASE_URL)")
         same "$(sed -n 11p "$CALLS/docker.$i.args")" "mindsprout-app:$tag" "migration image"
-      else same "$(sed -n 8p "$CALLS/docker.$i.args")" "mindsprout-app:$tag" "schema image"; fi
+      elif [[ $call == run$'\n'* ]]; then same "$(sed -n 8p "$CALLS/docker.$i.args")" "mindsprout-app:$tag" "schema image"
+      elif [[ $call != ps$'\n'* && $call != exec$'\n'* ]]; then fail "unexpected docker $i"; fi
     fi
     [ "$got" = "$(LC_ALL=C sort <<<"$expected")" ] || fail "docker $i environment"
   done
