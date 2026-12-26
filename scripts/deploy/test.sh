@@ -20,6 +20,8 @@ run_host() { HB="$T/host:$HB" run "$@"; }
 # run_err HOW [NAME=value]... CMD...: run with CMD's stderr open (HOW empty), closed (closed), or a pipe
 # with no reader (broken), so that every write to it raises SIGPIPE. The FIFO's write end is opened while
 # a read-write descriptor on it is open, which then closes: no open waits on another process.
+# In closed and broken modes $T/err captures only the outer sh's own stderr. Check the command's
+# diagnostics in open mode. Its status, stdout and side effects remain observable in every mode.
 run_err() {
   local how=$1 && shift
   case $how in
@@ -29,6 +31,19 @@ run_err() {
       run sh -c 'exec env "$@" 2>&8 8>&-' _ "$@" && exec 8>&- && rm "$T/fifo" ;;
     *) run "$@" ;;
   esac
+}
+# Bash 3.2 can retry a failed diagnostic on stdout if the caller ignores SIGPIPE.
+# Exercise the system bash on macOS even when PATH selects a newer bash.
+quiet_dev_refusal() {
+  local shell how
+  for shell in bash /bin/bash; do
+    [ "$shell" = bash ] || [ -x "$shell" ] || continue
+    for how in broken closed; do
+      HB="$T/host:$HB" run_err "$how" sh -c 'trap "" PIPE; exec "$@"' _ "$shell" "$@"
+      same "$rc" 1 "$shell $1 with stderr $how: exit status"
+      [ ! -s "$T/out" ] || fail "$shell $1 with stderr $how: stdout not empty: $(cat "$T/out")"
+    done
+  done
 }
 fail() { printf '%s\n' "$*" && exit 1; }
 same() { [ "$1" = "$2" ] || fail "$3: expected [$2], got [$1]"; }
