@@ -24,7 +24,7 @@ tunnel_forward() {
   lacks "$CALLS/ssh.1.env" DEPLOY_SECRET_
   lacks "$CALLS/ssh.1.env" DEPLOY_EMULATED
   lacks "$CALLS/ssh.1.env" DEPLOY_REQUIRE_LOOPBACK
-  same "$(cat "$CALLS/ssh.1.args")" "$(printf '%s\n' -N -T -S none -o ControlMaster=no -o ForkAfterAuthentication=no \
+  same "$(cat "$CALLS/ssh.1.args")" "$(printf '%s\n' -F none -N -T -S none -o ControlMaster=no -o ForkAfterAuthentication=no \
     -o ExitOnForwardFailure=yes -o GatewayPorts=no -o ClearAllForwardings=no -o PermitLocalCommand=no \
     -L "127.0.0.1:$port:127.0.0.1:$port" -- "$destination")" "only the configured loopback forward"
 }
@@ -37,7 +37,7 @@ test_tunnel_defaults_to_8443_at_the_configured_destination() {
   has "$REPO/package.json" '"deploy:tunnel": "bash scripts/deploy/tunnel.sh"'
 }
 
-test_tunnel_preserves_the_alias_and_inclusive_port_boundaries() {
+test_tunnel_preserves_the_destination_and_inclusive_port_boundaries() {
   local port
   for port in 9443 1024 65535; do
     rm -f "$CALLS"/ssh.1.*
@@ -46,6 +46,49 @@ test_tunnel_preserves_the_alias_and_inclusive_port_boundaries() {
     same "$rc" 0 "tunnel on port $port"
     tunnel_forward "$port" example-alias
   done
+}
+
+test_tunnel_ignores_ambient_forwards_and_alias_rewrites() {
+  TUNNEL_HOST=example-alias tunnel_fixture
+  # Only the stub reads these synthetic directives. LocalForward is additive even
+  # when the command line specifies an explicit loopback listener.
+  cat >"$T/home/ambient" <<'CONFIG'
+Host *
+  LocalForward *:9000 127.0.0.1:9000
+  Include extra
+Host example-alias
+  HostName rewritten.example
+CONFIG
+  echo 'LocalForward *:9001 127.0.0.1:9001' >"$T/home/extra"
+  cat >"$CALLS/ssh.reply" <<'STUB'
+#!/bin/sh
+cd "$HOME" || exit 1
+config=ambient
+while [ "$#" -gt 0 ]; do
+  case $1 in
+    -F) config=$2; shift ;;
+    -L) echo "$2" >>forwards; shift ;;
+    --) shift; break ;;
+  esac
+  shift
+done
+echo "$1" >destination
+if [ "$config" != none ]; then
+  awk -v host="$1" '
+    $1 == "Host" { matchHost = ($2 == "*" || $2 == host) }
+    matchHost && $1 == "HostName" { print $2 > "destination" }
+    matchHost && $1 == "LocalForward" { print $2 ":" $3 }
+    matchHost && $1 == "Include" { while ((getline line < $2) > 0) {
+      split(line, fields); print fields[2] ":" fields[3]
+    } }
+  ' ambient >>forwards
+fi
+STUB
+  tunnel_run
+  same "$rc" 0 'isolate tunnel'
+  same "$(cat "$T/home/destination")|$(cat "$T/home/forwards")" \
+    'example-alias|127.0.0.1:8443:127.0.0.1:8443' 'destination and listeners'
+  tunnel_forward 8443 example-alias
 }
 
 test_tunnel_refuses_out_of_range_or_invalid_ports_without_ssh() {

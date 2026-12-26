@@ -24,10 +24,10 @@ trap 'stop_tunnel 129' HUP
 trap 'stop_tunnel 130' INT
 trap 'stop_tunnel 143' TERM
 
-# Keep the target's SSH alias and authentication settings. The alias must have no
-# extra forwards. Disable sharing and backgrounding so the tunnel dies with us.
+# Configured forwards accumulate with -L. Ignore both config files and require a
+# directly resolvable destination. Disable sharing and forking to own the listener.
 endpoint=127.0.0.1:$DEPLOY_TUNNEL_PORT
-ssh -N -T -S none -o ControlMaster=no -o ForkAfterAuthentication=no \
+ssh -F none -N -T -S none -o ControlMaster=no -o ForkAfterAuthentication=no \
   -o ExitOnForwardFailure=yes -o GatewayPorts=no -o ClearAllForwardings=no -o PermitLocalCommand=no \
   -L "$endpoint:$endpoint" -- "$DEPLOY_SSH" >/dev/null 2>&1 &
 wait "$!" || tunnel_fail "$?" 'SSH forwarding failed'
