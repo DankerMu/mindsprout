@@ -8,14 +8,14 @@ db_fixture() {
     cd "$HOME/.." && cat clock || exit 1
     if [ -e block ] && [ ! -e reader ]; then echo 1119 >clock; fi
   else [ "$*" = "-u +%Y%m%dT%H%M%SZ" ] && echo 20261212T093000Z; fi'
-  ln -s "$(command -v sleep)" "$T/nap"
+  ln -s "$(command -v sleep)" "$T/real/sleep"
   # The first retry gets three seconds of budget. The second reaches the deadline.
   cat >"$HB/sleep" <<'STUB'
 #!/bin/sh
 cd "$HOME/.." || exit 1
 if [ -e block ] || [ "$1" != 1 ]; then
   echo "$$" >>timers
-  exec ./nap "$@"
+  exec ./real/sleep "$@"
 fi
 [ "$*" = 1 ] || exit 1
 case $(cat clock) in 1000) echo 1117 >clock ;; 1117) echo 1120 >clock ;; *) exit 1 ;; esac
@@ -44,7 +44,7 @@ case $1 in
       echo "$$" >"$root/reader"
       "$root/real/date" +%s >"$root/began"
       echo 1120 >"$root/clock"
-      exec "$root/nap" 10
+      exec "$root/real/sleep" 10
     fi
     if [ -e "$root/slow-root" ]; then echo 1120 >"$root/clock"; fi
     exec "$root/calls/report" "$@" ;;
