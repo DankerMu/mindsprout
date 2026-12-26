@@ -16,7 +16,13 @@ run_on_target() (
     export DEPLOY_DIR DEPLOY_EMULATED=1
     exec ./deploy "$@"
   fi
-  command="cd $(quote "$DEPLOY_DIR/bundle") && DEPLOY_DIR=$(quote "$DEPLOY_DIR") DEPLOY_REQUIRE_LOOPBACK=1 ./deploy"
+  # The target's login shell may itself supply a secret that takes priority over
+  # stdin, or turn on emulation. Strip those exports there too, before ./deploy.
+  # Use only POSIX builtins, without putting the listing in a child argument.
+  command='set +ax; { unset DEPLOY_EMULATED _ms && _ms=$(export -p) || exit 1; '
+  command+='while [ "$_ms" != "${_ms#*DEPLOY_SECRET_}" ]; do _ms=${_ms#*DEPLOY_SECRET_}; '
+  command+='unset "DEPLOY_SECRET_${_ms%%[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_]*}" || exit 1; done; unset _ms; } 2>/dev/null && '
+  command+="cd $(quote "$DEPLOY_DIR/bundle") && DEPLOY_DIR=$(quote "$DEPLOY_DIR") DEPLOY_REQUIRE_LOOPBACK=1 ./deploy"
   for arg in "$@"; do command+=" $(quote "$arg")"; done
   exec ssh -- "$DEPLOY_SSH" "$command"
 )

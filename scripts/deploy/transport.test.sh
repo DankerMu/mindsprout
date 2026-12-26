@@ -37,3 +37,12 @@ test_wrapper_passes_a_refusal_of_the_bundle_command_on() {
   run bash "$WRAPPER" frobnicate
   refused frobnicate
 }
+
+# The login-shell cleanup must not change the destination, working directory,
+# command or quoting. The staged entry separately verifies its resulting environment.
+expected_ssh_args() {
+  local prefix='set +ax; { unset DEPLOY_EMULATED _ms && _ms=$(export -p) || exit 1; '
+  prefix+='while [ "$_ms" != "${_ms#*DEPLOY_SECRET_}" ]; do _ms=${_ms#*DEPLOY_SECRET_}; '
+  prefix+='unset "DEPLOY_SECRET_${_ms%%[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_]*}" || exit 1; done; unset _ms; } 2>/dev/null && '
+  printf '%s\n' -- ops@acceptance.example "${prefix}cd '$TARGET/bundle' && DEPLOY_DIR='$TARGET' DEPLOY_REQUIRE_LOOPBACK=1 ./deploy $1"
+}
