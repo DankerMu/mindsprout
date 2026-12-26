@@ -151,7 +151,7 @@ The stack SHALL add no package dependency to `package.json`.
 The app image SHALL be built from one `Dockerfile` at the repository root, for `linux/amd64` only, on Ubuntu 24.04. Node and pnpm in the image SHALL be the versions `.tool-versions` pins.
 
 - The build stage SHALL install with the frozen lockfile and run `pnpm build`, except on the host-built path of "The build path is measured and the runbook records it".
-- The runtime stage SHALL hold the build output, the production dependencies, `db/migrations`, `scripts/db-migrate.mjs`, the environment check and what `next start` needs. It SHALL hold no development dependency.
+- The runtime stage SHALL hold the build output, the production dependencies, `db/migrations`, `scripts/db-migrate.mjs`, the environment check and what `next start` needs. It SHALL exclude development dependencies as defined in "Runtime contents".
 - The build stage SHALL remove source maps under `.next/server` and `.next/build` before copying the output into the runtime stage. The image MAY retain generated types and diagnostics, `next.config.ts`, package metadata and lockfile, dependency patches and native installation scripts.
 - The environment check SHALL be one command of the image that runs `loadEnv` of `src/shared/env.ts` on the container's environment, prints the name of each invalid field and no value, and exits non-zero when a field is invalid and 0 otherwise. The build stage SHALL compile it from `src/shared/env.ts` as that file is: the environment check SHALL change no file under `src/`, and the schema SHALL NOT be restated in another file. `up` runs it ("up refuses an invalid environment before it changes anything").
 - The production install SHALL run with lifecycle scripts disabled and SHALL be followed by `pnpm native:installed`; when `pnpm native:installed` fails, the image build SHALL fail.
@@ -182,7 +182,7 @@ How the image is named and tagged is defined in "deploy:build builds from a clea
 
 - **WHEN** the image's file system is inspected
 - **THEN** it holds `db/migrations` and `scripts/db-migrate.mjs`
-- **AND** it holds no `.env` file and no package that `package.json` lists only under `devDependencies`, for example `vitest`
+- **AND** it holds no `.env` file. For each name listed only under `devDependencies` in the root `package.json`, the image excludes the root's development version. It may hold a different version only if that exact name and version resolve from a production package's own `dependencies`. The image excludes `vitest` and the root's `postcss` pin but keeps the different version required by `next`.
 
 #### Scenario: Every saved app layer excludes server and build source maps
 
