@@ -243,8 +243,12 @@ if st is None: os.killpg(pid, signal.SIGKILL)
 if mode == "none": assert select.select([s], [], [], 0)[0] and os.read(s, 1024) == text
 more(0.1); print(st, int(off), int(echo()), flush=True); os.write(1, b"".join(shown))'
 
-test_secrets_set_in_a_terminal_prompts_without_echo_and_turns_the_echo_on_again() {
+terminal_fixture() {
   python3 -m venv --without-pip "$T/pty" || fail "cannot create the virtual environment for the terminal test"
+}
+
+test_secrets_set_in_a_terminal_prompts_without_echo_and_turns_the_echo_on_again() {
+  terminal_fixture
   local shell row mode want got kept paths st off on rows=("type|0 1 1|made-up-value-4741" "enter|2 1 1|" "INT|- 1 1|" "TERM|- 1 1|"
     "nul|2 1 1|" "variable|0 0 1|made-up-value-4742" "stty|2 0 1|" "before|1 0 1|")
   for shell in "${SHELLS[@]}"; do
@@ -389,19 +393,199 @@ test_deploy_secrets_runs_init_and_list_once_over_ssh_and_with_local() {
   outside "with local"
 }
 
-test_deploy_secrets_refuses_every_subcommand_but_init_and_list_before_it_reads_the_target() {
+test_deploy_secrets_refuses_unknown_subcommands_before_it_reads_the_target() {
   local conf args close
   recording_bundle
   for conf in DEPLOY_SSH=ops@acceptance.example ""; do
     rm -rf deploy && { [ -z "$conf" ] || target "$conf" "DEPLOY_DIR=$TARGET"; }
     run BASHOPTS=nocasematch /bin/bash -O nocasematch "$SECRETS_SH" LIST
-    refused 'init or list' && same "$(calls ssh)" 0 "mixed-case wrapper command"
-    for args in "" set "set OPENAI_API_KEY made-up-value-4782" "set AI_MODEL made-up-model" made-up-4783 "--from-env MADE_UP_4784 init"; do
+    refused 'init, set or list' && same "$(calls ssh)" 0 "mixed-case wrapper command"
+    for args in "" made-up-4783 "--from-env MADE_UP_4784 init"; do
       for close in "" closed broken; do
         run_err "$close" bash "$SECRETS_SH" $args
         same "$([ "$rc" -ne 0 ] && echo refused)|$(cat "$T/out" "$T/err")|$(calls ssh)|$([ ! -e "$T/record.args" ] || echo ran)" \
-          "refused|$([ -n "$close" ] || echo "pnpm deploy:secrets takes the subcommand init or list")|0|" "${conf:-no target}, [$args], stderr ${close:-open}"
+          "refused|$([ -n "$close" ] || echo "deploy: pnpm deploy:secrets takes the subcommand init, set or list")|0|" "${conf:-no target}, [$args], stderr ${close:-open}"
       done
     done
   done
 }
+
+# A refusal to choose a value never reaches the target, with or without a terminal.
+wrapper_refusal() {
+  local reason=$1 shell how before
+  shift
+  fixture && recording_bundle && target DEPLOY_SSH=ops@acceptance.example "DEPLOY_DIR=$TARGET"
+  before=$(kept)
+  for shell in /bin/bash bash; do
+    for how in '' closed broken; do
+      run_err "$how" "${CALLER[@]}" "$shell" "$SECRETS_SH" set "$@" </dev/null
+      no_leak
+      if [ -z "$how" ]; then refused "$reason"
+      elif [[ $rc = 0 || -s $T/out || -s $T/err ]]; then fail "refusal with stderr $how"; fi
+      [[ ! -e $T/record.args && $(calls ssh) = 0 && $(kept) = "$before" ]] || fail "reached the target"
+    done
+  done
+}
+
+test_wrapper_set_needs_a_key() { wrapper_refusal 'set <KEY>'; }
+test_wrapper_set_refuses_unknown_keys() { wrapper_refusal NOT_A_KEY NOT_A_KEY "$SECRET"; }
+test_wrapper_set_refuses_generated_keys() { wrapper_refusal DATABASE_URL DATABASE_URL "$SECRET"; }
+test_wrapper_set_refuses_secret_arguments() {
+  wrapper_refusal OPENAI_API_KEY OPENAI_API_KEY "$SECRET"
+  wrapper_refusal ANTHROPIC_API_KEY ANTHROPIC_API_KEY "$SECRET"
+  rm deploy/target.conf
+  run bash "$SECRETS_SH" set OPENAI_API_KEY "$SECRET"
+  no_leak && refused OPENAI_API_KEY
+}
+test_wrapper_set_never_uses_the_destination_name_as_a_source() {
+  CALLER=(OPENAI_API_KEY="$SECRET")
+  wrapper_refusal OPENAI_API_KEY OPENAI_API_KEY --from-env OPENAI_API_KEY
+}
+test_wrapper_set_refuses_a_bad_key_without_echoing_arbitrary_text() {
+  wrapper_refusal 'set <KEY>' 'AI_MODEL LOG_LEVEL' "$SECRET"
+  wrapper_refusal 'set <KEY>' "AI_MODEL$SECRET" "$SECRET"
+}
+test_wrapper_set_needs_the_source_name() { wrapper_refusal --from-env AI_MODEL --from-env; }
+test_wrapper_set_refuses_extra_arguments() { wrapper_refusal 'set <KEY>' AI_MODEL --from-env SOURCE "$SECRET"; }
+test_wrapper_set_refuses_mixed_sources() { wrapper_refusal 'set <KEY>' AI_MODEL "$SECRET" --from-env SOURCE; }
+test_wrapper_set_refuses_malformed_names_without_evaluation() {
+  wrapper_refusal --from-env OPENAI_API_KEY --from-env "data[\$(: >marker)]"
+  [ ! -e marker ] || fail 'evaluated variable name'
+  wrapper_refusal --from-env OPENAI_API_KEY --from-env 123
+  wrapper_refusal --from-env OPENAI_API_KEY --from-env ''
+}
+test_wrapper_set_ignores_the_bare_key_and_nonterminal_input() {
+  CALLER=(OPENAI_API_KEY="$SECRET")
+  wrapper_refusal OPENAI_API_KEY OPENAI_API_KEY
+  run "${CALLER[@]}" bash "$SECRETS_SH" set OPENAI_API_KEY <<<"$SECRET"
+  no_leak && refused OPENAI_API_KEY
+  same "$(calls ssh)" 0 'no SSH for piped input'
+}
+test_wrapper_set_does_not_fall_back_from_an_unset_variable() {
+  CALLER=(DEPLOY_SECRET_OPENAI_API_KEY="$SECRET")
+  wrapper_refusal MADE_UP_SOURCE OPENAI_API_KEY --from-env MADE_UP_SOURCE
+}
+test_wrapper_set_does_not_fall_back_from_an_empty_variable() {
+  CALLER=(DEPLOY_SECRET_OPENAI_API_KEY="$SECRET" MADE_UP_SOURCE=)
+  wrapper_refusal MADE_UP_SOURCE OPENAI_API_KEY --from-env MADE_UP_SOURCE
+}
+test_wrapper_set_rejects_lines_that_cannot_travel_literally() {
+  local v
+  for v in "$SECRET"$'\n' "$SECRET"$'\nmore' "$SECRET"$'\r' "$SECRET'" "$SECRET\\"; do
+    CALLER=(MADE_UP_SOURCE="$v")
+    wrapper_refusal OPENAI_API_KEY OPENAI_API_KEY --from-env MADE_UP_SOURCE
+    wrapper_refusal AI_MODEL AI_MODEL "$v"
+  done
+  CALLER=(DEPLOY_SECRET_AI_MODEL="$SECRET")
+  wrapper_refusal AI_MODEL AI_MODEL ''
+}
+
+# Use the real bundle for local writes. The recorder sees child tools, never the
+# initial invocation with the plain value the wrapper is allowed to accept.
+wrapper_tools() {
+  fixture && tool_recorder && record_tools
+  target "DEPLOY_DIR=$TARGET" "DEPLOY_TRANSPORT=$1" DEPLOY_SSH=ops@acceptance.example
+}
+wrapper_private() {
+  local log
+  no_leak
+  for log in "$T/record.args" "$T/record.env"; do
+    if [ -f "$log" ]; then lacks "$log" made-up-value && lacks "$log" made-up-shell; fi
+  done
+}
+test_wrapper_set_uses_local_named_then_prefixed_sources_literally() {
+  local shell src literal="  made-up-value-\$HOME#* 模型  "
+  wrapper_tools local
+  for shell in /bin/bash "$(command -v bash)"; do
+    for src in MADE_UP_SOURCE here value; do
+      run "$src=$literal" DEPLOY_SECRET_OPENAI_API_KEY="$SECRET" "$shell" "$SECRETS_SH" set OPENAI_API_KEY --from-env "$src"
+      wrapper_private
+      [[ $rc = 0 && ! -s $T/out && ! -s $T/err && $(value OPENAI_API_KEY) = "$literal" ]] ||
+        fail "$shell: named source $src"
+    done
+    run DEPLOY_SECRET_OPENAI_API_KEY="$SECRET" "$shell" "$SECRETS_SH" set OPENAI_API_KEY
+    wrapper_private
+    [[ $rc = 0 && $(value OPENAI_API_KEY) = "$SECRET" ]] || fail "$shell: prefixed source"
+    run DEPLOY_SECRET_AI_MODEL="$SECRET" "$shell" "$SECRETS_SH" set AI_MODEL "$literal"
+    wrapper_private
+    [[ $rc = 0 && $(value AI_MODEL) = "$literal" ]] || fail "$shell: plain argument"
+  done
+  has "$T/record.args" "$HB/mv"
+  same "$(calls ssh)" 0 'local transport'
+}
+test_wrapper_set_ssh_receives_only_the_key_and_one_stdin_line() {
+  local shell key source
+  wrapper_tools ssh
+  cat >"$CALLS/ssh.reply" <<'STUB'
+#!/bin/sh
+cat >"$HOME/../input"
+echo recorded-out; echo recorded-err >&2; exit 7
+STUB
+  chmod +x "$CALLS/ssh.reply"
+  for shell in /bin/bash "$(command -v bash)"; do
+    for source in named prefixed plain; do
+      rm -f "$CALLS"/ssh.1.* input
+      key=ANTHROPIC_API_KEY
+      case $source in
+        named) CALLER=(MADE_UP_SOURCE="$SECRET" DEPLOY_SECRET_ANTHROPIC_API_KEY=made-up-value-second); set -- --from-env MADE_UP_SOURCE ;;
+        prefixed) CALLER=(DEPLOY_SECRET_ANTHROPIC_API_KEY="$SECRET"); set -- ;;
+        plain) CALLER=(); key=AI_MODEL; set -- "$SECRET" ;;
+      esac
+      run SHELLOPTS=xtrace:allexport BASHOPTS=nocasematch value=initial DEPLOY_SECRET_UNUSED=made-up-value-other \
+        "${CALLER[@]}" "$shell" "$SECRETS_SH" set "$key" "$@"
+      wrapper_private
+      same "$rc|$(cat "$T/out")|$(tail -1 "$T/err")|$(calls ssh)" '7|recorded-out|recorded-err|1' "$shell: $source"
+      cmp -s input <(printf '%s\n' "$SECRET") || fail 'wrong SSH input'
+      lacks "$CALLS/ssh.1.env" DEPLOY_SECRET_
+      same "$(cat "$CALLS/ssh.1.args")" "$(printf '%s\n' -- ops@acceptance.example \
+        "cd '$TARGET/bundle' && DEPLOY_DIR='$TARGET' DEPLOY_REQUIRE_LOOPBACK=1 ./deploy 'secrets' 'set' '$key'")" 'SSH command'
+    done
+  done
+}
+
+test_wrapper_set_rejects_a_missing_local_file_without_disclosing_the_value() {
+  wrapper_tools local && rm "$TARGET/secrets.env"
+  run MADE_UP_SOURCE="$SECRET" /bin/bash "$SECRETS_SH" set OPENAI_API_KEY --from-env MADE_UP_SOURCE
+  wrapper_private && refused 'secrets init'
+  same "$rc" 1 "bundle command exit status"
+  [ ! -e "$TARGET/secrets.env" ] || fail 'set created secrets file'
+}
+
+wrapper_terminal() {
+  local mode=$1 shell got kept st off on input=$SECRET action=$1
+  if [[ $mode == none || $mode == stty ]]; then input=unused; action=none; fi
+  shift
+  terminal_fixture
+  for shell in /bin/bash "$(command -v bash)"; do
+    fixture && target DEPLOY_TRANSPORT=local "DEPLOY_DIR=$TARGET"
+    kept=$(kept)
+    if [ "$mode" = stty ]; then tool stty '[ "$1" != -echo ] || exit 1' 'exec "$real" "$@"'; fi
+    got=$("$T/pty/bin/python3" -c "$PTY" "$action" "$input" "$T/out" /usr/bin/env -i "PATH=$HB" "HOME=$T/home" \
+      "${CALLER[@]}" "$shell" "$SECRETS_SH" set OPENAI_API_KEY "$@") && read -r st off on <<<"$got" || fail 'terminal failed'
+    [ ! -s "$T/out" ] || fail 'unexpected terminal stdout'
+    [[ $got != *made-up* ]] || fail 'terminal disclosed a value'
+    if [ "$mode" = stty ]; then
+      [[ $got == *OPENAI_API_KEY* && $got != *'value of '* && $off == 0 ]] || fail 'prompted with echo on'
+    elif [ "$mode" = none ]; then
+      [[ $got == *MADE_UP_SOURCE* && $got != *'value of '* && $off == 0 ]] || fail 'missing explicit source prompted'
+    else
+      [[ $got == *OPENAI_API_KEY* && $got != *made-up* && $off == 1 ]] || fail 'unsafe terminal prompt'
+    fi
+    same "$on" 1 'echo restored'
+    if [ "$mode" = type ]; then
+      [[ $st = 0 && $(value OPENAI_API_KEY) = "$SECRET" ]] || fail 'prompt value not written'
+    else
+      [[ $st =~ ^-?[1-9][0-9]*$ && $(kept) = "$kept" ]] || fail 'refusal changed the file'
+    fi
+  done
+}
+test_wrapper_set_prompt_does_not_echo() { CALLER=(DEPLOY_SECRET_OPENAI_API_KEY=); wrapper_terminal type; }
+test_wrapper_set_empty_name_value_skips_the_prompt() {
+  CALLER=(MADE_UP_SOURCE= DEPLOY_SECRET_OPENAI_API_KEY=made-up-value-second)
+  wrapper_terminal none --from-env MADE_UP_SOURCE
+}
+test_wrapper_set_empty_prompt_is_refused() { wrapper_terminal enter; }
+test_wrapper_set_nul_at_the_prompt_is_refused() { wrapper_terminal nul; }
+test_wrapper_set_requires_echo_off() { wrapper_terminal stty; }
+test_wrapper_set_interrupted_prompt_restores_echo() { wrapper_terminal TERM; }
+test_wrapper_set_ctrl_c_restores_echo() { wrapper_terminal INT; }
