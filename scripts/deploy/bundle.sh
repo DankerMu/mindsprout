@@ -133,6 +133,8 @@ trap '[ -n "$ok" ] || rm -f "$out" "$out.sha256"; rm -rf "$tmp"' EXIT
 stage "$tmp/b" "mindsprout-app:$tag" "$db" "$proxy" &&
   (cd "$tmp/b" && set -- deploy lib/ "${libs[@]}" images.tar compose.yaml compose.http.yaml Caddyfile MANIFEST DEPLOY.md &&
     tar --format=ustar --owner=0 --group=0 --numeric-owner --no-recursion -cf ../bundle.tar "$@" &&
-    { [ "$(tar -tf ../bundle.tar)" = "$(printf '%s\n' "$@")" ] || dev_refuse "$CMD: the bundle does not hold its entries"; }) &&
+    if ! listing=$(tar -tf ../bundle.tar) || [ "$listing" != "$(printf '%s\n' "$@")" ]; then
+      dev_refuse "$CMD: the bundle does not hold its entries"
+    fi) &&
   sum=$(sha256 "$tmp/bundle.tar") && printf '%s  %s\n' "$sum" "${out##*/}" >"$tmp/bundle.sha256" &&
   mv "$tmp/bundle.tar" "$out" && mv "$tmp/bundle.sha256" "$out.sha256" && ok=1

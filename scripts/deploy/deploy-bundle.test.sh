@@ -316,6 +316,22 @@ test_bundle_refuses_wrong_names_even_when_the_listing_length_matches() {
   same "$(ls -A deploy/out)" '' 'deploy/out after a wrong listing'
 }
 
+test_bundle_refuses_a_failed_listing_even_after_tar_printed_every_entry() {
+  local entries
+  bundle_repo && mkdir deploy/out || fail 'no empty output directory'
+  stand_in tar 'if [ "$*" = "-tf ../bundle.tar" ]; then' \
+    '  "$real" "$@" && : >"$HOME/listed"; exit 1' 'else exec "$real" "$@"; fi'
+  stand_in shasum '[ ! -e "$HOME/listed" ] || : >"$HOME/checksummed"' 'exec "$real" "$@"'
+  run_host bash "$BUNDLE"
+  [ -e "$T/home/listed" ] || fail 'the real listing did not complete'
+  same "$rc" 1 'tar failed after a complete listing'
+  [ ! -s "$T/out" ] && printf '%s\n' 'deploy:bundle: the bundle does not hold its entries' | cmp -s - "$T/err" ||
+    fail 'wrong output after a failed listing'
+  [ ! -e "$T/home/checksummed" ] || fail 'checksummed a bundle after a failed listing'
+  entries=$(ls -A deploy/out) || fail 'cannot inspect deploy/out'
+  same "$entries" '' 'deploy/out after a failed listing'
+}
+
 test_bundle_that_fails_after_the_first_rename_or_whose_tar_lacks_an_entry_leaves_no_file_of_the_tag() {
   bundle_repo && stand_in mv "[ ! -e '$T/mv.once' ] || exit 1" ": >'$T/mv.once'" 'exec "$real" "$@"'
   run_host bash "$BUNDLE"
