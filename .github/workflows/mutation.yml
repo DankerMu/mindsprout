@@ -11,26 +11,42 @@ on:
       - pnpm-lock.yaml
       - .tool-versions
       - .github/workflows/mutation.yml
+      - scripts/mutation-*.mjs
   workflow_dispatch:
 
 permissions:
   contents: read
 
+env:
+  MUTATION_HEAD: ${{ github.event.pull_request.head.sha || github.sha }} # Test exactly the source commit on PRs too.
+
 jobs:
   mutation:
-    name: Mutation testing (stryker, advisory)
+    name: Mutation partition ${{ matrix.shard }}
+    strategy:
+      fail-fast: false # Keep every worker's diagnostics on an incomplete run.
+      matrix:
+        shard: [full, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
+    env:
+      MUTATION_SHARD: ${{ matrix.shard }}
     runs-on: ubuntu-latest
-    # Budget evidence: decisions/implemented/testing/0018-bounded-full-mutation-completion.md.
+    # Decision 0071 keeps decision 0018’s command and job budgets per worker.
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ env.MUTATION_HEAD }}
+      - run: test "$(git rev-parse HEAD)" = "$MUTATION_HEAD"
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .tool-versions
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Run and validate full mutation scope
+      - name: Exercise partition and interruption contracts
+        if: matrix.shard == 'full'
+        run: node --test scripts/mutation-*.test.mjs
+      - name: Run and validate assigned scope
         id: mutation-run
         shell: bash
         run: |
@@ -38,7 +54,7 @@ jobs:
           mkdir -p reports/mutation
           # Remove only this invocation's owned outputs; stale reports cannot qualify.
           rm -rf -- reports/mutation/events
-          rm -f -- stryker.log reports/mutation/{index.html,mutation.json,identity.log,console.log,resources.jsonl,time.txt,stryker.log,telemetry-errors.log,stryker.config.mjs,tracked-source-test-files.txt,command.txt,sampler.log,event-timestamps.json,finalization.log,exit-status.json,exit-status.txt,accepted-completion.json}
+          rm -f -- stryker.log reports/mutation/{index.html,mutation.json,identity.log,console.log,resources.jsonl,time.txt,stryker.log,telemetry-errors.log,stryker.config.mjs,tracked-source-test-files.txt,command.txt,sampler.log,event-timestamps.json,finalization.log,exit-status.json,exit-status.txt,accepted-completion.json,partition.json}
           telemetry_pid=
           command_status=not-started
           capture_status=not-started
@@ -77,7 +93,6 @@ jobs:
             node --input-type=module - "$status" "$command_status" "$capture_status" <<'FINALIZE'
           import fs from 'node:fs';
           import path from 'node:path';
-          import { pathToFileURL } from 'node:url';
           let status = Number(process.argv[2]);
           const directory = 'reports/mutation';
           const errors = [];
@@ -115,58 +130,8 @@ jobs:
           }
           if (status === 0) {
             try {
-              requireFile('index.html');
-              const report = JSON.parse(fs.readFileSync(requireFile('mutation.json'), 'utf8'));
-              const eventsDirectory = path.join(directory, 'events');
-              const plans = fs.existsSync(eventsDirectory)
-                ? fs.readdirSync(eventsDirectory).filter((name) => name.endsWith('-onMutationTestingPlanReady.json'))
-                : [];
-              if (plans.length !== 1) throw new Error(`Expected exactly one plan event; found ${plans.length}`);
-              const plan = JSON.parse(fs.readFileSync(requireFile(`events/${plans[0]}`), 'utf8'));
-              if (!Array.isArray(plan.mutantPlans) || plan.mutantPlans.length === 0) {
-                throw new Error('Mutation plan must be nonempty');
-              }
-              function sourcePath(value) {
-                if (typeof value !== 'string' || value.length === 0) throw new Error('Invalid source path');
-                return path.resolve(value.replaceAll('\\', '/'));
-              }
-              function mutantId(mutant) {
-                if (typeof mutant?.id !== 'string' || mutant.id.length === 0) throw new Error('Invalid mutant ID');
-                return mutant.id;
-              }
-              const planned = new Map();
-              for (const { mutant } of plan.mutantPlans) {
-                const id = mutantId(mutant);
-                if (planned.has(id)) throw new Error(`Duplicate planned ID: ${id}`);
-                planned.set(id, sourcePath(mutant.fileName));
-              }
-              if (!report.files || typeof report.files !== 'object' || Array.isArray(report.files)) {
-                throw new Error('Invalid report files');
-              }
-              const terminal = new Set(['Killed', 'Survived', 'Timeout', 'NoCoverage', 'RuntimeError', 'CompileError', 'Ignored']);
-              const results = new Set();
-              const statuses = {};
-              for (const [fileName, file] of Object.entries(report.files)) {
-                if (!Array.isArray(file.mutants)) throw new Error(`Invalid mutants for ${fileName}`);
-                for (const mutant of file.mutants) {
-                  const id = mutantId(mutant);
-                  if (results.has(id)) throw new Error(`Duplicate result ID: ${id}`);
-                  if (!planned.has(id)) throw new Error(`Unexpected result ID: ${id}`);
-                  if (planned.get(id) !== sourcePath(fileName)) throw new Error(`Source path mismatch for ID: ${id}`);
-                  if (!terminal.has(mutant.status)) throw new Error(`Nonterminal or unknown status for ID ${id}: ${mutant.status}`);
-                  results.add(id);
-                  statuses[mutant.status] = (statuses[mutant.status] ?? 0) + 1;
-                }
-              }
-              const missing = [...planned.keys()].filter((id) => !results.has(id));
-              if (missing.length) throw new Error(`Missing planned result IDs: ${missing.join(', ')}`);
-              const { default: config } = await import(pathToFileURL(path.resolve('stryker.config.mjs')).href);
-              for (const key of ['high', 'low']) {
-                if (report.thresholds?.[key] !== config.thresholds[key]) {
-                  throw new Error(`Report threshold mismatch: ${key}`);
-                }
-              }
-              completion = { planned: planned.size, results: results.size, statuses, thresholds: report.thresholds };
+              const { validate } = await import('./scripts/mutation-shards.mjs');
+              completion = validate(process.cwd(), process.env);
             } catch (error) {
               fail(error);
             }
@@ -180,15 +145,15 @@ jobs:
             fs.writeFileSync(path.join(directory, 'finalization.log'),
               `${errors.length ? errors.join('\n') : metadata.outcome}\n`);
             fs.writeFileSync(path.join(directory, 'exit-status.json'), JSON.stringify(metadata, null, 2));
-            // Acceptance is last: cleanup, diagnostics, and exact plan coverage have all succeeded.
+            // Publish this partition last. Only the aggregate job can accept the run.
             if (status === 0) {
-              fs.writeFileSync(path.join(directory, 'accepted-completion.json'), JSON.stringify({ ...metadata, ...completion }, null, 2));
+              fs.writeFileSync(path.join(directory, 'partition.json'), JSON.stringify({ ...metadata, ...completion }, null, 2));
             }
           } catch (error) {
             fail(error);
             metadata.outcome = 'diagnostics-only';
             metadata.exitStatus = status;
-            for (const name of ['accepted-completion.json', 'finalization.log', 'exit-status.json']) {
+            for (const name of ['partition.json', 'finalization.log', 'exit-status.json']) {
               fs.rmSync(path.join(directory, name), { force: true });
             }
             try {
@@ -201,7 +166,7 @@ jobs:
           }
           for (const error of errors) console.error(`::error::${error}`);
           if (status === 0) {
-            console.log(`Accepted full mutation completion: ${completion.results} planned results`);
+            console.log(`Validated partition ${completion.shard}: ${completion.instrumented} mutants`);
           } else {
             console.error(`Mutation artifacts are diagnostics only; exit ${status}`);
           }
@@ -210,7 +175,7 @@ jobs:
             finalizer_status=$?
             if (( status == 0 )); then status=$finalizer_status; fi
             if (( status != 0 )); then
-              rm -f -- reports/mutation/accepted-completion.json
+              rm -f -- reports/mutation/partition.json
             fi
             exit "$status"
           }
@@ -297,9 +262,15 @@ jobs:
             "$(date -u +%FT%TZ)" > reports/mutation/sampler.log
           # The outer time process survives timeout's TERM/KILL process-group cleanup.
           # Info is the level decision 0018 budgeted; debug is safe for local diagnosis (decision 0022).
-          # 170m includes reserve over the measured 145m slow-host model (decision 0018).
-          command=(timeout --signal=TERM --kill-after=30s 170m pnpm mutation
-            --reporters clear-text,progress,html,event-recorder,json --fileLogLevel info)
+          # Keep Vitest from appending one GitHub summary per mutant.
+          export GITHUB_STEP_SUMMARY=/dev/null
+          command=(timeout --signal=TERM --kill-after=30s 170m pnpm mutation --fileLogLevel info)
+          if [[ "$MUTATION_SHARD" == full ]]; then
+            command+=(--dryRunOnly --reporters clear-text,event-recorder)
+          else
+            patterns=$(node scripts/mutation-shards.mjs select)
+            command+=(--mutate "$patterns" --reporters clear-text,progress,html,event-recorder,json)
+          fi
           printf '%q ' /usr/bin/time -v -o reports/mutation/time.txt "${command[@]}" \
             > reports/mutation/command.txt
           printf '\nstarted_at=%s\n' "$(date -u +%FT%TZ)" >> reports/mutation/command.txt
@@ -317,6 +288,39 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: mutation-report
+          name: mutation-worker-${{ github.run_attempt }}-${{ matrix.shard }}
           path: reports/mutation/
+          if-no-files-found: error
+      # Download the compact proofs separately from the large native reports.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mutation-index-${{ github.run_attempt }}-${{ matrix.shard }}
+          path: reports/mutation/partition.json
+          if-no-files-found: error
+
+  aggregate:
+    name: Mutation testing (stryker, advisory)
+    needs: mutation
+    if: ${{ !cancelled() }} # A failed worker must also fail this named check.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10 # Only the small proofs are downloaded.
+    steps:
+      - if: needs.mutation.result != 'success'
+        run: exit 1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ env.MUTATION_HEAD }}
+      - run: test "$(git rev-parse HEAD)" = "$MUTATION_HEAD"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .tool-versions
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: mutation-index-${{ github.run_attempt }}-*
+          path: indexes
+      - run: node scripts/mutation-shards.mjs aggregate
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mutation-report
+          path: reports/mutation/accepted-completion.json
           if-no-files-found: error
