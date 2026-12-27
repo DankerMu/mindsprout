@@ -146,7 +146,7 @@ When a 精简 session completes without any op, the map SHALL be unchanged and n
 
 ### Requirement: Generation and Grow share one session lock
 
-At most one AI session, Generate, Grow, Import or Chat, SHALL run at a time. While a Grow session runs, the editor SHALL refuse every tree change other than the session's own ops, as it does during Generate: creating, deleting, moving, recolouring, editing text or notes, undo and redo. Shortcuts, menus, drag and toolbar controls SHALL do nothing and raise no error. Panning, zooming and selection SHALL remain available. The Stop control SHALL be visible for the whole session.
+At most one AI session, Generate, Grow, Import or Chat, SHALL run at a time. While a Grow session runs, the editor SHALL refuse every tree change other than the session's own ops, as it does during Generate: creating, deleting, moving, recolouring, editing text or notes, undo and redo. Menus, drag, toolbar controls and the shortcuts that edit the tree SHALL do nothing and raise no error. Ctrl/Cmd+/ is not a tree-editing shortcut: it opens and closes the chat panel during a session (`editor-shortcuts` "Ctrl/Cmd+/ opens and closes the chat panel"). Panning, zooming and selection SHALL remain available. The Stop control SHALL be visible for the whole session.
 
 #### Scenario: Edit refused during Grow
 

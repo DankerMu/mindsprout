@@ -31,7 +31,7 @@ Postgres 16（RLS：app.user_id）
 | 数据库 | Postgres 16 + `postgres`（postgres.js）+ 编号 SQL 迁移                                                                                                                                                              | 任意 Postgres 可用，RLS 做行级隔离；表少，不引入 ORM       |
 | 认证   | 自建：用户名 + 密码（scrypt，`node:crypto`）+ 服务端会话（HttpOnly cookie）+ Session binding                                                                                                                        | 零新依赖；延迟写按账号绑定并 fail-closed（决策 0023/0028） |
 | AI     | Vercel AI SDK (`ai`) 做提供方抽象；Claude 走 `@anthropic-ai/sdk` 直连以用全特性                                                                                                                                     | 一套接口接 Claude、OpenAI、任意 OpenAI 兼容端点和 Ollama   |
-| 导出   | html-to-image (PNG/SVG)，自写 Markdown/OPML 序列化                                                                                                                                                                  | 树到文本是纯函数，容易测                                   |
+| 导出   | 手写 SVG、Markdown 和 OPML 序列化器，浏览器用 Canvas 将同一份 SVG 栅格化为 PNG                                                                                                                                      | 树到文本是纯函数，容易测                                   |
 | 部署   | 一台服务器上的一个 Docker Compose 项目：应用、Postgres 16 与 Caddy，以离线包部署（决策 0058）                                                                                                                       | 生产服务器在内网、无外网，数据留在内网                     |
 | 测试   | Vitest (单元) + Playwright (端到端)                                                                                                                                                                                 | 树操作和序列化用单元测试覆盖                               |
 
@@ -350,7 +350,7 @@ docs/                           PRD、技术与工程文档
 | M3.5 | 用户自定义提供方设置页与 Key 加密存储、按用户解析提供方（OpenAI 兼容 Key 可选，可接本地 Ollama）、连接测试、生成时限 120 s |
 | M4   | 四种节点动作、每日配额                                                                                                     |
 | M5   | 全文导入、对话面板、对话历史与压缩                                                                                         |
-| M6   | 四种导出、版本历史、空状态引导、Playwright 回归                                                                            |
+| M6   | 四种导出、版本快照与恢复、对话历史分页、管理员配置与自行修改密码、AI 配置与截断提示、快捷键、空状态引导、Playwright 回归   |
 
 ## 10. 待决策
 

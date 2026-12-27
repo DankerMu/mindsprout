@@ -2,7 +2,7 @@
 id: 0068
 title: Accounts before the release
 kind: architecture
-status: proposed
+status: implemented
 date: 2026-12-21
 ---
 
@@ -10,7 +10,7 @@ date: 2026-12-21
 
 ## Problem
 
-[Decision 0023](../../implemented/architecture/0023-self-hosted-accounts-on-postgres-rls.md) deferred OAuth and email login to the M6 launch, changing your own password to the first public deployment, and concurrent-edit protection to user reports. It left two items to be reassessed at the first public deployment: the rule that the first registrant becomes admin, and the forgotten administrator password. A user cannot change their own password, and on a fresh database whoever registers first becomes the admin. PRD §5 says third-party and email login are to be evaluated before the release. M6 deploys ([decision 0058](0058-deployment-by-offline-bundle.md)). The rules are `openspec/changes/m6-export-and-history` design D10 and D12.
+[Decision 0023](../../implemented/architecture/0023-self-hosted-accounts-on-postgres-rls.md) deferred OAuth and email login to the M6 launch, changing your own password to the first public deployment, and concurrent-edit protection to user reports. It left two items to be reassessed at the first public deployment: the rule that the first registrant becomes admin, and the forgotten administrator password. A user cannot change their own password, and on a fresh database whoever registers first becomes the admin. PRD §5 says third-party and email login are to be evaluated before the release. M6 deploys ([decision 0058](../../proposed/architecture/0058-deployment-by-offline-bundle.md)). The rules are `openspec/changes/archive/2026-12-27-m6-export-and-history` design D10 and D12.
 
 ## Decision
 
@@ -33,7 +33,7 @@ date: 2026-12-21
   - its deferral of changing your own password is closed: it is built;
   - its trigger for concurrent-edit protection stays, recorded above;
   - its two reassessments are done: the first-registrant rule is replaced as above, and the forgotten administrator password stays a limitation.
-- Login throttling is [decision 0061](../process/0061-login-throttling-ci-deployment-backups-and-metrics-not-built.md)'s. Decision 0023's other deferrals, timed save retry and Drizzle, are unchanged.
+- Login throttling is [decision 0061](../../proposed/process/0061-login-throttling-ci-deployment-backups-and-metrics-not-built.md)'s. Decision 0023's other deferrals, timed save retry and Drizzle, are unchanged.
 
 ## Alternatives considered
 

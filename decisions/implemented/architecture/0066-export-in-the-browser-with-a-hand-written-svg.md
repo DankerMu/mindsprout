@@ -2,7 +2,7 @@
 id: 0066
 title: Export runs in the browser with a hand-written SVG
 kind: architecture
-status: proposed
+status: implemented
 date: 2026-12-21
 ---
 
@@ -10,7 +10,7 @@ date: 2026-12-21
 
 ## Problem
 
-PRD §5 promises PNG, SVG, Markdown and OPML export, and a map cannot leave the product: `src/contexts/export/` holds only placeholders. TECH §2 names `html-to-image` for PNG and SVG. [Decision 0004](../../implemented/architecture/0004-mindmap-forest-with-primary-root.md) leaves export to decide how floating roots are included, with "primary tree first, floating subtrees appended" as the default until a later record says otherwise. The rules are `openspec/changes/m6-export-and-history` design D1–D6.
+PRD §5 promises PNG, SVG, Markdown and OPML export, and a map cannot leave the product: `src/contexts/export/` holds only placeholders. TECH §2 names `html-to-image` for PNG and SVG. [Decision 0004](../../implemented/architecture/0004-mindmap-forest-with-primary-root.md) leaves export to decide how floating roots are included, with "primary tree first, floating subtrees appended" as the default until a later record says otherwise. The rules are `openspec/changes/archive/2026-12-27-m6-export-and-history` design D1–D6.
 
 ## Decision
 

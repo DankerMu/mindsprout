@@ -91,7 +91,7 @@ Everything a generation changes in the tree, including the root text, SHALL form
 
 ### Requirement: Tree editing is locked while generating
 
-While a generation runs, the editor SHALL refuse every tree change other than the generation's own ops: creating, deleting, moving, recolouring, editing text or notes, undo and redo. Shortcuts, menus, drag and toolbar controls SHALL do nothing and raise no error. Panning, zooming and selection SHALL remain available.
+While a generation runs, the editor SHALL refuse every tree change other than the generation's own ops: creating, deleting, moving, recolouring, editing text or notes, undo and redo. Menus, drag, toolbar controls and the shortcuts that edit the tree SHALL do nothing and raise no error. Ctrl/Cmd+/ is not a tree-editing shortcut: it opens and closes the chat panel during a session (`editor-shortcuts` "Ctrl/Cmd+/ opens and closes the chat panel"). Panning, zooming and selection SHALL remain available.
 
 #### Scenario: Shortcut ignored during generation
 
