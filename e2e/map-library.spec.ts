@@ -422,6 +422,33 @@ test.describe('map-library', () => {
     expect(noise).toEqual([]);
   });
 
+  test('Deleting the last map returns keyboard focus to the guide button', async ({ page }) => {
+    const noise = watchConsole(page);
+    await seedRecords(page, [envelopeOf(TARGET)]);
+    await page.goto('/');
+    const heading = page.getByRole('heading', { name: '还没有导图', exact: true });
+    const create = page.getByRole('button', { name: '新建导图', exact: true });
+    const remove = page.getByRole('button', { name: '删除 新导图', exact: true });
+    await remove.press('Enter');
+    const dialog = page.getByRole('dialog', { name: '删除 新导图', exact: true });
+    const release = await holdRequest(page, '/api/maps/A');
+    try {
+      await dialog.getByRole('button', { name: '确认删除', exact: true }).press('Enter');
+      await expect(dialog.getByRole('status')).toHaveText('正在删除…');
+      await expect(create).toBeDisabled();
+      await expect(heading).toHaveCount(0);
+    } finally {
+      release();
+    }
+    await expect(heading).toBeVisible();
+    await expect(page.getByRole('listitem')).toHaveCount(0);
+    await expect(create).toHaveCount(1);
+    await expect(create).toBeFocused();
+    expect(await readRecord(page, 'A')).toBeUndefined();
+    await page.screenshot({ path: `${EVIDENCE}/map-library-last-deleted.png`, fullPage: true });
+    expect(noise).toEqual([]);
+  });
+
   test('Delete the second of two same-title maps', async ({ page }) => {
     const noise = watchConsole(page);
     const { rows, target } = await openSameTitleRows(page);

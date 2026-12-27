@@ -13,7 +13,7 @@ import { failOnConsoleNoise } from '../../../tests/support/canvas';
 import { httpRepository, MapFetch } from '../../../tests/support/map-fetch';
 import { RecordingRepository } from '../../../tests/support/map-repository-stub';
 import type { MindMap } from '../../contexts/map/domain/types';
-import { heldResult, memoryLibrary } from '../../../tests/support/map-library';
+import { ControlledLibrary, heldResult, memoryLibrary } from '../../../tests/support/map-library';
 import { SessionNavigationScope } from '../account/session-navigation';
 import { MapLibrary } from './MapLibrary';
 
@@ -69,8 +69,11 @@ describe('MapLibrary', () => {
   });
 
   it('shows the guide and returns focus to create only after the last map is deleted', async () => {
-    const repository = memoryLibrary();
-    await repository.put(stored('a', 'A', EARLY));
+    const repository = new ControlledLibrary();
+    const deletion = heldResult<Awaited<Promise<void>>>();
+    repository.beforeDelete = deletion.promise;
+    const map = stored('a', 'A', EARLY);
+    await repository.put(map);
     render(<MapLibrary repository={repository} navigate={vi.fn()} />);
     const remove = await screen.findByRole('button', { name: '删除 A' });
     expect(screen.queryByText('还没有导图')).toBeNull();
@@ -79,8 +82,19 @@ describe('MapLibrary', () => {
     fireEvent.click(remove);
     expect(screen.queryByText(START_GUIDE)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '确认删除' }));
+    expect(repository.deletes).toEqual(['a']);
+    expect(await repository.get('a')).toStrictEqual(map);
+    expect(screen.getByRole('status').textContent).toBe('正在删除…');
+    expect(screen.queryByText('还没有导图')).toBeNull();
+    expect(screen.queryByText(START_GUIDE)).toBeNull();
+
+    deletion.resolve();
     const create = await expectStartGuide();
-    expect(document.activeElement).toBe(create);
+    // The heading can render before the effect that moves focus to the guide.
+    await waitFor(() => {
+      expect(document.activeElement).toBe(create);
+    });
+    expect(screen.queryAllByRole('listitem')).toHaveLength(0);
     expect(await repository.list()).toEqual([]);
   });
 
