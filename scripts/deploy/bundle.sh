@@ -113,7 +113,7 @@ stage() {
     "IMAGES_SHA256=$images" >"$1/MANIFEST" && chmod 755 "$1/deploy" "$1/lib" && chmod 644 "$1"/lib/*.sh \
     "$1"/{images.tar,compose.yaml,compose.http.yaml,Caddyfile,MANIFEST,DEPLOY.md}
 }
-clean_tree && load_image_reader && read_commit && db=$(committed_pin mindsprout-postgres db) && proxy=$(committed_pin mindsprout-caddy proxy) &&
+clean_tree && read_commit_images &&
   out=deploy/out/mindsprout-$tag.tar && absent "$out" && absent "$out.sha256" && tmp=deploy/out/.mindsprout-$tag.partial &&
   { [ ! -e "$tmp" ] || lock_failure; } &&
   loaded "mindsprout-app:$tag" && loaded "$db" && loaded "$proxy" || exit 1

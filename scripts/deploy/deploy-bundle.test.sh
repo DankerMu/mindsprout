@@ -7,7 +7,7 @@ BUNDLE=$REPO/scripts/deploy/bundle.sh OUT=deploy/out/mindsprout-0123456789ab.tar
 # all committed. Its git answers `rev-parse HEAD` with the made-up commit 0123456789ab...
 bundle_repo() {
   local f
-  repo && cp -R "$REPO/deploy/bundle" deploy/bundle && printf 'made-up\n' >deploy/bundle/lib/notes.txt &&
+  repo && cp -R "$REPO/deploy/bundle/." deploy/bundle && printf 'made-up\n' >deploy/bundle/lib/notes.txt &&
     mkdir -p docs/engineering src && printf 'made-up-source-4731\n' >src/app.ts || fail "no bundle repository"
   for f in deploy/compose.http.yaml deploy/Caddyfile docs/engineering/deployment-operator.md; do
     { cat "$REPO/$f" && printf '# made-up line\n'; } >"$f" || fail "no $f"
@@ -128,13 +128,12 @@ test_bundle_copies_only_committed_bytes_despite_hidden_edits() {
 
 test_bundle_uses_the_committed_pins_even_if_the_working_pins_are_hidden() {
   local db=mindsprout-postgres:sha256-$PG_DIGEST proxy=mindsprout-caddy:sha256-$CADDY_DIGEST
-  bundle_repo && run_host git update-index --skip-worktree deploy/compose.yaml
-  same "$rc" 0 'hiding the local pins'
-  cp deploy/compose.yaml "$T/original" &&
-    sed -E "s/[0-9a-f]{64}/$(printf '%064d' 7)/g" "$T/original" >deploy/compose.yaml || fail 'hidden pin'
-  run_host bash "$BUNDLE"
+  bundle_repo && hide_image_edits
+  run_host bash scripts/deploy/bundle.sh
+  [ ! -e reader-ran ] || fail 'sourced the hidden reader'
   same "$rc" 0 'bundle with hidden pins'
   unpacked
+  cmp "$T/reader" "$T/u/lib/images.sh" || fail 'uncommitted image reader'
   same "$(tail -n 3 "$CALLS/docker.4.args")" "$(printf '%s\n' "$APP" "$db" "$proxy")" 'docker save references'
   same "$(sed -n '3,4p' "$T/u/MANIFEST")" "$(printf '%s\n' "DB_IMAGE=$db" "PROXY_IMAGE=$proxy")" 'manifest pins'
   cmp "$T/original" "$T/u/compose.yaml" || fail 'uncommitted compose.yaml'

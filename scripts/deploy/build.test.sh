@@ -15,7 +15,9 @@ compose_with_pins() {
 # pins (nodejs 9.8.7, pnpm 6.5.4 unless PINS are given). The docker stub answers an image inspection
 # with linux/amd64.
 repo() {
-  mkdir -p "$T/repo/deploy" && cd "$T/repo" || fail "no repository directory"
+  mkdir -p "$T/repo/deploy/bundle/lib" "$T/repo/scripts/deploy" && cd "$T/repo" || fail "no repository directory"
+  cp "$REPO"/scripts/deploy/{build,bundle,commit}.sh scripts/deploy/ &&
+    cp "$REPO/deploy/bundle/lib/images.sh" deploy/bundle/lib/ || fail 'missing image reader'
   [ $# -gt 0 ] || set -- 'nodejs 9.8.7' 'pnpm 6.5.4'
   cp "$REPO/.gitignore" .gitignore && printf '%s\n' "$@" >.tool-versions && printf 'x\n' >README
   compose_with_pins >deploy/compose.yaml
@@ -64,9 +66,159 @@ test_build_refuses_a_pinned_reference_of_another_shape_and_runs_no_docker() {
     sed -E "/^  ${ref%%|*}:/,/^    image:/ s#^    image: .*#    image: ${ref#*|}#" "$REPO/deploy/compose.yaml" >deploy/compose.yaml
     commit && run_host bash "$BUILD" && refused "${ref#*|}"
     same "$(calls docker)" 0 "docker calls for ${ref#*|}"
-    run_err closed CMD=deploy:build bash -c '. "$1" && load_image_reader && pinned "mindsprout-$2" "$3"' _ "$REPO/scripts/deploy/commit.sh" \
+    run_err closed CMD=deploy:build bash -c '. "$1" && pinned "mindsprout-$2" "$3"' _ "$REPO/deploy/bundle/lib/images.sh" \
       "$([ "${ref%%|*}" = db ] && echo postgres || echo caddy)" "${ref%%|*}"
     same "$rc|$(cat "$T/out")" "1|" "pinned ${ref#*|} with stderr closed"
+  done
+}
+
+# Replace one service image with a moving tag, leaving a nested or earlier digest as bait.
+decoy_pin() {
+  local ref=postgres:16
+  [ "$1" != proxy ] || ref=caddy:2
+  compose_with_pins | awk -v service="$1" -v kind="$2" -v ref="$ref" '
+    $0 == "  " service ":" { found=1 }
+    found && /^    image:/ && kind != "document" {
+      if (kind == "quoted") print "    \"image\": " ref
+      if (kind == "space") print "    image : " ref
+      if (kind == "merge") print "    <<: {image: \"" ref "\"}"
+      print "    x-pin:\n  " $0; found=0; next
+    }
+    { print }
+    END { if (kind == "document") print "---\nservices: {" service ": {image: \"" ref "\"}}" }'
+}
+
+test_build_refuses_decoy_pins_without_contacting_docker() {
+  repo
+  local service kind
+  for service in db proxy; do
+    for kind in quoted space document merge; do
+      decoy_pin "$service" "$kind" >deploy/compose.yaml && commit || fail 'no decoy'
+      run_host bash "$BUILD"
+      refused "$service"
+      same "$(calls docker)" 0 "$service $kind: Docker calls"
+    done
+  done
+}
+
+# Check the tracked stack against a YAML parser independently of the POSIX
+# reader. Keep Compose features that could supply another image out of both
+# files. Only this development test needs the repository's YAML dependency.
+check_stack_images() (
+  local app db proxy
+  . "$REPO/deploy/bundle/lib/images.sh" || exit 1
+  app=$(compose_image app "$1") && [ "$app" = 'mindsprout-app:${APP_TAG:-}' ] ||
+    { echo 'app image mismatch in db/proxy stack'; exit 1; }
+  db=$(pinned mindsprout-postgres db "$1") && proxy=$(pinned mindsprout-caddy proxy "$1") || exit 1
+  cd "$REPO" && node - "$1" "$2" "$app" "$db" "$proxy" <<'CHECK'
+const { readFileSync } = require('node:fs');
+const { parseDocument, visit, isPair, isAlias } = require('yaml');
+const [base, overlay, app, db, proxy] = process.argv.slice(2);
+function check(file, images) {
+  const text = readFileSync(file, 'utf8');
+  const doc = parseDocument(text);
+  if (doc.errors.length || doc.warnings.length || /^(?:---|\.\.\.)/m.test(text))
+    throw Error('expected a single unmarked document');
+  const expected = new Set();
+  for (const [name, value] of Object.entries(images)) {
+    const image = doc.getIn(['services', name, 'image'], true);
+    if (image?.value !== value || image.type !== 'PLAIN')
+      throw Error(name + ' image differs from the shell reader');
+    expected.add(image);
+  }
+  visit(doc, (_, node) => {
+    if (isAlias(node) || node?.anchor || node?.tag) throw Error('unexpected YAML indirection');
+    if (!isPair(node)) return;
+    const { key, value } = node;
+    if (key.type !== 'PLAIN' || ['<<', 'include', 'extends'].includes(key.value))
+      throw Error('unexpected key or merge');
+    if (key.value === 'image' && !expected.has(value)) throw Error('unexpected image declaration');
+  });
+  const services = Object.keys(doc.toJS().services).sort().join(' ');
+  if (services !== (file === base ? 'app db proxy' : 'proxy')) throw Error('unexpected services');
+}
+try {
+  check(base, { app, db, proxy });
+  check(overlay, {});
+} catch (error) {
+  console.error('db/proxy stack: ' + error.message);
+  process.exitCode = 1;
+}
+CHECK
+)
+
+test_tracked_stack_images_match_their_service_and_the_http_overlay_supplies_none() {
+  local base=$REPO/deploy/compose.yaml http=$REPO/deploy/compose.http.yaml
+  (cd "$REPO" && git ls-files --error-unmatch deploy/compose{,.http}.yaml) >/dev/null || fail 'missing tracked stack'
+  check_stack_images "$base" "$http" || fail 'stack image check'
+}
+
+test_stack_guard_rejects_ambiguous_images_and_overrides() {
+  local service kind base=$REPO/deploy/compose.yaml http=$REPO/deploy/compose.http.yaml
+  for service in db proxy; do
+    for kind in quoted space document merge; do
+      decoy_pin "$service" "$kind" >"$T/stack" || fail 'no decoy'
+      ! check_stack_images "$T/stack" "$http" >"$T/reason" 2>&1 && grep -q "$service" "$T/reason" ||
+        fail "missing guard for $service $kind"
+    done
+  done
+  for kind in '    image: caddy:2' '    extends: other' 'include: [other.yaml]' 'services: {}' \
+    '    x-hidden: {image: caddy:2}' '    <<: {restart: always}' '    "image": caddy:2' \
+    '    x-flag: &flag true' '    x-flag: !reset false' '  db: {}'; do
+    { cat "$http" && printf '%s\n' "$kind"; } >"$T/http" || fail 'no overlay'
+    ! check_stack_images "$base" "$T/http" >"$T/reason" 2>&1 && grep -q proxy "$T/reason" ||
+      fail "unchecked HTTP overlay: $kind"
+  done
+}
+
+test_stack_guard_rejects_unexpected_yaml_even_when_the_reader_finds_a_digest() {
+  local kind http=$REPO/deploy/compose.http.yaml
+  for kind in '      continued' '    extends: other' '    x-flag: {image: other}' '    "image": other'; do
+    compose_with_pins | awk -v extra="$kind" '{print} /^    image: mindsprout-postgres:/ {print extra}' >"$T/stack"
+    ! check_stack_images "$T/stack" "$http" >"$T/reason" 2>&1 && grep -q db "$T/reason" ||
+      fail "unexpected YAML accepted: $kind"
+  done
+}
+
+# Simulate an older working-tree reader that ignores the input from Git.
+hide_image_edits() {
+  local reader=deploy/bundle/lib/images.sh
+  run_host git update-index --skip-worktree deploy/compose.yaml "$reader"
+  same "$rc" 0 "hiding reader and pins"
+  cp "$reader" "$T/reader" && cp deploy/compose.yaml "$T/original" &&
+    sed -E "s/[0-9a-f]{64}/$(printf '%064d' 7)/g" "$T/original" >deploy/compose.yaml || fail 'no hidden pins'
+  cat >"$reader" <<'READER' || fail 'no hidden reader'
+: >reader-ran
+pinned() { awk -v key="$1:" '$1=="image:" && index($2, key)==1 {print $2}' deploy/compose.yaml; }
+READER
+}
+
+test_build_uses_the_committed_reader_and_pins_even_when_both_are_hidden() {
+  repo && hide_image_edits
+  run_host bash scripts/deploy/build.sh
+  [ ! -e reader-ran ] || fail 'sourced the hidden reader'
+  builds_tag
+}
+
+test_build_and_bundle_refuse_a_commit_without_the_image_reader() {
+  local cmd
+  repo && rm deploy/bundle/lib/images.sh && commit || fail 'no fixture'
+  for cmd in build bundle; do
+    run_host bash "$REPO/scripts/deploy/$cmd.sh"
+    refused "deploy:$cmd: cannot load the committed image reader"
+    same "$(calls docker)" 0 "$cmd: no Docker without a committed reader"
+    [ ! -e deploy/out ] || fail 'unexpected output directory'
+  done
+}
+
+test_build_refuses_failed_git_reads_even_after_complete_output() {
+  repo
+  local path
+  stand_in git '"$real" "$@" || exit 1' 'case $* in "cat-file blob "*:"$FAILED_PATH") exit 1 ;; esac'
+  for path in deploy/bundle/lib/images.sh deploy/compose.yaml; do
+    run_host "FAILED_PATH=$path" bash scripts/deploy/build.sh
+    refused 'deploy:build: cannot load the committed'
+    same "$(calls docker)" 0 "$path: Docker calls after a failed read"
   done
 }
 

@@ -18,8 +18,8 @@ pin() {
 }
 # build_app: builds mindsprout-app:<tag> for linux/amd64 from the Dockerfile of the current directory.
 build_app() {
-  local tag node pnpm
-  tag=$(commit_tag) && node=$(pin nodejs) && pnpm=$(pin pnpm) || return 1
+  local node pnpm
+  node=$(pin nodejs) && pnpm=$(pin pnpm) || return 1
   # No provenance attestation: the tag is then one single-platform manifest whatever buildx's defaults.
   docker buildx build --platform linux/amd64 --provenance=false --build-arg "NODE_VERSION=$node" \
     --build-arg "PNPM_VERSION=$pnpm" --tag "mindsprout-app:$tag" --load .
@@ -34,5 +34,5 @@ pull_pin() {
   [ "$platform" = linux/amd64 ] || { dev_refuse "$CMD: $1 is $platform, not linux/amd64"; return 1; }
   docker tag "$from" "$1"
 }
-clean_tree && load_image_reader && db=$(pinned mindsprout-postgres db) && proxy=$(pinned mindsprout-caddy proxy) && build_app &&
+clean_tree && read_commit_images && build_app &&
   pull_pin "$db" postgres && pull_pin "$proxy" caddy

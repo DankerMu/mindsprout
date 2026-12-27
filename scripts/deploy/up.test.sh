@@ -311,6 +311,17 @@ test_up_rejects_images_inconsistent_with_the_bundle_even_for_an_earlier_tag() {
   ERROR=APP_TAG up_run 0 - --tag "$UP_TAG"
 }
 
+test_up_refuses_multiple_stack_documents_even_on_rollback() {
+  local service
+  up_fixture
+  for service in db proxy; do
+    decoy_pin "$service" document >"$TARGET/bundle/compose.yaml" &&
+      cp "$TARGET/bundle/compose.yaml" "$TARGET/" || fail 'no decoy'
+    ERROR='image check' up_run 0 -
+    ERROR='image check' up_run 0 - --tag "$UP_TAG"
+  done
+}
+
 test_up_refuses_keys_outside_the_stack_and_bad_site_addresses_before_docker() {
   up_fixture
   sed 's/localhost/https:\/\/model.example/' "$TARGET/secrets.env" >"$T/site" && mv "$T/site" "$TARGET/secrets.env"

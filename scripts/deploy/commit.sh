@@ -14,8 +14,6 @@ clean_tree() {
   status=$(git status --porcelain --untracked-files=all) || return 1
   [ -z "$status" ] || dev_refuse "$CMD: the working tree is not clean; commit or stash first"
 }
-# Only build and bundle need the image reader, after the dirty-tree check.
-load_image_reader() { . "${BASH_SOURCE[0]%/*}/../../deploy/bundle/lib/images.sh"; }
 # Resolve HEAD once. Bundle needs the complete id as well as the 12-character image tag.
 read_commit() {
   commit=$(git rev-parse HEAD) && tag=${commit:0:12}
@@ -25,7 +23,15 @@ commit_tag() {
   read_commit && echo "$tag"
 }
 committed_blob() { git cat-file blob "$commit:$1"; }
-committed_pin() (
-  set -o pipefail
-  committed_blob deploy/compose.yaml 2>/dev/null | pinned "$1" "$2" -
-)
+
+# Read both blobs from the tag's commit even when Git hides a local edit.
+# Check each read before sourcing code or accepting a pin from its output.
+read_commit_images() {
+  local reader stack
+  read_commit || return 1
+  reader=$(committed_blob deploy/bundle/lib/images.sh 2>/dev/null) && [ -n "$reader" ] &&
+    . /dev/stdin <<<"$reader" || { dev_refuse "$CMD: cannot load the committed image reader"; return 1; }
+  stack=$(committed_blob deploy/compose.yaml 2>/dev/null) ||
+    { dev_refuse "$CMD: cannot load the committed deploy/compose.yaml"; return 1; }
+  db=$(pinned mindsprout-postgres db - <<<"$stack") && proxy=$(pinned mindsprout-caddy proxy - <<<"$stack")
+}
