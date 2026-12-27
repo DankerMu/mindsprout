@@ -195,6 +195,7 @@ it.each(['取消', 'Escape'])('keeps the list and writes nothing on %s', async (
   await waitFor(() => {
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
+  expect(document.activeElement).toBe(button(older));
   expect(button(older).disabled).toBe(false);
   expect(list).toHaveBeenCalledOnce();
   expect(repository.puts).toEqual([]);
@@ -218,6 +219,7 @@ it.each([true, false])(
     expect(repository.puts).toHaveLength(1);
     for (const stage of ['flush', 'restore']) {
       const popup = await dialog();
+      expect(popup.contains(document.activeElement)).toBe(true);
       const status = within(popup).getByRole('status');
       expect(status.textContent).toBe('正在恢复…');
       expect(
@@ -226,10 +228,14 @@ it.each([true, false])(
       const controls = within(popup).getAllByRole<HTMLButtonElement>('button');
       expect(controls.map((el) => el.disabled)).toEqual([true, true, true]);
       controls.forEach((el) => fireEvent.click(el));
-      fireEvent.keyDown(popup, { key: 'Escape' });
+      for (const key of ['{Tab}', '{Shift>}{Tab}{/Shift}', '{Escape}']) {
+        await user.keyboard(key);
+        expect(popup.contains(document.activeElement)).toBe(true);
+      }
       const overlay = document.querySelector<HTMLElement>('[data-slot="dialog-overlay"]');
       if (!overlay) throw Error('missing backdrop');
       await user.click(overlay);
+      expect(popup.contains(document.activeElement)).toBe(true);
       for (const mod of ['ctrlKey', 'metaKey']) {
         for (const key of ['Enter', '/']) fireEvent.keyDown(popup, { key, [mod]: true });
       }
@@ -269,6 +275,7 @@ it.each([true, false])(
     } else {
       expect(screen.getByRole('alert').textContent).toBe(failure);
       expect(button(older).disabled).toBe(false);
+      expect((await dialog()).contains(document.activeElement)).toBe(true);
       expect(store.getState()).toMatchObject({
         map: before.map,
         selectedIds: ['r'],
@@ -279,6 +286,9 @@ it.each([true, false])(
         expect(screen.queryByRole('dialog')).toBeNull();
       });
     }
+    await waitFor(() => {
+      expect(document.activeElement).toBe(button('版本'));
+    });
   },
 );
 
@@ -330,6 +340,9 @@ it.each(['flush', 'restore', 'save failure'])(
       expect(link.getAttribute('href')).toBe('/login?next=%2F');
       expect(screen.getByText('登录已过期，请在新标签页重新登录后继续编辑')).toBeTruthy();
       expect(screen.queryByRole('dialog')).toBeNull();
+      await waitFor(() => {
+        expect(document.activeElement).toBe(button('版本'));
+      });
     }
     expect(restore).toHaveBeenCalledTimes(stage === 'restore' ? 1 : 0);
     expect(store.getState().map).toBe(before);

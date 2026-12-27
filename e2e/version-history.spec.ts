@@ -1,4 +1,4 @@
-import { expect, type Request } from '@playwright/test';
+import { expect, type Locator, type Request } from '@playwright/test';
 import postgres from 'postgres';
 import { assertDevelopmentDatabaseSetup } from '../scripts/db-setup.mjs';
 import { deriveTestDatabaseTarget } from '../scripts/test-database.mjs';
@@ -37,7 +37,128 @@ async function seedVersion(username: string, age = false) {
   }
 }
 
+async function expectHistoryFocus(history: Locator, after: string) {
+  const focus = await history.evaluate((dialog) =>
+    dialog.contains(document.activeElement) ? 'inside' : document.activeElement?.tagName,
+  );
+  expect.soft(focus, 'focus after ' + after).toBe('inside');
+}
+
+async function checkPending(
+  history: Locator,
+  rows: number,
+  behind: readonly (readonly [number, number])[],
+) {
+  const page = history.page();
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await expectHistoryFocus(history, 'confirmation');
+  const buttons = history.getByRole('button');
+  await expect(buttons).toHaveCount(rows + 1);
+  for (const button of await buttons.all()) await expect(button).toBeDisabled();
+  for (const key of ['Tab', 'Shift+Tab', 'Escape']) {
+    await page.keyboard.press(key);
+    await expectHistoryFocus(history, key);
+  }
+  for (const [x, y] of behind) {
+    await page.mouse.click(x, y);
+    await expectHistoryFocus(history, 'outside click');
+  }
+  for (const key of ['Control+Enter', 'Meta+Enter', 'Control+/', 'Meta+/', 'Enter']) {
+    await page.keyboard.press(key);
+    await expectHistoryFocus(history, key);
+  }
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await expect(history.getByRole('status')).toHaveText('正在恢复…');
+  await expect(history.getByRole('status')).toBeVisible();
+}
+
+const restorePath = /^\/api\/maps\/history\/versions\/\d+\/restore$/;
+const restoreRoute = '/api/maps/history/versions/*/restore';
+
+for (const width of [390, 1440]) {
+  test(`version history returns focus after expiry at ${String(width)}`, async ({
+    page,
+    session,
+  }) => {
+    const errors = collectExpectedResponses(page, [{ url: restorePath, status: 401 }]);
+    await page.setViewportSize({ width, height: 844 });
+    await seedRecords(page, [envelopeOf(map)]);
+    await seedVersion(session.username);
+    await page.goto('/maps/' + map.id);
+    const trigger =
+      width === 390 ? more(page) : page.getByRole('button', { name: '版本', exact: true });
+    if (width === 390) await chooseFromMore(page, '版本');
+    else await trigger.click();
+    await page.route('**' + restoreRoute, (route) => route.fulfill({ status: 401 }));
+    const history = page.getByRole('dialog', { name: '版本历史' });
+    await history.getByRole('listitem').getByRole('button').click();
+    await page.getByRole('alertdialog').getByRole('button', { name: '恢复' }).click();
+    await expect(history).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+    const login = page.getByRole('link', { name: '重新登录' });
+    await expect(login).toBeVisible();
+    for (let presses = 0; presses < 12; presses += 1) {
+      if (await login.evaluate((link) => link === document.activeElement)) break;
+      await page.keyboard.press('Tab');
+    }
+    await expect(login).toBeFocused();
+    expect(await errors.noise()).toEqual([]);
+  });
+}
+
 for (const theme of ['light', 'dark'] as const) {
+  test('version history retries on mobile (' + theme + ')', async ({ page, session }) => {
+    const errors = collectExpectedResponses(page, [{ url: restorePath, status: 500 }]);
+    await seedTheme(page, theme);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await seedRecords(page, [envelopeOf(map)]);
+    await seedVersion(session.username);
+    await page.goto('/maps/' + map.id);
+    await chooseFromMore(page, '版本');
+    const history = page.getByRole('dialog', { name: '版本历史' });
+    const row = history.getByRole('listitem').getByRole('button');
+    const ask = page.getByRole('alertdialog');
+    const confirm = ask.getByRole('button', { name: '恢复' });
+    const requests: string[] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'POST') requests.push(new URL(request.url()).pathname);
+    });
+    await row.click();
+    await ask.getByRole('button', { name: '取消' }).click();
+    await expect(row).toBeFocused();
+    expect(requests).toEqual([]);
+    await page.route('**' + restoreRoute, (route) => route.fulfill({ status: 500 }), { times: 1 });
+    await page.keyboard.press('Enter');
+    await confirm.click();
+    await expect(history.getByRole('alert')).toHaveText('恢复失败，请重试');
+    await expectHistoryFocus(history, 'failure');
+    await page.keyboard.press('Tab');
+    await expect(row).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(history.getByRole('button', { name: '关闭' })).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Enter');
+    const release = await holdAi(page, restoreRoute);
+    try {
+      await Promise.all([
+        page.waitForRequest((request) => restorePath.test(new URL(request.url()).pathname)),
+        confirm.click(),
+      ]);
+      await checkPending(history, 1, [[8, 8]]);
+      await page.screenshot({ path: '.run/ui-evidence/1026-held-mobile-' + theme + '.png' });
+    } finally {
+      release();
+    }
+    await expect(history).toHaveCount(0);
+    await expect(more(page)).toBeFocused();
+    await expect(page.getByRole('alert').filter({ hasText: '已恢复到' })).toBeVisible();
+    expect(requests).toEqual([
+      expect.stringMatching(restorePath),
+      expect.stringMatching(restorePath),
+    ]);
+    expect(await errors.noise()).toEqual([]);
+  });
+
   test(
     'version history lists a seeded version and reopens on mobile (' + theme + ')',
     async ({ page, session }) => {
@@ -90,6 +211,7 @@ for (const theme of ['light', 'dark'] as const) {
 
   test('restore a version during editing (' + theme + ')', async ({ page, session }) => {
     const errors = collectExpectedResponses(page, []);
+    await page.setViewportSize({ width: 1440, height: 900 });
     await seedTheme(page, theme);
     await seedRecords(page, [envelopeOf(map)]);
     await page.goto('/maps/' + map.id);
@@ -135,7 +257,7 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(ask).toBeVisible();
     await page.screenshot({ path: '.run/ui-evidence/741-confirm-' + theme + '.png' });
     await prepareDevIndicatorFont(page);
-    const release = await holdAi(page, '/api/maps/history/versions/*/restore');
+    const release = await holdAi(page, restoreRoute);
     const restore = /^POST \/api\/maps\/history\/versions\/\d+\/restore$/;
     const describe = (request: Request) => request.method() + ' ' + new URL(request.url()).pathname;
     const requests: string[] = [];
@@ -145,17 +267,16 @@ for (const theme of ['light', 'dark'] as const) {
         page.waitForRequest((request) => restore.test(describe(request))),
         ask.getByRole('button', { name: '恢复' }).click(),
       ]);
-      await page.keyboard.press('Escape');
-      for (const [x, y] of behind) await page.mouse.click(x, y);
-      for (const key of ['Control+Enter', 'Meta+Enter', 'Control+/', 'Meta+/'])
-        await page.keyboard.press(key);
-      await expect(page.getByRole('menu')).toHaveCount(0);
-      await expect(history.getByRole('status')).toHaveText('正在恢复…');
+      await checkPending(history, 3, behind);
+      await expect(root).toHaveClass(/selected/);
+      await expect(root).toHaveText('改稿');
+      await expect(page.locator('.react-flow__node')).toHaveCount(2);
       await page.screenshot({ path: '.run/ui-evidence/741-held-' + theme + '.png' });
     } finally {
       release();
     }
     await expect(history).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '版本', exact: true })).toBeFocused();
     await expect(root).toHaveText('初稿');
     await expect(page.locator('.react-flow__node.selected')).toHaveCount(0);
     await waitForSaved(page);

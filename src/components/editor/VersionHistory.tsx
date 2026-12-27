@@ -1,4 +1,4 @@
-import { useRef, useState, type RefObject } from 'react';
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { MapVersionSummary } from '../../contexts/map/domain/map-versions';
 import { formatTimestamp } from '../../shared/format-timestamp';
 import { ConfirmDialog } from '../ui/alert-dialog';
@@ -80,7 +80,12 @@ export function useVersionHistory(returnTo: RefObject<HTMLButtonElement | null>)
   const disabled = useEditorStore((state) => state.generating);
   const restoring = useEditorStore((state) => state.restoring);
   const close = useRef<HTMLButtonElement>(null);
+  const popup = useRef<HTMLDivElement>(null);
   const [read, setRead] = useState<Read | null>(null);
+  // The confirmation cannot return focus to its now-disabled trigger.
+  useLayoutEffect(() => {
+    if (restoring) popup.current?.focus({ preventScroll: true });
+  }, [restoring]);
   async function load() {
     const state = store.getState();
     if (state.generating) return;
@@ -108,6 +113,13 @@ export function useVersionHistory(returnTo: RefObject<HTMLButtonElement | null>)
       }}
     >
       <DialogContent
+        ref={popup}
+        onBlur={(event) => {
+          // Cancelling dismissal alone still lets a backdrop press blur the popup.
+          if (restoring && !event.currentTarget.contains(event.relatedTarget)) {
+            event.currentTarget.focus({ preventScroll: true });
+          }
+        }}
         initialFocus={close}
         finalFocus={returnTo}
         className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] data-[nested-dialog-open]:opacity-40"
