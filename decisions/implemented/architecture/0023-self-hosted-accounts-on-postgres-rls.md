@@ -56,3 +56,5 @@ M2 (账号与云存储) was planned on Supabase Auth + Supabase Postgres + Drizz
 - On a new public deployment, whoever registers first becomes admin. The deployment procedure tells the owner to register immediately after deploy; reassess this at the first public deployment.
 - Decision 0011 is partially superseded. Its IndexedDB-to-memory fallback goes away. Its once-per-session repository choice and its explicitly dismissed notices stay.
 - Decisions 0002 to 0005 are unaffected.
+- [Decision 0068](0068-accounts-before-the-release.md) amends the administrator rule and resolves the decisions on password changes, OAuth and email login. Registration grants admin rights only when the username matches `ADMIN_USERNAME` and no admin exists. Users can change their own passwords. OAuth and email login are out of scope for the initial release. A forgotten administrator password still has no recovery path.
+- [Proposed decision 0061](../../proposed/process/0061-login-throttling-ci-deployment-backups-and-metrics-not-built.md) addresses login throttling separately.

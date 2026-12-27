@@ -2,7 +2,7 @@
 id: 0067
 title: Version history kept on save and restored in place
 kind: architecture
-status: proposed
+status: implemented
 date: 2026-12-21
 ---
 
@@ -10,7 +10,7 @@ date: 2026-12-21
 
 ## Problem
 
-A bad edit or a bad AI turn that was saved cannot be taken back once the page is closed: the undo history is not persisted, and `PUT /api/maps/{id}` upserts one row and keeps nothing of the content it overwrites. PRD §5 promises 版本历史 and TECH §3 names `map_versions` for M6. [Decision 0003](../../implemented/architecture/0003-treeop-single-mutation-protocol.md) makes the TreeOp the only way tree state changes, and a restore changes a map's whole tree. The rules are `openspec/changes/m6-export-and-history` design D7 and D8.
+A bad edit or a bad AI turn that was saved cannot be taken back once the page is closed: the undo history is not persisted, and `PUT /api/maps/{id}` upserts one row and keeps nothing of the content it overwrites. PRD §5 promises 版本历史 and TECH §3 names `map_versions` for M6. [Decision 0003](../../implemented/architecture/0003-treeop-single-mutation-protocol.md) makes the TreeOp the only way tree state changes, and a restore changes a map's whole tree. The rules are `openspec/changes/archive/2026-12-27-m6-export-and-history` design D7 and D8.
 
 ## Decision
 

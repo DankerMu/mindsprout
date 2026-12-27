@@ -204,7 +204,7 @@ Everything an import session changes in the tree SHALL form one undo step, recor
 
 ### Requirement: Import shares the AI session lock
 
-At most one AI session, Generate, Grow, Import or Chat, SHALL run at a time. While an import runs, the editor SHALL refuse every tree change other than the import's own ops: creating, deleting, moving, recolouring, editing text or notes, undo and redo. Shortcuts, menus, drag and toolbar controls SHALL do nothing and raise no error. Panning, zooming and selection SHALL remain available. The Stop control SHALL be visible for the whole import.
+At most one AI session, Generate, Grow, Import or Chat, SHALL run at a time. While an import runs, the editor SHALL refuse every tree change other than the import's own ops: creating, deleting, moving, recolouring, editing text or notes, undo and redo. Menus, drag, toolbar controls and the shortcuts that edit the tree SHALL do nothing and raise no error. Ctrl/Cmd+/ is not a tree-editing shortcut: it opens and closes the chat panel during a session (`editor-shortcuts` "Ctrl/Cmd+/ opens and closes the chat panel"). Panning, zooming and selection SHALL remain available. The Stop control SHALL be visible for the whole import.
 
 #### Scenario: Edit refused during import
 

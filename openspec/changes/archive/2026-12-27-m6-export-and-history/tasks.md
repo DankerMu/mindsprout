@@ -72,7 +72,7 @@ Minimal mergeable slice: atomic - the records are cross-referenced and land toge
 
 ## 2. Export: text formats
 
-- [ ] 2.1 Add the export read model and its door to the map context (design D1).
+- [x] 2.1 Add the export read model and its door to the map context (design D1).
   - `src/contexts/export/domain/`: the read model, one tree of `{ id, title, note, color, children }` per root. `id` is the map's node id as a plain string.
   - `src/contexts/export/acl/map.ts`: turns a `MindMap` into the read model with every node, collapsed or not, the primary tree first and floating roots in `roots` order. The expanded layout and the geometry constants join this file in 3.2.
   - The `.gitkeep` of a directory goes when its first file arrives.
@@ -80,7 +80,7 @@ Minimal mergeable slice: atomic - the records are cross-referenced and land toge
   - Verify (unit): order, ids, notes, colours and collapsed subtrees survive the conversion; each node carries the id of its map node; neither `collapsed` nor a position is carried, a floating root's included; `pnpm boundaries` passes with `acl/map.ts` the only file of the export context, tests aside, that imports the map context.
   - Verify (unit): a probe import of `src/contexts/map/` from a file under `src/contexts/export/domain/` fails `pnpm boundaries` with `no-cross-context-export`; one run recorded in the pull request, the probe not committed.
   - Verify: the export row of `CONTEXT.md` reads as above; `pnpm docs:check` passes.
-- [ ] 2.2 Serialise Markdown (design D2).
+- [x] 2.2 Serialise Markdown (design D2).
   - Headings for roots, a nested list for the rest, notes as paragraphs, the escaping rule, an empty title, a line break in a title, LF and one trailing newline. Colours leave no trace.
   - Verify (unit): in the node environment, without a DOM:
     - the reading-plan map of `map-export` "Text formats carry every node in tree order", byte for byte;
@@ -90,17 +90,17 @@ Minimal mergeable slice: atomic - the records are cross-referenced and land toge
     - the two scenarios that name a CommonMark parser are proven here by their exact bytes; their parser half is in 2.4b, because a test under `domain/` may not import React;
     - a collapsed subtree is written, floating roots follow the primary tree in `roots` order, and a colour changes no byte;
     - no byte order mark, no carriage return, exactly one trailing line feed, and the same bytes on a second run.
-- [ ] 2.3 Serialise OPML (design D2).
+- [x] 2.3 Serialise OPML (design D2).
   - OPML 2.0 with `_note`, the escapes, `&#10;`, forbidden characters dropped, no date. Colours leave no trace.
   - Verify (unit): in the node environment, without a DOM:
     - the reading-plan map byte for byte; read by an XML parser it gives the head title, the `text` values in document order and the `_note` of `《活着》`;
     - each scenario of `map-export` "OPML output" as its own case: the escaped map title, `&#10;` and `&#9;` in a title, CR LF and a lone CR in a note, an empty note, leaf and parent outlines, forbidden characters dropped, no date in the head;
     - a collapsed subtree is written, floating roots follow the primary tree in `roots` order, and a colour changes no byte;
     - no byte order mark, no carriage return, exactly one trailing line feed, and the same bytes on a second run.
-- [ ] 2.4a Name the export file (design D6).
+- [x] 2.4a Name the export file (design D6).
   - `exportFileName(title, ext)` in the export domain: the replaced characters, the cut to 100 code points, the `mindsprout` fallback. Pure; 2.4b, 3.4 and 3.5 call it.
   - Verify (unit): every scenario of `map-export` "Export files have fixed names and types" for the name: the reserved characters, a tab, U+007F, U+0085 and U+009F, the kept neighbours (a space, `~`, U+00A0), 120 letters, 120 characters outside the Basic Multilingual Plane cut by code points, a replaced character inside the cut, the empty title and `???`; each of the four extensions follows the name whole.
-- [ ] 2.4b Add the 导出 menu with Markdown and OPML, at every width (design D6).
+- [x] 2.4b Add the 导出 menu with Markdown and OPML, at every width (design D6).
   - A download helper in `src/components/` (a `Blob` and an `<a download>`) with the types of design D6.
   - At 640 px and above: the 导出 menu button in the header slot, with the items `Markdown` and `OPML`. Below 640 px: no header button; 导出 is the last entry of the overflow menu, after every entry #700 and #702 put there, and opens the same items as a submenu. 3.4 and 3.5 add their item to this one item list, so both widths gain it at once.
   - Disabled while any AI session runs, the header button and the overflow entry alike; exports the in-memory map, saved or not. A failure raises `导出失败，请重试` at level `error` and downloads nothing.
@@ -122,11 +122,11 @@ Minimal mergeable slice: 2.1 - the read model and its conversion merge alone; 2.
 
 ## 3. Export: images
 
-- [ ] 3.1 Add the export palette variables (design D4).
+- [x] 3.1 Add the export palette variables (design D4).
   - `src/app/globals.css`: `--export-background`, `--export-foreground`, `--export-border`, `--export-edge` and six `--export-node-<colour>`, hex, on `:root`, overridden by no theme. The light theme's six node tokens refer to the `--export-node-*` variables.
   - Verify (unit): a test over the stylesheet finds the ten variables as hex on `:root` and nowhere else, `--export-background` as white, no rule of the dark theme setting any of them, and each light node token as a reference with no colour value of its own.
   - Verify (e2e): the swatch-matches-node scenario of `canvas-editing` passes in both themes; evidence.
-- [ ] 3.2 Wrap titles and lay out the image (design D1, D3).
+- [x] 3.2 Wrap titles and lay out the image (design D1, D3).
   - Domain, pure: `wrapTitle(text, measure, maxWidth)` breaks between words, between characters where there are no spaces, and inside a word wider than the line; an empty title has no line. The node sizes of a read-model tree, keyed by node id, from the wrapped lines and the geometry values handed in. The image bounds: the bounding box of a layout plus the 24 px margin. None of them imports `acl/`.
   - Geometry, one home: `src/contexts/map/application/layout` exports its maximum node width (added by #684) and the horizontal padding, minimum width and minimum height it uses for its estimate, which are unexported constants of `layout-forest.ts` today. They are exported in place, not copied. `src/contexts/export/acl/map.ts` re-exports the four.
   - ACL: the expanded layout in `src/contexts/export/acl/map.ts`. Given a `MindMap` and a size per node id, it calls `layoutForest` with those sizes and with every node treated as expanded, and returns the export-owned layout: positions and sizes keyed by node id. It does not change the map and does not re-export `layoutForest`.
@@ -141,7 +141,7 @@ Minimal mergeable slice: 2.1 - the read model and its conversion merge alone; 2.
     - a floating root stored 200 px further right moves its whole subtree 200 px; one stored inside the box of a primary-tree node is not moved;
     - the file's exports hold the conversion, the expanded layout and the four constants, and not `layoutForest`.
   - Verify: `pnpm boundaries` passes with no import of `acl/` from `src/contexts/export/domain/`; a search of `src/contexts/export/`, tests aside, finds neither `280` nor `256`; the layout module's own tests pass unchanged.
-- [ ] 3.3 Serialise the SVG (design D4).
+- [x] 3.3 Serialise the SVG (design D4).
   - Background, edges, node boxes and wrapped text from a palette argument; one `<text>` per node, an empty title's without a `<tspan>`; roots at weight 600; text escaped; nothing else drawn.
   - An edge from (sx, sy) to (tx, ty) is one cubic curve with the control points (mx, sy) and (mx, ty), `mx = (sx + tx) / 2`, as design D4 fixes it.
   - Verify (unit, test palette): in the node environment, without a DOM:
@@ -152,14 +152,14 @@ Minimal mergeable slice: 2.1 - the read model and its conversion merge alone; 2.
     - a coloured node takes its palette value and an uncoloured one the palette's background; the SVG holds the palette's values and no other colour;
     - a note, a collapse and a selection change no byte, and a collapsed map gives the bytes of the expanded one;
     - `grep html-to-image package.json` prints nothing.
-- [ ] 3.4 Add `SVG 图片` to the 导出 menu (design D3, D4, D6).
+- [x] 3.4 Add `SVG 图片` to the 导出 menu (design D3, D4, D6).
   - The browser adapter: `measure` backed by a canvas 2D context set to the export font, and the palette read from the document's export variables.
   - The adapter composes the image export, the one place that does: the read model from the ACL, the node sizes from the domain with the ACL's geometry constants, the expanded layout from the ACL, the SVG from the domain.
   - README Known Limitations gains the SVG font limit, and the export entry 2.4b rewrote now names PNG as the only format not yet supported.
   - Verify (unit, jsdom): the adapter sets the export font on its canvas context and passes the palette and `measure` to the serialiser; it calls the four steps in order and hands the ACL's layout to the serialiser; the palette is read from the document when the export runs, so a changed `--export-node-red` is the value handed over; a failure raises the notice and downloads nothing; the item is in the header menu and in the overflow submenu.
   - Verify (e2e): the item downloads `<title>.svg` of type `image/svg+xml`; the file parses, holds one text per node of a map with a collapsed subtree and a floating root, and holds no `foreignObject`; it has the same bytes after the canvas was zoomed to 50% and panned away, and in the dark theme, where a `blue` node is filled with the value of `--export-node-blue` and the background with that of `--export-background`; evidence of the file opened in the browser.
   - Verify: the README entry states the three points of `map-export` "The SVG font limitation is published", and the export entry no longer names SVG as unsupported; `pnpm docs:check` passes. A search of the adapter, tests aside, finds neither `280` nor `256`. That no colour literal entered a `.ts` or `.tsx` file of the export context or the adapter, tests aside, is review-only.
-- [ ] 3.5 Add `PNG 图片` to the 导出 menu (design D5, D6).
+- [x] 3.5 Add `PNG 图片` to the 导出 menu (design D5, D6).
   - `pngScale(width, height)` with the side bound and the area bound of design D5, the rounded-down bitmap sides and the rasteriser: the SVG as an image on a canvas at that scale; no bitmap is a failed export. The menu's item order becomes `PNG 图片`, `SVG 图片`, `Markdown`, `OPML`, in the header menu and in the overflow submenu.
   - README Known Limitations: the export entry is removed, since all four formats now export. The SVG font entry of 3.4 stays.
   - Verify (unit): the scale and the bitmap sides of every size in `map-export` "The PNG is rasterised from the SVG at scale 2 within the canvas limits":
@@ -176,7 +176,7 @@ Minimal mergeable slice: 3.1 - the palette variables merge alone with the canvas
 
 ## 4. Shortcuts
 
-- [ ] 4.1 Toggle collapse with Ctrl/Cmd+. (design D13).
+- [x] 4.1 Toggle collapse with Ctrl/Cmd+. (design D13).
   - One more case in the canvas key handlers, doing what the collapse control does; the hint `Ctrl/Cmd+.` on the menu's collapse item.
   - PRD §5 "v1 做", the 画布 line: its bare `快捷键` gains `Ctrl/Cmd+.`（折叠/展开） as a named shortcut. 4.2 and 4.3 each add their own key to the same line, in whichever order they land.
   - Verify (unit, jsdom):
@@ -185,7 +185,7 @@ Minimal mergeable slice: 3.1 - the palette variables merge alone with the canvas
     - the hint shows on 折叠子节点 and on 展开子节点 and is part of neither accessible name; the menu keeps its ten items in their order.
   - Verify (e2e): the shortcut collapses and expands a node and the menu shows the hint; evidence of the open menu with the hint on its collapse item.
   - Verify: the 画布 line of PRD §5 names `Ctrl/Cmd+.`; `pnpm docs:check` passes.
-- [ ] 4.2 Edit the note with Shift+Enter (design D13).
+- [x] 4.2 Edit the note with Shift+Enter (design D13).
   - One more case in the canvas key handlers, activating 编辑备注 at every width; inert while tree editing is locked; the hint `Shift+Enter` on 编辑备注.
   - PRD §5 "v1 做", the 画布 line: `Shift+Enter`（编辑备注） joins the named shortcuts.
   - Verify (unit, jsdom):
@@ -196,7 +196,7 @@ Minimal mergeable slice: 3.1 - the palette variables merge alone with the canvas
     - the hint shows on 编辑备注 and is not part of its accessible name.
   - Verify (e2e): at desktop width the note text area is focused; at 390 px the note drawer opens with the focus in its note field; evidence of the open menu with the hint on 编辑备注 and of the note drawer at 390 px.
   - Verify: the 画布 line of PRD §5 names `Shift+Enter`; `pnpm docs:check` passes.
-- [ ] 4.3 Toggle the chat panel with Ctrl/Cmd+/ (design D13).
+- [x] 4.3 Toggle the chat panel with Ctrl/Cmd+/ (design D13).
   - An editor-level key handler: works with focus on the canvas, in the header and anywhere in the chat panel; matches `/` with Ctrl or Cmd, without Alt, with any Shift state; activates the 对话 button or the 关闭对话 control, below 640 px the overflow entry 对话 without opening the overflow menu; works during an AI session; closing puts the focus on the canvas.
   - Verify (unit, jsdom):
     - open and close from each place; Ctrl and Cmd each; a Shift+`/` layout; inert with Alt held and with no modifier;
@@ -214,18 +214,18 @@ Minimal mergeable slice: 4.1 - each shortcut merges alone, with its own key on t
 
 ## 5. Empty states
 
-- [ ] 5.1 Guide the empty library (design D14).
+- [x] 5.1 Guide the empty library (design D14).
   - The heading, the sentence and 新建导图 as the primary button, shown only when the list is loaded and empty.
   - Verify (unit, jsdom): the guide with no maps, with exactly one 新建导图 button in the primary variant and no other control; absent with one map, while loading and on a failed read; shown once the last map is deleted.
   - Verify (e2e): a new account sees the guide, with no dialog or overlay over the page, and its button creates a map; the guide shows again after a reload, and showing it adds no storage key and no cookie; evidence.
-- [ ] 5.2 Guide the empty canvas (design D14).
+- [x] 5.2 Guide the empty canvas (design D14).
   - `开始方式` and its three lines beside the topic form while the map is empty; with AI not configured, the manual line and the link 去模型设置 only.
   - Verify (unit, jsdom):
     - both variants, switched as soon as the store's `aiUnavailable` flag is set, by the status answer of 6.6 or by a request answered `ai-unavailable`;
     - the unavailable variant holds the link to `/settings` and no `AI 未配置` text of its own; the lines are text, and the link is the guide's only control;
     - absent on a map with a child or a floating node; back with the form after an undo empties the map; shown until the first op of a generation and gone after it.
   - Verify (e2e): the guide shows on a new map and leaves when a child is added; on an empty map it shows again after a reload and adds no storage key and no cookie; with the status answer stubbed to unavailable, a new map shows the manual line and 去模型设置 from the start; evidence of both variants.
-- [ ] 5.3 Offer example prompts in the empty chat panel (design D14).
+- [x] 5.3 Offer example prompts in the empty chat panel (design D14).
   - `可以这样问：` and the three buttons when the newest page is loaded and empty and no turn is pending; a button replaces the message input's text, focuses it and sends nothing, and is disabled whenever the input is.
   - Verify (unit, jsdom):
     - the guide; a button's effect on an empty input and on one that holds a draft;
@@ -239,17 +239,17 @@ Minimal mergeable slice: 5.1 - the library guide merges alone. 5.2 waits for the
 
 ## 6. AI signals
 
-- [ ] 6.1 Record truncation in the assemblers (design D11).
+- [x] 6.1 Record truncation in the assemblers (design D11).
   - The Generate and Import assembler and the Grow assembler expose whether a cap dropped a node; an early stop on a complete skeleton does not set it. The flag is the assembler's: the provider port keeps its event kinds.
   - Verify (unit):
     - each bound of each kind sets the flag: the depth, per-parent and total bound of Generate and of Import, and the child cap of expand, reframe and examples;
     - children offered under a dropped node emit no op, are not invalid output and leave the flag as it was;
     - these do not set it: output inside the bounds, expand at exactly 7, an import target's existing children, the early stop, the turn limit of Generate and of Import, a Grow call ignored after the first, and condense;
     - the emitted ops are the same as before, and an attempt yields no event kind besides `op`, `usage` and `activity`.
-- [ ] 6.2 Give the mock provider a script that exceeds a cap (design D11).
+- [x] 6.2 Give the mock provider a script that exceeds a cap (design D11).
   - One deterministic Generate script that exceeds the per-parent bound, selected by the reserved topic `mock:over-cap`. Critical Path: the providers directory; no paid key.
   - Verify (unit): the script's calls give one parent more than 7 children and do not trim themselves; through the same validation and bounds that parent keeps exactly 7; two runs emit the same texts and structure with different ids; `mock:over-cap` as a Grow target's text or as an import's first line runs the default script; the other scripts are unchanged.
-- [ ] 6.3 Put `truncated` in the `done` event (design D11).
+- [x] 6.3 Put `truncated` in the `done` event (design D11).
   - Generate, Grow and Import answer `done` with `{ "truncated": <boolean> }`; Chat's `done` is unchanged. A retried request carries the flag of the attempt that completed it. `schemas/openapi.yaml`, its snapshot and the browser's stream parser follow; the parser hands the flag to the session.
   - TECH §5.6, the sentence that the `done` of 主题生成、节点生长与全文导入 "仍为 `{}`": it states `{ truncated }`.
   - Verify (unit):
@@ -258,16 +258,16 @@ Minimal mergeable slice: 5.1 - the library guide merges alone. 5.2 waits for the
     - the parser reads the flag; the three routes' other tests pass unchanged.
   - Verify (contract): `pnpm test:contract` with the updated snapshot, which describes the `done` data of the three routes as the required boolean `truncated` and nothing else; `pnpm smoke`.
   - Verify: TECH §5.6 no longer says the three routes' `done` is `{}`; `pnpm docs:check` passes.
-- [ ] 6.4 Show the truncation notice (design D11).
+- [x] 6.4 Show the truncation notice (design D11).
   - A Generate, Grow or Import session that ends with `done` and `truncated` raises `AI 输出超出上限，超出的部分未加入导图` at level `info`; an error or a stop raises none; `精简完成：没有可精简的内容` wins.
   - Verify (unit, fake `AiSource`): each session kind raises it once, at level `info` and without an action; `truncated: false`, an error after applied ops, a stop and the empty condense do not; Chat never raises it, in the panel or as an editor notice.
   - Verify (e2e): the topic `mock:over-cap` ends with the notice, which shows that the route's `done` carried `truncated: true` and that the mock's attempt reported it; the map holds the capped number of children; the same topic stopped after its first op shows no notice; evidence of the truncation notice over the editor.
-- [ ] 6.5 Add `GET /api/ai/status` (design D11).
+- [x] 6.5 Add `GET /api/ai/status` (design D11).
   - 200 `{ "available": <boolean> }` for a signed-in user, 401 otherwise; false exactly for `ai-unavailable`; no provider call. `schemas/openapi.yaml`, its snapshot, `smoke/api.hurl` and the key-route inventory follow. TECH §8 gains the route's line: session and Session binding, the answer, no provider call.
   - Verify (unit): each resolution outcome: a platform provider, the mock, a user configuration without a platform provider, nothing configured, and a key that cannot be decrypted and a removed secret both answering true; no provider and no user endpoint is called; 401 without a session and with a stale Session binding.
   - Verify (contract): the snapshot; the smoke entries for 200 and 401; the inventory lists `/api/ai/status` as covered by `smoke/api.hurl`; `pnpm test:guardrails`.
   - Verify: TECH §8 has the line for `GET /api/ai/status`; `pnpm docs:check` passes.
-- [ ] 6.6 Ask for the AI status when the editor opens a map (design D11).
+- [x] 6.6 Ask for the AI status when the editor opens a map (design D11).
   - A port and its browser adapter; the editor store sets `aiUnavailable` from a negative answer once per opened map. A positive answer and a failed request change nothing: neither clears a flag an AI request set, raises a notice or is retried.
   - The menu's disabled reason `AI 未配置` is shown by the reason field of #690 and its view of #692; this task only sets the flag earlier.
   - README Known Limitations, the AI 生成 entry: the clause `未配置模型服务时，首次提交会收到 503，之后本次编辑期间…` says instead that with no model service configured the AI entry points show `AI 未配置` from the moment the map opens. This is the entry `map-library` "Published canvas limitations" lists as "AI is optional".
@@ -285,7 +285,7 @@ Minimal mergeable slice: 6.1 - the flag merges alone; 6.5 is independent of it.
 
 ## 7. Version history
 
-- [ ] 7.1 Add the `map_versions` table (design D7).
+- [x] 7.1 Add the `map_versions` table (design D7).
   - Migration `0007_map_versions.sql`: the columns, the composite foreign key with cascade, the index, row-level security enabled and forced with the owner policy, the grants.
   - `docs/engineering/database.md` gains the migration's line; `openspec/glossary.md` gains the term.
   - TECH §3, the table list: the `map_versions`（M6） line (`id, map_id, roots (jsonb), created_at，保留最近 20 版`) states the real columns, the composite key to `maps`, the cascade and the policy; the row-level-security paragraph below the list names the table.
@@ -295,7 +295,7 @@ Minimal mergeable slice: 6.1 - the flag merges alone; 6.5 is independent of it.
     - an update of a version by the application role is refused; a query without a user identity sees no rows and its insert is refused;
     - map deletion removes its versions, and a map saved again under the same id starts with none; another user's versions of the same map id are invisible.
   - Verify: the `map_versions` line of TECH §3, the account rows of `CONTEXT.md` and of `AGENTS.md`, `database.md` and the glossary read as above; `pnpm docs:check` passes.
-- [ ] 7.2 Store a version on save (design D7).
+- [x] 7.2 Store a version on save (design D7).
   - `put` locks the stored row, applies the three conditions, writes the version with its node count and trims to the newest 20, all in its transaction.
   - TECH §3.1, the `map-store.ts` paragraph (`put` stores JSON verbatim under `(owner_id, id)` without stamping or validating): it adds that `put` locks the stored row and, under the three conditions, stores the overwritten `roots` as a version and trims to 20, in the same transaction.
   - PRD §5 "v1 做", the 存储 line: `版本历史（最近 N 次）` becomes the newest 20 versions per map, at most one per 10 minutes, with no expiry by age. PRD §9 开放问题: the item `版本历史保留多少次、多久` is removed, since the version-history record answers it.
@@ -348,7 +348,7 @@ Minimal mergeable slice: 6.1 - the flag merges alone; 6.5 is independent of it.
     - a restore that fails with 500, with 404 or without a response changes nothing: the document, the undo and redo history and the selection stay, and no editor notice is raised;
     - a restore answered 401 changes nothing, closes the dialog and raises the session-expiry notice, not the failure text;
     - the title and the chat state are untouched.
-- [ ] 7.6a Add the 版本 button and the read-only 版本历史 dialog, at every width (design D8).
+- [x] 7.6a Add the 版本 button and the read-only 版本历史 dialog, at every width (design D8).
   - At 640 px and above: the button in the header slot after 导出. Below 640 px: no header button; 版本 is the overflow menu's entry directly after 导出, which 2.4b put last. Disabled while any AI session runs, the button and the entry alike.
   - The dialog on the shared dialog: reads on each opening, the loading presentation with `正在读取版本…`, `读取版本失败` with 重试, the row text `<time> · <n> 个节点`, the empty text. A row has no control yet: 7.6b adds its 恢复 button together with the restore, so no button ships that does nothing.
   - Verify (unit, jsdom):
@@ -357,7 +357,7 @@ Minimal mergeable slice: 6.1 - the flag merges alone; 6.5 is independent of it.
     - each state of the dialog: loading; rows in the route's order with the formatted time, not the ISO string, and the node count; the empty text; a failed read with 重试, a 401 included and without the session-expiry notice;
     - the dialog is modal; each opening reads again; the dialog holds no control that stores a version; closing it sends no restore request.
   - Verify (e2e): with one version seeded by direct SQL, 版本 opens the dialog, which lists that version by time and node count; a map without versions shows the empty text; at 390 px the header stays one row without 版本, and 版本 in the overflow menu opens the dialog; evidence at 1280 px and at 390 px.
-- [ ] 7.6b Restore a version from the dialog (design D8).
+- [x] 7.6b Restore a version from the dialog (design D8).
   - Each row gains its 恢复 button, named `恢复 <time> 的版本` and the row's only control. 恢复 opens the shared confirmation with its sentence and 恢复 and 取消; confirming runs the restore of 7.5. While it is in flight the dialog shows `正在恢复…`, disables every 恢复 and its close control, and ignores Escape and a press outside. `恢复失败，请重试` is an alert above the list. A flushed save or a restore answered 401 closes the dialog, so the session-expiry notice and its 重新登录 link can be reached.
   - Verify (unit, jsdom):
     - each 恢复 is named by its own row's time and is the row's only control; closing the dialog without activating one restores nothing;
@@ -377,7 +377,7 @@ Minimal mergeable slice: 7.1 - the table merges alone; 7.2 then keeps versions b
 
 The panel lists the whole history on main after every task of this group: no slice hides turns the user could see before. From 8.1b the browser adapter reads every page for a read without `before`; that one loop stays through 8.2 and goes in 8.3, the task that adds the button.
 
-- [ ] 8.1a Page the history read in the store (design D9).
+- [x] 8.1a Page the history read in the store (design D9).
   - The account context's chat store reads one page: 50 turns and the dividers among them, the newest page or the page before an entry, and says whether an older turn exists. It is the store's one history query, extended: called without a page, as the route calls it until 8.1b, it returns the whole history as before, so the store holds no second implementation.
   - Verify (integration):
     - 0, 50, 51 and 120 turns; reading page after page returns every entry once;
@@ -385,7 +385,7 @@ The panel lists the whole history on main after every task of this group: no sli
     - `before` at a page boundary; a `before` beyond every id and `before=0` bound the page and are no error;
     - the model-side history of 120 turns is unchanged; after a clear the newest page is empty with no older turn;
     - called without a page, the query returns all 120 turns as before, and the route's existing tests and smoke entries pass unchanged.
-- [ ] 8.1b Page the history route (design D9).
+- [x] 8.1b Page the history route (design D9).
   - The route answers `{ entries, hasMore }` from the paged read of 8.1a, takes `?before=`, and answers 400 `invalid-cursor` for an empty or non-decimal value, checked after the session and before the map. The store query's call without a page goes with this, its last caller. `schemas/openapi.yaml`, its snapshot and `smoke/api.hurl` follow.
   - The browser adapter keeps its present signature and still hands the panel the whole history: it reads the newest page and follows `before` with the id of the oldest entry it holds until `hasMore` is false, and fails as one read when any page fails. This loop is the group's one temporary piece: 8.2 leaves it in place and 8.3 deletes it.
   - TECH §8, the 对话历史读取与清除 line (`GET 依次以 401、404 拒绝，成功返回按时间从旧到新的 { entries }`): it states 401, 400 `invalid-cursor`, 404, the `before` parameter, pages of 50 turns and `{ entries, hasMore }`.
@@ -394,7 +394,7 @@ The panel lists the whole history on main after every task of this group: no sli
   - Verify (contract): the snapshot with the `before` parameter, `hasMore` and the 400; smoke entries for the newest page with its `hasMore`, an older page and 400, beside the existing 401, 204 and 404.
   - Verify (e2e): a map seeded with 60 turns lists all 60 in the panel; `e2e/chat-panel.spec.ts` passes unchanged.
   - Verify: the 对话历史 line of TECH §8 reads as above; `pnpm docs:check` passes.
-- [ ] 8.2 Load older pages in the editor store (design D9).
+- [x] 8.2 Load older pages in the editor store (design D9).
   - The port's `list(mapId, before?)` returns the entries and `hasMore`. The store keeps `hasMore`, loads the next older page above the entries it has, drops an answer that arrives after the panel closed, the history was cleared or another map opened, and records a failed read. Reopening the panel sends no request and keeps the loaded entries. The store is in its final form: it holds nothing temporary.
   - The adapter: with `before` it reads that one page. Without `before` it keeps the loop of 8.1b and answers the whole history with `hasMore` false. So until 8.3 the panel still lists every turn, and nothing in the product reaches the store's older-page action, as nothing reaches 7.3 before 7.4.
   - `chat-panel` "First open loads only the newest page" is proven here at the store, with a fake port: one read, without `before`. In the product it holds from 8.3, which removes the adapter's loop.
@@ -406,7 +406,7 @@ The panel lists the whole history on main after every task of this group: no sli
     - an answer or a failure that arrives after the panel closed, the history was cleared or another map opened is dropped, and after the panel is reopened no read counts as in flight, so the button is enabled;
     - turns settled since the read stay at the end; a summary stored in this visit adds no divider when an older page loads;
     - reopening after an older page, after a settled turn and after every page sends no read and keeps the list and `hasMore`; after a failed first read reopening reads again; another map forgets the history.
-- [ ] 8.3 Add 加载更早 to the chat panel (design D9).
+- [x] 8.3 Add 加载更早 to the chat panel (design D9).
   - The adapter's loop of 8.1b and its test are deleted: a read without `before` answers the newest page with its `hasMore`, so the panel opens with one page and older pages load on request. The "lists all 60" e2e of 8.1b and 8.2 is replaced by the one below.
   - The button above the oldest entry while `hasMore`; `正在加载…` and disabled during the read; disabled while a turn is pending or the history is being cleared; the entry being read keeps its place on screen; `读取更早的对话失败，请重试` inside the panel on failure, with the lifetime of design D9; usable during a Generate, Grow or Import session.
   - Verify (unit, jsdom):
@@ -429,13 +429,13 @@ Minimal mergeable slice: 8.1a - the paged store read merges alone, the route sti
   - Verify (contract): the snapshot; a smoke entry for the 400.
   - Verify (e2e): `e2e/account-auth.spec.ts`, `e2e/m2-acceptance.spec.ts` and `e2e/account-admin.spec.ts` pass with no change but the passwords.
   - Verify: the password bounds in TECH §3.1 read as above; `pnpm docs:check` passes.
-- [ ] 9.2 Ask for the password twice on the registration form (design D10).
+- [x] 9.2 Ask for the password twice on the registration form (design D10).
   - The 确认密码 field; `密码至少 6 位` beside 密码, else `两次输入的密码不一致` beside 确认密码, both before sending; the confirmation is not sent.
   - `submitCredentials` in `e2e/support/credential-hydration.ts`, the one shared synchronization of `account-auth` "Browser sign-in evidence respects hydration boundaries": when the action is 注册 it also fills 确认密码, with the password unless the caller passes another value, which the mismatch journey does. It still waits for the hydration marker first and still fills nothing more for 登录. The requirement's wording holds as it is: the helper stays the one shared synchronization.
   - The steps that fill a credential form without the helper, in `e2e/account-auth-native.spec.ts` and `e2e/account-auth.spec.ts`, address 密码 by its exact label: on the registration form the loose label `密码` now also matches 确认密码.
   - Verify (unit, jsdom): each message beside its field and their order: a short password with a mismatch shows only the first, and after the password is fixed only the second, neither sending a request; a matching pair sends one request with `username` and `password` only; the sign-in form has no 确认密码 field, checks no length and sends a 3-character password.
   - Verify (e2e): a mismatch, sent through the helper's override, and a short password stay on the form; a valid pair registers and lands on `/` signed in; every journey that registers through the form, in `e2e/account-auth.spec.ts`, `e2e/m2-acceptance.spec.ts` and `e2e/account-admin.spec.ts`, passes with no change of its own, the helper filling 确认密码 for it; `e2e/account-auth-native.spec.ts` passes once its two `密码` locators are exact; evidence.
-- [ ] 9.3 Name the admin with `ADMIN_USERNAME` (design D10).
+- [x] 9.3 Name the admin with `ADMIN_USERNAME` (design D10).
   - The optional key in `src/shared/env.ts`. Registration makes an account admin only when its username equals the key and no admin exists; the lock and the unique index stay.
   - The Playwright verification server sets the key to `e2e-admin`, so `e2e/global-setup.ts` keeps its assertion that the first account is admin. `smoke/api.hurl` needs no key and asserts that the account it registers is not the admin. `.env.example` documents the key.
   - `docs/engineering/database.md`: the paragraph that tells the developer to register the owner account before `pnpm smoke` ("否则第一个随机 smoke 用户会成为管理员") names the key instead and gives the promotion statement for an account registered earlier; in its `## Known Limitations`, the entry `首位注册用户即唯一管理员的流程要求部署者控制首次访问顺序` states that the administrator is the account `ADMIN_USERNAME` names, and keeps its clause on recovery.
@@ -450,7 +450,7 @@ Minimal mergeable slice: 8.1a - the paged store read merges alone, the route sti
   - Verify (contract): `pnpm smoke` passes against a server without the key and asserts `isAdmin` false on its registration.
   - Verify (e2e): `e2e/account-admin.spec.ts` passes unchanged; `e2e/global-setup.ts` gets `isAdmin` true for `e2e-admin`. One run with the key removed from the server's environment fails in the setup; it is recorded in the pull request and not committed.
   - Verify: `.env.example` names the key and what it does; `database.md` gives the statement and says to run it as the migration role, and neither its smoke paragraph nor its Known Limitations says the first registrant becomes the administrator; the two sentences of TECH §3.1 state the `ADMIN_USERNAME` rule; `pnpm docs:check` passes.
-- [ ] 9.4 Change one's own password in the account context (design D10).
+- [x] 9.4 Change one's own password in the account context (design D10).
   - A use case that checks the new password's rule with the function 9.1 added, verifies the current password, and calls a repository method that swaps the hash only if it is unchanged and deletes every other session of the account in one transaction.
   - `CONTEXT.md`, the account row of the context table ("Owns": `identity (username + scrypt hash), server sessions, admin password reset, …`): it names the self-service password change beside the admin reset. TECH §3.1 gains the use case and the repository method in its account-core description.
   - Verify (unit): a short new password, refused by the same function registration uses; a wrong current password; a current password shorter than 6 that verifies; a new password equal to the current one; success.
@@ -461,7 +461,7 @@ Minimal mergeable slice: 8.1a - the paged store read merges alone, the route sti
     - a transaction that fails after the swap leaves the old hash and every session;
     - an admin reset after a self-service change ends every session of the account, and its temporary password signs in.
   - Verify: the account row of `CONTEXT.md` names the self-service password change; TECH §3.1 describes it; `pnpm docs:check` passes.
-- [ ] 9.5 Add `POST /api/auth/password` (design D10).
+- [x] 9.5 Add `POST /api/auth/password` (design D10).
   - The check order and answers of design D10 and `account-password`: 401, 415, 413 `too-large` above 16384 bytes, 400, 403, then 204. `schemas/openapi.yaml`, its snapshot, `smoke/api.hurl` and the key-route inventory follow.
   - TECH §8: the body-limit line (`主题生成、注册和登录为 16 KiB`) names the password change among the 16 KiB bodies, and the password line gains the route: its check order, 403 for a wrong current password, and the other sessions ended on success.
   - Verify (unit):
@@ -471,7 +471,7 @@ Minimal mergeable slice: 8.1a - the paged store read merges alone, the route sti
     - a request that fails a check changes no hash and no session.
   - Verify (contract): the snapshot with 204, 400, 401, 403, 413 and 415; smoke entries for 204, 400, 401, 403 and 415; the inventory lists `/api/auth/password` as covered by `smoke/api.hurl`; `pnpm test:guardrails`.
   - Verify: the two lines of TECH §8 read as above; `pnpm docs:check` passes.
-- [ ] 9.6 Add the 修改密码 section to the settings page (design D10).
+- [x] 9.6 Add the 修改密码 section to the settings page (design D10).
   - Below the provider form and outside it: 当前密码, 新密码, the button and the messages of design D10 at their places, the session-expiry message included; success empties both fields and a failure keeps them. The request carries the session binding.
   - README Known Limitations, the entry `密码修改与找回` ("不支持用户自助修改或找回密码，只能由管理员重置"): it is cut down to recovery. A forgotten password is reset by the administrator only, and a forgotten administrator password cannot be recovered; nothing says a user cannot change their own password.
   - PRD §5 "v1 做", the 账号 line: it names the self-service password change beside the administrator's reset.
@@ -489,11 +489,11 @@ Minimal mergeable slice: 9.1 - the rule and its one function merge alone. 9.3 is
 
 ## 10. Interop check and close
 
-- [ ] 10.1 (owner) Open the exports in Obsidian and XMind (design D16).
+- [x] 10.1 (owner) Open the exports in Obsidian and XMind (design D16).
   - The owner exports one map with notes and a floating root, opens the Markdown file in Obsidian and imports the OPML file into XMind, and records the result in the Epic. This is a checklist item of the Epic, not an implementation issue. A defect found here amends design D2 and its task before 10.2.
   - XMind passes when: every node is present with its exact title; the nesting is the map's; each note appears as the topic's note; every floating root is imported, as a separate top-level topic or sheet, with its subtree; and titles holding `&`, `<`, `>`, `"` read as typed. A lost node, note or floating root, or a changed title, is a defect that amends design D2's OPML rules.
   - The map holds what the Markdown escaping exists for, so the check exercises it. Titles: `~~删除~~`, `==高亮==`, `$5 到 $10`, `%%隐藏%%`, `a | b`, `见 ^abc`, `# 标题`, `- 待办`, `https://www.example.com/a_b?x=1&y=%20`, `www.example.com` and `me@example.com`. One note with the lines `~~~`, a text line, `===`, an empty line, a line that starts with four spaces and the line `参考 https://a.com/?x=1`. In Obsidian each title and each note line reads as the text typed: no strikethrough, highlight, formula, hidden comment, table, heading or code block appears, and the nodes after the note are still list items. Each web address reads as typed, without a backslash and not as a link; the mail address reads as typed, as a link or as text.
-- [ ] 10.2 Implement the decision records, close the milestone wording and archive the change.
+- [x] 10.2 Implement the decision records, close the milestone wording and archive the change.
   - Move the four records to `decisions/implemented/`.
   - Add an amendment note to decision 0055 that links the chat-history record (design D12, record 4) as the record that closes 0055's deferred item on history paging, retention and two-tab locking. Lines are added; 0055's text, including that item's "Revive before the first deployment", is not rewritten.
   - Milestone wording only: the 目标 cell of the M6 row of PRD §8 (its 验收 cell belongs to `m6-intranet-release` task 5.4), the M6 row of TECH §9, and the 导出 row of TECH §2, which names `html-to-image` and now states the hand-written SVG serialiser and the PNG rasterised from it. Every other doc statement was edited by the task that made it false.

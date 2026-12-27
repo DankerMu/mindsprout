@@ -2,7 +2,7 @@
 id: 0069
 title: Chat history paging and AI signals
 kind: architecture
-status: proposed
+status: implemented
 date: 2026-12-21
 ---
 
@@ -10,9 +10,9 @@ date: 2026-12-21
 
 ## Problem
 
-`GET /api/maps/{id}/chat` returns every turn of a map in one answer. [Decision 0055](../../implemented/architecture/0055-chat-mode-and-ai-event-port.md) deferred one item with three parts: "History pagination and retention, and locking for concurrent chat from two tabs: not built. Revive before the first deployment or on a slow load, and on the first reported conflict." M6 deploys ([decision 0058](0058-deployment-by-offline-bundle.md)).
+`GET /api/maps/{id}/chat` returns every turn of a map in one answer. [Decision 0055](../../implemented/architecture/0055-chat-mode-and-ai-event-port.md) deferred one item with three parts: "History pagination and retention, and locking for concurrent chat from two tabs: not built. Revive before the first deployment or on a slow load, and on the first reported conflict." M6 deploys ([decision 0058](../../proposed/architecture/0058-deployment-by-offline-bundle.md)).
 
-Separately, AI output that a cap cut short ends silently: Generate's caps, the Import caps of [decision 0054](../../implemented/architecture/0054-text-import-ai-mode.md) and Grow's child cap of [decision 0047](../../implemented/architecture/0047-grow-task-protocol-and-whole-map-context.md) drop nodes, and `done` is `{}`. The editor learns that no AI is configured only after a request fails with `ai-unavailable`. The rules are `openspec/changes/m6-export-and-history` design D9, D11 and D12.
+Separately, AI output that a cap cut short ends silently: Generate's caps, the Import caps of [decision 0054](../../implemented/architecture/0054-text-import-ai-mode.md) and Grow's child cap of [decision 0047](../../implemented/architecture/0047-grow-task-protocol-and-whole-map-context.md) drop nodes, and `done` is `{}`. The editor learns that no AI is configured only after a request fails with `ai-unavailable`. The rules are `openspec/changes/archive/2026-12-27-m6-export-and-history` design D9, D11 and D12.
 
 ## Decision
 
