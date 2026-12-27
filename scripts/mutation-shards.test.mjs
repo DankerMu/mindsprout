@@ -177,6 +177,27 @@ test('worker rejects mismatched reports and missing or ambiguous native evidence
   assert.throws(check, /plan/i);
 });
 
+test('worker rejects swapped result IDs between two sources of the same partition', (t) => {
+  const f = fixture(t);
+  const check = () => validate(f.cwd, { ...env, MUTATION_SHARD: '13' });
+  const other = 'src/a.ts';
+  f.write(other, 'a'); // The smallest input joins the lightest of the 14 buckets.
+  const { plan, report, save } = evidence(f, '13');
+  report.config.mutate.push(other);
+  plan.mutantPlans.push({ mutant: { id: '1', fileName: other } });
+  report.files[other] = { mutants: [{ id: '1', status: 'Killed' }] };
+  save();
+  f.write(
+    'reports/mutation/stryker.log',
+    'INFO Instrumenter Instrumented 2 source file(s) with 2 mutant(s)',
+  );
+  assert.deepEqual(check().statuses, { RuntimeError: 1, Killed: 1 });
+  report.files[sources[13]].mutants[0].id = '1';
+  report.files[other].mutants[0].id = '0';
+  f.write('reports/mutation/mutation.json', report);
+  assert.throws(check, /Wrong source/);
+});
+
 function indexes(f) {
   const all = {};
   for (const shard of ['full', ...sources.keys()]) {
