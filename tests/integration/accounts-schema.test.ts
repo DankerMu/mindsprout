@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import postgres from 'postgres';
 import { afterAll, describe, expect, it } from 'vitest';
+import { setupDatabase, withApplicationRoleLock } from '../../scripts/db-setup.mjs';
 import { migrateDatabase } from '../../scripts/db-migrate.mjs';
 import { withScratchDatabase } from '../../scripts/test-database.mjs';
 
@@ -26,57 +27,124 @@ async function user(sql = owner) {
   return id;
 }
 
-describe('accounts and maps database boundary', () => {
-  it.each(['superuser', 'bypassrls'])(
-    'migration refuses an existing %s role without changing shared privileges',
-    async (attribute) => {
-      const migration = await readFile(resolve('db/migrations/0001_accounts_and_maps.sql'), 'utf8');
-      const before =
-        await owner`select oid, rolcanlogin, rolsuper, rolbypassrls from pg_roles where rolname = 'mindsprout_app'`;
-      await withScratchDatabase(async ({ migrationDatabaseUrl }) => {
-        const sql = postgres(migrationDatabaseUrl, { max: 1 });
-        const rollback = new Error('Rollback isolated role probe');
-        try {
+function tagged(url: string, name: string) {
+  const target = new URL(url);
+  target.searchParams.set('application_name', name);
+  return target.toString();
+}
+
+async function waitForWriter(name: string) {
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    const [wait] = await owner`
+      select datname = 'postgres' as maintenance, wait_event as event
+      from pg_stat_activity
+      where application_name = ${name} and wait_event_type = 'Lock'
+        and cardinality(pg_blocking_pids(pid)) > 0
+    `;
+    if (wait) return wait;
+  }
+  throw new Error('Expected the tagged role writer to wait');
+}
+
+async function probeRole(databaseUrl: string, attribute: 'superuser' | 'bypassrls', name: string) {
+  const migration = await readFile(resolve('db/migrations/0001_accounts_and_maps.sql'), 'utf8');
+  const before =
+    await owner`select oid, rolcanlogin, rolsuper, rolbypassrls from pg_roles where rolname = 'mindsprout_app'`;
+
+  const rollback = new Error('Rollback isolated role probe');
+  try {
+    await withApplicationRoleLock(tagged(databaseUrl, name), async (sql) => {
+      await expect(
+        sql.begin(async (tx) => {
+          // Roles are cluster-global: unsafe attributes must never be committed.
+          await tx.unsafe(`alter role mindsprout_app ${attribute}`);
+          const unsafe =
+            await tx`select rolcanlogin, rolsuper, rolbypassrls from pg_roles where rolname = 'mindsprout_app'`;
+          expect(unsafe).toEqual([
+            {
+              rolcanlogin: true,
+              rolsuper: attribute === 'superuser',
+              rolbypassrls: attribute === 'bypassrls',
+            },
+          ]);
           await expect(
-            sql.begin(async (tx) => {
-              // Roles are cluster-global: unsafe attributes must never be committed.
-              await tx.unsafe(`alter role mindsprout_app ${attribute}`);
-              const unsafe =
-                await tx`select rolcanlogin, rolsuper, rolbypassrls from pg_roles where rolname = 'mindsprout_app'`;
-              expect(unsafe).toEqual([
-                {
-                  rolcanlogin: true,
-                  rolsuper: attribute === 'superuser',
-                  rolbypassrls: attribute === 'bypassrls',
-                },
-              ]);
-              await expect(
-                tx.savepoint(async (probe) => {
-                  await probe.unsafe(migration).simple();
-                }),
-              ).rejects.toMatchObject({
-                code: '42501',
-                message: 'mindsprout_app must not have SUPERUSER or BYPASSRLS.',
-              });
-              expect(
-                await tx`select rolcanlogin, rolsuper, rolbypassrls from pg_roles where rolname = 'mindsprout_app'`,
-              ).toEqual(unsafe);
-              expect(await tx`select to_regclass('public.users') as users`).toEqual([
-                { users: null },
-              ]);
-              expect(
-                await owner`select oid, rolcanlogin, rolsuper, rolbypassrls from pg_roles where rolname = 'mindsprout_app'`,
-              ).toEqual(before);
-              throw rollback;
+            tx.savepoint(async (probe) => {
+              await probe.unsafe(migration).simple();
             }),
-          ).rejects.toBe(rollback);
-        } finally {
-          await sql.end();
+          ).rejects.toMatchObject({
+            code: '42501',
+            message: 'mindsprout_app must not have SUPERUSER or BYPASSRLS.',
+          });
+          expect(
+            await tx`select rolcanlogin, rolsuper, rolbypassrls from pg_roles where rolname = 'mindsprout_app'`,
+          ).toEqual(unsafe);
+          expect(await tx`select to_regclass('public.users') as users`).toEqual([{ users: null }]);
           expect(
             await owner`select oid, rolcanlogin, rolsuper, rolbypassrls from pg_roles where rolname = 'mindsprout_app'`,
           ).toEqual(before);
-        }
+          const locks = await owner`
+          select l.pid from pg_locks l join pg_stat_activity a using (pid)
+          where a.application_name = ${name} and a.datname = 'postgres'
+            and l.locktype = 'advisory' and l.granted
+        `;
+          expect(locks).toHaveLength(1);
+          throw rollback;
+        }),
+      ).rejects.toBe(rollback);
+    });
+  } finally {
+    expect(
+      await owner`select oid, rolcanlogin, rolsuper, rolbypassrls from pg_roles where rolname = 'mindsprout_app'`,
+    ).toEqual(before);
+  }
+}
+
+describe('accounts and maps database boundary', () => {
+  it.each(['superuser', 'bypassrls'] as const)(
+    'migration refuses an existing %s role without changing shared privileges',
+    async (attribute) => {
+      const bootstrap = 'setup-' + randomUUID();
+      const probe = 'probe-' + randomUUID();
+      const databases: string[] = [];
+      await withScratchDatabase(async (first) => {
+        await setupDatabase({ databaseUrl: first.migrationDatabaseUrl });
+        await withScratchDatabase(async (second) => {
+          databases.push(first.databaseName, second.databaseName);
+          const holder = postgres(first.migrationDatabaseUrl, { max: 1 });
+          const pending: Promise<void>[] = [];
+          // A writer that fails before the barrier must also be observed when we drain the tasks.
+          function start(task: Promise<void>) {
+            pending.push(task);
+            void Promise.allSettled([task]);
+          }
+          try {
+            const blocked = await holder.begin(async (tx) => {
+              // Queue bootstrap first. Another suite can be ahead of it at the maintenance lock.
+              await tx`select oid from pg_authid where rolname = 'mindsprout_app' for update`;
+              start(setupDatabase({ databaseUrl: tagged(first.migrationDatabaseUrl, bootstrap) }));
+              await waitForWriter(bootstrap);
+              start(probeRole(second.migrationDatabaseUrl, attribute, probe));
+              return waitForWriter(probe);
+            });
+            await Promise.all(pending);
+            expect(blocked).toMatchObject({ maintenance: true, event: 'advisory' });
+          } finally {
+            await Promise.allSettled(pending);
+            await holder.end();
+          }
+        });
       });
+      expect(await owner`select oid from pg_database where datname in ${owner(databases)}`).toEqual(
+        [],
+      );
+      await expect
+        .poll(async () => {
+          const rows =
+            await owner`select pid from pg_stat_activity where application_name in (${bootstrap}, ${probe})`;
+          return rows.length;
+        })
+        .toBe(0);
     },
   );
 

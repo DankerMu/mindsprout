@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import postgres from 'postgres';
-import { describe, expect, it } from 'vitest';
-import { setupDatabase } from '../../scripts/db-setup.mjs';
+import { describe, expect, it, vi } from 'vitest';
+import { setupDatabase, withApplicationRoleLock } from '../../scripts/db-setup.mjs';
 import { withScratchDatabase } from '../../scripts/test-database.mjs';
 
 const cli = resolve('scripts/db-setup.mjs');
@@ -105,6 +105,19 @@ describe('development database setup command', () => {
         }
       });
     });
+  });
+
+  it('refuses direct role work in production before parsing the target', async () => {
+    const work = vi.fn();
+    vi.stubEnv('NODE_ENV', 'production');
+    try {
+      await expect(withApplicationRoleLock('invalid', work)).rejects.toThrow(
+        'Database setup is unavailable in production.',
+      );
+      expect(work).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('production refusal preserves a sentinel and constructs no client', async () => {
