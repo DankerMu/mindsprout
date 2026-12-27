@@ -572,7 +572,7 @@ Each record SHALL state what it supersedes or amends. Each SHALL pass `pnpm deci
 
 ### Requirement: The owner rules on the defaults of the records and a different ruling is followed
 
-Four statements of the records are defaults drawn from the owner's answers of 2026-12-12 (design Open Questions). The owner rules on each when accepting the records in the pull request of task 1.1:
+Four statements of the records are defaults drawn from the owner's answers of 2026-12-12 (design Open Questions). The owner SHALL rule on each when accepting the records in the pull request of task 1.1:
 
 | Default                                                                                           | Record            | Written by                                                                                                                    |
 | ------------------------------------------------------------------------------------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------- |
