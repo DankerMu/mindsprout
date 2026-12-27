@@ -72,8 +72,9 @@ up_images() (
     cmp -s "$BUNDLE_DIR/$f" "$DEPLOY_DIR/$f" || refuse 1 "image check: $f differs from the bundle; run load first"
   done
   stack=$DEPLOY_DIR/compose.yaml
-  app=$(compose_image app "$stack" 2>/dev/null) && [ "$app" = 'mindsprout-app:${APP_TAG:-}' ] ||
-    refuse 1 "image check: the app image must use APP_TAG"
+  app=$(compose_image app "$stack" 2>/dev/null) ||
+    refuse 1 "image check: $(compose_image_error "$?" app)"
+  [ "$app" = 'mindsprout-app:${APP_TAG:-}' ] || refuse 1 "image check: the app image must use APP_TAG"
   set -- "mindsprout-app:$APP_TAG"
   for name in DB_IMAGE PROXY_IMAGE; do
     case $name in DB_IMAGE) image=mindsprout-postgres service=db ;; PROXY_IMAGE) image=mindsprout-caddy service=proxy ;; esac
