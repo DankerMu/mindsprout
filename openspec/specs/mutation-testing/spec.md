@@ -8,31 +8,31 @@ How `pnpm mutation` (Stryker, `stryker.config.mjs`) runs, locally and in the wee
 
 ### Requirement: Mutation testing runs under the repository's pnpm layout
 
-`pnpm mutation` SHALL load the vitest test runner under pnpm's default isolated layout and write the HTML report to `reports/mutation/index.html`. Survivors are advisory and never fail the run.
+`pnpm mutation` SHALL load the Vitest runner under pnpm's isolated layout and write the HTML report to `reports/mutation/index.html`. Survivors SHALL remain advisory.
 
 #### Scenario: Weekly mutation job
 
-- **WHEN** the weekly `Mutation testing (stryker, advisory)` job runs
-- **THEN** it completes without "Cannot find TestRunner plugin" and uploads the `mutation-report` artifact
+- **WHEN** the weekly mutation workflow runs
+- **THEN** it uploads native reports and diagnostics per partition, and only a successful full run publishes the global `mutation-report` artifact
 
 ### Requirement: Full mutation completion is bounded and verifiable
 
-The hosted mutation workflow SHALL execute the entire configured mutant scope within an evidence-based command deadline and a larger job deadline that reserves time for cleanup and artifact upload. It SHALL retain the existing mutation scope, test selection, concurrency, per-mutant timeouts and advisory thresholds. Successful execution SHALL produce nonempty final HTML and JSON reports, with exactly one native terminal result for every planned mutant at its corresponding source path and no missing, duplicate, unexpected or Pending result. Native tool-error statuses SHALL remain visible and SHALL NOT be converted to killed or surviving mutants.
+The hosted workflow SHALL partition all configured sources into disjoint jobs on one commit. It SHALL keep the existing test selection policy, per-job worker concurrency, per-mutant timeout settings and advisory thresholds. Each worker SHALL have a bounded command and a larger job deadline. Each successful worker SHALL validate its nonempty native plan against final HTML and JSON, matching each unique id to its source and native terminal status. Global acceptance SHALL require every partition and match the total instrumented mutant count from a separate full initial run. Worker reports SHALL NOT claim global success.
 
 #### Scenario: Full configured execution completes
 
-- **WHEN** the mutation command completes within its bounded budget and the final report exactly covers its plan
-- **THEN** the workflow reports successful completion and uploads final score/report artifacts with the existing advisory thresholds
+- **WHEN** all workers finish successfully with reports for their assigned sources and the combined plan matches full instrumentation
+- **THEN** the workflow reports the exact planned total, preserves the status counts and writes a summary under 1024 KiB
 
 #### Scenario: Incomplete or mismatched report
 
-- **WHEN** a final HTML or JSON report is independently absent or empty, the plan is absent, duplicated or empty, or a report misses a planned mutant, duplicates or invents an ID, binds an ID to the wrong source path, or contains Pending or an unknown status
-- **THEN** completion validation fails rather than treating that report as a full mutation result
+- **WHEN** a partition is missing, duplicated, stale or failed, a source is misplaced, a report or plan is missing or empty, or a result is missing, duplicated, unexpected, bound to a wrong path, pending or unknown
+- **THEN** the workflow rejects full completion
 
 #### Scenario: Native tool-error status remains visible
 
-- **WHEN** a completed planned mutant has native RuntimeError status
-- **THEN** its exact status remains visible and counts as a terminal result, without conversion to Killed, Survived or Ignored and without omission as skipped work
+- **WHEN** a mutant has a native RuntimeError result
+- **THEN** the result retains that status and counts once
 
 ### Requirement: Interrupted mutation retains diagnostic evidence
 
