@@ -372,6 +372,56 @@ describe('加载更早', () => {
     return context;
   }
 
+  it('hands focus to the history before reading and keeps it there through failure and retry', async () => {
+    const { history } = await openPaged();
+    const list = inHolder().getByRole('list', { name: '对话记录' });
+    const focus = vi.spyOn(list, 'focus');
+    const readsAtFocus: number[] = [];
+    list.addEventListener('focus', () => readsAtFocus.push(history.lists.length));
+    const button = older();
+    button.focus();
+    fireEvent.click(button);
+    expect(document.activeElement).toBe(list);
+    expect(list.getAttribute('tabindex')).toBe('-1');
+    expect(focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+    expect(older('正在加载…').disabled).toBe(true);
+    await during(() => {
+      history.listCall(1).reject(new Error());
+    });
+    expect(document.activeElement).toBe(list);
+    expect(older().disabled).toBe(false);
+    older().focus();
+    fireEvent.click(older());
+    expect(readsAtFocus).toEqual([1, 2]);
+    expect(history.lists.map((call) => call.before)).toEqual([undefined, '71', '71']);
+    await during(() => {
+      history.listCall(2).resolve([turn('1')]);
+    });
+    expect(inHolder().queryByText(/加载更早|正在加载…/)).toBeNull();
+    expect(document.activeElement).toBe(list);
+    expect(list.hasAttribute('tabindex')).toBe(false);
+    expect(focus).toHaveBeenCalledTimes(2);
+  });
+
+  it('never takes focus from another control on activation or response', async () => {
+    const { history } = await openPaged();
+    toggle().focus();
+    fireEvent.click(older());
+    expect(document.activeElement).toBe(toggle());
+    await during(() => {
+      history.listCall(1).resolve([turn('21')], true);
+    });
+    expect(document.activeElement).toBe(toggle());
+    older().focus();
+    fireEvent.click(older());
+    expect(document.activeElement).toBe(inHolder().getByRole('list', { name: '对话记录' }));
+    message().focus();
+    await during(() => {
+      history.listCall(2).resolve([turn('1')]);
+    });
+    expect(document.activeElement).toBe(message());
+  });
+
   it('reads once before the oldest divider during Grow and disappears on the last page', async () => {
     const { history, source, state } = await openPaged();
     const marker = inHolder().getByText('以上对话已总结');

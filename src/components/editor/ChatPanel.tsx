@@ -156,13 +156,22 @@ function EntryList({
   return (
     <ol
       ref={list}
+      tabIndex={hasMore ? -1 : undefined}
       className="relative min-h-0 flex-1 list-none overflow-auto px-3 py-2 [overflow-anchor:none]"
       aria-label="对话记录"
       onScroll={onScroll}
     >
       {hasMore && (
         <li role="none" className="flex justify-center py-1">
-          <Button disabled={loading || clearing || pending !== null} onClick={older}>
+          <Button
+            disabled={loading || clearing || pending !== null}
+            onClick={({ currentTarget }) => {
+              // Disabling the focused button would send Escape outside the drawer.
+              if (document.activeElement === currentTarget)
+                list.current?.focus({ preventScroll: true });
+              older();
+            }}
+          >
             {loading ? '正在加载…' : '加载更早'}
           </Button>
         </li>
