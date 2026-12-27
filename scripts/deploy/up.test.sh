@@ -177,7 +177,7 @@ up_run() {
       else
         refused "$ERROR"
         case $ERROR in
-          'environment check'*) [ "$(cat "$T/err")" = "deploy: $ERROR" ] || fail "$shell: expected fields only" ;;
+          'environment check'* | 'image check: '*) [ "$(cat "$T/err")" = "deploy: $ERROR" ] || fail "$shell: expected fields only" ;;
           'Compose parser'*) same "$(cat "$T/err")" 'deploy: Compose parser check failed' "$shell: parser diagnostic" ;;
         esac
       fi
@@ -308,7 +308,8 @@ test_up_rejects_images_inconsistent_with_the_bundle_even_for_an_earlier_tag() {
   (cd "$TARGET/bundle" && edit DB_IMAGE "DB_IMAGE=$DB_B")
   sed 's/mindsprout-app:.*/mindsprout-app:aaaaaaaaaaaa/' "$TARGET/compose.yaml" >"$TARGET/bundle/compose.yaml"
   cp "$TARGET/bundle/compose.yaml" "$TARGET/compose.yaml"
-  ERROR=APP_TAG up_run 0 - --tag "$UP_TAG"
+  ERROR='image check: the app image must use APP_TAG' up_run 0 -
+  ERROR='image check: the app image must use APP_TAG' up_run 0 - --tag "$UP_TAG"
 }
 
 test_up_refuses_multiple_stack_documents_even_on_rollback() {
@@ -317,8 +318,8 @@ test_up_refuses_multiple_stack_documents_even_on_rollback() {
   for service in db proxy; do
     decoy_pin "$service" document >"$TARGET/bundle/compose.yaml" &&
       cp "$TARGET/bundle/compose.yaml" "$TARGET/" || fail 'no decoy'
-    ERROR='image check' up_run 0 -
-    ERROR='image check' up_run 0 - --tag "$UP_TAG"
+    ERROR='image check: deploy/compose.yaml contains multiple documents' up_run 0 -
+    ERROR='image check: deploy/compose.yaml contains multiple documents' up_run 0 - --tag "$UP_TAG"
   done
 }
 

@@ -57,7 +57,7 @@ builds_tag() {
 # prints nothing and returns 1.
 test_build_refuses_a_pinned_reference_of_another_shape_and_runs_no_docker() {
   repo
-  local at=@ upper cases ref
+  local at=@ upper cases ref service image
   upper=$(printf '%s' "$CADDY_DIGEST" | tr a-f A-F)
   cases=("db|postgres:16" "db|mindsprout-caddy:sha256-$PG_DIGEST" "proxy|caddy${at}sha256:$CADDY_DIGEST"
     "proxy|registry.example/mindsprout-caddy:sha256-$CADDY_DIGEST" "proxy|mindsprout-caddy:sha256-${CADDY_DIGEST:1}"
@@ -65,9 +65,11 @@ test_build_refuses_a_pinned_reference_of_another_shape_and_runs_no_docker() {
   for ref in "${cases[@]}"; do
     sed -E "/^  ${ref%%|*}:/,/^    image:/ s#^    image: .*#    image: ${ref#*|}#" "$REPO/deploy/compose.yaml" >deploy/compose.yaml
     commit && run_host bash "$BUILD" && refused "${ref#*|}"
+    service=${ref%%|*} image=mindsprout-postgres
+    [ "$service" != proxy ] || image=mindsprout-caddy
+    same "$(cat "$T/err")" "deploy:build: the $service image of deploy/compose.yaml is not $image:sha256-<digest>: ${ref#*|}" "invalid pin"
     same "$(calls docker)" 0 "docker calls for ${ref#*|}"
-    run_err closed CMD=deploy:build bash -c '. "$1" && pinned "mindsprout-$2" "$3"' _ "$REPO/deploy/bundle/lib/images.sh" \
-      "$([ "${ref%%|*}" = db ] && echo postgres || echo caddy)" "${ref%%|*}"
+    run_err closed CMD=deploy:build bash -c '. "$1" && pinned "$2" "$3"' _ "$REPO/deploy/bundle/lib/images.sh" "$image" "$service"
     same "$rc|$(cat "$T/out")" "1|" "pinned ${ref#*|} with stderr closed"
   done
 }
@@ -88,6 +90,12 @@ decoy_pin() {
     END { if (kind == "document") print "---\nservices: {" service ": {image: \"" ref "\"}}" }'
 }
 
+# A second document invalidates the whole stack, regardless of which image is read first.
+decoy_error() {
+  if [ "$2" = document ]; then echo 'deploy/compose.yaml contains multiple documents'
+  else echo "expected one plain $1 image in deploy/compose.yaml"; fi
+}
+
 test_build_refuses_decoy_pins_without_contacting_docker() {
   repo
   local service kind
@@ -95,9 +103,22 @@ test_build_refuses_decoy_pins_without_contacting_docker() {
     for kind in quoted space document merge; do
       decoy_pin "$service" "$kind" >deploy/compose.yaml && commit || fail 'no decoy'
       run_host bash "$BUILD"
-      refused "$service"
+      refused 'deploy:build:'
+      same "$(cat "$T/err")" "deploy:build: $(decoy_error "$service" "$kind")" "$service $kind error"
       same "$(calls docker)" 0 "$service $kind: Docker calls"
     done
+  done
+}
+
+test_build_reports_unsupported_stack_structure_without_blaming_one_service() {
+  repo
+  local line
+  for line in '---' 'services:' 'include: [other.yaml]'; do
+    { echo "$line" && compose_with_pins; } >deploy/compose.yaml && commit || fail 'no stack'
+    run_host bash "$BUILD"
+    refused 'deploy:build:'
+    same "$(cat "$T/err")" 'deploy:build: deploy/compose.yaml must have one services block without includes or document markers' "$line"
+    same "$(calls docker)" 0 "Docker calls for $line"
   done
 }
 
@@ -105,20 +126,22 @@ test_build_refuses_decoy_pins_without_contacting_docker() {
 # reader. Keep Compose features that could supply another image out of both
 # files. Only this development test needs the repository's YAML dependency.
 check_stack_images() (
-  local app db proxy
+  local app db proxy CMD=deploy
   . "$REPO/deploy/bundle/lib/images.sh" || exit 1
-  app=$(compose_image app "$1") && [ "$app" = 'mindsprout-app:${APP_TAG:-}' ] ||
-    { echo 'app image mismatch in db/proxy stack'; exit 1; }
   db=$(pinned mindsprout-postgres db "$1") && proxy=$(pinned mindsprout-caddy proxy "$1") || exit 1
+  app=$(compose_image app "$1") && [ "$app" = 'mindsprout-app:${APP_TAG:-}' ] ||
+    { echo 'deploy/compose.yaml: the app image must use APP_TAG'; exit 1; }
   cd "$REPO" && node - "$1" "$2" "$app" "$db" "$proxy" <<'CHECK'
 const { readFileSync } = require('node:fs');
-const { parseDocument, visit, isPair, isAlias } = require('yaml');
+const { parseAllDocuments, visit, isPair, isAlias } = require('yaml');
 const [base, overlay, app, db, proxy] = process.argv.slice(2);
 function check(file, images) {
   const text = readFileSync(file, 'utf8');
-  const doc = parseDocument(text);
-  if (doc.errors.length || doc.warnings.length || /^(?:---|\.\.\.)/m.test(text))
-    throw Error('expected a single unmarked document');
+  const docs = parseAllDocuments(text);
+  if (docs.length > 1) throw Error('multiple documents');
+  const [doc] = docs;
+  if (!doc || doc.errors.length || doc.warnings.length || /^(?:---|\.\.\.)/m.test(text))
+    throw Error('expected a single valid unmarked document');
   const expected = new Set();
   for (const [name, value] of Object.entries(images)) {
     const image = doc.getIn(['services', name, 'image'], true);
@@ -126,22 +149,26 @@ function check(file, images) {
       throw Error(name + ' image differs from the shell reader');
     expected.add(image);
   }
-  visit(doc, (_, node) => {
-    if (isAlias(node) || node?.anchor || node?.tag) throw Error('unexpected YAML indirection');
+  visit(doc, (_, node, parents) => {
+    const service = parents.find((p) => isPair(p) && ['db', 'proxy', 'app'].includes(p.key?.value));
+    const where = service ? service.key.value + ': ' : '';
+    if (isAlias(node) || node?.anchor || node?.tag) throw Error(where + 'unexpected YAML indirection');
     if (!isPair(node)) return;
     const { key, value } = node;
     if (key.type !== 'PLAIN' || ['<<', 'include', 'extends'].includes(key.value))
-      throw Error('unexpected key or merge');
-    if (key.value === 'image' && !expected.has(value)) throw Error('unexpected image declaration');
+      throw Error(where + 'unexpected key or merge');
+    if (key.value === 'image' && !expected.has(value)) throw Error(where + 'unexpected image declaration');
   });
   const services = Object.keys(doc.toJS().services).sort().join(' ');
   if (services !== (file === base ? 'app db proxy' : 'proxy')) throw Error('unexpected services');
 }
+let label = 'deploy/compose.yaml';
 try {
   check(base, { app, db, proxy });
+  label = 'deploy/compose.http.yaml';
   check(overlay, {});
 } catch (error) {
-  console.error('db/proxy stack: ' + error.message);
+  console.error(label + ': ' + error.message);
   process.exitCode = 1;
 }
 CHECK
@@ -154,29 +181,38 @@ test_tracked_stack_images_match_their_service_and_the_http_overlay_supplies_none
 }
 
 test_stack_guard_rejects_ambiguous_images_and_overrides() {
-  local service kind base=$REPO/deploy/compose.yaml http=$REPO/deploy/compose.http.yaml
+  local service kind row reason base=$REPO/deploy/compose.yaml http=$REPO/deploy/compose.http.yaml
   for service in db proxy; do
     for kind in quoted space document merge; do
       decoy_pin "$service" "$kind" >"$T/stack" || fail 'no decoy'
-      ! check_stack_images "$T/stack" "$http" >"$T/reason" 2>&1 && grep -q "$service" "$T/reason" ||
-        fail "missing guard for $service $kind"
+      ! check_stack_images "$T/stack" "$http" >"$T/reason" 2>&1 || fail "missing guard for $service $kind"
+      printf 'deploy: %s\n' "$(decoy_error "$service" "$kind")" | cmp -s - "$T/reason" ||
+        fail "wrong guard error for $service $kind: $(cat "$T/reason")"
     done
   done
-  for kind in '    image: caddy:2' '    extends: other' 'include: [other.yaml]' 'services: {}' \
-    '    x-hidden: {image: caddy:2}' '    <<: {restart: always}' '    "image": caddy:2' \
-    '    x-flag: &flag true' '    x-flag: !reset false' '  db: {}'; do
+  for row in '    image: caddy:2|proxy: unexpected image declaration' '    extends: other|proxy: unexpected key or merge' \
+    'include: [other.yaml]|unexpected key or merge' 'services: {}|expected a single valid unmarked document' \
+    '    x-hidden: {image: caddy:2}|proxy: unexpected image declaration' '    <<: {restart: always}|proxy: unexpected key or merge' \
+    '    "image": caddy:2|proxy: unexpected key or merge' '    x-flag: &flag true|proxy: unexpected YAML indirection' \
+    '    x-flag: !reset false|expected a single valid unmarked document' '  db: {}|unexpected services' \
+    $'---\nservices: {}|multiple documents'; do
+    kind=${row%|*} reason=${row#*|}
     { cat "$http" && printf '%s\n' "$kind"; } >"$T/http" || fail 'no overlay'
-    ! check_stack_images "$base" "$T/http" >"$T/reason" 2>&1 && grep -q proxy "$T/reason" ||
-      fail "unchecked HTTP overlay: $kind"
+    ! check_stack_images "$base" "$T/http" >"$T/reason" 2>&1 || fail "unchecked HTTP overlay: $kind"
+    printf 'deploy/compose.http.yaml: %s\n' "$reason" | cmp -s - "$T/reason" ||
+      fail "wrong HTTP overlay error for $kind: $(cat "$T/reason")"
   done
 }
 
 test_stack_guard_rejects_unexpected_yaml_even_when_the_reader_finds_a_digest() {
-  local kind http=$REPO/deploy/compose.http.yaml
-  for kind in '      continued' '    extends: other' '    x-flag: {image: other}' '    "image": other'; do
+  local kind row reason http=$REPO/deploy/compose.http.yaml
+  for row in '      continued|db image differs from the shell reader' '    extends: other|db: unexpected key or merge' \
+    '    x-flag: {image: other}|db: unexpected image declaration' '    "image": other|expected a single valid unmarked document'; do
+    kind=${row%|*} reason=${row#*|}
     compose_with_pins | awk -v extra="$kind" '{print} /^    image: mindsprout-postgres:/ {print extra}' >"$T/stack"
-    ! check_stack_images "$T/stack" "$http" >"$T/reason" 2>&1 && grep -q db "$T/reason" ||
-      fail "unexpected YAML accepted: $kind"
+    ! check_stack_images "$T/stack" "$http" >"$T/reason" 2>&1 || fail "unexpected YAML accepted: $kind"
+    printf 'deploy/compose.yaml: %s\n' "$reason" | cmp -s - "$T/reason" ||
+      fail "wrong stack error for $kind: $(cat "$T/reason")"
   done
 }
 

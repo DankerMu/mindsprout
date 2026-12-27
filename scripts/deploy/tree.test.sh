@@ -63,7 +63,7 @@ test_bundle_holds_no_refusal_that_needs_its_line_written() {
     (cd "$REPO" && tr '\n' '\0' | xargs -0 grep -HE -- "$ere")) || fail 'cannot list stderr writes'
   same "$writes" "$(cat <<'WRITES'
 deploy/bundle/lib/common.sh:diagnostic() { (trap '' PIPE; printf '%s\n' "$1") >&2 || :; }
-deploy/bundle/lib/images.sh:    { printf '%s\n' "${CMD:-deploy}: the $2 image of deploy/compose.yaml is not $1:sha256-<digest>: ${ref:-none}" >&2; exit 1; }
+deploy/bundle/lib/images.sh:  (trap '' PIPE; printf '%s\n' "${CMD:-deploy}: $reason") >&2 || :
 deploy/bundle/lib/secrets.sh:      printf 'value of %s: ' "$key" >&2 || :
 deploy/bundle/lib/secrets.sh:    [ -z "$saved" ] || printf '\n' >&2 || :
 scripts/deploy/commit.sh:  (trap '' PIPE; printf '%s\n' "$1") >&2 || :
