@@ -15,7 +15,7 @@ A shared PR path allowlist couples inexpensive guardrail self-tests and AGENTS c
 ## Decision
 
 - Run the unchanged Guardrail self-test and AGENTS liveness jobs in `.github/workflows/weekly.yml` on every pull request, without a path filter.
-- Move the complete mutation job to `.github/workflows/mutation.yml`. Use native `pull_request.paths` filtering for exactly `stryker.config.mjs`, `vitest.config.ts`, `package.json`, `pnpm-lock.yaml`, `.tool-versions`, and `.github/workflows/mutation.yml`. No runtime changed-file discovery or additional action is needed.
+- Move the complete mutation job to `.github/workflows/mutation.yml`. Use native `pull_request.paths` filtering for `stryker.config.mjs`, `vitest.config.ts`, `package.json`, `pnpm-lock.yaml`, `.tool-versions`, and `.github/workflows/mutation.yml`. [Decision 0071](../testing/0071-shard-full-mutation.md) extends this list to the partition scripts and adds worker jobs and a pinned artifact download for the aggregate check.
 - Keep Monday 06:00 UTC schedules and manual invocation in both workflows, with `contents: read` permissions. Preserve job identities, action pins, and setup. The mutation runtime budget and report policy are governed by [decision 0018](../testing/0018-bounded-full-mutation-completion.md).
 - Preserve warn/advisory classification and all thresholds. Neither workflow adds a required check or changes the `ci.yml` aggregate. The three required checks and their GitHub Actions source pins, `strict: true`, and `enforce_admins: false` remain governed by [decision 0013](0013-pin-required-checks-to-github-actions.md).
 
