@@ -2,7 +2,7 @@
 id: 0061
 title: Login throttling, CI deployment, scheduled backups and metrics are not built
 kind: process
-status: proposed
+status: implemented
 date: 2026-12-12
 ---
 

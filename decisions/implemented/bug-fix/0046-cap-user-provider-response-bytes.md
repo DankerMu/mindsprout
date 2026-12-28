@@ -32,3 +32,4 @@ User-selected endpoints were bounded only for probes and non-2xx generation resp
 - The limit is per HTTP response. If the existing pre-first-op retry runs, each attempt has the same bound; the generation-wide 120-second timer and attempt rule are unchanged.
 - The cap limits memory growth from untrusted endpoints but does not replace SSRF protection, daily quota or SDK output validation. Those controls remain independently required.
 - [Decision 0053](../feature/0053-remove-platform-ai-daily-quota.md) removes the daily quota. The provider-side spending cap replaces the quota among the first-deployment prerequisites named here; this byte bound is unchanged.
+- [Decision 0060](../architecture/0060-ssrf-protection-not-built.md) removes the SSRF prerequisite for user endpoints. The response byte limits remain in force.

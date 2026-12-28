@@ -2,7 +2,7 @@
 id: 0060
 title: SSRF protection is not built
 kind: architecture
-status: proposed
+status: implemented
 date: 2026-12-12
 ---
 

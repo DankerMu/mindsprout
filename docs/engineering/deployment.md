@@ -130,10 +130,4 @@ Consult [authority and failure handling](../../AGENTS.md#servers) before retryin
 
 Run one `secrets` command at a time. Concurrent writes can overwrite each other. A power loss just after `secrets init` may leave the file incomplete. Recovery may require the operator's protected copy.
 
-The local rehearsal leaves three checks for the acceptance deployment.
-
-- SSH transport to a real server.
-- A streamed response through Caddy from a real model.
-- Loading the images into a Docker daemon that never pulled them.
-
 Each acceptance walk leaves a smoke account behind. MindSprout has no account deletion.

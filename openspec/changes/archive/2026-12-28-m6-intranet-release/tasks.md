@@ -64,7 +64,7 @@
 
 ## 1. Decisions and rules
 
-- [ ] 1.1 Add the four proposed decision records (design D9).
+- [x] 1.1 Add the four proposed decision records (design D9).
   - Under `decisions/proposed/`, with the next free numbers: deployment by offline bundle; agent deployment authorisation and the secrets file; SSRF protection not built; login throttling, CI deployment, scheduled backups and metrics not built.
   - Each states what it supersedes or amends and, where one exists, its revive condition:
     - the deployment record states the stack, the bundle as the one way to deploy, on the acceptance server as in production, and the two environments; it amends TECH §2 and PRD §8;
@@ -84,13 +84,13 @@
   - One ruling changes more than wording. 3.2b, 3.2c, 4.5 and 5.2 specify a plain setting written with a value argument. When the owner rules that a plain setting is not written in a command, this change is revised with `openspec-update-change` and its issues are aligned again before 3.2b starts; no task implements that ruling from the artifacts as they stand.
   - The amended records get their amendment notes when the new records are implemented (5.4); their text is never rewritten.
   - Verify (docs): `pnpm decisions:check` passes; the four records are under `decisions/proposed/` with `status: proposed` and four new ids, and each states the points of the bullets above; decisions 0001, 0023, 0044, 0046, 0053 and 0054 have no diff; the pull request records the owner's acceptance of the four records and the ruling on each of the five defaults; when the ruling on plain settings is not the default, the pull request says that the change is revised before 3.2b starts, and 3.2b's issue names that revision as its blocker.
-- [ ] 1.2 Bring the rules file under its write guard's limits (design D8).
+- [x] 1.2 Bring the rules file under its write guard's limits (design D8).
   - Slim it by the guard's repair rules: relocate before condensing, never drop a rule, move text intact into linked documents. Today twelve lines of the daily commands table exceed the line limit and the file is 31 455 bytes of 32 768.
   - Target: no line over 307 bytes and at most 26 000 bytes in all, which leaves 6.7 KB under the file limit: about 5 KB for the eleven commands, the matrix row and the sentences of rules this change adds, and the remaining 1.7 KB for the edits of #662, #704 and #734 (one sentence, one table row and a few words in a row).
   - Record the blocker on the earlier issues ("Earlier M6 issues" above): #662, #704 and #734 each list this task's issue as a blocked-by dependency and name it in their body. The task adds whichever is missing.
   - Verify: `bash .claude/hooks/instruction-guard/instruction-guard.sh check` exits 0 and reports no file over the limits; the file's size is at most 26 000 bytes and its longest line at most 307; every rule and every `pnpm` command present before is present after, with the same meaning, in the file or in a document it links; `pnpm anti-drift` and `pnpm docs:check` pass; `pnpm test:guardrails` passes; the pull request records the owner's acceptance of the edit.
   - Verify (issues): before the merge, the blocked-by list of #662, of #704 and of #734 holds this task's issue, and each body has the line that names it; a search of the tasks of the two earlier M6 changes for an edit of the rules file finds these three and no other.
-- [ ] 1.3 Rewrite the rules for servers (design D8).
+- [x] 1.3 Rewrite the rules for servers (design D8).
   - The rows of design D9a marked 1.3, all saying what design D8 says, under the defaults or under the owner's ruling of 1.1:
     - the rules file: the production prohibition, the sentence that lets an agent run every `package.json` script, the tier summary, where a server's secrets come from, the secrets line;
     - `CONTEXT.md`: the row on a production deployment, which keeps forbidding force-push and `--no-verify` and forbids a deployment to a server except the two of design D8;
@@ -131,12 +131,12 @@
     - where the owner ruled otherwise in 1.1 on the end of the authorisation, on the agent on site or on plain settings, each place states the ruling and none states the default;
     - a rule that is stated in `docs/engineering/agent-operating-rules.md` and not in the rules file is linked from the rules file;
     - `pnpm docs:check` passes; the rules-file checks.
-- [ ] 1.4a Remove the SSRF and first-deployment preconditions from the documents (design D9).
+- [x] 1.4a Remove the SSRF and first-deployment preconditions from the documents (design D9).
   - The rows of design D9a marked 1.4a: `CONTEXT.md`, TECH (the framework and deployment rows of §2, the Ollama sentence, both login-throttling sentences, the SSRF sentences and the platform-spend sentence of §8), README's stack table, its two local-only statements and its Ollama sentence. It edits neither the rules file nor `constraints.yaml`.
   - The deployment rows of TECH §2 and of README's stack table name one Docker Compose project of the app, Postgres 16 and Caddy on one server. TECH says in both places that login throttling is not built.
   - The spending-cap precondition stays, in every statement for a platform key of a metered provider, with decision 0053. The byte bounds stay, with the overflow behaviour. README keeps the entry that says there is no login throttling and keeps that the base URL is not restricted. Mentions of Vercel that are not the deployment stay.
   - Verify (docs): a search of the tracked files outside `decisions/` and `openspec/` finds none of `SSRF protection for user-supplied provider base URLs is required`, `a hosted deployment must not expose unrestricted server-side requests`, `首次部署前必须加入 SSRF 防护`, `该响应上限与 SSRF 防护`, `仅限本地使用`, `只支持本地运行`, `任何部署之前必须先有`, `Login throttling is deferred until the first public deployment`, `登录限流推迟到首次公网部署前`, `Vercel 零配置部署`, `Vercel + 托管 Postgres`, `线上部署不支持连接用户的本地 Ollama` and `部署后的服务不会连接用户本机的 Ollama`; `CONTEXT.md` does not hold `first-deployment prerequisite alongside SSRF protection`; the `部署` row of README's stack table does not contain `Vercel`; `CONTEXT.md` and TECH still state the 8 MiB and 64 KiB bounds and the cap for a metered key, and no edited sentence states the cap unconditionally; the deployment rows name Docker Compose, Postgres 16 and Caddy; README's entries on login throttling and on the unrestricted base URL read as before; the `AI` row of TECH §2 still names the Vercel AI SDK; `pnpm docs:check` passes.
-- [ ] 1.4b Rewrite the metrics deferral as the owner ruled (design D9, Open Questions).
+- [x] 1.4b Rewrite the metrics deferral as the owner ruled (design D9, Open Questions).
   - The row of design D9a marked 1.4b: the metrics entry of the rules file, `downgrades.metrics_collection` in `constraints.yaml`, both its `chosen` and its `reason`, and the comment above `register` in `src/instrumentation.ts`.
   - The rules file and `constraints.yaml` state the default of the fourth record with its revive condition, or the owner's ruling where it differs (1.1). The comment says in short what those two say and names `constraints.yaml` as the home of the downgrade; it need not repeat the revive condition.
   - In `src/instrumentation.ts` only lines of that comment change. None of the three rewritten statements contains the phrase `deployment target exists`.
@@ -149,7 +149,7 @@ Minimal mergeable slice: 1.1 - the records land alone; 1.2 is independent of the
 
 ## 2. Image and stack
 
-- [ ] 2.1 Add the image, by the build path the measurement chooses (design D2, D3).
+- [x] 2.1 Add the image, by the build path the measurement chooses (design D2, D3).
   - `Dockerfile` and `.dockerignore`, which keeps `.env*`, `.git`, `node_modules`, `.next`, test output, `deploy/target.conf` and `deploy/out/` out of the build context.
   - `pnpm deploy:build` builds `mindsprout-app:<tag>` for `linux/amd64`, the tag being the first 12 characters of the commit, and refuses a tree for which `git status --porcelain` prints anything. It reads no target file and reaches no server. Its row in the daily commands table of the rules file.
   - The image holds the environment check: one command, compiled in the build stage from `src/shared/env.ts` as it is, that runs `loadEnv` on the container's environment, prints the names of the invalid fields and no value, and exits non-zero when a field is invalid.
@@ -172,7 +172,7 @@ Minimal mergeable slice: 1.1 - the records land alone; 1.2 is independent of the
     - when the host-built path landed: the image holds no marker file, `.dockerignore` still excludes `.next`, the build command names the second context, and neither the `Dockerfile` nor `pnpm deploy:build` keeps the emulated `pnpm build`;
     - the pull request records the measured time of the emulated build, or its failure, and the path that landed is the one the 30-minute rule gives for that record.
   - Verify (docs): the rules-file checks.
-- [ ] 2.2 Add the stack (design D1, D3, D4, D6).
+- [x] 2.2 Add the stack (design D1, D3, D4, D6).
   - `deploy/compose.yaml`, `deploy/compose.http.yaml` and `deploy/Caddyfile`:
     - three services; `db` and `proxy` named by the local tags `mindsprout-postgres:sha256-<digest>` and `mindsprout-caddy:sha256-<digest>`; `pull_policy: never` on every service;
     - each service's keys listed under `environment:` as design D6 assigns them, `SITE_ADDRESS` for `proxy` among them, no `env_file`; `db` named `mindsprout` for its role and its database;
@@ -198,7 +198,7 @@ Minimal mergeable slice: 2.1 - the image and `deploy:build` merge alone once 3.1
 
 ## 3. The bundle command and the wrappers
 
-- [ ] 3.1a Add the bundle command's skeleton, the target file, the transport and the script tests (design D6, D7, D13).
+- [x] 3.1a Add the bundle command's skeleton, the target file, the transport and the script tests (design D6, D7, D13).
   - `deploy/bundle/`: the `deploy` command, in shell, which dispatches its subcommands and refuses an unknown one with one line, and `lib/` with what every subcommand reads: the deployment directory (`DEPLOY_DIR`, else `/opt/mindsprout`), the settings `LISTEN` and `SITE_ADDRESS` of the secrets file, and the function that starts a `docker` command with the cleared environment of design D6 (`PATH`, `HOME`, the `DOCKER_*` variables and what the step sets itself).
   - `scripts/deploy/`, in shell:
     - the target: `deploy/target.conf` with its four keys, their defaults and the refusals of design D7;
@@ -218,10 +218,10 @@ Minimal mergeable slice: 2.1 - the image and `deploy:build` merge alone once 3.1
     - `git check-ignore deploy/target.conf` exits 0, `git status --porcelain` does not list the file, and `git ls-files deploy/` lists the example and not the target; the example's `DEPLOY_SSH` is a made-up destination;
     - the standing tests pass; `pnpm test:deploy` passes on a machine with no `docker` command, opens no SSH connection and writes nothing outside its own temporary directories.
   - Verify (docs): the rules-file checks.
-- [ ] 3.5 Run the script tests in CI (design D14).
+- [x] 3.5 Run the script tests in CI (design D14).
   - One step in the `Unit + contract tests` job (`layer2-unit-tests`) of `.github/workflows/ci.yml`. It lands right after 3.1a.
   - Verify (guardrails): `pnpm test:guardrails` passes; the job runs `pnpm test:deploy` on the pull request, `all-checks-passed` lists the job under `needs`, and a failing script test fails `All checks passed`; the Playwright job is still aggregated by `All checks passed`.
-- [ ] 3.1b Add `preflight` (design D7).
+- [x] 3.1b Add `preflight` (design D7).
   - The bundle command with its seven named checks, changing nothing on the server, and its wrapper `pnpm deploy:preflight`; the wrapper's row in the daily commands table of the rules file.
   - Verify (scripts):
     - on an amd64 host with Docker, the compose plugin, `curl`, a writable deployment directory, 40 GB free and free ports, every check passes, the command exits 0 and nothing on the host has changed;
@@ -233,7 +233,7 @@ Minimal mergeable slice: 2.1 - the image and `deploy:build` merge alone once 3.1
     - `pnpm deploy:preflight` prints the line of a failed check and exits non-zero, as the bundle command did;
     - the `docker` calls have the cleared environment of design D6.
   - Verify (docs): the rules-file checks.
-- [ ] 3.2a Add `secrets init` (design D6).
+- [x] 3.2a Add `secrets init` (design D6).
   - The bundle command: it creates the deployment directory, with mode 700, when absent, and the mode-600 secrets file with the seven keys of design D6, generating the two passwords and the encryption secret on the server in the formats of design D6, without replacing a value that exists.
   - The wrapper `pnpm deploy:secrets`, which passes `init` on and refuses every other subcommand with one line; 3.2b adds `list` and 3.2c adds `set`. Its row in the daily commands table of the rules file.
   - Verify (scripts):
@@ -242,7 +242,7 @@ Minimal mergeable slice: 2.1 - the image and `deploy:build` merge alone once 3.1
     - a second `init` leaves the file byte for byte; a file that holds an encryption secret and lacks `APP_DB_PASSWORD` keeps that secret;
     - `pnpm deploy:secrets init` with the `local` transport creates the file in the staged target; no file outside the deployment directory holds a generated value.
   - Verify (docs): the rules-file checks.
-- [ ] 3.2b Add `secrets set` and `secrets list` to the bundle command (design D6).
+- [x] 3.2b Add `secrets set` and `secrets list` to the bundle command (design D6).
   - `secrets set <KEY> [<value>]` writes one of its twelve keys, single-quoted, to a secrets file that exists and changes nothing else; `secrets list` prints the key names. `secrets` has no other subcommand, and none rotates a generated value.
   - The bundle command takes the value from the first source that applies: a value argument, for a plain setting only; `DEPLOY_SECRET_<KEY>` when set and not empty; standard input, a prompt without echo on a terminal and otherwise its first line. It reads no variable under the key's bare name.
   - It refuses, with one line that names the key and never the value of a secret key, and leaves the file unchanged: a call before `init`, which names `secrets init`, reads and asks for nothing and creates neither file nor directory; a key outside the twelve; a secret key with a value argument, before anything is read; an empty value; a value with a single quote or a line break; a `SITE_ADDRESS` that is not a host name or an IP address; a `LISTEN` that is not `loopback:<port>` with a port from 1024 to 65535; a call with no source of a value.
@@ -257,7 +257,7 @@ Minimal mergeable slice: 2.1 - the image and `deploy:build` merge alone once 3.1
     - the `deploy` command gives `secrets` the subcommands `init`, `set` and `list`, and none replaces an existing generated value;
     - `pnpm deploy:secrets list` runs `./deploy secrets list` once, over a stubbed `ssh` and with the `local` transport; `pnpm deploy:secrets set AI_MODEL made-up-model` is refused with one line, starts no `ssh` and runs no bundle command;
     - with `set` changed to print the value of a secret key, `pnpm test:deploy` fails.
-- [ ] 3.2c Add `set` to the `pnpm deploy:secrets` wrapper (design D6).
+- [x] 3.2c Add `set` to the `pnpm deploy:secrets` wrapper (design D6).
   - `pnpm deploy:secrets set <KEY>` finds the value on the development machine and sends it on standard input, never as an argument of `ssh` or of another process. Its sources, the first that applies: a value argument, for a plain setting only; `--from-env <NAME>`, which refuses on an unset or empty variable and goes on to no other source; `DEPLOY_SECRET_<KEY>`; a prompt without echo on a terminal. A refusal of the wrapper runs no bundle command.
   - The value argument and `--from-env <NAME>` are the wrapper's own: it passes neither on, and the bundle command it runs is `secrets set <KEY>` with no value argument. This is one of the two exceptions that the wrapper clause of 3.1a names.
   - Verify (scripts), each case with made-up values:
@@ -268,7 +268,7 @@ Minimal mergeable slice: 2.1 - the image and `deploy:build` merge alone once 3.1
     - the named variable wins over `DEPLOY_SECRET_<KEY>`; `DEPLOY_SECRET_<KEY>` of the development machine gives the value, which is in no argument list; the prompt of the development machine does not echo;
     - with only a variable under the key's bare name and no terminal the wrapper refuses and runs no bundle command;
     - with the wrapper changed to pass the value on as an argument, `pnpm test:deploy` fails.
-- [ ] 3.6 Add `pnpm deploy:bundle` (design D3).
+- [x] 3.6 Add `pnpm deploy:bundle` (design D3).
   - It writes `deploy/out/mindsprout-<tag>.tar` and, beside it, `mindsprout-<tag>.tar.sha256`, from the images `pnpm deploy:build` built. The bundle's entries are those of design D3 and no other: `deploy` and `lib/`; `images.tar`, the three images written by `docker save`; the three stack files, byte for byte as committed; `MANIFEST` with the tag, the three image references and the SHA-256 of `images.tar`; `DEPLOY.md`, byte for byte the operator's document.
   - It refuses a tree that `pnpm deploy:build` would refuse, and writes nothing. When an image of the tag is not in the local daemon it refuses with one line that names `pnpm deploy:build`, builds and pulls nothing and leaves no bundle of that tag. It reads no target file, starts no container and reaches no server.
   - A tag is bundled once. When `deploy/out/` already holds the bundle of the tag or its checksum file, the command refuses with one line that names the file and leaves both as they are. It writes the two files under temporary names and renames them when both are complete, so a run that fails leaves neither.
@@ -285,7 +285,7 @@ Minimal mergeable slice: 2.1 - the image and `deploy:build` merge alone once 3.1
     - with the command changed to add `deploy/target.conf` to the bundle, `pnpm test:deploy` fails.
   - Verify (build): `docker load` of the `images.tar` of a bundle written from the built images lists `mindsprout-app` with the tag and the two pinned images under their local tags.
   - Verify (docs): `pnpm docs:check` passes with the new document, which holds the three passages and `## Known Limitations`; the rules-file checks.
-- [ ] 3.3 Add `pnpm deploy:ship` (design D7).
+- [x] 3.3 Add `pnpm deploy:ship` (design D7).
   - In order: it refuses, naming `pnpm deploy:bundle`, when `deploy/out/` holds no bundle of the current commit's tag; creates the deployment directory, with mode 700, when absent; copies the bundle to the target, over SSH with the `ssh` transport; checks the SHA-256 of the copy against the checksum file; unpacks into `<deployment directory>/bundle/`, replacing the bundle that was there.
   - A failed copy or a checksum that differs stops the command with one line and leaves the previous bundle. The command runs no bundle command, loads no image and changes no container, and leaves the secrets file, the stack files and `backups/` as they were. Its row in the daily commands table of the rules file.
   - Verify (scripts):
@@ -295,7 +295,7 @@ Minimal mergeable slice: 2.1 - the image and `deploy:build` merge alone once 3.1
     - with tag `A` running and a secrets file and dumps in the deployment directory, those, the stack files and the containers are what they were, and no `docker` call was made;
     - with a stubbed `ssh`, every call names the target's destination and no other.
   - Verify (docs): the rules-file checks.
-- [ ] 3.7 Add `load` (design D3, D7).
+- [x] 3.7 Add `load` (design D3, D7).
   - The bundle command, in order: it checks `images.tar` against `MANIFEST`, loads it with `docker load`, checks that the daemon lists the three references of `MANIFEST`, and copies the three stack files, byte for byte, into the deployment directory. A failed step leaves the stack files that were there. It pulls nothing and changes no container.
   - Its wrapper `pnpm deploy:load`, and the wrapper's row in the daily commands table of the rules file.
   - Verify (scripts):
@@ -306,7 +306,7 @@ Minimal mergeable slice: 2.1 - the image and `deploy:build` merge alone once 3.1
     - `pnpm deploy:load` runs `./deploy load` once over the stubbed `ssh`, on the destination, and once with the `local` transport, in the directory;
     - the `docker` calls have the cleared environment of design D6.
   - Verify (docs): the rules-file checks.
-- [ ] 3.4a1 Add `up` up to the environment check (design D7).
+- [x] 3.4a1 Add `up` up to the environment check (design D7).
   - The bundle command `up [--tag <tag>]`, steps 1 to 3 of design D7, which change nothing on the server, and its wrapper `pnpm deploy:up`, which passes `--tag` on:
     - the tag is the one `MANIFEST` of the unpacked bundle names, or the one `--tag` gives; never one from git or from the development machine;
     - step 1, the key check by name, for the seven keys `init` writes and `SITE_ADDRESS`, with its two one-line notes; with `DEPLOY_REQUIRE_LOOPBACK=1` it also refuses a file without `LISTEN`;
@@ -325,7 +325,7 @@ Minimal mergeable slice: 2.1 - the image and `deploy:build` merge alone once 3.1
     - calling shell: run from a shell that exports `OPENAI_API_KEY=made-up-shell-4711`, `DATABASE_URL=made-up-shell-4712` and `SITE_ADDRESS=made-up.example`, with other values for the three in the secrets file, none of the shell's values is in the environment or the arguments of any `docker` call, and each call holds `PATH`, `HOME`, the `DOCKER_*` variables, what the step set and no other; a stub that fills variables as Compose does, from its own environment before the `--env-file`, hands the environment check the file's values; a shell `AI_PROVIDER` does not fill the key the file lacks, and the note for a missing `AI_PROVIDER` is printed;
     - with a step changed to call `node`, `pnpm test:deploy` fails; no secret value is in an argument list or in any output, in success or in failure.
   - Verify (docs): the rules-file checks.
-- [ ] 3.4a2 Add the database steps of `up` (design D5, D7).
+- [x] 3.4a2 Add the database steps of `up` (design D5, D7).
   - Steps 4 to 8 of design D7, after the environment check of 3.4a1:
     - step 4: `db` is started and awaited for up to 120 s; when its health check has not passed by then, the command stops with one line naming the `db` step, with `app` and `proxy` as they were;
     - step 5: the schema check;
@@ -342,7 +342,7 @@ Minimal mergeable slice: 2.1 - the image and `deploy:build` merge alone once 3.1
     - migration: its container is given `MIGRATION_DATABASE_URL` and no other key, and the value is in no argument list of any process; a failed migration stops with one line naming the step, no `app` of tag `B` is started, tag `A` keeps running and the dump stays in `backups/`;
     - role login: the value of `APP_DB_PASSWORD` is in no argument list and no output, also when the step fails, whose one-line reason names the step;
     - the `docker` calls of these steps have the cleared environment of design D6; no secret value is in an argument list or in any output, in success or in failure.
-- [ ] 3.4c Add `status` and `ca` (design D4, D7).
+- [x] 3.4c Add `status` and `ca` (design D4, D7).
   - The health request of design D7, as one function: sent on the server, with `curl`, to the published HTTPS port on the loopback address (443 when `LISTEN` is absent, the port of a loopback `LISTEN`), with the site address as the server name, verified against Caddy's root certificate read from the `proxy` container for that request. It resolves no name and never skips verification; a certificate that does not verify counts as no answer. 3.4b's `up` sends the same request.
   - `status` prints the running tag, the state of each service, the published addresses and the health answer. `ca` prints Caddy's root certificate. Both change nothing on the server and print no secret.
   - `status` sends one health request and never waits. It exits 0 only when the three services run and the health answer is `ok`. With no container of the project it prints one line saying that no deployment is running and exits 1. With containers but a service that does not run, no health answer or a certificate it cannot read or verify, it prints what it found, the health line reading `no answer`, and exits 1.
@@ -360,7 +360,7 @@ Minimal mergeable slice: 2.1 - the image and `deploy:build` merge alone once 3.1
     - the `docker` calls have the cleared environment of design D6.
   - Verify (guardrails): `pnpm test:guardrails` passes with the edited `constraints.yaml`.
   - Verify (docs): the matrix row's command is `pnpm deploy:status` and its evidence the running tag and the health answer through Caddy; `constraints.yaml` `verification.surfaces` has the entry with the same command; the `Web page / UI` row of the Verification Matrix still names `pnpm e2e`; the rules-file checks.
-- [ ] 3.8 Add `pnpm deploy:tunnel` (design D7).
+- [x] 3.8 Add `pnpm deploy:tunnel` (design D7).
   - It opens an SSH tunnel from `127.0.0.1:<port>` of the development machine to the same port of the target's loopback address, where the port is `DEPLOY_TUNNEL_PORT`, and keeps it open until it is interrupted. It listens on no other address, runs no bundle command and changes nothing on the target. With the `local` transport it refuses with one line. Its row in the daily commands table of the rules file.
   - Verify (scripts), with a stubbed `ssh`:
     - without `DEPLOY_TUNNEL_PORT` the one `ssh` process has the target's destination, forwards `127.0.0.1:8443` to `127.0.0.1:8443` of the server and is asked to run no command there; with `DEPLOY_TUNNEL_PORT=9443` it forwards 9443, and likewise 1024 and 65535; with `DEPLOY_TUNNEL_PORT=443` or `65536` the command exits non-zero with one line naming the key and starts no `ssh`;
@@ -368,7 +368,7 @@ Minimal mergeable slice: 2.1 - the image and `deploy:build` merge alone once 3.1
     - with the `local` transport the command exits non-zero with one line and starts no `ssh`;
     - every `ssh` call names the target's destination and no other.
   - Verify (docs): the rules-file checks.
-- [ ] 3.4b Finish `up` and run the rehearsal from the bundle (design D7, D14).
+- [x] 3.4b Finish `up` and run the rehearsal from the bundle (design D7, D14).
   - Steps 9 to 11 of design D7, after the steps of 3.4a2: `app` and `proxy` started with the image of the tag; the listen check, which with a loopback `LISTEN` stops `proxy` and the command when a published port of the project is not bound to `127.0.0.1`; the wait of up to 120 s on the health request of 3.4c. When the wait runs out the command exits non-zero, leaves the stack as it is and rolls nothing back. `--tag` then goes back to a previous image or applies a changed key.
   - The rehearsal of design D14, whose output is this task's evidence.
   - Verify (scripts):
@@ -397,7 +397,7 @@ Minimal mergeable slice: 3.1a - the skeleton, the target, the transport and `pnp
 
 ## 4. Documents and regression
 
-- [ ] 4.1 Write the operator's document (design D10).
+- [x] 4.1 Write the operator's document (design D10).
   - It completes `docs/engineering/deployment-operator.md`, which 3.6 started, with the sections of design D10. The document is written for an operator that has the bundle and nothing else: it links to no file outside itself, and every command it names is a bundle command or a native command.
   - Where the bundle goes, with native commands (design D10): the deployment directory, `/opt/mindsprout` unless `DEPLOY_DIR` names another for every bundle command, is created with mode 700 when it is absent (`mkdir -m 700`); the bundle file is copied into it, checked against its checksum file and unpacked into `<deployment directory>/bundle/`; every bundle command runs from that `bundle/`. This is the layout of the acceptance server, made there by a command the document does not name. `backups/` has mode 700 and each dump mode 600.
   - Deploying to a server for the first time, in this order: unpacking the bundle as above, `secrets init`, `secrets set`, `secrets list`, `preflight`, `load`, `up`, `status`, `ca`, then the registration of the administrator's account, before the address is given to anyone. The section names production's settings (`SITE_ADDRESS`, the platform AI keys of the intranet model, `ADMIN_USERNAME`, and no `LISTEN`) and the acceptance on site: the administrator registered, the certificate trusted on a client, one generation with the intranet model. It names no walk.
@@ -428,7 +428,7 @@ Minimal mergeable slice: 3.1a - the skeleton, the target, the transport and `pnp
     - the section on rules states each of the seven rules itself and names no file outside the bundle for them; every sentence that 1.3 added to the rules file and that binds an agent in production has its counterpart; it names restore and direct writes as forbidden to an agent and defines a forward migration; where the owner ruled otherwise in 1.1 on the agent on site or on plain settings, it states the ruling;
     - `## Known Limitations` names the production host, the mode without `LISTEN` on ports 80 and 443 with the HTTP redirect and a name or an IP address as the site address, and the intranet model endpoint as not proven by this change, says that there is no backup between deployments, and does not name the smoke accounts.
   - Verify (rehearsal), which needs Docker: the steps of the first-time section, of the key section and of the upgrade section are carried out in the rehearsal's deployment directory, each through the wrapper of the same name with the `local` transport, in the document's order and with nothing but the bundle and Docker there; each section ends as it says. The native commands of the passage on where the bundle goes, run by hand in a second, empty directory, give the mode 700 and a `bundle/` with the eight entries from which `./deploy preflight` runs.
-- [ ] 4.5 Write the runbook (design D10).
+- [x] 4.5 Write the runbook (design D10).
   - `docs/engineering/deployment.md`, for the development machine, with the sections of design D10 and `## Known Limitations`. Every `pnpm` command it names is a `package.json` script. For every step on a server it links to the operator's document and copies nothing; it gives an agent of the development machine no `./deploy` command; it names the acceptance server by no alias and no address.
   - Building and bundling: `pnpm deploy:build` and `pnpm deploy:bundle`, the build path in use and its measured time (2.1), and the bundle and its checksum file in `deploy/out/`, neither committed, which the owner carries to production.
   - The acceptance server: the target file; the order `pnpm deploy:build`, `deploy:bundle`, `deploy:ship`, `deploy:secrets init`, `deploy:secrets set`, `deploy:secrets list`, `deploy:preflight`, `deploy:load`, `deploy:up`, `deploy:status`, `deploy:ca`, then `deploy:tunnel` and the acceptance walk, with how the walk's browser accepts Caddy's certificate (design D11); `SITE_ADDRESS=localhost` and `LISTEN=loopback:<port>` with the port of `DEPLOY_TUNNEL_PORT`; the plain settings by value argument and the DMXAPI key by `--from-env DMXAPI_KEY`.
@@ -457,37 +457,37 @@ Minimal mergeable slice: 3.1a - the skeleton, the target, the transport and `pnp
     - each of the eleven commands of design D7 is a script of `package.json` and a row of the daily commands table; no script and no row runs `./deploy` other than through a wrapper under `scripts/deploy/`, and the rule that all commands route through `package.json` scripts is still stated and holds for every command the runbook gives an agent;
     - the database page's deployment section links to both documents and its introduction names them; the search of design D9a finds none of `pnpm db:migrate && pnpm build && pnpm start`, `部署平台` and `首次部署所需` on that page; the lines of TECH and README that sent a reader to that page for deployment name the runbook.
   - Verify (rehearsal), which needs Docker, with the `local` transport and two commits `A` and `B`, `B` holding no migration that `A` lacks: after the first-time order at `A`, the upgrade order at `B` ends at a `pnpm deploy:status` that prints `B` and the health answer `ok` and exits 0; a second `pnpm deploy:bundle` at `B` is refused and `pnpm deploy:ship` then ships the bundle that is there; the key update order ends at a `pnpm deploy:status` that exits 0 with the same tag; going back with `pnpm deploy:up --tag A` ends at a `pnpm deploy:status` that prints `A` and exits 0; no step of the three orders registers an account.
-- [ ] 4.2a Start the regression checklist: map editing (design D11).
+- [x] 4.2a Start the regression checklist: map editing (design D11).
   - `docs/regression-checklist.md` with its item format (steps, the expected result, AI or no-AI, the configuration of design D11, the smoke-subset mark), a passage that says how a walk provides each configuration, and `## Known Limitations`, which names the behaviours no walk reaches: those that need a user's endpoint that answers. Items for every user-visible behaviour of `canvas-editing`, `canvas-layout`, `map-tree-ops`, `map-undo-history`, `editor-shortcuts` and `editor-chrome`.
   - Verify (docs): each of these capabilities that has a user-visible requirement has at least one item under its name; every item has its steps, its result, exactly one of the marks AI and no-AI and exactly one configuration; the document says for each of the four configurations how the local walk provides it, or that no walk does; the smoke mark is on exactly the no-AI items of the `default` configuration that a freshly registered account can do through the interface; `pnpm docs:check` passes.
-- [ ] 4.2b Add the checklist items for the library, storage, versions and export.
+- [x] 4.2b Add the checklist items for the library, storage, versions and export.
   - Items for `map-library`, `map-persistence`, `cloud-map-storage`, `map-versions` and `map-export`.
   - Verify (docs): as 4.2a, for these capabilities.
-- [ ] 4.2c Add the checklist items for AI.
+- [x] 4.2c Add the checklist items for AI.
   - Items for `topic-generation`, `node-grow`, `text-import`, `chat-panel`, `chat-history`, `ai-availability`, `ai-provider`, `ai-context-budget`, `provider-settings` and the `ai-*-api` capabilities whose result a person sees.
   - The configurations other than `default` are used here: an item of `ai-availability` whose result is an `AI 未配置` state is marked `AI unavailable`; an item whose steps store a user's own provider configuration and send a request to it is marked `user endpoint` and expects what the interface shows when that endpoint does not answer; a behaviour that needs a user's endpoint that answers is marked `answering user endpoint`.
   - Verify (docs): as 4.2a, for these capabilities; every item with a step that sends a request to a model is marked AI and is not in the smoke subset; every `AI 未配置` item is marked `AI unavailable`; no item marked `user endpoint` expects an answer from the endpoint; each `answering user endpoint` item is named in `## Known Limitations`; no item of another configuration than `default` is in the smoke subset.
-- [ ] 4.2d Add the checklist items for accounts and shared UI, and close the list.
+- [x] 4.2d Add the checklist items for accounts and shared UI, and close the list.
   - Items for `account-auth`, `account-admin`, `account-password`, `theme`, `ui-foundation`, `page-states`, `empty-states`, `notices` and `responsive-viewing`, and for every other capability of `openspec/specs/` with a user-visible requirement that 4.2a to 4.2c did not name.
   - Verify (docs): as 4.2a, for these capabilities; and over the whole document: every group heading is a directory of `openspec/specs/`; every capability there with a user-visible requirement has a group with at least one item, and one with requirements about gates, scripts or CI only needs none; the smoke subset is exactly the no-AI items of the `default` configuration that a freshly registered account can do through the interface; every item names one of the four configurations.
-- [ ] 4.3a Walk the map-editing items locally (design D11).
+- [x] 4.3a Walk the map-editing items locally (design D11).
   - After the two earlier M6 changes have archived, with `agent-browser` against the verification server: every item that 4.2a wrote, once, at 1440 px in both themes, the narrow items at 390 px, each in the configuration it names. The rows go in the Epic's result table; each failed item becomes an issue. The task ends with its rows and its issues; it fixes nothing.
   - A session that ends before the last item is continued by a later one, from the first item that has no row.
   - Verify (walk): no evidence and no row predates the archive of the two earlier M6 changes; evidence for every item of this part in both themes and for its narrow items at 390 px; a console error fails its item; no paid key is used; the Epic holds one row per item of this part with its result and links each failure's issue; this change removes or skips no test under `e2e/` and does not change `playwright.config.ts`.
-- [ ] 4.3b Walk the library, storage, versions and export items locally (design D11).
+- [x] 4.3b Walk the library, storage, versions and export items locally (design D11).
   - As 4.3a, for the items that 4.2b wrote.
   - Verify (walk): as 4.3a, for this part.
-- [ ] 4.3c Walk the AI items locally (design D11).
+- [x] 4.3c Walk the AI items locally (design D11).
   - As 4.3a, for the items that 4.2c wrote, each configuration provided as design D11 says:
     - `default`: an AI item is answered by the mock provider of the server `pnpm dev:bg` started;
     - `AI unavailable`: the same server, with the AI status answer stubbed to unavailable in the browser;
     - `user endpoint`: a provider configuration stored through the settings page whose base URL is a loopback address of the development machine at which nothing listens;
     - `answering user endpoint`: not walked; the row says so and names the configuration.
   - Verify (walk): as 4.3a, for this part; an AI item of the `default` configuration is answered by the mock provider; the log holds no request of the walk to an address off the development machine; every `AI unavailable` item has evidence taken with the stubbed status answer; every `answering user endpoint` item has a row that reads not walked, and no such row counts as a failure or links an issue.
-- [ ] 4.3d Walk the account and shared UI items locally (design D11).
+- [x] 4.3d Walk the account and shared UI items locally (design D11).
   - As 4.3a, for the items that 4.2d wrote. This part closes the table.
   - Verify (walk): as 4.3a, for this part; and over the whole table: the Epic holds one row per item of the checklist and no row for anything else.
-- [ ] 4.4 Walk the fixed items again and record the waivers (design D11).
+- [x] 4.4 Walk the fixed items again and record the waivers (design D11).
   - After the fixes of the issues of 4.3a to 4.3d have merged: each fixed item is walked again, in its configuration, and its row in the Epic carries the second result. An item the owner waives is recorded as waived by the owner in the Epic; an agent waives nothing. When no part found a failure, the task records that in the Epic and ends.
   - A session that ends before the last fixed item is continued by a later one, from the first failed row that has neither a second result nor a waiver.
   - Verify (walk): every row that failed in 4.3a to 4.3d now passes with new evidence or carries the owner's waiver; no failed row is left without one of the two, and no waiver is an agent's; no paid key is used.
@@ -497,10 +497,10 @@ Minimal mergeable slice: 4.1 - the operator's document merges alone; the runbook
 
 ## 5. Acceptance deployment and hand-over
 
-- [ ] 5.1 (owner) Tick the preconditions (design D12).
+- [x] 5.1 (owner) Tick the preconditions (design D12).
   - The owner's checklist in the Epic, four items: the SSH destination is in `deploy/target.conf`; the acceptance server is amd64 and has Docker Engine with the compose plugin, usable by the SSH user without `sudo`, and that user can create or write the deployment directory; `DMXAPI_KEY` is exported in the shell that starts the agent's session, the key is metered and its spending cap is set; the owner has told the agent the DMXAPI protocol, base URL and model name and the administrator's username.
   - Ticks only, and only the owner's: the Epic holds no destination, no address, no key and none of the four plain settings. There is no item for an order to deploy: the standing authorisation covers the deployment. This is a checklist item of the Epic, not an implementation issue: no issue is created for it.
-- [ ] 5.2 Deploy to the acceptance server (design D12).
+- [x] 5.2 Deploy to the acceptance server (design D12).
   - Under the standing authorisation and without an order, in one session, by the runbook: `pnpm deploy:build`, `deploy:bundle`, `deploy:ship`, `deploy:secrets init`, `deploy:secrets set` for each setting, `deploy:secrets list`, `deploy:preflight`, `deploy:load`, `deploy:up`, `deploy:status`, `deploy:ca <file>`. When `deploy/out/` already holds the bundle of the commit's tag, the first two are left out and that bundle is shipped: a tag is bundled once (3.6). 5.3 follows in the same session.
   - The settings: `SITE_ADDRESS` with the value `localhost`; `LISTEN` with `loopback:<port>`, the port being `DEPLOY_TUNNEL_PORT` of the target file; the plain settings the owner told the agent (the protocol, the base URL, the model name, `ADMIN_USERNAME`), each with a value argument and none invented; the API key of that protocol with `--from-env DMXAPI_KEY` and no value. The agent never prints or expands `DMXAPI_KEY`. There is no wait for the owner between `init` and `list`.
   - Nothing runs against the acceptance server that the runbook does not name. After a failed step, the refusal of `set` on an unset `DMXAPI_KEY` included, the agent runs `pnpm deploy:status`, reports its output and the failed command's line, asks for no value, reads no log, opens no shell and goes on only as the owner says.
@@ -515,7 +515,7 @@ Minimal mergeable slice: 4.1 - the operator's document merges alone; the runbook
     - the API key was written by `pnpm deploy:secrets set` with the protocol's key and `--from-env DMXAPI_KEY`, and no line prints or expands that variable; each plain setting was written with a value argument; the Epic holds no item for `set` calls of the owner's own, and `deploy:secrets list` followed the agent's `set` commands without a wait;
     - the log holds no secret value, no command line with a value for a secret key and no request for one, and after a failed step no command against the server other than `pnpm deploy:status` until the owner said how to go on; a session that ended early with no failed step was continued by a later one without an order, with the remaining steps in order;
     - the Epic, the issues and the pull requests hold no SSH destination and no address of the acceptance server, and the Epic none of the plain settings.
-- [ ] 5.3 Walk the smoke subset on the acceptance server through the tunnel (design D11).
+- [x] 5.3 Walk the smoke subset on the acceptance server through the tunnel (design D11).
   - In the session of 5.2, after `pnpm deploy:status` has shown a healthy stack and `pnpm deploy:ca` has written the root certificate, and without waiting for the administrator's registration. The agent opens `pnpm deploy:tunnel` and walks with `agent-browser` against `https://localhost:<port>`, through the tunnel only, in an isolated browser profile that accepts the certificate only through the file 5.2's `pnpm deploy:ca` wrote, as design D11 says for the development machine, and with no option that accepts every certificate, with a fresh `smoke-<UTC time as yyyymmddThhmmssZ>` account whose random password is not stored: the smoke subset only, no AI request. It deletes the maps it created and checks that the served certificate chains to the root that 5.2's `pnpm deploy:ca` fetched. The account stays. The agent registers no account under `ADMIN_USERNAME`.
   - A failed item becomes an issue and is reported to the owner; the deployment stays up, and the agent stops nothing and starts no other tag.
   - After the fix of a failed item is deployed, by the runbook, in a deployment that ends at `pnpm deploy:status`, that item is walked again on the acceptance server through the tunnel, with a new smoke account named `smoke-<UTC time as yyyymmddThhmmssZ>`, because the first one's password was not stored. The rest of the subset is not walked again.
@@ -529,7 +529,7 @@ Minimal mergeable slice: 4.1 - the operator's document merges alone; the runbook
     - the smoke account, named with the UTC time at which the walk started, exists after the walk; its library lists no map and no step tried to delete the account; the agent registered smoke accounts only and none under `ADMIN_USERNAME`: that one, and exactly one new one for each second walk of a fixed item, whose name carries the time of that walk and differs from the first;
     - no password is in the Epic, the evidence or the log;
     - the Epic holds the three acceptance steps as the owner's checklist, posted after the walk ended and holding no item that the walk waited for.
-- [ ] 5.5 Hand over the accepted bundle (design D12).
+- [x] 5.5 Hand over the accepted bundle (design D12).
   - After the owner's acceptance in the Epic: the owner, through a tunnel of their own, has registered the administrator, run one generation, which is the proof of an event stream through Caddy with a real model, and ticked the acceptance.
   - The agent records in the Epic the tag and the SHA-256 of the bundle that was deployed and accepted, and tells the owner where the two files are: `deploy/out/mindsprout-<tag>.tar` and its `.sha256`. That bundle is the one of the tag that was running when the owner ticked the acceptance: after a failed walk, a fix and a later deployment, the later tag. The owner ticks the hand-over.
   - No tracked file changes, and neither file is committed. From `pnpm deploy:ship` of that tag until the owner's tick on the hand-over, `pnpm deploy:bundle` is not run again for it.
@@ -539,7 +539,7 @@ Minimal mergeable slice: 4.1 - the operator's document merges alone; the runbook
     - the agent's report to the owner names the two paths; the log of the sessions since that tag's `pnpm deploy:ship` holds no `pnpm deploy:bundle` that wrote its files again and no removal of them;
     - the sessions' logs since 5.2 show every later deployment to the acceptance server ending at a `pnpm deploy:status` that exited 0 with the deployed tag; the accounts agents registered there number one per acceptance walk and one per second walk of a fixed item, and a deployment that carried no fix registered none; where such a `pnpm deploy:status` did not exit 0, the agent reported its output and ran nothing else there until the owner said how to go on;
     - the hand-over item stays unticked until the owner ticks it; the task changes no tracked file.
-- [ ] 5.4 Implement the records, close the docs and archive the change (design D9, D10, D12).
+- [x] 5.4 Implement the records, close the docs and archive the change (design D9, D10, D12).
   - After the owner's tick on the hand-over, and without waiting for the production deployment:
     - move the four records to `decisions/implemented/` with `status: implemented`;
     - add the amendment notes to decisions 0023 (login throttling only), 0044, 0046, 0053 and 0054 (its deferred character limit only, linking the SSRF record), adding lines only;
