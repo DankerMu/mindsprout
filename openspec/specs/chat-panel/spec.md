@@ -265,7 +265,7 @@ Everything one chat session changes SHALL form one undo step, labelled `chat`. O
 
 ### Requirement: Stop and leaving keep the applied edits
 
-During a chat session the panel SHALL show a 停止 button, and the editor header SHALL show its Stop control, which has the same effect ("Closing the panel leaves the chat session running"). 停止 SHALL abort the request, keep every op already applied as one undo step, keep the partial reply in the list marked `已停止`, show no notice and unlock editing. When nothing had arrived, neither text nor op, the pending turn SHALL be removed from the list and the input SHALL hold the message again. Leaving the editor while a chat session runs, by unmount or pagehide, SHALL abort the request, close the session like 停止, and save through the normal save path.
+During a chat session the panel SHALL show a 停止 button, and the editor header SHALL show its Stop control, which stops the turn in the same way ("Closing the panel leaves the chat session running"). 停止 SHALL abort the request, keep every op already applied as one undo step, keep the partial reply in the list marked `已停止`, show no notice and unlock editing. When nothing had arrived, neither text nor op, the pending turn SHALL be removed from the list and the input SHALL hold the message again. Leaving the editor while a chat session runs, by unmount or pagehide, SHALL abort the request, close the session like 停止, and save through the normal save path.
 
 #### Scenario: Stop after an edit
 
@@ -286,7 +286,7 @@ During a chat session the panel SHALL show a 停止 button, and the editor heade
 
 Closing the panel with the 对话 button while a chat session runs SHALL neither stop nor fail the session. The request SHALL continue, each `op` SHALL still be applied through the map reducer, and each `text` delta SHALL still be added to the pending reply. The session lock SHALL stay in force.
 
-The editor header's Stop control, the one shown during Generate, Grow and Import sessions (`topic-generation`), SHALL be visible for the whole chat session, whether the panel is open or closed. Pressing it SHALL have exactly the effect of the panel's 停止.
+The editor header's Stop control, the one shown during Generate, Grow and Import sessions (`topic-generation`), SHALL be visible for the whole chat session, whether the panel is open or closed. Both controls SHALL stop the turn as defined in "Stop and leaving keep the applied edits". Keyboard focus depends on which control stopped the turn.
 
 Reopening the panel during the session SHALL show the pending turn with the message and the reply text received so far, and SHALL NOT read the history again. A session that ends while the panel is closed SHALL end as it does with the panel open:
 
@@ -320,7 +320,11 @@ Reopening the panel during the session SHALL show the pending turn with the mess
 
 ### Requirement: A turn that ends in the open panel hands focus to the message input
 
-When a chat session ends by any path, `done`, 停止, a failure, a rejected op's rollback or a stream that ends without `changes`, while the panel is open and keyboard focus is inside the panel or on no element, focus SHALL move to the message input. The header Stop control SHALL hand focus to the canvas when pressed, whether the panel is open or closed. Any other AI session end, and a chat session that ends while the panel is closed, SHALL keep the rule that Generate has followed since #343: focus on no element moves to the canvas. Focus the user placed on another element SHALL NOT be moved.
+When the panel is open and keyboard focus is inside it or on no element, focus SHALL move to the message input when the turn ends with `done`, the panel's 停止, a failure, a rejected op's rollback or a stream that ends without `changes`.
+
+The header Stop control has its own focus rule. When it stops a chat turn with no drawer open, focus SHALL move to the canvas whether the chat panel is docked or closed. If a drawer is open, it SHALL stay open and focus SHALL move inside it. The canvas SHALL remain out of reach until the drawer closes (`responsive-viewing` "Chat and note are modal full-width drawers, one at a time").
+
+For other AI session endings, including a chat turn that finishes with the panel closed, focus on no element SHALL move to the canvas when no drawer is open. Focus the user placed on another element SHALL NOT be moved.
 
 #### Scenario: Turn completes with the panel open
 
@@ -337,10 +341,16 @@ When a chat session ends by any path, `done`, 停止, a failure, a rejected op's
 - **WHEN** a `mock:error-after-1` turn ends with `provider-error` while the panel is open
 - **THEN** the notice is shown and the message input has focus
 
-#### Scenario: Header Stop hands focus to the canvas
+#### Scenario: Header Stop with a docked or closed panel
 
-- **WHEN** the panel is open, a chat session has applied one op, and the user presses the header Stop control
-- **THEN** the canvas has focus, and one Cmd/Ctrl+Z reverts the turn
+- **WHEN** the user presses the header Stop control after one chat op with the panel docked, and in a separate turn with the panel closed and no drawer open
+- **THEN** each time the canvas has focus and one Cmd/Ctrl+Z reverts the turn
+
+#### Scenario: Header Stop keeps focus inside the open chat drawer
+
+- **WHEN** the user presses the header Stop control after one chat op with the chat drawer open at 390 px
+- **THEN** the drawer stays open with focus inside it, the partial reply is marked `已停止` and no further chat request is sent
+- **AND** pressing Escape closes the drawer and focuses the canvas, where one Cmd/Ctrl+Z reverts the turn
 
 #### Scenario: Turn ends while the panel is closed
 
