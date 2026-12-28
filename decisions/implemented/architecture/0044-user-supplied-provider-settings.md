@@ -43,3 +43,4 @@ The platform environment selects one provider, but an individual user cannot sup
 - Decision 0039 is amended by the second live exception. Decision 0002 remains active except for the deferred JSON channel and capability router; both records cross-link this decision.
 - Implemented on 2026-12-06: the user-provider live acceptance passed once against dmxapi's OpenAI-compatible endpoint with `deepseek-v4.1-flash-1017` (#400, evidence on #375), and the milestone documentation closed out in #401.
 - [Decision 0053](../feature/0053-remove-platform-ai-daily-quota.md) removes the daily quota. The provider-side spending cap replaces the quota as the deployment prerequisite named here; SSRF protection is unchanged.
+- [Decision 0060](0060-ssrf-protection-not-built.md) removes the SSRF prerequisite for user base URLs. The acceptance server must remain accessible only through the tunnel. The provider-side spending cap still applies to metered platform keys.

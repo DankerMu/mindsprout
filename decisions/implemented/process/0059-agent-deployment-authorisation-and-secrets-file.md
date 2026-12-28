@@ -2,7 +2,7 @@
 id: 0059
 title: Agent deployment authorisation and the secrets file
 kind: process
-status: proposed
+status: implemented
 date: 2026-12-12
 ---
 

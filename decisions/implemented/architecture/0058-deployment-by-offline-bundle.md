@@ -2,7 +2,7 @@
 id: 0058
 title: Deployment by offline bundle
 kind: architecture
-status: proposed
+status: implemented
 date: 2026-12-12
 ---
 
