@@ -34,6 +34,7 @@ Import sends a whole pasted text and Chat sends the whole map with its notes and
 
 ## Consequences
 
+- **M7 proposal.** [0076](../../proposed/architecture/0076-bounded-material-synthesis.md) would add visual budgeting and bounded synthesis for editor material. Direct JSON Import keeps its overflow refusal and Chat keeps its compaction rules.
 - This record amends decision 0045: its single generation-wide timer applies to `total` tasks only. PRD §6 "每个 AI 请求有超时" stays true.
 - Import and Chat have no wall-clock bound while the provider keeps sending; `maxTurns` and the per-turn output bound limit the work.
 - A context length set above the model's real limit gives provider errors instead of compaction; the settings field asks for the real limit.

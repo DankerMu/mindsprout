@@ -6,13 +6,15 @@ Each numbered group is one issue with a single acceptance path. “After” list
 
 ## 1. Record the M7 compatibility decisions
 
-- [ ] 1.1 Record D1–D6 as proposed decisions in the project lifecycle with amendment links for 0054, 0056, deployment and version constraints. Distinguish the direct JSON contract and multipart editor path, model consent, transient conversion and layout metadata.
+- [x] 1.1 Record D1–D6 as proposed decisions in the project lifecycle with amendment links for 0054, 0056, deployment and version constraints. Distinguish the direct JSON contract and multipart editor path, model consent, transient conversion and layout metadata.
   - Module: Decision records
   - Current: 0054 assumes one text conversation and only JSON Import. Existing records define provider limits, model safety, map versions and bundle boundaries.
   - After: -
   - Specs: material-import, map-persistence, document-intake
   - Outside: Runtime rollout and rewriting accepted requirements.
   - Verify: pnpm decisions:check accepts unique records with named compatibility, exit and rollback criteria. No earlier decision is silently superseded.
+  - Selected risk pack: Documentation / migration notes. Check proposed records against D1–D6 and follow both directions of each amendment link. Keep direct JSON Import, the deployed three-service stack and roots-only restore in force. Expect unique IDs, matching proposed status, alternatives and rollback conditions. Run `pnpm docs:check` and the decision gate above. No promotion until joint closeout.
+  - Not selected: public API, configuration, file IO, schema, auth, concurrency, limits, runtime compatibility, error handling and packaging. This slice changes no executable behavior, persisted shape or deployed policy.
 
 Suggested fixture level: none - Decision docs only.
 

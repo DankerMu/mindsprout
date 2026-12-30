@@ -39,6 +39,7 @@ MindSprout has never been deployed. TECH §2 and README name Vercel with a hoste
 
 ## Consequences
 
+- **M7 proposal.** [0074](../../proposed/architecture/0074-isolated-document-conversion.md) would package isolated conversion in the app image while keeping this offline bundle and its three services.
 - Production is deployed unseen: no agent of the development machine can watch or fix it. What only production exercises (its host, `LISTEN` absent with the HTTP redirect, its intranet model endpoint) is listed under the operator's document's Known Limitations.
 - Every client trusts Caddy's CA once or clicks through a warning; `ca` prints the root certificate.
 - A disk failure loses everything since the last dump, and the dumps sit on the same disk; scheduled backups are not built ([decision 0061](../process/0061-login-throttling-ci-deployment-backups-and-metrics-not-built.md)).
