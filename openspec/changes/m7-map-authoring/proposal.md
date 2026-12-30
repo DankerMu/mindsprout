@@ -1,0 +1,36 @@
+## Why
+
+A fast, valid tree can still repeat vague headings or miss a decision buried in a table. A user should be able to turn messy material into an accurate map, try a replacement safely and choose a layout that makes the result readable on another device.
+
+## What Changes
+
+- Accept M7 as one change and one Epic. Judge topic and material results separately against fixed bilingual examples. Keep the existing shape and topic latency limits.
+- Use AI to read one DOC, DOCX, MD, PDF or TXT, including figures and scans, or a paste. Disclose the selected destination and coverage, read together if possible and synthesise all segments otherwise. Keep the source out of persistent storage.
+- Offer an isolated main-tree preview from a topic, paste or file. Replace only on explicit confirmation with one undo step.
+- Save a direction per map. Top-down and alternating bilateral trees join the rightward default. Images follow the layout, structural exports follow tree order.
+
+## Capabilities
+
+### New Capabilities
+
+- `authoring-quality`: comparable quality trials, absolute visual checks and combined release acceptance.
+- `tree-regeneration`: candidate generation, lifetime and reversible replacement.
+- `document-intake`: bounded offline conversion into ordered text, tables and images.
+- `material-import`: authenticated preparation, consent, execution and editor handoff.
+
+### Modified Capabilities
+
+- `ai-provider`: source-grounded prompts, multimodal input and bounded synthesis.
+- `ai-context-budget`: whole input first, ordered segments and complete reduction.
+- `text-import`: source choice, confirmation and failure semantics for editor imports.
+- `topic-generation`: empty editor entry and distinction between creation and replacement.
+- `canvas-layout`: three directions, anchors and view fitting.
+- `canvas-editing`: direction-aware group placement.
+- `map-persistence`: layout metadata and compatibility.
+- `map-versions`: layout-only writes and content restore.
+- `map-export`: oriented positions and connectors for both image formats.
+- `editor-chrome`: access to layout and regeneration controls.
+
+## Impact
+
+The editor, map store, account persistence, AI tasks and both provider adapters, export ACL and offline app image change together. Add an authenticated material endpoint, its OpenAPI contract, smoke and verification coverage. Preserve the public JSON import endpoint for direct callers. The current deployment stays on three services. No production rollout, stored source library, Grow or Chat redesign is included.

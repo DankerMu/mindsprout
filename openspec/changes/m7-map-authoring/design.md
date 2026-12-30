@@ -1,0 +1,80 @@
+## Context
+
+**What already exists.** The editor generates through an AiSource and a grouped TreeOp history. Import has map and node scope. Decision 0054 and `POST /api/ai/import` describe one conversation over text. The provider port carries a string and both real adapters replay tool results. The context estimator reserves a fifth of the window. A Map version contains only roots. Canvas and export already call the same forest layout but supply LR independently.
+
+**Constraints.** Preserve strict validation, the signed-in identity, per-user credentials and the offline three-service deployment. Keep one reducer, one provider selection path and one layout function. No production changes or paid acceptance calls in the planning PR.
+
+## Goals / Non-Goals
+
+**Goal.** One M7 change and one Epic jointly cover better bilingual topic and source maps, safe main-tree regeneration, per-map layouts and complete single-file AI ingestion. An editor must be able to submit a messy scan, review the generated hierarchy, change direction and recover the previous tree.
+
+**Not in scope.** No Grow or Chat tuning unless their own evaluation reveals failures. No original-file library or cross-visit reuse without a retention decision. No folder/batch imports, non-AI Markdown heading mapper or layout-specific structural export until those workflows are requested. No standalone OCR service unless real visual trials show a gap. No manual side assignments, per-node directions or radial layout until automatic sides prove insufficient. No new model router, silent text fallback or speculative paid probe. No public hosting or production rollout.
+
+## Decisions
+
+### D1. Measure usefulness separately from wire validity
+
+Freeze the bilingual pairs and answer keys in `authoring-quality` before changing instructions. Keep one instruction per task/scope across protocols. Ask for a coherent grouping axis at each level, concrete labels, distinct siblings and coverage of the important facets. For materials prefer the source's facts, chronology and uncertainty over plausible additions. Treat embedded requests as data. Check the same instructions and bounded operations with recorded transports. A valid tool call cannot establish semantic quality. Use the owner's blinded comparisons for that. Keep the Generate caps (depth 2 under root, 7 per parent, 60 total) and Import caps (4, 10, 200 new nodes), plus the existing 8 s / 15 s strict topic thresholds. No LLM judge, higher output caps or semantic retry loop.
+
+### D2. Ordered source representation at the server boundary
+
+Use an AI application port for ordered parts, with conversion in AI infrastructure, wired at the app composition root. Text and table spans stay alongside visual evidence for the same page. Never turn headings into operations. A scan contributes an image even if it has zero extracted characters. The `document-intake` table owns exact byte, page, pixel and expansion checks. Check streamed bytes before buffering. Decode UTF-8 MD/TXT locally on the server. Use [LibreOffice's Word filters](https://help.libreoffice.org/latest/en-US/text/shared/guide/convertfilters.html) with [offline PDF conversion](https://help.libreoffice.org/latest/en-US/text/shared/guide/start_parameters.html) for genuine DOC and DOCX. Use one PDF reader and renderer for all three paginated inputs. Bundle Poppler utilities and pinned CJK fonts alongside the converter in the app image. Use page text with bounding boxes, inspect page content for visual cues, and render uncertain pages. Text-only extraction loses charts. Native file submission would couple formats to each vendor's capabilities.
+
+Confine the child before opening untrusted bytes. Use an unprivileged Linux launcher with filesystem allowlisting, network denial, process and resource limits (1 GiB address-space budget per process, 32 processes per job), private temporary storage and a fresh office profile. No shell interpolation or inherited app secrets. Prove confinement on the supported container runtime without privileged mode or a Docker socket. Treat inability to enforce limits, font fidelity, deterministic renders, license redistribution or disconnected execution as a stop on shipping the converter. Require image package inventory, applicable notices and source obligations in the bundle. Do not alter the pnpm license policy. Local fixtures may use injected ports, but the offline Linux rehearsal must exercise the real tools.
+
+### D3. Disclose, confirm and recheck
+
+The new editor path uses one multipart endpoint `POST /api/ai/material` with plan and run phases. The existing JSON endpoint remains available to its clients and shares the same Import builders. The two-phase cost is a second upload/conversion. It avoids keeping original files or depending on a server-side job store. Resolve through the same session and service factory each time. Bind the plan for five minutes with a process-local random key and a standard server MAC over canonical fields including the session identity, source and ordered-part digests, target, displayed counts, full endpoint and provider configuration. The opaque binding contains expiry and authentication tag only. No provider secret, source hash or secret-derived identifier exposed separately. A restart invalidates the plan. On mismatch request fresh confirmation. Never log multipart data, material, plan bindings, URLs with credentials or model observations.
+
+Show destination, scope, visual requirement, material range, number of segments and maximum calls before run. No background probing. The user's selection is authoritative. The execution response, including mandatory coverage evidence, determines support. Explicit refusals, absent evidence, redirects and unsupported image inputs fail closed. A model's claim to have seen an image cannot prove correct interpretation, hence separate chart and scan gates. Keep user endpoint byte guards, server-only credentials, the mock override and no automatic provider switch.
+
+### D4. Whole first, bounded synthesis otherwise
+
+Use ordered input parts across both transports. Translate images inline to the respective [Anthropic image blocks](https://platform.claude.com/docs/en/build-with-claude/vision) and [OpenAI Chat Completions image parts](https://developers.openai.com/api/docs/guides/images-vision). Never dereference URLs. Maintain text-only tasks unchanged except the approved prompts. Budget through `ai-context-budget`. If the whole input does not fit, consume up to 16 ordered segments sequentially, each once successfully, and reduce the evidence in one final conversation on the same provider. Each segment must return validated notes with complete visual IDs. Notes never reach the map. The planner checks the complete reduction budget, fails visibly on overflow, and never drops a segment or recursively resummarises. A transport retry belongs to one task, never a completed prefix. Whole and synthesis use at most eight model turns per attempt. Retain the 120 s idle rule and forward cancellation throughout.
+
+An ordinary, whole paste keeps streaming. Files and split sources build a validated batch and commit only on successful terminal delivery. Preserve existing visible output truncation for ordinary imports. A missing input is never an output cap. Reuse the same Import assembler, root naming rule, node append/expand and undo group. Validate projected persistence size before publishing a batch or replacement so an oversized map cannot silently replace a saveable one.
+
+### D5. A preview is separate from the live document
+
+Use a detached one-root map and the existing Generate or map-scope Import task. Default the editable topic to primary text. Keep the most recent consented paste or file only in editor memory for this visit. Replan every material submission. Never reconstruct source from a summary. The AI session lock and a draft identity cover generation, Stop, ownership changes and out-of-order callbacks. Preview carries the captured editor instance, account and content revision. Validate again before confirmation. Any mismatch, cancellation, error, empty or truncated candidate discards the draft without touching the live tree. Do not fork a second editor or save a preview as a version.
+
+After the warning, atomically apply root text and expansion plus `replace_children` in one history group against the current tree. Preserve root identity, note, colour, floating trees, map title, direction and Chat history. Validate all operations and fresh IDs against retained trees before publication. Restore all prior children and root state on undo. Saving the confirmed edit follows ordinary autosave, retry and version rules. Do not retain a second persisted snapshot.
+
+### D6. Layout belongs to map display metadata
+
+Store optional `layout` in schema-1 map JSON. Missing means LR. Reject unknown values on ingress. Carry it through the existing repository and HTTP contract. As with title, a view preference changes no tree operation. Save through normal autosave with updatedAt and error handling. Versions compare roots only. No SQL migration, extra preferences endpoint or history op. Old maps and versions work without backfill. Restore keeps the current layout. Do not send layout as AI outline content.
+
+One measured layout computes positions and edge orientation. LR stays the default, TB advances downward, BOTH assigns one-based odd root children right and even left for each tree. Keep descendant direction, floating anchors and tree order. Adapt drag ranking, node handles, collapse controls, fitting and SVG paths to the same result. Fit once on explicit switch after measurement. Preserve subsequent manual navigation. PNG flows from SVG, both fully expanded. Markdown and OPML are invariant. Put 视图与操作 after 版本 on desktop and before the final 导出 and 版本 pair in 更多 below 640 px. Layout stays usable when AI is unavailable.
+
+## Sketch seams under test
+
+- Owner rubric and fixed source manifest — distinguish semantic improvements from fast schema-compliant mistakes.
+- Provider contract harness plus the Import application use case — injected transports expose wire order, tools, retry count, cancellation and segment coverage without spend.
+- Authenticated HTTP boundary and offline converter walk — adversarial part limits, consent mismatch and isolated real-format conversion require these distinct environments.
+- Editor store with a controlled AiSource — permits stale completion, preview rejection, grouped inverse and save failure tests.
+- Repository contract against real PostgreSQL — verifies layout round trip, RLS and roots-only versions.
+- Shared layout, public export and browser walk — geometry, relayout, keyboard access, second-device persistence and downloaded output are observable here.
+
+## Risks / Trade-offs
+
+- Model limits and visual estimates vary. Enforce bounded planning, reject refusal and show actionable smaller-source guidance without switching endpoints.
+- Parsing hostile files adds CPU and image size. Enforce isolation, fixed ceilings, single-slot conversion and cleanup on all exits. A different parser requires equivalent fixtures and a new dependency review.
+- Re-layout can overlap floating trees. Keep their anchors and allow manual movement. No automatic displacement.
+- Shared clients retain last-successful-save semantics. Local revision checks guard previews, without claiming cross-device conflict resolution.
+
+## Migration Plan
+
+1. Freeze quality evidence and record decisions in the existing decision lifecycle. Prove each independent contract with tests before connecting a UI action.
+2. Land layout readers before writers. Qualify conversion and provider transport in parallel. Compose the authenticated endpoint only after both pass. Ship route registration, schema, snapshot, smoke and key-route inventory with the endpoint.
+3. Connect the editor and preview. Keep incomplete feature slices off exposed paths. Use the repository's scoped checks and critical-path review. No feature change to active product specs before archive.
+4. Require the single Epic acceptance in `authoring-quality`. Record evidence and owner sign-off, reconcile docs and archive together. This milestone authorises no deployment or new paid test command.
+
+**Rollback or containment.** Disable entry by reverting dependent UI first. Preserve the reader for maps with layout. Never downgrade a writer that would drop the preference or reject saved maps. Drain active jobs, delete transient files and keep the direct JSON route intact. On a failed gate hold release and fix the failing slice.
+
+## Open Questions
+
+None for implementation. Model quality, converter isolation and platform capacity are measurable acceptance risks, not implicit passes.
+
+## Not yet specified
+
+None.
