@@ -42,3 +42,9 @@ The editor, map store, account persistence, AI tasks and both provider adapters,
 - Issue type: feature (decision records only). Fixture level: none. Upstream suggested level: none (agree).
 - Blast radius: a premature amendment would misstate the supported Import, deployment or version contract.
 - Selected risk packs: Documentation / migration notes. Evidence floor: `pnpm decisions:check`, `pnpm docs:check` and the amendment audit in task 1.1.
+
+### Task 2.1
+
+- Issue type: test (reference document only). Fixture level: none. Upstream suggested level: none (agree).
+- Blast radius: changing prompts, answers or masking after seeing results invalidates both bilingual comparisons.
+- Selected risk packs: Documentation / migration notes and Legacy compatibility / examples. Evidence floor: task 2.1 rubric audit, `pnpm docs:check` and dated owner approval of the exact revision in the Epic.
