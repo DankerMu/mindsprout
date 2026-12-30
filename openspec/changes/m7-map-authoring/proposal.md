@@ -34,3 +34,11 @@ A fast, valid tree can still repeat vague headings or miss a decision buried in 
 ## Impact
 
 The editor, map store, account persistence, AI tasks and both provider adapters, export ACL and offline app image change together. Add an authenticated material endpoint, its OpenAPI contract, smoke and verification coverage. Preserve the public JSON import endpoint for direct callers. The current deployment stays on three services. No production rollout, stored source library, Grow or Chat redesign is included.
+
+## Delivery fixtures
+
+### Task 1.1
+
+- Issue type: feature (decision records only). Fixture level: none. Upstream suggested level: none (agree).
+- Blast radius: a premature amendment would misstate the supported Import, deployment or version contract.
+- Selected risk packs: Documentation / migration notes. Evidence floor: `pnpm decisions:check`, `pnpm docs:check` and the amendment audit in task 1.1.

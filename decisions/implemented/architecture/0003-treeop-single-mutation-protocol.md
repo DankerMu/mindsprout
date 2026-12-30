@@ -29,6 +29,7 @@ Three AI interaction modes (one-shot generation, node-level Grow, conversational
 
 ## Consequences
 
+- **M7 proposals.** [0076](../../proposed/architecture/0076-bounded-material-synthesis.md) and [0077](../../proposed/architecture/0077-preview-primary-tree-replacement.md) would stage batches and previews before publication. [0078](../../proposed/architecture/0078-map-layout-preference.md) would adapt group drag order to direction. The single reducer remains authoritative.
 - `src/contexts/map/domain/` owns `TreeOp` + reducer and is pure (no framework imports — enforced by `pnpm boundaries`).
 - The Zustand editor store lives in `src/contexts/map/application/editor-store`; tree changes dispatch ops, while selection stays in its session-only UI slice. `src/app` supplies the session `MapRepository`; `src/components/editor/EditorSession` owns store creation, repository injection, and pagehide/unmount listeners. Direct state mutation is a review rejection (`AGENTS.md ## Important Development Notes`).
 - Library rename and `EditorState.rename` share one application metadata transform: only `title` and `updatedAt` change, independently of root text and without a TreeOp or history entry. Library rename validates the captured repository ID before writing. Confirmed library deletion removes the captured key without reading tree content, including listed newer or odd-version records; unsummarizable records remain outside the library. Pending library mutations share the create lock and belong to their initiating repository lifetime.

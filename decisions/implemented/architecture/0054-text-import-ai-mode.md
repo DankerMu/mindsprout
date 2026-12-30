@@ -37,6 +37,7 @@ PRD story 3 asks to paste an article or meeting notes and get a map. `CONTEXT.md
 
 ## Consequences
 
+- **M7 proposals.** [0075](../../proposed/architecture/0075-confirm-material-destination.md) would add a confirmed editor path for a paste or file. [0076](../../proposed/architecture/0076-bounded-material-synthesis.md) covers its segmented and staged results. [0077](../../proposed/architecture/0077-preview-primary-tree-replacement.md) covers regeneration without automatic renaming. Direct JSON Import keeps this contract.
 - `CONTEXT.md`'s terminology question closes: 文本导入 is the **Import** mode.
 - A multi-turn Import bills the pasted text again on every turn for providers without input caching. The Anthropic adapter puts a cache breakpoint on the first user message, which removes this for the platform default.
 - Pasted text is third-party content and can carry instructions. Output stays limited to validated tree ops under the target.

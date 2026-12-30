@@ -36,6 +36,7 @@ A bad edit or a bad AI turn that was saved cannot be taken back once the page is
 
 ## Consequences
 
+- **M7 proposal.** [0078](../../proposed/architecture/0078-map-layout-preference.md) would keep the map’s display direction outside snapshots and preserve it on restore. The roots-only version policy remains in force.
 - A restore is atomic against a concurrent save, but another tab open on the map overwrites the restored content with its next save. That is the concurrent-edit limitation of [decision 0068](0068-accounts-before-the-release.md); the overwritten content is a version only under the 10-minute rule.
 - The first changed save after a map is created stores the empty map as a version. It costs one of the 20 slots and ages out.
 - Every save gains a row lock, a `jsonb` comparison and at most one insert and one delete, inside the transaction it already has.
