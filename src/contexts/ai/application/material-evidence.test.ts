@@ -117,6 +117,50 @@ function segment(parts: unknown[] = mixed.slice(1), pages = 3) {
 
 const note = { segment: 2, summary: '更正记录', visuals };
 
+// Both tools see the original visual part id, even when it occurs late in the document.
+function numericSources(id: number) {
+  const image = { ...scan, id };
+  const prefix = Array.from({ length: id - 1 }, (_, i) => ({ ...text, page: 1, id: i + 1 }));
+  return { document: whole([...prefix, image], 1), section: segment([image], 1) };
+}
+
+const numericFacts = [
+  [2, '0.2'],
+  [2, '−2'],
+  [2, '-2'],
+  [2, '+2'],
+  [2, '.2'],
+  [12, '1.2'],
+  [12, '1:2'],
+  [12, '1/2'],
+  [12, '1–2'],
+  [12, '-12'],
+] as const;
+
+it.each(numericFacts)('keeps numeric fact %i / %s in record_visuals', (id, observation) => {
+  const { document } = numericSources(id);
+  const entries = [{ id, observation }];
+  expect(readVisualEvidence(document, { visuals: entries })).toStrictEqual(entries);
+});
+
+it.each(numericFacts)('keeps numeric fact %i / %s in record_segment', (id, observation) => {
+  const { section } = numericSources(id);
+  const entry = { ...note, visuals: [{ id, observation }] };
+  expect(readSegmentEvidence(section, entry)).toStrictEqual(entry);
+});
+
+it.each([
+  [2, 'ID: 002'],
+  [12, '12'],
+  [12, '【００１２】'],
+  [12, 'Image ID #0012.'],
+] as const)('rejects the identifier alone %i / %s in both evidence tools', (id, observation) => {
+  const { document, section } = numericSources(id);
+  const entries = [{ id, observation }];
+  incomplete(() => readVisualEvidence(document, { visuals: entries }));
+  incomplete(() => readSegmentEvidence(section, { ...note, visuals: entries }));
+});
+
 it('accepts the matching segment and returns a note suitable for synthesis', () => {
   const entry = readSegmentEvidence(segment(), note);
   expect(entry).toStrictEqual(note);

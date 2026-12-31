@@ -43,16 +43,15 @@ type Segment = Extract<MaterialInput, { kind: 'segment' }>;
 type Note = Extract<MaterialInput, { kind: 'synthesis' }>['notes'][number];
 const visualEvidence = segmentNoteSchema.pick({ visuals: true });
 
+// Match only a complete identifier. A sign, decimal point or ratio separator can carry a fact.
+const ID_ONLY =
+  /^[\p{Ps}\p{Pi}"'*#\s]*(?:(?:image|part|图片|图像|图)[\s_-]*)?(?:id|编号)?[\p{Ps}\p{Pi}"'*#:\s]*(\d+)[\p{Pe}\p{Pf}"'*.,。!?;:\s]*$/iu;
+
 function usable(id: number, observation: string) {
   const text = observation.trim();
   if (text.length < 2 || text.length > 256 || !/[\p{L}\p{N}]/u.test(text)) return false;
-  // Strip identifier labels and padding for comparison only. A percentage is a value.
-  const label = text
-    .normalize('NFKC')
-    .replace(/[^\p{L}\p{N}%‰]/gu, '')
-    .replace(/^(?:image|part|图片|图像|图)?(?:id|编号)?(?=\d)/iu, '')
-    .replace(/^0+/, '');
-  return label !== String(id);
+  const match = ID_ONLY.exec(text.normalize('NFKC'));
+  return !match || Number(match[1]) !== id;
 }
 
 function checkCoverage(source: Whole | Segment, visuals: Note['visuals']) {
