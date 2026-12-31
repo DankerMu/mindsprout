@@ -90,3 +90,15 @@ None.
 - Required evidence: cover a scan-only page, skipped blank pages, mixed parts, text-only compatibility, invalid shape, page order, duplicate ids, invalid dimensions, empty input and bad discriminants. Reject before any outbound work.
 - Non-goals: parsing document bytes, token planning, evidence-tool validation, HTTP or adapter encoding. Those remain with their dedicated slices.
 - Review focus: strictness, retained source ordinals, text compatibility and failure without material leakage.
+
+## Task 7.1 contract
+
+Change surface: AI application generation outcome classification and its typed domain error.
+
+- Invariant: caller abort wins over timeout, then the trusted material failure outranks ordinary retry. Never rely on arbitrary thrown code fields.
+- Preserve the existing wire errors for all existing callers. Only the new material Import path may expose the three fixed codes. No raw diagnostics, source, underlying cause or tool arguments cross the generation boundary.
+- Sibling surfaces: generate(), attempt classification, completion logging, timeout and the ordinary HTTP generation consumers. Carry no new codes to the latter.
+- Seams under test: exercise generate with injected providers, including an error before output, after a staged op and after a legitimate retry. No adapter or model needed.
+- Review focus: trusted error identity, exactly one log per exit, no next attempt on terminal failure. Tool recognition belongs to the evidence and adapter tasks.
+
+Required evidence: Vitest generation suite exercises all three codes, caller cancellation and timeout races, spoofed codes, pre-output malformed-wire retry, redaction and post-output refusal to replay. Verify unaffected text tasks with existing tests.
