@@ -29,6 +29,8 @@ Minimal mergeable slice: atomic: The same review needs the cross-cutting boundar
   - Specs: authoring-quality
   - Outside: Paid calls and instruction changes.
   - Verify: One manual rubric audit verifies eight topics, eight texts, both languages of each chart and scan, a forced split reversal and explicit scoring anchors for 0, 1 and 2. Reject an unsigned or post-tuning freeze.
+  - Documentation / migration notes and Legacy compatibility / examples selected. Match every A–D row in both languages to the exact inputs, ordered keys, exclusions and counterexamples in the versioned rubric. Verify the pre-M7 release commit, neutral masking until scores lock, the lower of the paste and file scores against the same baseline, independent group wins and the visual vetoes. Require a dated owner freeze in the Epic tied to the rubric revision before tuning. A missing, stale or late approval fails the audit.
+  - No public API, configuration, file IO, schema, auth, concurrency, resource, runtime error or packaging change. The scope is a written reference set only. No generated binaries, scorer code, paid calls or prompt tuning. Keep the existing model, latency and shape constraints.
 
 Suggested fixture level: none - Reference documentation only.
 
