@@ -180,3 +180,9 @@ The editor, map store, account persistence, AI tasks and both provider adapters,
 - Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
 - Blast radius: Untrusted compound files can exhaust resources, reach Office despite invalid structure or be mistaken for a safe Word source.
 - Selected risk packs: binary format, filesystem safety, process isolation, resource limits, privacy, errors and image packaging. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
+
+### Task 25.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: Accepting a disguised archive, missing active content or trusting declared sizes could send unsafe or incomplete material to Office.
+- Selected risk packs: untrusted archive paths and links, XML and ZIP formats, resource limits, confidentiality, errors, native dependencies and packaging. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.

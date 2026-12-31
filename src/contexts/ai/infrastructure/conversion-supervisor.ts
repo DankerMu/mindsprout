@@ -86,8 +86,9 @@ async function launch(host: Host, cwd: string, argv: string[], signal: AbortSign
   signal.removeEventListener('abort', stop);
   signal.throwIfAborted();
   await checkSize(cwd, signal);
-  // Only the confined DOC validator owns this exit status. Poppler codes are unrelated.
-  if (argv[0] === 'doc' && status === 43) throw unsupported;
+  // Only the confined Word validators own these exit statuses. Poppler codes are unrelated.
+  if ((argv[0] === 'doc' || argv[0] === 'docx') && status === 43) throw unsupported;
+  if (argv[0] === 'docx' && status === 44) throw overflow;
   if (status !== 0) throw (await host.statfs(cwd)).bavail === 0 ? overflow : failure;
 }
 
@@ -106,7 +107,7 @@ async function stage(host: Host, cwd: string, source: Source, signal: AbortSigna
   signal.throwIfAborted();
   const { format, bytes } = source;
   if (!['pdf', 'doc', 'docx'].includes(format)) throw failure;
-  if (bytes.byteLength > (format === 'doc' ? 20 * 1024 * 1024 : LIMIT)) throw overflow;
+  if (bytes.byteLength > (format === 'pdf' ? LIMIT : 20 * 1024 * 1024)) throw overflow;
   try {
     await writeFile(join(cwd, 'source.' + format), bytes, { signal, flag: 'wx', mode: 0o600 });
   } catch (error) {

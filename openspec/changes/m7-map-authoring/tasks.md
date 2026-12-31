@@ -392,13 +392,15 @@ Minimal mergeable slice: atomic: The container and Word stream checks jointly di
 
 ## 25. Admit bounded WordprocessingML packages
 
-- [ ] 25.1 Check the Word main document and package structure in isolation. Reject macros, encryption, escaping names and links. Count expanded bytes while reading entries, independently of declared sizes.
+- [x] 25.1 Check the Word main document and package structure in isolation. Reject macros, encryption, escaping names and links. Count expanded bytes while reading entries, independently of declared sizes.
   - Module: DOCX reader
   - Current: ZIP headers and media types alone cannot validate Word inputs.
   - After: 18.1, 22.1
   - Specs: document-intake
   - Outside: DOC and Word rendering.
   - Verify: Vitest DOCX reader suite covers a genuine generic-MIME package, non-Word ZIP, paths outside the workspace, protected packages and damage. Exactly 2,048 entries and 128 MiB expanded pass those checks, the next entry or actual byte returns 413 without a partial package.
+  - Selected risk packs: untrusted archive paths and links, XML and ZIP formats, resource limits, confidentiality, errors, native dependencies and packaging. Vitest: real bilingual DOCX under generic MIME passes, non-Word ZIP, traversal, links, missing main part and damage stop before Office. Macro and encrypted packages each give 422 unsupported-material without calling Office. Marked malformed XML gives 422 conversion-failed with no source, entry names or diagnostics in either output stream or supervisor error. Check exact and +1 at 20 MiB raw, 2,048 entries and 128 MiB total actual expansion including underreported sizes. Verify supervisor and DOC regressions, native build, docs and deployment wiring.
+  - Excluded: no HTTP or filename routing (29.1), shared state, auth, migration or rendering change. Preserve existing DOC checks and launcher policy.
 
 Suggested fixture level: expanded - Archive expansion and path safety.
 

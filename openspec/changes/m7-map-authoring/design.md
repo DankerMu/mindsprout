@@ -279,3 +279,14 @@ Change surface: binary Word admission inside the confined Word driver before loa
 - Review focus: bounded traversal, invalid or aliased chains, nested storage, stream and signature recognition, fail-closed return codes and no Office on rejection.
 
 Required evidence: Vitest: at exactly 20 MiB continue DOC validation, at one byte over return 413 material-too-large before parsing or Office. Admit real bilingual DOC (uppercase name, generic MIME independent), reject renamed DOCX, unrelated compound data, protected or macro content, traversal and damaged chains with fixed errors before Office. Run supervisor regression tests, native compile checks and deployment checks for image wiring.
+
+## Task 25.1 contract
+
+Change surface: isolated Word entry point, DOCX recognition and expansion bounds, supervisor status and image wiring.
+
+- Invariant: inspect one DOCX after confinement and before Office. Respect the 20 MiB raw file limit. Count entries and actual expanded bytes across all parts while reading. Stop at first excess with 413 material-too-large. No filesystem extraction from archive names, network requests, entity expansion or external updates.
+- Siblings: 18.1 fixtures, 21.1 launcher, 22.1 supervisor, 24.1 DOC entry point and tests, 29.1 routing and 30.1 Linux image qualification. Preserve proper DOC and PDF error attribution, private workspace and cleanup. Keep external references inert. Reject escaping archive entries and filesystem links.
+- Seams under test: production package reader called before the Office boundary. Require consistent package metadata, an internal main Word document relationship, matching content type and genuine WordprocessingML content. Reject wrong packages, encrypted or macro-enabled content and unsafe entries with 422 unsupported-material. Recognized damage gives 422 conversion-failed.
+- Review focus: ZIP header inconsistency, integrity, bounded decompression including ignored parts, no parser diagnostics or partial material, namespace-aware XML and fixed error propagation. Retain offline packaging and locked runtime dependencies.
+
+Required evidence: Vitest: real bilingual DOCX under generic MIME passes, non-Word ZIP, traversal, links, missing main part and damage stop before Office. Macro and encrypted packages each give 422 unsupported-material without calling Office. Marked malformed XML gives 422 conversion-failed with no source, entry names or diagnostics in either output stream or supervisor error. Check exact and +1 at 20 MiB raw, 2,048 entries and 128 MiB total actual expansion including underreported sizes. Verify supervisor and DOC regressions, native build, docs and deployment wiring.

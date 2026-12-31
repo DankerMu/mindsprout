@@ -1,45 +1,5 @@
-import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterAll, beforeAll, expect, it } from 'vitest';
-
-const cwd = mkdtempSync(join(tmpdir(), 'word-'));
-const driver = join(cwd, 'driver');
-const fixture = (name: string) => readFileSync(new URL('./intake/' + name, import.meta.url));
-
-beforeAll(() => {
-  // Compile the confined entry point. Only the external Office boundary is substituted.
-  execFileSync(
-    '/usr/bin/cc',
-    [
-      '-Wall',
-      '-Wextra',
-      '-Werror',
-      '-O2',
-      'scripts/converter/admit.c',
-      '-x',
-      'c',
-      '-',
-      '-o',
-      driver,
-    ],
-    {
-      input: '#include <stdio.h>\nint convertWord(const char *format) { return puts(format) < 0; }',
-    },
-  );
-});
-afterAll(() => {
-  rmSync(cwd, { recursive: true, force: true });
-});
-
-function check(bytes: Buffer, status: number, format = 'doc') {
-  writeFileSync(join(cwd, 'source.' + format), bytes);
-  const result = spawnSync(driver, [format], { cwd, encoding: 'utf8', timeout: 3000 });
-  expect(result.stdout).toBe(status === 0 ? format + '\n' : '');
-  expect(result.stderr).toBe('');
-  expect(result.status).toBe(status);
-}
+import { it } from 'vitest';
+import { check, fixture } from './word-driver';
 
 it('admits genuine binary Word streams and refuses a DOCX renamed to 会议.DOC', async () => {
   for (const [source, code] of [

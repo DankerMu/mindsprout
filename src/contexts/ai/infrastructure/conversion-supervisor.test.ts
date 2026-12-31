@@ -305,29 +305,50 @@ it.each(['disconnect', 'timeout'])(
   },
 );
 
-it('maps only an explicit DOC refusal to unsupported material before extraction', async () => {
-  const extract = vi.fn();
-  spawn.mockImplementationOnce(() => exit(43));
-  await expect(
-    convertDocument({ ...pdf, format: 'doc' }, signal, extract, host),
-  ).rejects.toMatchObject({
-    status: 422,
-    code: 'unsupported-material',
-    message: 'unsupported-material',
-  });
-  expect(extract).not.toHaveBeenCalled();
-  expect(await readdir(root)).toEqual([]);
-  spawn.mockImplementationOnce(() => exit(43));
-  await expect(read()).rejects.toMatchObject(failed);
-});
+it.each(['doc', 'docx'] as const)(
+  'maps only an explicit %s refusal to unsupported material before extraction',
+  async (format) => {
+    const extract = vi.fn();
+    spawn.mockImplementationOnce(() => exit(43));
+    await expect(convertDocument({ ...pdf, format }, signal, extract, host)).rejects.toMatchObject({
+      status: 422,
+      code: 'unsupported-material',
+      message: 'unsupported-material',
+    });
+    expect(extract).not.toHaveBeenCalled();
+    expect(await readdir(root)).toEqual([]);
+    spawn.mockImplementationOnce(() => exit(43));
+    await expect(read()).rejects.toMatchObject(failed);
+  },
+);
 
-it('admits 20 MiB of DOC to inspection and refuses one byte more before launch', async () => {
-  const inspect = (bytes: Uint8Array) =>
-    convertDocument({ format: 'doc', bytes }, signal, (run) => run('info'), host);
-  const raw = new Uint8Array(20_971_521);
-  spawn.mockImplementationOnce(() => exit(43));
-  await expect(inspect(raw.subarray(1))).rejects.toMatchObject({ code: 'unsupported-material' });
-  await expect(inspect(raw)).rejects.toMatchObject(large);
-  expect(spawn).toHaveBeenCalledTimes(1);
-  expect(await readdir(root)).toEqual([]);
+it.each(['doc', 'docx'] as const)(
+  'admits 20 MiB of %s to inspection and refuses one byte more before launch',
+  async (format) => {
+    const inspect = (bytes: Uint8Array) =>
+      convertDocument({ format, bytes }, signal, (run) => run('info'), host);
+    const raw = new Uint8Array(20_971_521);
+    spawn.mockImplementationOnce(() => exit(43));
+    await expect(inspect(raw.subarray(1))).rejects.toMatchObject({ code: 'unsupported-material' });
+    await expect(inspect(raw)).rejects.toMatchObject(large);
+    expect(spawn).toHaveBeenCalledTimes(1);
+    expect(await readdir(root)).toEqual([]);
+  },
+);
+
+it('classifies DOCX expansion separately from other failures and never leaks diagnostics', async () => {
+  const extract = vi.fn();
+  for (const [status, expected] of [
+    [44, large],
+    [1, failed],
+    [42, failed],
+  ] as const) {
+    spawn.mockImplementationOnce(() => exit(status));
+    const result = convertDocument({ ...pdf, format: 'docx' }, signal, extract, host);
+    await expect(result).rejects.toMatchObject({ ...expected, message: expected.code });
+    expect(extract).not.toHaveBeenCalled();
+    expect(await readdir(root)).toEqual([]);
+  }
+  spawn.mockImplementationOnce(() => exit(44));
+  await expect(read()).rejects.toMatchObject(failed);
 });
