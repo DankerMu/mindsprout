@@ -1,9 +1,77 @@
 import { describe, expect, it } from 'vitest';
-import { calibration, estimateTokens, fits, requestText } from './context-budget';
+import { calibration, estimateTokens, fits, fitsMaterial, requestText } from './context-budget';
+import { materialImportTask } from './import-prompt';
+import { parseMaterialInput } from './material-input';
+import { renderOutline } from './outline';
 import type { AiTask } from './provider';
 
 // A text of `n` ASCII characters times three estimates to exactly `n`.
 const asciiOf = (estimate: number): string => 'a'.repeat(estimate * 3);
+
+describe('fitsMaterial', () => {
+  const image = {
+    kind: 'image',
+    id: 1,
+    page: 1,
+    width: 513,
+    height: 512,
+    mediaType: 'image/png',
+    bytes: new Uint8Array(8192),
+  } as const;
+
+  it('admits exactly 952 text tokens and a 513 by 512 scan at the 3000-token bound', () => {
+    const user = [{ kind: 'text', text: asciiOf(52) }, image] as const;
+    expect(fitsMaterial({ system: asciiOf(900), user }, 3750)).toBe(true);
+    expect(fitsMaterial({ system: asciiOf(901), user }, 3750)).toBe(false);
+  });
+
+  // The one-token instruction sits beside one, two or four complete tile charges.
+  it.each([
+    [1, 1, 1282],
+    [512, 512, 1282],
+    [512, 513, 2562],
+    [513, 512, 2562],
+    [513, 513, 5122],
+  ])('counts started tiles for a %i by %i image', (width, height, minimum) => {
+    const task = { system: 'abc', user: [{ ...image, width, height }] };
+    expect(fitsMaterial(task, minimum)).toBe(true);
+    expect(fitsMaterial(task, minimum - 1)).toBe(false);
+  });
+
+  it('charges both scans and the marked node outline, table and page labels from the builder', () => {
+    const target = {
+      scope: 'node' as const,
+      targetId: 'n',
+      title: '会议',
+      roots: [{ id: 'n', text: '决议', children: [] }],
+    };
+    const table = { kind: 'table', id: 2, page: 3, text: '周次\t6' };
+    const scan = { ...image, id: 3, page: 3, width: 512 };
+    const input = parseMaterialInput({ kind: 'whole', pages: 3, parts: [image, table, scan] });
+    if (input?.kind !== 'whole') throw Error('invalid material fixture');
+    const task = materialImportTask(target, { kind: 'file', input });
+    const outline = renderOutline(target.title, target.roots, { form: 'target', targetId: 'n' });
+    const text =
+      task.system +
+      outline.text +
+      '\n\n待导入的文本：\n' +
+      '[part 1 page 1 image]\n[part 2 page 3 table]\n周次\t6\n[part 3 page 3 image]\n';
+    const minimum = Math.ceil(((estimateTokens(text) + 3072) * 5) / 4);
+    expect(fitsMaterial(task, minimum)).toBe(true);
+    expect(fitsMaterial(task, minimum - 1)).toBe(false);
+  });
+
+  it('rounds the combined instruction and text once, ignoring Chat history', () => {
+    const task = {
+      system: asciiOf(798) + 'a',
+      messages: [{ role: 'user', text: asciiOf(1000) }],
+      user: [{ kind: 'text', text: '你' }] as const,
+    };
+    // 798 + one third + 1.5 rounds to 800. Rounding each part would give 801.
+    expect(fitsMaterial(task, 1000)).toBe(true);
+    expect(fitsMaterial(task, 999)).toBe(false);
+  });
+});
 
 describe('estimateTokens', () => {
   it.each([

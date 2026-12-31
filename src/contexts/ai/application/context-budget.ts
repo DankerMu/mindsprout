@@ -1,8 +1,12 @@
 import type { CalibrationPair } from '../domain/chat-turn';
+import type { MaterialTask } from './import-prompt';
 import type { AiTask } from './provider';
 
 // The share of the context length a request may occupy; the rest is left for output (design D8).
 const FIT_SHARE = 0.8;
+// Material admission counts each started tile, independent of the image's encoded size.
+const TILE_PIXELS = 512;
+const TOKENS_PER_TILE = 1024;
 // The calibration ratio's range (spec ai-context-budget "Chat occupancy is calibrated by the map's
 // last reported usage").
 const MIN_RATIO = 0.25;
@@ -34,8 +38,31 @@ export function calibration(pair: CalibrationPair | null): number {
 
 // Spec ai-context-budget "A request fits within four fifths of the context length": the occupancy
 // rounds up and the bound rounds down, so a request never takes more than the share.
+function withinBudget(occupancy: number, contextTokens: number): boolean {
+  return Math.ceil(occupancy) <= Math.floor(contextTokens * FIT_SHARE);
+}
+
 export function fits(text: string, ratio: number, contextTokens: number): boolean {
-  return Math.ceil(estimateTokens(text) * ratio) <= Math.floor(contextTokens * FIT_SHARE);
+  return withinBudget(estimateTokens(text) * ratio, contextTokens);
+}
+
+// The builder includes the outline and part markers in the text blocks. Count them once,
+// without separators, Chat history or calibration.
+export function fitsMaterial(
+  task: Pick<MaterialTask, 'system' | 'user'>,
+  contextTokens: number,
+): boolean {
+  const text = [task.system];
+  let imageTokens = 0;
+  for (const block of task.user) {
+    if (block.kind === 'text') text.push(block.text);
+    else {
+      const columns = Math.ceil(block.width / TILE_PIXELS);
+      const rows = Math.ceil(block.height / TILE_PIXELS);
+      imageTokens += TOKENS_PER_TILE * columns * rows;
+    }
+  }
+  return withinBudget(estimateTokens(text.join('')) + imageTokens, contextTokens);
 }
 
 // The whole text a task sends to the model, for one estimate (spec ai-context-budget "Occupancy is
