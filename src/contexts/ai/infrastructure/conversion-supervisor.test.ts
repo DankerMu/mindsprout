@@ -11,7 +11,7 @@ import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { convertDocument } from './conversion-supervisor';
+import { conversionErrors, convertDocument } from './conversion-supervisor';
 import { readPdfPages } from './pdf-pages';
 
 const pdf = { format: 'pdf', bytes: Buffer.from('marker') } as const;
@@ -37,6 +37,7 @@ const spawn = vi.fn((_path: string, [op]: string[], { cwd }: { cwd: string }) =>
     writeFileSync(join(cwd, 'source.pdf'), 'pdf');
   } else {
     const file = op === 'page' ? 'page-100.png' : op === 'text' ? 'text.xml' : 'info';
+    if (op === 'page') writeFileSync(join(cwd, 'visual.errors'), '');
     if (op === 'text' || op === 'info') writeFileSync(join(cwd, op + '.errors'), '');
     writeFileSync(join(cwd, file), 'result');
   }
@@ -423,3 +424,104 @@ it('requires the private diagnostic file even on a successful extraction', async
   await expect(read()).rejects.toMatchObject(failed);
   expect(await readdir(root)).toEqual([]);
 });
+
+it('collects confined drawing reports, images and renders with no shared diagnostics', async () => {
+  const outputs: Buffer[] = [];
+  for (let i = 0; i < 5; i++)
+    spawn.mockImplementationOnce((_path, [op, page = ''], { cwd }) => {
+      const file =
+        op === 'marks'
+          ? 'marks-' + page + '.svg'
+          : op === 'images'
+            ? 'images'
+            : 'page-' + page + '.png';
+      writeFileSync(join(cwd, 'visual.errors'), '', { flag: 'wx' });
+      writeFileSync(join(cwd, file), file);
+      return exit();
+    });
+  await convertDocument(
+    pdf,
+    signal,
+    async (run) => {
+      for (const task of ['images', 'marks:1', 1, 'marks:100', 100] as const)
+        outputs.push(await run(task));
+    },
+    host,
+  );
+  expect(outputs.map((b) => b.toString())).toEqual([
+    'images',
+    'marks-1.svg',
+    'page-1.png',
+    'marks-100.svg',
+    'page-100.png',
+  ]);
+  expect(spawn.mock.calls.map(([, args]) => args)).toEqual([
+    ['images'],
+    ['marks', '1'],
+    ['page', '1'],
+    ['marks', '100'],
+    ['page', '100'],
+  ]);
+  expect(await readdir(root)).toEqual([]);
+});
+
+it.each(['images', 'marks:4', 4] as const)(
+  'rejects visual output %s even after exit zero with a diagnostic',
+  async (task) => {
+    spawn.mockImplementationOnce((_path, _args, { cwd }) => {
+      writeFileSync(join(cwd, 'visual.errors'), 'private');
+      for (const file of ['images', 'marks-4.svg', 'page-4.png'])
+        writeFileSync(join(cwd, file), 'partial');
+      return exit();
+    });
+    await expect(convertDocument(pdf, signal, (run) => run(task), host)).rejects.toMatchObject({
+      ...failed,
+      message: failed.code,
+    });
+  },
+);
+
+it('rejects a PNG over 32 MiB before buffering, even inside the workspace budget', async () => {
+  spawn.mockImplementationOnce((_path, _args, { cwd }) => {
+    writeFileSync(join(cwd, 'visual.errors'), '');
+    writeFileSync(join(cwd, 'page-1.png'), '');
+    truncateSync(join(cwd, 'page-1.png'), 33_554_433);
+    return exit();
+  });
+  await expect(convertDocument(pdf, signal, (run) => run(1), host)).rejects.toMatchObject(large);
+});
+
+it('propagates only the reader’s fixed blank error through cleanup', async () => {
+  await expect(
+    convertDocument(pdf, signal, () => Promise.reject(conversionErrors.blank), host),
+  ).rejects.toMatchObject({ status: 400, code: 'invalid-material' });
+  expect(await readdir(root)).toEqual([]);
+});
+
+it('does not buffer excess drawing reports and erases them before the next step', async () => {
+  spawn.mockImplementationOnce((_path, _args, { cwd }) => {
+    writeFileSync(join(cwd, 'visual.errors'), '');
+    writeFileSync(join(cwd, 'marks-1.svg'), '');
+    truncateSync(join(cwd, 'marks-1.svg'), 4194305);
+    return exit();
+  });
+  await convertDocument(
+    pdf,
+    signal,
+    async (run) => {
+      expect(await run('marks:1')).toEqual(Buffer.alloc(0));
+      expect(readdirSync(spawn.mock.calls[0]?.[2].cwd ?? '')).toEqual(['source.pdf']);
+    },
+    host,
+  );
+});
+
+it.each(['marks:0', 'marks:101', 'marks:01', 'marks:1.5', 'marks:1/2'])(
+  'rejects a noncanonical drawing selector %s before launch',
+  async (task) => {
+    await expect(
+      convertDocument(pdf, signal, (run) => run(task as 'marks:1'), host),
+    ).rejects.toMatchObject(failed);
+    expect(spawn).not.toHaveBeenCalled();
+  },
+);

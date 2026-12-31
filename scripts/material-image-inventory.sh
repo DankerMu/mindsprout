@@ -1,10 +1,10 @@
 #!/bin/sh
 # Run as the unprivileged application user, on a read-only image with no network.
 set -eu
-for tool in soffice pdftotext pdftoppm pdfinfo fc-list; do
+for tool in soffice pdfimages pdftocairo pdftotext pdftoppm pdfinfo fc-list; do
   command -v "$tool" >/dev/null
 done
-for tool in pdftotext pdftoppm pdfinfo; do
+for tool in pdfimages pdftocairo pdftotext pdftoppm pdfinfo; do
   "$tool" -v >/dev/null 2>&1
 done
 fonts=$(fc-list :lang=zh family)

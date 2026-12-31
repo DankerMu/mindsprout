@@ -424,13 +424,15 @@ Minimal mergeable slice: atomic: Page identity must survive text extraction for 
 
 ## 27. Retain visual pages in reading order
 
-- [ ] 27.1 Use one full-page PNG or JPEG after any extractable text on each page with tables, raster content, graphics, scans or ambiguous classification. Preserve orientation and aspect ratio at 1600 pixels on the long edge. Skip proven blank pages and number parts from one.
+- [x] 27.1 Use one full-page PNG or JPEG after any extractable text on each page with tables, raster content, graphics, scans or ambiguous classification. Preserve orientation and aspect ratio at 1600 pixels on the long edge. Skip proven blank pages and number parts from one.
   - Module: PDF evidence renderer
   - Current: Text extraction alone loses figures and scans.
   - After: 26.1
   - Specs: document-intake
   - Outside: External OCR and remote resources.
   - Verify: Vitest rendering suite compares all four ordered mixed-PDF parts across repeated conversions, including a scan without text. Check linear text alone, uncertain content, unreadable final render and exact 100-visual and 32 MiB pre-base64 bounds versus overflow, with no partial result.
+  - Selected risk packs: image format and units, page order, filesystem and process isolation, resource limits, errors, privacy and release compatibility. Vitest: repeat T, TI, blank, scan as IDs 1–4 on pages 1,2,2,4. Include reliable text, rotated scan, vector on text, uncertain, table-only, blank, cancellation, late damage (422 conversion-failed with no details), 100 vs 101 visuals and 32 MiB vs one extra byte (413). Check native and image wiring where affected.
+  - Excluded: no Word conversion, HTTP surface, user auth changes, OCR, model traffic, persistence, remote assets or UI.
 
 Suggested fixture level: expanded - Binary rendering and memory bounds.
 

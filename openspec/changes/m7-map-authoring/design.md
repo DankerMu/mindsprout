@@ -301,3 +301,14 @@ Change surface: confined PDF page inspection and AI infrastructure page reading 
 - Review focus: count physical pages before extraction, totals in emitted UTF-8 bytes including separators, rotated text, missing or truncated output even on nominal tool success. No trust in raw metadata as proof of page completeness.
 
 Required evidence: Vitest: bilingual paragraphs, header and marked cells, rotation, ambiguous columns, retained blank pages, repeatability, damaged last page after valid text, wrong signature and encryption, abort and error redaction. Check exact and +1 byte at 20 MiB upload and 2 MiB aggregate text, 100 vs 101 pages. Excess returns 413 material-too-large. Recheck supervisor and native wiring if affected.
+
+## Task 27.1 contract
+
+Change surface: PDF visual classification and rendering after task 26.1, using the existing confined converter and material contract.
+
+- Invariant: one validated whole or a fixed rejection without a partial result. Pages stay one-based and include blanks. Each nonempty text precedes its own single visual, with global consecutive part IDs. Preserve table boundaries. A scan alone is valid. Omit only proven blank pages and skip visual output for reliable linear text. Entirely blank document gives 400 invalid-material.
+- Siblings: 18.1 mixed corpus, 21.1 launcher, 22.1 supervisor, 26.1 page geometry and ambiguity, upcoming Word (28.1), routing (29.1) and offline qualification (30.1). Keep the single-slot deadline, cancellation, cleanup, redaction and no network. Use the existing application input schema.
+- Seams under test: production reader and controlled confined output. Include text plus raster, vector-only diagrams, tables, uncertain order and marks without text. Absence of embedded images alone cannot prove that a page has no marks. Check orientation, aspect, 1600 px long edge and decodability. Never retain invalid or incomplete output.
+- Review focus: complete and deterministic placement, late damage, no proportional allocation on false size claims, decoded geometry versus actual page, 32 MiB before base64, and diagnostics on renderer failure.
+
+Required evidence: Vitest: repeat T, TI, blank, scan as IDs 1–4 on pages 1,2,2,4. Include reliable text, rotated scan, vector on text, uncertain, table-only, blank, cancellation, late damage (422 conversion-failed with no details), 100 vs 101 visuals and 32 MiB vs one extra byte (413). Check native and image wiring where affected.
