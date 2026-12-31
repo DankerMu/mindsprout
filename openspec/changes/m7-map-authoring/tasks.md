@@ -72,13 +72,15 @@ Minimal mergeable slice: atomic: The conversion result and its consumer must agr
 
 ## 5. Make topic categories specific and distinct
 
-- [ ] 5.1 Require one grouping principle per sibling group, topic coverage and concrete actions or examples without filler or restatement. Keep source language, phrase lengths, child counts, depth and root-first tool order.
+- [x] 5.1 Require one grouping principle per sibling group, topic coverage and concrete actions or examples without filler or restatement. Keep source language, phrase lengths, child counts, depth and root-first tool order.
   - Module: Generate instruction
   - Current: The skeleton guidance allows vague headings and synonymous siblings.
   - After: 2.1
   - Specs: ai-provider, authoring-quality
   - Outside: Import, Grow, Chat and live scoring.
   - Verify: Vitest Generate prompt suite checks every prompt constraint, unchanged tool and cap contract, stable instruction across Chinese and English topics and no interpolated topic in system text.
+  - Selected compatibility and examples. Test the shared Generate instruction with both languages against the specified constraints, preserving existing tool schema, ordering, caps, and separation of user input from the stable system text. No model calls.
+  - Documentation selected. Check TECH §5.5 and the user-facing changeset against the actual instruction, without claims of measured results. Public API, configuration, IO, schema, auth, concurrency, resource limits, error handling and deployment excluded because only fixed prompt content changes. Keep the frozen rubric unchanged.
 
 Suggested fixture level: compact - One instruction changes without changing its wire contract.
 
@@ -86,13 +88,15 @@ Minimal mergeable slice: atomic: The positive grouping rule and anti-duplication
 
 ## 6. Ground text import in source facts
 
-- [ ] 6.1 Give both existing scopes shared rules for regrouping, deduplication, concrete language, facts, exceptions, qualifiers, units and chronology. Treat supplied material as data and prohibit inventions. Preserve target outline, tools and output caps.
+- [x] 6.1 Give both existing scopes shared rules for regrouping, deduplication, concrete language, facts, exceptions, qualifiers, units and chronology. Treat supplied material as data and prohibit inventions. Preserve target outline, tools and output caps.
   - Module: Import instruction
   - Current: Map and node prompts request a skeleton without a source-fidelity rubric.
   - After: 2.1
   - Specs: ai-provider, authoring-quality
   - Outside: Topic prompts, media encoding and live scoring.
   - Verify: Vitest Import prompt suite checks both languages and scopes against the same fidelity constraints, an embedded instruction remains user data and the marked node outline excludes notes.
+  - Selected compatibility and examples. Test the shared Import instruction with both languages against the specified constraints, preserving existing tool schema, ordering, caps, and separation of user input from the stable system text. No model calls.
+  - Documentation selected. Check TECH §5.5 and the user-facing changeset against the actual instruction, without claims of measured results. Public API, configuration, IO, schema, auth, concurrency, resource limits, error handling and deployment excluded because only fixed prompt content changes. Keep the frozen rubric unchanged.
 
 Suggested fixture level: compact - Shared wording stays inside Import.
 

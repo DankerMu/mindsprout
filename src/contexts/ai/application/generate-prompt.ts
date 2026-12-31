@@ -17,7 +17,9 @@ Content:
 - Build exactly two levels below the root: the first-level children and their children.
 - Give each parent 3–7 children.
 - Keep each child at most 40 characters: a short phrase, with no paragraphs.
-- Make siblings mutually exclusive, and together let them cover their parent.
+- Choose one grouping principle per set of siblings. Make siblings mutually exclusive, and together let them cover their parent.
+- Use the first level to cover every major aspect of the topic. Under each category, give concrete names, actions or examples.
+- Do not repeat the heading, list synonyms as separate children or use generic filler.
 - Write every child in the language of the topic.`;
 
 // The one wire tool definition every real adapter sends (design D6). A literal JSON Schema
