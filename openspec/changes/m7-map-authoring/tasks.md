@@ -328,13 +328,15 @@ Minimal mergeable slice: atomic: A converter image cannot qualify without a comp
 
 ## 21. Constrain the Linux conversion process
 
-- [ ] 21.1 Launch only allowlisted binaries as an unprivileged child with read-only runtime assets, request-private files, no app credentials, network, shell interpolation or external actions. Enforce 1 GiB per-process address space and 32 processes per job. Fail closed before parsing if controls fail. Add the sandbox phase to the registered local driver.
+- [x] 21.1 Launch only allowlisted binaries as an unprivileged child with read-only runtime assets, request-private files, no app credentials, network, shell interpolation or external actions. Enforce 1 GiB per-process address space and 32 processes per job. Fail closed before parsing if controls fail. Add the sandbox phase to the registered local driver.
   - Module: Conversion launcher
   - Current: External document parsers would inherit app privileges.
   - After: 20.1
   - Specs: document-intake
   - Outside: Task scheduling and document semantics.
   - Verify: pnpm test:material-image sandbox observes a benign child reading only permitted assets, with denied network and unrelated paths, empty secret inheritance, enforced resource limits and 422 conversion-failed on missing isolation, without elevated Docker privileges.
+  - Selected risk packs: process and CLI boundaries, path safety, configuration, resource limits, errors, secrets, release and compatibility. Run guardrail coverage for bare, inventory, sandbox and invalid arguments. Build the actual linux/amd64 tag, run pnpm test:material-image sandbox and recheck inventory. Require positive and negative offline proof, including unavailable isolation. No privileged container or Docker socket mounts.
+  - Excluded: public HTTP registration, database, migration, deployment to a server, scheduling, actual parsing features. Keep AGENTS.md entries valid. No new services, privileges, server or live AI.
 
 Suggested fixture level: expanded - Process isolation and sensitive data.
 

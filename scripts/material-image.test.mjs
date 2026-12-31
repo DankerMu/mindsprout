@@ -36,8 +36,40 @@ test('the package, daily commands and verification surfaces agree', () => {
 const image = 'sha256:' + 'a'.repeat(64);
 const host = 'unix:///var/run/docker.sock';
 const inventory = 'scripts/material-image-inventory.sh';
+const sandbox = 'scripts/material-image-sandbox.sh';
 const cli = 'scripts/material-image.sh';
 const marker = 'private-test-marker';
+
+test('the runtime gets the launcher and separate probe built with the same policy', () => {
+  const imageRecipe = read('Dockerfile');
+  assert.match(imageRecipe, /FROM node AS launcher/);
+  assert.match(imageRecipe, /policy\.c launch\.c -o \/out\/launch/);
+  assert.match(imageRecipe, /policy\.c probe\.c -o \/out\/probe/);
+  const installer = read('scripts/material-image-install.sh');
+  assert.ok(imageRecipe.includes(installer.match(/^snapshot=(.+)/m)[1]));
+  assert.ok(
+    imageRecipe.includes(
+      'libreofficekit-dev=' + installer.match(/libreoffice-writer-nogui=(\S+)/)[1],
+    ),
+  );
+  assert.match(imageRecipe, /word\.c -ldl -o \/out\/word/);
+  assert.match(
+    imageRecipe,
+    /FROM converter AS runtime[\s\S]+COPY --from=launcher \/out\/ \/opt\/material\//,
+  );
+});
+
+test('Writer profile forbids macros, active content and external updates', () => {
+  const profile = read('scripts/converter/word.c').replaceAll('\\"', '"');
+  for (const name of [
+    'DisableMacrosExecution',
+    'DisableActiveContent',
+    'BlockUntrustedRefererLinks',
+  ])
+    assert.ok(profile.includes(`name="${name}" oor:op="fuse"><value>true</value>`));
+  // The pinned Writer.xcs defines 2 as Never. 0 means Always.
+  assert.ok(profile.includes('name="Link" oor:op="fuse"><value>2</value>'));
+});
 
 test('the runtime inherits the pinned converter and verifies it offline as the app user', () => {
   const dockerfile = read('Dockerfile');
@@ -68,6 +100,7 @@ function fixture(t, mode = 'ok') {
   if (mode === 'unsafe') symlinkSync('/var/run/docker.sock', path('tests/support/intake/11.pdf'));
   if (mode === 'foreign') write('tests/support/intake/secret-file', marker);
   write(inventory, read(inventory));
+  write(sandbox, read(sandbox));
   write(cli, read(cli));
   const env = { HOME: cwd, PATH: path('bin') + ':' + process.env.PATH };
   const git = (...args) => {
@@ -81,6 +114,7 @@ function fixture(t, mode = 'ok') {
   const tag = 'mindsprout-app:' + git('rev-parse', 'HEAD').slice(0, 12);
   // The driver and documents must come from that exact commit, even with ignored local files.
   write(inventory, marker);
+  write(sandbox, marker);
   write('tests/support/intake/01.doc', marker);
   write('tests/support/intake/02.txt', marker);
   write('setup', 'echo ' + marker + ' >&2\n');
@@ -128,12 +162,13 @@ esac
   return { run, tag, path, lines };
 }
 
-for (const args of [[], ['inventory']]) {
+for (const args of [[], ['inventory'], ['sandbox']]) {
   test('qualifies the pinned amd64 image offline with ' + (args[0] ?? 'all phases'), (t) => {
     const { run, path, tag, lines } = fixture(t);
     const result = run(args);
     assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /inventory/);
+    const phases = args.length ? args : ['inventory', 'sandbox'];
+    for (const phase of phases) assert.ok(result.stdout.includes(phase + ' passed'));
     assert.ok(result.stdout.includes(image));
     const calls = lines('calls');
     const config = calls[1];
@@ -141,13 +176,15 @@ for (const args of [[], ['inventory']]) {
     const connection = ['--config', config, '--host', host];
     const mount = calls.find((a) => a.startsWith('type=bind,src='));
     assert.match(mount, /^type=bind,src=\/[^,]+\/suite,dst=\/qualification,readonly$/);
-    assert.deepEqual(calls, [
+    const inspect = [
       ...connection,
       'image',
       'inspect',
       '--format',
       '{{.Os}}/{{.Architecture}} {{.Id}}',
       tag,
+    ];
+    const runPhase = (phase) => [
       ...connection,
       'run',
       '--rm',
@@ -159,16 +196,24 @@ for (const args of [[], ['inventory']]) {
       '--user=10001:10001',
       '--cap-drop=ALL',
       '--security-opt=no-new-privileges',
+      ...(phase === 'sandbox'
+        ? ['--tmpfs', '/tmp:rw,noexec,nodev,nosuid,size=256m,mode=1777']
+        : []),
       '--mount',
       mount,
       '--entrypoint=/bin/sh',
       image,
-      '/qualification/inventory.sh',
-    ]);
+      '/qualification/' + phase + '.sh',
+    ];
+    assert.deepEqual(calls, [...inspect, ...phases.flatMap(runPhase)]);
     assert.equal(existsSync(config), false);
     assert.equal(existsSync(mount.split(',')[1].slice(4)), false);
     assert.ok(!lines('docker-env').some((line) => line.includes(marker)));
-    assert.equal(readFileSync(path('mounted/inventory.sh'), 'utf8'), read(inventory));
+    for (const phase of phases)
+      assert.equal(
+        readFileSync(path('mounted/' + phase + '.sh'), 'utf8'),
+        read('scripts/material-image-' + phase + '.sh'),
+      );
     assert.equal(readFileSync(path('mounted/intake/01.doc'), 'utf8'), 'synthetic');
     assert.equal(existsSync(path('mounted/intake/02.txt')), false);
   });
@@ -205,6 +250,7 @@ for (const [operation, reason] of [
   ['cat-file *:tests/support/intake/01.doc', 'cannot read fixture blob'],
   ['ls-tree * -- scripts/material-image-inventory.sh', 'missing inventory driver'],
   ['cat-file *:scripts/material-image-inventory.sh', 'missing inventory driver'],
+  ['cat-file *:scripts/material-image-sandbox.sh', 'missing sandbox driver'],
 ]) {
   test('missing local object stops offline qualification at ' + operation, (t) => {
     const { run, path, lines } = fixture(t);
@@ -248,6 +294,7 @@ for (const [mode, message] of [
     const calls = lines('calls');
     assert.equal(calls[3], 'unix:///tmp/local.sock');
     assert.equal(calls.includes('run'), mode === 'failure');
+    assert.ok(!calls.includes('/qualification/sandbox.sh'));
     assert.equal(existsSync(calls[1]), false);
   });
 }

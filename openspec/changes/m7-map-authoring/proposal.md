@@ -156,3 +156,9 @@ The editor, map store, account persistence, AI tasks and both provider adapters,
 - Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
 - Blast radius: A floating native toolchain or incomplete redistribution records can invalidate an otherwise functional offline bundle.
 - Selected risk packs: configuration, CLI, file IO, package inventory schema, release and dependency compatibility, errors and documentation. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
+
+### Task 21.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: Reading user documents without enforceable runtime confinement could expose private files or credentials.
+- Selected risk packs: process and CLI boundaries, path safety, configuration, resource limits, errors, secrets, release and compatibility. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.

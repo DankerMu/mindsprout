@@ -41,6 +41,7 @@ Keep these files with the image. No download from the intranet is needed. Allow 
 ## What the server needs
 
 - Linux on amd64 (`uname -m` prints `x86_64`).
+- Document conversion requires Landlock ABI 3 or later and seccomp filters available to the unprivileged app process. If the kernel or container policy prevents isolation, the launcher refuses the job before opening the document. Do not grant extra privileges to make conversion work.
 - A POSIX shell with the usual core utilities, `tar` and `sha256sum` among them.
 - `curl`.
 - Docker Engine with the compose plugin, usable by the operator's user without `sudo`: run as that user, `docker version` exits 0 and prints a `Server:` section, and `docker compose version` prints a version.
