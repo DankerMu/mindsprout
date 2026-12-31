@@ -197,3 +197,15 @@ Change surface: material result delivery through executeMaterial.
 - Review focus: late cancellation, no success callback for a failed batch, retained ids and truncation for successful capped output.
 
 Required evidence: Vitest compares ordinary paste and staged paths for an op followed by 120 s idle, abort and failure after one op. Prove exact calls, successful batch order, at least one child, follow-up cancellation and fixed redacted error behavior.
+
+## Task 18.1 contract
+
+Change surface: versioned synthetic intake corpus, manifest and Vitest fixture integrity checks.
+
+- Invariant: preserve the owner-frozen [rubric](../../../docs/authoring-quality.md) at Git blob fe65fa202f2ea49309cb58a30959834589e1188c. Both languages for DOC A, DOCX B, MD C and TXT D, scans A, charts B and the specified three-page Chinese C-mixed. Keep literal line endings and native DOCX table order. No added C filler. Use 24,576 context and verify two 1600px images exceed the 19,660 bound.
+- Separate conversion references: bilingual Word and four-page PDF coverage of ordered opening/closing text, marked table and figure. PDF pages in order are text with inert external reference, table with diagram, blank, scanned chart. Preserve blank page identity.
+- Siblings: quality keys and later offline intake rehearsal. Synthetic data only, no host paths, private metadata, credentials or fetched assets. No runtime dependency on Office, Poppler or new tooling in Vitest.
+- Seams under test: verify immutable file bytes and IDs against independently authored content and page expectations. Use format-specific evidence for real DOC and DOCX and actual text/image structure for PDFs, including absence of alternate answers. Review rendered pages before freezing hashes.
+- Review focus: content parity, corrupt or missing fixtures, safe local paths, scan isolation and chart-only usable quantity. Keep CI deterministic.
+
+Required evidence: Vitest proves manifest integrity, both languages, genuine files, page roles, text and image isolation and malformed controls including renamed ZIP and absent pair. Check A scans have no text layer, B usable quantity only in chart and C reversal last. Verify frozen blob and rendered source fidelity locally.
