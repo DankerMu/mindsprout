@@ -345,3 +345,14 @@ Change surface: the existing local material-image command, candidate app image a
 - Review focus: no release from partial output, phase or commit mismatch, no hidden test-only changes in production. Inspect process termination and residue on active cancellation, timeout and fresh process after a stopped job. Confirm macro refusal, no external access or inherited secret. Record the final commit, immutable image ID and evidence on #1034.
 
 Required evidence: Run guardrails and deployment tests for bare and named phases, invalid or missing inputs and failed driver. Build with pnpm deploy:build, run pnpm test:material-image reader twice per fixture internally plus inventory and sandbox on the same disconnected candidate. Require expected text, readable bilingual visuals, identical order and content, no leaked markers or remaining jobs after completion, abort, timeout and restart.
+
+## Task 31.1 contract
+
+Change surface: bounded material multipart reader for Web Requests, shared Import outline rules and canonical plan and run control encoding.
+
+- Invariant: exactly one strict control and one source, with byte limits applied before decoding. Parse arbitrary chunk boundaries without changing binary bytes, leaking fields or returning partial material. Stop reading on overflow or abort and release the stream. Do not call a converter.
+- Siblings: existing Import schema and iterative outline traversal, 29.1 source port, 32.1 binding, plan/run handlers, 35.1 public route and 51.1–52.1 client. Preserve direct JSON Import behavior, including map-only childless root and node targeting with unique IDs. Keep the shared encoder browser-safe.
+- Seams under test: Request headers and stream, phase-specific control validation, and projected run sizing with the entire plan echo. Use compact UTF-8 JSON without BOM, object keys in UTF-16 order, array order unchanged, ECMAScript scalar escaping. Support valid deep outlines without recursive stack failures. Project observed body less raw control plus canonical run control.
+- Review focus: boundaries split across chunks and lookalikes in files, duplicate or unknown parts and fields, raw NUL, malformed UTF-8, extra or missing plan, opaque upload versus strict paste, cancellation while stalled, fixed errors with no user data.
+
+Required evidence: Vitest: exact and one byte over declared and streamed 22 MiB body, 1 MiB paste/control, 20 MiB file and both projected limits. Excess gives 413 material-too-large with limit=control for control overflow. Missing media boundary gives 415, malformed framing, duplicate IDs, mixed sources, malformed control and paste give 400. Check opaque MD/TXT, full echo, deep valid/invalid targets and JSON Import regressions. A browser form preserves 会议.DOC and binary bytes. Marked malformed or failed streams reveal no filename, content or diagnostics. Abort while stalled stops pulls, releases the lock and returns no prefix or private reason.

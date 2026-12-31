@@ -10,11 +10,9 @@ export interface ImportRequest {
   roots: OutlineNode[];
 }
 
-// Grow's outline nodes and walk (design D5). The text is kept as typed: no trim, no length limit
-// beyond the route's byte bound.
-export const importRequestSchema = z
+// Keep target validation identical for direct JSON and material requests.
+export const importOutlineSchema = z
   .strictObject({
-    text: z.string().refine((text) => text.trim() !== '', 'The text must not be blank'),
     scope: z.enum(['map', 'node']) satisfies z.ZodType<ImportScope>,
     targetId: z.string(),
     title: z.string(),
@@ -35,4 +33,9 @@ export const importRequestSchema = z
         message: 'A map-scope import must target the only root, which must have no children',
       });
     }
-  }) satisfies z.ZodType<ImportRequest>;
+  });
+
+// Keep the text as typed. Only the route bounds its size.
+export const importRequestSchema = importOutlineSchema.safeExtend({
+  text: z.string().refine((text) => text.trim() !== '', 'The text must not be blank'),
+}) satisfies z.ZodType<ImportRequest>;
