@@ -264,13 +264,15 @@ Minimal mergeable slice: atomic: A single execution boundary must enforce the ad
 
 ## 17. Release only complete material batches
 
-- [ ] 17.1 Within the execution use case hold validated file or segmented ops until successful completion with at least one emitted child. Preserve scope, fresh ids, caps and truncation reporting. Continue ordinary whole-paste streaming. Count each staged op as emitted for retry and discard the batch on failure, abort or incomplete evidence.
+- [x] 17.1 Within the execution use case hold validated file or segmented ops until successful completion with at least one emitted child. Preserve scope, fresh ids, caps and truncation reporting. Continue ordinary whole-paste streaming. Count each staged op as emitted for retry and discard the batch on failure, abort or incomplete evidence.
   - Module: AI material result stream
   - Current: Import currently yields each validated op immediately.
   - After: 16.1
   - Specs: ai-provider, material-import
   - Outside: Client preview, persistence and SSE framing.
   - Verify: Vitest material stream suite rejects evidence-only or title-only staged output, aborts after the first staged op without replay or release, delivers one successful capped batch with truncation and keeps whole paste incremental. After an op and 120 s idle, whole live paste has delivered that op while staged file or synthesis output is discarded without retry.
+  - Selected risk packs: concurrency, limits, error handling, privacy and compatibility. Vitest compares ordinary paste and staged paths for an op followed by 120 s idle, abort and failure after one op. Prove exact calls, successful batch order, at least one child, follow-up cancellation and fixed redacted error behavior.
+  - Excluded: public API, schema, file IO, deployment, migration, config, auth. No SSE route, editor store, source reader or adapter changes.
 
 Suggested fixture level: expanded - A late failure cannot expose partial map edits.
 
