@@ -35,6 +35,17 @@ describe('Generate system prompt (ai-provider "Instruction content")', () => {
     ['3–7 children per parent', ['Give each parent 3–7 children.']],
     ['at most 40 characters with no paragraphs', ['at most 40 characters', 'no paragraphs']],
     ['mutually exclusive siblings', ['Make siblings mutually exclusive']],
+    [
+      'consistent grouping and topic coverage',
+      ['one grouping principle per set of siblings', 'cover every major aspect of the topic'],
+    ],
+    [
+      'distinct, specific details under each category',
+      [
+        'Under each category, give concrete names, actions or examples.',
+        'Do not repeat the heading, list synonyms as separate children or use generic filler.',
+      ],
+    ],
     ['output language following the topic', ['in the language of the topic']],
   ])('states %s', (_constraint, anchors) => {
     for (const anchor of anchors) expect(GENERATE_SYSTEM_PROMPT).toContain(anchor);
@@ -77,6 +88,25 @@ describe('generateTask', () => {
         { op: 'add_children', parentId: 'map-root', children: [{ id, text: 'Types' }] },
       ]);
     }
+  });
+
+  it('admits seven siblings and two levels even when the model offers more', () => {
+    let next = 0;
+    const attempt = generateTask('Plan a vegetable garden', 'r').createAssembler(() =>
+      String(++next),
+    );
+    const offer = (parentId: string, ids: string[]) =>
+      attempt.assemble({
+        name: 'add_children',
+        input: { parentId, children: ids.map((id) => ({ id, text: id })) },
+      });
+    const [rootOp] = offer('root', ['a', 'b', 'c', 'd', 'e', 'f', 'g']);
+    if (rootOp?.op !== 'add_children') throw new Error('expected a root branch');
+    expect(rootOp.children).toHaveLength(7);
+    expect(offer('root', ['h'])).toEqual([]);
+    expect(offer('a', ['leaf'])).toHaveLength(1);
+    expect(offer('leaf', ['too-deep'])).toEqual([]);
+    expect(attempt.truncated).toBe(true);
   });
 });
 
