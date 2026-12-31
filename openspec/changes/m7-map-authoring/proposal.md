@@ -78,3 +78,9 @@ The editor, map store, account persistence, AI tasks and both provider adapters,
 - Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
 - Blast radius: Treating a terminal failure as invalid output can repeat billed work.
 - Selected risk packs: error handling, concurrency, secrets, legacy compatibility. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
+
+### Task 8.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: A partial or invented coverage record could admit an incomplete document.
+- Selected risk packs: schema, error handling, resource limits, secrets and compatibility. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.

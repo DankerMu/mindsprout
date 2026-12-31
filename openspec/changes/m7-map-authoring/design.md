@@ -102,3 +102,15 @@ Change surface: AI application generation outcome classification and its typed d
 - Review focus: trusted error identity, exactly one log per exit, no next attempt on terminal failure. Tool recognition belongs to the evidence and adapter tasks.
 
 Required evidence: Vitest generation suite exercises all three codes, caller cancellation and timeout races, spoofed codes, pre-output malformed-wire retry, redaction and post-output refusal to replay. Verify unaffected text tasks with existing tests.
+
+## Task 8.1 contract
+
+Change surface: Import evidence tool definitions and validation of decoded arguments.
+
+- Invariant: only an exact ordered match to the current segment and expected visual IDs can satisfy evidence. An empty list is valid only on a text-only segment.
+- Preserve legacy tree tools. Use the material input and note shapes, the existing ToolDefinition contract and the fixed MaterialError class. Keep both schemas strict, including nested fields.
+- Sibling surfaces: ordered material IDs, synthesis note shape and the future attempt assembler. The decoder works on already parsed arguments. It must not log or echo rejected fields.
+- Seams under test: both public tool definitions and their shared evidence validator with synthetic calls. No Provider invocation.
+- Review focus: no id-only response (including padded identifiers), exact one-based IDs and UTF-16 bounds. Summary is nonblank and limited to 2048 units before trimming. Trim each observation for the 2–256 unit and Unicode letter or number checks.
+
+Required evidence: Vitest evidence suite checks wire shape, exact limits and ±1, a scan, text-only segment, unknown keys, wrong segment, unreadable and missing, duplicate or reordered observations. Fail with material-incomplete and fixed diagnostics. Typecheck downstream note compatibility.
