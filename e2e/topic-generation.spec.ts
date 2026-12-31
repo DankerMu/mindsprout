@@ -140,6 +140,19 @@ async function partialCount(page: Page): Promise<number> {
   return count;
 }
 
+async function stopAfterFirstOp(page: Page) {
+  // Keep later frames at the relay so a slow click cannot race the final op.
+  await page.addInitScript(relayChat, '/api/ai/generate');
+  await openNewMap(page);
+  await submit(page, TOPIC);
+  expect(await firstOp(page)).toEqual({ count: 5, stopping: true });
+  await expect.poll(() => readRelay(page)).toContain('done');
+  await expect(nodes(page)).toHaveCount(5);
+  await stop(page).click();
+  await expect(stop(page)).toHaveCount(0);
+  await expect.poll(() => readRelay(page)).toContain('abort');
+}
+
 test.describe('topic-generation', () => {
   let noise: () => Promise<string[]>;
   test.beforeEach(({ page }) => {
@@ -336,14 +349,10 @@ test.describe('topic-generation', () => {
   });
 
   test('Stop', async ({ page }) => {
-    await openNewMap(page);
-    await submit(page, TOPIC);
-    await firstOp(page);
-    await stop(page).click();
-    await expect(stop(page)).toHaveCount(0);
+    await stopAfterFirstOp(page);
     await expect(page.getByRole('button', { name: '关闭提示' })).toHaveCount(0);
     const count = await partialCount(page);
-    // Longer than the rest of the stream (4 × 150 ms): a stream still running would add nodes.
+    // Keep checking the stopped tree after pending editor work has settled.
     await page.waitForTimeout(1000);
     await expect(nodes(page)).toHaveCount(count);
     await expectFirstLevel(page);
@@ -461,11 +470,7 @@ test.describe('topic-generation', () => {
   });
 
   test('Undo partial generation', async ({ page }) => {
-    await openNewMap(page);
-    await submit(page, TOPIC);
-    await firstOp(page);
-    await stop(page).click();
-    await expect(stop(page)).toHaveCount(0);
+    await stopAfterFirstOp(page);
     const count = await partialCount(page);
     await expect(canvas(page)).toBeFocused();
     await page.keyboard.press('ControlOrMeta+z');
