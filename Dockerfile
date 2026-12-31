@@ -19,14 +19,14 @@ WORKDIR /build
 RUN rm /etc/apt/sources.list.d/ubuntu.sources && for suite in noble noble-updates noble-security; do \
     echo "deb https://snapshot.ubuntu.com/ubuntu/20261229T000000Z $suite main"; done > /etc/apt/sources.list \
   && apt-get -o Acquire::Retries=4 update --error-on=any \
-  && apt-get -o Acquire::Retries=4 install -y --no-install-recommends gcc libc6-dev \
+  && apt-get -o Acquire::Retries=4 install -y --no-install-recommends gcc libc6-dev zlib1g-dev libexpat1-dev \
   && apt-get download libreofficekit-dev=4:24.2.7-0ubuntu0.24.04.7 \
   && dpkg-deb -x libreofficekit-dev_*.deb /kit
 COPY scripts/converter/ ./
 RUN mkdir /out && flags="-O2 -Wall -Wextra -Werror" \
   && cc $flags policy.c launch.c -o /out/launch \
   && cc $flags policy.c probe.c -o /out/probe \
-  && cc $flags -I/kit/usr/include admit.c word.c -ldl -o /out/word
+  && cc $flags -I/kit/usr/include admit.c package.c word.c -ldl -o /out/word -lz -lexpat
 
 # base: Ubuntu with that Node and the pinned pnpm from the npm registry, both checked by version.
 # The converter package delta is relative to this precise amd64 root filesystem.

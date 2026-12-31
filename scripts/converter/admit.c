@@ -7,20 +7,9 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-enum { LIMIT = 20 * 1024 * 1024, UNSUPPORTED = 43 };
-typedef const unsigned char *Bytes;
+#include "word-input.h"
 extern int convertWord(const char *format);
-
-// MS-CFB 2.1–2.7. All integers are little-endian and need not be aligned.
 #define END (UINT32_MAX - 1)
-static unsigned short u16(Bytes p) { return p[0] | p[1] << 8; }
-static uint32_t u32(Bytes p) { return u16(p) | (uint32_t)u16(p + 2) << 16; }
-
-static void *allocate(size_t count, size_t width) {
-    void *p = calloc(count, width);
-    if (!p) exit(1);
-    return p;
-}
 
 typedef struct {
     Bytes data;
@@ -238,15 +227,17 @@ static void inspect(Bytes h, size_t size) {
 
 int main(int argc, char **argv) {
     if (argc != 2) return 1;
-    if (!strcmp(argv[1], "doc")) {
-        int fd = open("source.doc", O_RDONLY | O_NOFOLLOW);
-        struct stat st;
-        if (fd < 0 || fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_nlink != 1 ||
-            st.st_size <= 0 || st.st_size > LIMIT) return 1;
-        void *source = mmap(NULL, st.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
-        if (source == MAP_FAILED || close(fd)) return 1;
-        inspect(source, st.st_size);
-        if (munmap(source, st.st_size)) return 1;
-    } else if (strcmp(argv[1], "docx")) return 1;
+    int doc = !strcmp(argv[1], "doc");
+    if (!doc && strcmp(argv[1], "docx")) return 1;
+    int fd = open(doc ? "source.doc" : "source.docx", O_RDONLY | O_NOFOLLOW);
+    struct stat st;
+    if (fd < 0 || fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_nlink != 1 ||
+        st.st_size <= 0) return 1;
+    if (st.st_size > LIMIT) return doc ? 1 : TOO_LARGE;
+    void *source = mmap(NULL, st.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
+    if (source == MAP_FAILED || close(fd)) return 1;
+    if (doc) inspect(source, st.st_size);
+    else inspectPackage(source, st.st_size);
+    if (munmap(source, st.st_size)) return 1;
     return convertWord(argv[1]);
 }
