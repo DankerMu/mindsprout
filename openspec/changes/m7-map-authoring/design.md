@@ -268,3 +268,14 @@ Change surface: AI infrastructure literal reader at the application MaterialRead
 - Review focus: distinguish file and paste errors, raw versus extracted bytes, Unicode and inert references, repeatable output and no partial disclosure.
 
 Required evidence: Vitest: bilingual literal input and inert links round trip. Empty or blank inputs and invalid paste yield 400 invalid-material, unsupported extension, malformed or NUL files yield 422 unsupported-material. Exercise exact and +1 byte at 1 MiB paste, 20 MiB raw file and 2 MiB extracted. Overflow gives 413 material-too-large before decoding at the raw limit.
+
+## Task 24.1 contract
+
+Change surface: binary Word admission inside the confined Word driver before loading Office, plus fixed supervisor outcome mapping.
+
+- Invariant: only a bounded genuine binary Word file reaches Office. Parse after the existing launcher establishes confinement. Reject wrong containers, encryption, macros and unsafe names as 422 unsupported-material. Recognized structural damage fails with 422 conversion-failed. Preserve the 20 MiB raw file cap and 413 material-too-large. No untrusted paths, diagnostics, private bytes, or partial result outside the job.
+- Siblings: 21.1 launcher and word driver, 22.1 supervisor, 18.1 corpus, downstream 29.1 routing and 30.1 offline qualification. Keep unprivileged execution, slot, deadline, workspace cleanup, DOCX and PDF behavior. No new dependency or relaxation of isolation.
+- Seams under test: same validator and pre-Office branch as production plus supervisor mapping. Check [compound chains](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-cfb/9d33df18-7aee-4065-9121-4eabe41c29d4), root directory and named WordDocument with its [selected table](https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-doc/26fb6c06-4e5c-4778-ab4e-edbf26a545bb).
+- Review focus: bounded traversal, invalid or aliased chains, nested storage, stream and signature recognition, fail-closed return codes and no Office on rejection.
+
+Required evidence: Vitest: at exactly 20 MiB continue DOC validation, at one byte over return 413 material-too-large before parsing or Office. Admit real bilingual DOC (uppercase name, generic MIME independent), reject renamed DOCX, unrelated compound data, protected or macro content, traversal and damaged chains with fixed errors before Office. Run supervisor regression tests, native compile checks and deployment checks for image wiring.

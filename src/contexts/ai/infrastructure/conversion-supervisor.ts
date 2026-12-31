@@ -17,6 +17,7 @@ interface Source {
 type Extract = (task: 'info' | 'text' | 'images' | number) => Promise<Buffer>;
 const LIMIT = 256 * 1024 * 1024;
 const overflow = new Error('material-too-large');
+const unsupported = new Error('unsupported-material');
 const failure = new Error('conversion-failed');
 // The standalone container has one Node process. All bundles in that process must share admission.
 const slot = Symbol.for('mindsprout.conversion');
@@ -73,19 +74,21 @@ async function launch(host: Host, cwd: string, argv: string[], signal: AbortSign
   };
   signal.addEventListener('abort', stop, { once: true });
   // The launcher allows threads only. A close after group termination accounts for every thread.
-  const ok = await new Promise<boolean>((resolve) => {
+  const status = await new Promise<number | null>((resolve) => {
     let failed = false;
     child.once('error', () => {
       failed = true;
     });
     child.once('close', (code) => {
-      resolve(!failed && code === 0);
+      resolve(failed ? null : code);
     });
   });
   signal.removeEventListener('abort', stop);
   signal.throwIfAborted();
   await checkSize(cwd, signal);
-  if (!ok) throw (await host.statfs(cwd)).bavail === 0 ? overflow : failure;
+  // Only the confined DOC validator owns this exit status. Poppler codes are unrelated.
+  if (argv[0] === 'doc' && status === 43) throw unsupported;
+  if (status !== 0) throw (await host.statfs(cwd)).bavail === 0 ? overflow : failure;
 }
 
 async function extract(host: Host, cwd: string, task: Parameters<Extract>[0], signal: AbortSignal) {
@@ -103,7 +106,7 @@ async function stage(host: Host, cwd: string, source: Source, signal: AbortSigna
   signal.throwIfAborted();
   const { format, bytes } = source;
   if (!['pdf', 'doc', 'docx'].includes(format)) throw failure;
-  if (bytes.byteLength > LIMIT) throw overflow;
+  if (bytes.byteLength > (format === 'doc' ? 20 * 1024 * 1024 : LIMIT)) throw overflow;
   try {
     await writeFile(join(cwd, 'source.' + format), bytes, { signal, flag: 'wx', mode: 0o600 });
   } catch (error) {
@@ -183,6 +186,10 @@ export async function convertDocument<T>(
     if (active.aborted || performance.now() >= end) throw failure;
     return result;
   } catch (error) {
+    if (error === unsupported && !active.aborted) {
+      const code = unsupported.message;
+      throw Object.assign(new Error(code), { code, status: 422 });
+    }
     throw rejection(error === overflow && !active.aborted ? 413 : 422);
   } finally {
     clearTimeout(timer);
