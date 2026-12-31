@@ -305,3 +305,207 @@ it('cannot synthesise an emptied plan even if its original segment count is reta
   });
   expect(tasks).toEqual([]);
 });
+
+const visual: TurnItem = {
+  type: 'tool-input',
+  name: 'record_visuals',
+  input: { visuals: [{ id: 1, observation: 'private observation' }] },
+};
+
+it('discards a complete-looking visual prefix when the final transport fails', async () => {
+  const { run, tasks, info, onTruncation } = trial([
+    [visual, add, new ProviderTransportError('private transport')],
+  ]);
+  const result = await attempt(run(scans(1), 4000));
+  expect(result).toMatchObject({ emitted: [], error: { code: 'provider-error' } });
+  expect(tasks).toHaveLength(1);
+  expect(info).toHaveBeenCalledWith(expect.objectContaining({ attempts: 1, ops: 1 }));
+  expect(JSON.stringify([result, info.mock.calls])).not.toContain('private');
+  expect(onTruncation).not.toHaveBeenCalled();
+});
+
+const title: TurnItem = { type: 'tool-input', name: 'set_title', input: { text: 'private name' } };
+function textFile() {
+  const parts = [{ kind: 'text', id: 1, text: 'private text' }];
+  const input = parseMaterialInput({ kind: 'whole', pages: 0, parts });
+  if (input?.kind !== 'whole') throw Error('bad text file');
+  return { kind: 'file' as const, input };
+}
+
+it.each([
+  { name: 'title-only file', source: textFile(), budget: 4000, turns: [[title]] },
+  { name: 'evidence-only scan', source: scans(1), budget: 4000, turns: [[visual]] },
+  {
+    name: 'title-only synthesis',
+    source: scans(1),
+    budget: 1650,
+    turns: [[note(1, 'private')], [title]],
+  },
+])('requires at least one new child for a $name', async ({ source, budget, turns }) => {
+  const count = turns.length;
+  const { run, tasks, onTruncation } = trial(turns);
+  const result = await attempt(run(source, budget));
+  expect(result).toMatchObject({ emitted: [], error: { code: 'material-incomplete' } });
+  expect(onTruncation).not.toHaveBeenCalled();
+  expect(tasks).toHaveLength(count);
+});
+
+it.each([false, true])('drops staged results on cancellation (synthesis: %s)', async (split) => {
+  const aborted = vi.fn();
+  const cancelled = trial([
+    ...(split ? [[note(1, 'private')]] : []),
+    [
+      add,
+      async (signal) => {
+        signal.addEventListener('abort', aborted);
+        await Promise.resolve();
+        cancelled.caller.abort();
+      },
+    ],
+  ]);
+  const result = await attempt(cancelled.run(split ? scans(1) : textFile(), split ? 1650 : 4000));
+  expect(result).toStrictEqual({ emitted: [], error: undefined });
+  expect(aborted).toHaveBeenCalledOnce();
+  expect(cancelled.tasks).toHaveLength(split ? 2 : 1);
+  expect(cancelled.onTruncation).not.toHaveBeenCalled();
+});
+
+it('prefers cancellation over a missing-child error even before the first op', async () => {
+  const { run, caller, onTruncation, tasks } = trial([]);
+  caller.abort();
+  expect(await attempt(run(textFile(), 4000))).toStrictEqual({ emitted: [], error: undefined });
+  expect(tasks).toHaveLength(0);
+  expect(onTruncation).not.toHaveBeenCalled();
+});
+
+it('observes cancellation between provider completion and batch release', async () => {
+  const { run, caller, info, onTruncation } = trial([[add]]);
+  info.mockImplementation(() => {
+    caller.abort();
+  });
+  expect(await attempt(run(textFile(), 4000))).toStrictEqual({ emitted: [], error: undefined });
+  expect(onTruncation).not.toHaveBeenCalled();
+});
+
+it.each(['abort', 'return', 'abort after last'] as const)(
+  'ends interrupted delivery without reporting success: %s',
+  async (stop) => {
+    const child: TurnItem = { type: 'tool-input', name: 'add_children', input: call('a', 'b') };
+    const { run, caller, info, onTruncation, tasks } = trial([[add, child]]);
+    const stream = run(textFile(), 4000);
+    expect(await stream.next()).toStrictEqual({ done: false, value: added });
+    expect(info).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'done', ops: 2 }));
+    if (stop === 'abort after last') expect((await stream.next()).done).toBe(false);
+    if (stop === 'return') await stream.return(undefined);
+    else caller.abort();
+    expect(await stream.next()).toStrictEqual({ done: true, value: undefined });
+    expect(onTruncation).not.toHaveBeenCalled();
+    expect(tasks).toHaveLength(1);
+  },
+);
+
+it('rejects an unexpected provider reply without revealing its contents', async () => {
+  const { run, provider, info, onTruncation } = trial([]);
+  const raw = vi.fn(async function* () {
+    await Promise.resolve();
+    yield { type: 'text' as const, delta: 'private reply' };
+  });
+  provider.streamEvents = raw;
+  const result = await attempt(run(textFile(), 4000));
+  expect(result).toMatchObject({ emitted: [], error: { code: 'material-incomplete' } });
+  expect(raw).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify([result, info.mock.calls])).not.toContain('private');
+  expect(onTruncation).not.toHaveBeenCalled();
+});
+
+it.each(['file', 'synthesis', 'paste'] as const)(
+  'a 120 s idle timeout after one op preserves only the whole paste (%s)',
+  async (mode) => {
+    vi.useFakeTimers();
+    try {
+      const { run, tasks, info, onTruncation } = trial(
+        mode === 'synthesis' ? [[note(1, 'private')], [add, stall]] : [[add, stall]],
+      );
+      const stream =
+        mode === 'synthesis'
+          ? run(scans(1), 1650)
+          : run(mode === 'file' ? textFile() : paste, 4000);
+      const seen: unknown[] = [];
+      const result = attempt(
+        (async function* () {
+          for await (const event of stream) {
+            seen.push(event);
+            yield event;
+          }
+        })(),
+      );
+      await vi.advanceTimersByTimeAsync(119_999);
+      expect(seen).toStrictEqual(mode === 'paste' ? [added] : []);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await result).toMatchObject({ emitted: seen, error: { code: 'timeout' } });
+      expect(info).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          outcome: 'timeout',
+          attempts: 1,
+          ops: 1,
+        }),
+      );
+      expect(tasks).toHaveLength(mode === 'synthesis' ? 2 : 1);
+      expect(onTruncation).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it('publishes a capped file once, in order with fresh ids and only then reports truncation', async () => {
+  const ids = Array.from({ length: 11 }, (_, index) => String(index));
+  const many: TurnItem = { type: 'tool-input', name: 'add_children', input: call('root', ...ids) };
+  const usage: TurnItem = { type: 'usage', inputTokens: 314 };
+  const { run, tasks, onTruncation, info } = trial([[visual, usage, title, many]]);
+  const stream = run(scans(1), 4000);
+  expect((await stream.next()).value).toEqual(usage);
+  expect((await stream.next()).value).toEqual({
+    type: 'op',
+    op: { op: 'update_node', id: 'r', text: 'private name' },
+  });
+  expect(info).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'done', ops: 2 }));
+  const children = ids
+    .slice(0, 10)
+    .map((id, i) => ({ id: 'm' + String(i + 1), text: '节点 ' + id }));
+  expect((await stream.next()).value).toStrictEqual({
+    type: 'op',
+    op: { op: 'add_children', parentId: 'r', children },
+  });
+  expect(onTruncation).not.toHaveBeenCalled();
+  expect((await stream.next()).done).toBe(true);
+  expect(onTruncation.mock.calls).toEqual([[true]]);
+  expect(tasks).toHaveLength(1);
+});
+
+it('keeps a segmented paste atomic under the selected node', async () => {
+  const node = {
+    scope: 'node' as const,
+    targetId: 't',
+    title: 'title',
+    roots: [{ id: 'r', text: 'map', children: [{ id: 't', text: 'target', children: [] }] }],
+  };
+  const source = { kind: 'paste' as const, text: 'private\n' + 'x'.repeat(5000) };
+  const plan = planMaterial(node, source, 2000);
+  expect(plan.strategy).toBe('segmented');
+  const turns = Array.from({ length: plan.segments }, (_, index) => [
+    {
+      type: 'tool-input' as const,
+      name: 'record_segment',
+      input: { segment: index + 1, summary: 'summary', visuals: [] },
+    },
+  ]);
+  const { run, info, tasks, onTruncation } = trial([...turns, [add]]);
+  const stream = run(source, 2000, node);
+  expect((await stream.next()).value).toEqual({ ...added, op: { ...added.op, parentId: 't' } });
+  expect(info).toHaveBeenCalledTimes(plan.segments + 1);
+  expect(tasks).toHaveLength(plan.segments + 1);
+  expect((await stream.next()).done).toBe(true);
+  expect(onTruncation.mock.calls).toEqual([[false]]);
+});

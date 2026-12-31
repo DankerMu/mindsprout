@@ -185,3 +185,15 @@ Change surface: AI application execution of a validated material plan.
 - Review focus: distinguish one planned segment plus synthesis from whole, check actual notes before the last call, no stale callbacks, secret logging or retry amplification. No route exposure until 17.1 and its callers land.
 
 Required evidence: Vitest uses deterministic controlled events and fake time for ordered notes and corrections, whole input, a single segment, 1+2+1 attempts terminating in timeout, synthesis overflow, cancellation and missing evidence. Check exact calls and no raw source in synthesis wire content.
+
+## Task 17.1 contract
+
+Change surface: material result delivery through executeMaterial.
+
+- Invariant: withhold all operations for files and segmented sources until normal validated completion with at least one new child. A failure never exposes pending edits or a success-only truncation report.
+- Preserve incremental delivery for an ordinary whole paste. Keep the generation retry boundary inside staging. One staged op prevents paid replay. Do not change tree scope, ids, order, grouping or caps.
+- Siblings: planner strategy and source, generate and assembler, final synthesis and downstream release. Honour abort before and during release. A future editor holds delivered ops until its terminal success event.
+- Seams under test: executeMaterial and controlled provider on the real generation loop. Test early return, partial streams and idle time. Check both title-only and visual-only failures.
+- Review focus: late cancellation, no success callback for a failed batch, retained ids and truncation for successful capped output.
+
+Required evidence: Vitest compares ordinary paste and staged paths for an op followed by 120 s idle, abort and failure after one op. Prove exact calls, successful batch order, at least one child, follow-up cancellation and fixed redacted error behavior.

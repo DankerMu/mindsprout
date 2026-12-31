@@ -3,7 +3,7 @@ import { generate, GenerationError } from './generate';
 import { materialImportTask, type MaterialTask } from './import-prompt';
 import { type MaterialInput, parseMaterialInput } from './material-input';
 import { checkedSynthesisTask, type planMaterial } from './material-planner';
-import type { Provider } from './provider';
+import type { AiEvent, Provider } from './provider';
 
 interface Job {
   target: Parameters<typeof planMaterial>[0];
@@ -26,7 +26,9 @@ export async function* executeMaterial(
   options: Options,
 ) {
   if (plan.strategy === 'whole') {
-    yield* generate(provider, materialImportTask(target, source), signal, options);
+    const task = materialImportTask(target, source);
+    if (source.kind === 'paste') yield* generate(provider, task, signal, options);
+    else yield* stagedTree(provider, task, signal, options);
     return;
   }
 
@@ -47,7 +49,39 @@ export async function* executeMaterial(
   }
 
   const tree = synthesisTask(target, source, plan, notes);
-  yield* generate(provider, tree, signal, options);
+  yield* stagedTree(provider, tree, signal, options);
+}
+
+async function* stagedTree(
+  provider: Provider<MaterialTask>,
+  task: MaterialTask,
+  signal: AbortSignal,
+  options: Options,
+) {
+  // Buffer outside generate so every staged op still prevents another billed attempt.
+  const pending: Extract<AiEvent, { type: 'op' }>[] = [];
+  let truncated = false;
+  const stream = generate(provider, task, signal, {
+    ...options,
+    onTruncation: (value) => {
+      truncated = value;
+    },
+  });
+  for await (const event of stream) {
+    if (event.type === 'text') throw new GenerationError('material-incomplete');
+    if (event.type === 'op') pending.push(event);
+    else yield event;
+  }
+  const cancelled = () => signal.aborted;
+  if (cancelled()) return;
+  if (!pending.some(({ op }) => op.op === 'add_children' && op.children.length > 0))
+    throw new GenerationError('material-incomplete');
+  // An interrupted consumer discards the prefix it received before stream completion.
+  for (const event of pending) {
+    yield event;
+    if (cancelled()) return;
+  }
+  options.onTruncation?.(truncated);
 }
 
 function synthesisTask(
