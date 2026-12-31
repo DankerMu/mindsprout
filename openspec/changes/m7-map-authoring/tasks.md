@@ -55,13 +55,16 @@ Minimal mergeable slice: atomic: The reducer and replay vectors form one executa
 
 ## 4. Model ordered material at the AI port
 
-- [ ] 4.1 Define the conversion port returning ordered text, table and inline PNG/JPEG parts with one-based part and optional page numbers, dimensions and bytes. Give Import a discriminated material input for whole, segment and synthesis tasks. Preserve ordinary text tasks and reject unsupported material before sending anything.
+- [x] 4.1 Define the conversion port returning ordered text, table and inline PNG/JPEG parts with one-based part and optional page numbers, dimensions and bytes. Give Import a discriminated material input for whole, segment and synthesis tasks. Preserve ordinary text tasks and reject unsupported material before sending anything.
   - Module: AI application input contract
   - Current: AiTask accepts a text user turn only.
   - After: 1.1
   - Specs: ai-provider, document-intake
   - Outside: Converter implementation and provider wire encoding.
   - Verify: Vitest provider contract suite preserves a text-only task and scan-only page, validates mixed part order and rejects duplicate ids, empty input, ambiguous text and image representations or invalid dimensions.
+  - Schema and error handling selected. Test each material variant at the application boundary, including reordered pages, ambiguous kinds and incomplete shapes, without outbound calls or source-bearing errors.
+  - Resource limits and legacy compatibility selected. Exercise zero, invalid and positive safe dimensions and ordinals, nonempty payloads and unchanged string tasks in Vitest. Budget computation and file ceilings belong to later tasks.
+  - Public HTTP, configuration, file IO, auth, concurrency, packaging and migration excluded. No real converter, transport, credential, persistent state or new deployment. Verify the scoped contract suite with coverage, typecheck and boundaries.
 
 Suggested fixture level: expanded - Provider and converter share the input shape.
 
