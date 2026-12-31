@@ -130,11 +130,21 @@ const numericFacts = [
   [2, '-2'],
   [2, '+2'],
   [2, '.2'],
+  [2, '`0.2`'],
+  [2, '“-2”'],
+  [2, '**2%**'],
+  [2, '“−2”'],
+  [2, '__.2__'],
+  [2, '>2'],
+  [2, '<2'],
+  [2, '2%'],
   [12, '1.2'],
   [12, '1:2'],
   [12, '1/2'],
   [12, '1–2'],
   [12, '-12'],
+  [12, '`1:2`'],
+  [12, '~~1.2~~'],
 ] as const;
 
 it.each(numericFacts)('keeps numeric fact %i / %s in record_visuals', (id, observation) => {
@@ -149,17 +159,40 @@ it.each(numericFacts)('keeps numeric fact %i / %s in record_segment', (id, obser
   expect(readSegmentEvidence(section, entry)).toStrictEqual(entry);
 });
 
-it.each([
+const identifiers = [
   [2, 'ID: 002'],
+  [2, '`2`'],
+  [2, '__002__'],
+  [2, '~~图 #02~~'],
+  [2, 'part-002'],
+  [2, '<2>'],
+  [2, '> **图片编号**：「２」'],
+  [2, '`'.repeat(255) + '2'],
   [12, '12'],
   [12, '【００１２】'],
   [12, 'Image ID #0012.'],
-] as const)('rejects the identifier alone %i / %s in both evidence tools', (id, observation) => {
-  const { document, section } = numericSources(id);
-  const entries = [{ id, observation }];
-  incomplete(() => readVisualEvidence(document, { visuals: entries }));
-  incomplete(() => readSegmentEvidence(section, { ...note, visuals: entries }));
-});
+  [12, '`Image #0012`'],
+  [12, '**Part ID**: `0012`'],
+  [12, '[**Image ID: #12**]'],
+] as const;
+
+it.each(identifiers)(
+  'rejects the identifier alone %i / %s in record_visuals',
+  (id, observation) => {
+    const { document } = numericSources(id);
+    const entries = [{ id, observation }];
+    incomplete(() => readVisualEvidence(document, { visuals: entries }));
+  },
+);
+
+it.each(identifiers)(
+  'rejects the identifier alone %i / %s in record_segment',
+  (id, observation) => {
+    const { section } = numericSources(id);
+    const entries = [{ id, observation }];
+    incomplete(() => readSegmentEvidence(section, { ...note, visuals: entries }));
+  },
+);
 
 it('accepts the matching segment and returns a note suitable for synthesis', () => {
   const entry = readSegmentEvidence(segment(), note);

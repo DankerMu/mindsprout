@@ -43,15 +43,28 @@ type Segment = Extract<MaterialInput, { kind: 'segment' }>;
 type Note = Extract<MaterialInput, { kind: 'synthesis' }>['notes'][number];
 const visualEvidence = segmentNoteSchema.pick({ visuals: true });
 
-// Match only a complete identifier. A sign, decimal point or ratio separator can carry a fact.
-const ID_ONLY =
-  /^[\p{Ps}\p{Pi}"'*#\s]*(?:(?:image|part|图片|图像|图)[\s_-]*)?(?:id|编号)?[\p{Ps}\p{Pi}"'*#:\s]*(\d+)[\p{Pe}\p{Pf}"'*.,。!?;:\s]*$/iu;
+const DECORATION = /[\p{P}\p{Cf}\s`~<>|]/gu;
+const ID_LABEL = /^(?:image|part|图片|图像|图)?(?:id|编号)?$/iu;
+
+function identifierOnly(id: number, text: string) {
+  // Isolate one uninterrupted digit run before discarding wrappers. Never join 1:2 into 12.
+  const normalized = text.normalize('NFKC');
+  const digits = /\d+/u.exec(normalized);
+  if (!digits || Number(digits[0]) !== id) return false;
+  const prefix = normalized.slice(0, digits.index);
+  const suffix = normalized.slice(digits.index + digits[0].length);
+  const label = prefix.replace(DECORATION, '');
+  // Distinguish a sign from a label separator (−2 vs part-2), and comparisons from brackets.
+  if (!label && /[.,-]\s*$/u.test(prefix)) return false;
+  if (/[<>]$/u.test(prefix) && !suffix.startsWith('>')) return false;
+  if (/[%‰‱]/u.test(suffix)) return false;
+  return ID_LABEL.test(label) && suffix.replace(DECORATION, '') === '';
+}
 
 function usable(id: number, observation: string) {
   const text = observation.trim();
   if (text.length < 2 || text.length > 256 || !/[\p{L}\p{N}]/u.test(text)) return false;
-  const match = ID_ONLY.exec(text.normalize('NFKC'));
-  return !match || Number(match[1]) !== id;
+  return !identifierOnly(id, text);
 }
 
 function checkCoverage(source: Whole | Segment, visuals: Note['visuals']) {
