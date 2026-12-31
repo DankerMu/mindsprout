@@ -252,3 +252,55 @@ it('requires the bounded tmpfs and classifies a converter exhausting it', async 
   await expect(read()).rejects.toMatchObject(large);
   expect(await readdir(root)).toEqual([]);
 });
+
+it.each(['disconnect', 'timeout'])(
+  'releases on %s between extractions and fences a late reader',
+  async (reason) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    const caller = new AbortController();
+    let resume!: () => void;
+    let ready!: () => void;
+    const paused = new Promise<void>((resolve) => {
+      ready = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    const rejected = vi.fn();
+    const late = vi.fn();
+    const first = convertDocument(
+      pdf,
+      caller.signal,
+      async (run) => {
+        await run('info');
+        ready();
+        await gate;
+        try {
+          return await run('text');
+        } catch (error) {
+          late(error);
+          throw new Error('marker');
+        }
+      },
+      host,
+    );
+    void first.catch(rejected);
+    await paused;
+    if (reason === 'disconnect') caller.abort('marker');
+    else vi.advanceTimersByTime(60_000);
+    try {
+      await vi.waitFor(() => {
+        expect(rejected).toHaveBeenCalledOnce();
+      });
+      await expect(first).rejects.toMatchObject(failed);
+      expect(await readdir(root)).toEqual([]);
+      expect(host.kill).not.toHaveBeenCalled();
+      expect(await read()).toEqual(Buffer.from('result'));
+    } finally {
+      resume();
+      await first.catch(() => undefined);
+    }
+    expect(late).toHaveBeenCalledWith(new Error('conversion-failed'));
+    expect(spawn).toHaveBeenCalledTimes(2);
+  },
+);

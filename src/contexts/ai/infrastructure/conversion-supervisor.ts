@@ -124,8 +124,7 @@ async function consume<T>(
   const lifetime = AbortSignal.any([signal, done.signal]);
   let pending: Promise<Buffer> | undefined;
   const run: Extract = (task) => {
-    lifetime.throwIfAborted();
-    if (pending) throw failure;
+    if (lifetime.aborted || pending) throw failure;
     pending = extract(host, cwd, task, lifetime);
     void pending.then(
       () => {
@@ -138,7 +137,17 @@ async function consume<T>(
     return pending;
   };
   try {
-    const result = await read(run, lifetime);
+    // A reader may stall between calls. Observe its eventual rejection even if abort wins.
+    const result = await new Promise<T>((resolve, reject) => {
+      lifetime.addEventListener(
+        'abort',
+        () => {
+          reject(failure);
+        },
+        { once: true },
+      );
+      void read(run, lifetime).then(resolve, reject);
+    });
     if (pending) throw failure;
     return result;
   } finally {
