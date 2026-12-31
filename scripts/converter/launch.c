@@ -17,7 +17,7 @@ int main(int argc, char **argv) {
     }
     if (argc != 2) reject();
     if (!strcmp(op, "info"))
-        confine((char *[]){"/usr/bin/pdfinfo", "-box", "source.pdf", NULL}, "source.pdf", "info");
+        confine((char *[]){"/usr/bin/pdfinfo", "-f", "1", "-l", "100", "-box", "source.pdf", NULL}, "source.pdf", "info");
     if (!strcmp(op, "images"))
         confine((char *[]){"/usr/bin/pdfimages", "-list", "source.pdf", NULL}, "source.pdf", "images");
     if (!strcmp(op, "text"))

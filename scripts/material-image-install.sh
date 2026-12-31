@@ -18,7 +18,7 @@ inventory() {
 inventory > /tmp/base.tsv
 "${apt[@]}" update --error-on=any
 "${apt[@]}" install -y --no-install-recommends \
-  libreoffice-writer-nogui=4:24.2.7-0ubuntu0.24.04.7 poppler-utils=24.02.0-1ubuntu9.11 \
+  libreoffice-writer-nogui=4:24.2.7-0ubuntu0.24.04.7 poppler-utils=24.02.0-1ubuntu9.11 poppler-data=0.4.12-1 \
   fonts-noto-cjk=1:20230817+repack1-3 fonts-liberation=1:2.1.5-3 fontconfig=2.15.0-1.1ubuntu2
 
 inventory > /tmp/installed.tsv

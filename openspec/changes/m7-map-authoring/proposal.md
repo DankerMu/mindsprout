@@ -186,3 +186,9 @@ The editor, map store, account persistence, AI tasks and both provider adapters,
 - Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
 - Blast radius: Accepting a disguised archive, missing active content or trusting declared sizes could send unsafe or incomplete material to Office.
 - Selected risk packs: untrusted archive paths and links, XML and ZIP formats, resource limits, confidentiality, errors, native dependencies and packaging. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
+
+### Task 26.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: A missed or reordered page or cell changes the material silently, including the input to later visual planning.
+- Selected risk packs: PDF format and page ordering, filesystem and process isolation, UTF-8 units, resource limits, confidentiality, error propagation and compatibility. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.

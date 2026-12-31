@@ -42,7 +42,7 @@ static void files(const char *program) {
     const int read = LANDLOCK_ACCESS_FS_READ_FILE, tree = read | LANDLOCK_ACCESS_FS_READ_DIR;
     const char *assets[] = {
         "/usr/lib/x86_64-linux-gnu", "/usr/lib/libreoffice", "/usr/lib/locale",
-        "/usr/share/fonts", "/usr/share/fontconfig", "/usr/share/libreoffice",
+        "/usr/share/poppler", "/usr/share/fonts", "/usr/share/fontconfig", "/usr/share/libreoffice",
         "/usr/share/liblangtag", "/usr/share/libexttextcat", "/usr/share/mime",
         "/usr/share/glib-2.0", "/etc/fonts", "/etc/libreoffice", "/var/cache/fontconfig", NULL
     };
@@ -118,8 +118,22 @@ _Noreturn void confine(char *const argv[], const char *source, const char *outpu
     if (source && (lstat(source, &st) || !S_ISREG(st.st_mode) || st.st_nlink != 1 ||
         st.st_uid != getuid())) reject();
     int sink = open("/dev/null", O_RDWR | O_CLOEXEC);
+    int errors = sink;
+    // Poppler sometimes returns success after dropping a broken page. Keep its
+    // diagnostics private to this job, never on the caller's stderr.
+    if (!strcmp(argv[0], "/usr/bin/pdfinfo")) {
+        int fd = open(source, O_RDONLY | O_NOFOLLOW);
+        char signature[5];
+        if (fd < 0) reject();
+        ssize_t size = read(fd, signature, sizeof signature);
+        if (close(fd) || size < 0) reject();
+        if (size != sizeof signature || memcmp(signature, "%PDF-", 5)) _exit(45);
+        errors = open("info.errors", O_CREAT | O_WRONLY | O_EXCL | O_CLOEXEC, 0600);
+    } else if (!strcmp(argv[0], "/usr/bin/pdftotext")) {
+        errors = open("text.errors", O_CREAT | O_WRONLY | O_EXCL | O_CLOEXEC, 0600);
+    }
     int out = output ? open(output, O_CREAT | O_WRONLY | O_EXCL | O_CLOEXEC, 0600) : sink;
-    if (sink < 3 || out < 3 || dup2(sink, 0) || dup2(out, 1) < 0 || dup2(sink, 2) < 0) reject();
+    if (sink < 3 || out < 3 || errors < 3 || dup2(sink, 0) || dup2(out, 1) < 0 || dup2(errors, 2) < 0) reject();
     execve(argv[0], argv, env);
     reject();
 }
