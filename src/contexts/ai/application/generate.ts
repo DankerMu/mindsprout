@@ -141,15 +141,16 @@ function* emit(event: GenerateEvent, tally: Tally): Generator<GenerateEvent, voi
 }
 
 // A retry gets a fresh capture even if an adapter never creates its assembler.
-function trackAttempt(task: AiTask, report: GenerateOptions['onTruncation']) {
+function trackAttempt(task: AiTask, report: GenerateOptions['onTruncation'], material: boolean) {
   let assembler: OpAssembler | undefined;
   const createAssembler: AiTask['createAssembler'] = (idFactory) => {
     assembler = task.createAssembler(idFactory);
     return assembler;
   };
   return {
-    task: report === undefined ? task : { ...task, createAssembler },
+    task: report === undefined && !material ? task : { ...task, createAssembler },
     complete() {
+      if (material) assembler?.publish?.();
       report?.(assembler?.truncated === true);
     },
   };
@@ -166,7 +167,7 @@ async function* runAttempts(
 ): AsyncGenerator<GenerateEvent, void, undefined> {
   for (;;) {
     tally.attempts += 1;
-    const attempt = trackAttempt(task, onTruncation);
+    const attempt = trackAttempt(task, onTruncation, material);
     // A collect attempt's text, held until the attempt ends normally; a failed one is dropped.
     const held: GenerateEvent[] = [];
     try {

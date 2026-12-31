@@ -10,8 +10,14 @@ import {
 const ROOT_ALIAS = 'root';
 
 export interface OpAssembler {
+  // Some decoded calls violate a stronger rule than the ordinary unknown-tool error.
+  checkUnoffered?(name: string): void;
+  // Validate required evidence at the end of an otherwise successful turn loop.
+  validateEnd?(): void;
+  // Only generate calls this, after the provider finishes and the final abort check passes.
+  publish?(): void;
   // A valid call of an offered tool can emit zero or more ops. Invalid input throws
-  // ProviderOutputError.
+  // ProviderOutputError or a terminal MaterialError.
   assemble(call: { name: string; input: unknown }): TreeOp[];
   // Number of validated calls, including ones that emitted nothing.
   readonly accepted: number;

@@ -114,3 +114,15 @@ Change surface: Import evidence tool definitions and validation of decoded argum
 - Review focus: no id-only response (including padded identifiers), exact one-based IDs and UTF-16 bounds. Summary is nonblank and limited to 2048 units before trimming. Trim each observation for the 2–256 unit and Unicode letter or number checks.
 
 Required evidence: Vitest evidence suite checks wire shape, exact limits and ±1, a scan, text-only segment, unknown keys, wrong segment, unreadable and missing, duplicate or reordered observations. Fail with material-incomplete and fixed diagnostics. Typecheck downstream note compatibility.
+
+## Task 9.1 contract
+
+Change surface: shared Import assembler, decoded turn dispatch and successful attempt handoff.
+
+- Invariant: require exactly one validated evidence call for the supplied material variant before successful publication. State lives in one attempt only. An evidence-only segment succeeds without a tree. Whole visual input still requires a child.
+- Preserve legacy non-material assemblers, refusal, abort and timeout precedence, truncation and single pre-output retry. No evidence appears as a tree, response text, log or new event.
+- Siblings: provider adapters decode JSON before handing over calls. On decoded calls apply the ai-provider precedence before the allowlist. Leave malformed wire input as ProviderOutputError. Text-only legacy Import still obeys its own contract.
+- Seams under test: exercise generate plus runTurnLoop with an injected turn and a real material assembler. Validate evidence before generic empty-completion detection. Release a segment note internally only after successful provider completion and the last abort check, never during assembly.
+- Review focus: attempt-local capture, first-call ordering and exactly one release, including a final transport failure after evidence, early close, retry and reordered turns.
+
+Required evidence: Vitest turn and generation suites assert exact call counts, terminal codes, no note on failure, no transfer across retries, no evidence events and continued legacy behavior. Test ordinary completion, abort after evidence and invalid JSON represented by the adapter error.
