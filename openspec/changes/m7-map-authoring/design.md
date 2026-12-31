@@ -150,3 +150,15 @@ Change surface: Anthropic adapter and its injected transport suite.
 - Review focus: every changed line, wire user-block order, trusted errors, unoffered tree tools decoded before ordinary allowlist classification for material, no cross-attempt state.
 
 Required evidence: Vitest Anthropic transport observes two images with table text, last-block cache breakpoint and identical continuation, one-turn extraction, unsupported image, redirect, fallback, abort, limits, malformed JSON and premature tree calls. Assert codes and request counts including ordinary text controls.
+
+## Task 14.1 contract
+
+Change surface: OpenAI-compatible Chat Completions adapter and injected transport tests.
+
+- Invariant: keep every label and image inline at the selected endpoint in original order on every turn. No remote media fetch, redirects, fallback model or text-only retry.
+- Preserve optional-key behavior, direct string tasks, transport byte limits, activity and cancellation. Use the typed Provider entry and shared material fixtures from task 13.1.
+- Siblings: SDK tool validation, finish classification, ordered history, user endpoint guards and generation retry. Distinguish decoded early tree calls from malformed JSON even when the SDK rejects the tool. Keep refusal priority.
+- Seams under test: actual SDK with injected HTTP and streamed responses through generate, without external traffic. Verify explicit visual refusal including structured unsupported-image codes and clear messages, ordinary errors stay distinct.
+- Review focus: every changed line. Fail closed on 3xx before consuming its body. Never include source, credentials or diagnostic details in emitted errors.
+
+Required evidence: Vitest injected adapter suite inspects ordered image_url data URLs and table on two turns, single segment extraction, no fallback on text or image material, abort and response bounds, one-request redirect and explicit rejection, malformed retry and compatibility controls.

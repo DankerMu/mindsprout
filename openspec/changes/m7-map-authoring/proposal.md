@@ -114,3 +114,9 @@ The editor, map store, account persistence, AI tasks and both provider adapters,
 - Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
 - Blast radius: Automatic fallback or redirect can disclose material to another destination and repeat paid requests.
 - Selected risk packs: schema, auth and secrets, concurrency, resource limits, error handling and legacy compatibility. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
+
+### Task 14.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: An incorrect image conversion, fallback or second paid attempt could disclose private material.
+- Selected risk packs: schema, auth and secrets, concurrency, resource limits, error handling and legacy compatibility. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.

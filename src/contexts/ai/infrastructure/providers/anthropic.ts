@@ -29,7 +29,7 @@ import {
   ProviderTransportError,
 } from '../../domain/errors';
 import { connectionResult } from './connection-result';
-import { createUserFetch } from './user-transport';
+import { createUserFetch, guardRedirects, redirect, unsupportedImages } from './user-transport';
 
 // The Claude adapter (design D3, D4): one raw `client.beta.messages.create` stream per turn,
 // driven by the shared turn loop. Every failure becomes a provider error with a fixed message and no cause
@@ -221,10 +221,6 @@ function acknowledged(content: readonly BetaContentBlock[], turn: TurnInputs): B
   ];
 }
 
-function redirect(status: unknown) {
-  return typeof status === 'number' && status >= 300 && status < 400;
-}
-
 // Never expose the SDK error: it can contain material or credentials.
 function imageRejection(error: unknown) {
   if (!(error instanceof APIError)) return false;
@@ -236,13 +232,7 @@ function imageRejection(error: unknown) {
     error.status !== 415
   )
     return false;
-  const unsupported =
-    /\b(?:does(?: not|n['’]t) support (?:images?|vision)|(?:images?|vision)(?: inputs?)? (?:is |are )?(?:not supported|unsupported)|unsupported (?:image|vision) inputs?)\b/iu;
-  return (
-    error.type === 'invalid_request_error' &&
-    typeof error.apiMessage === 'string' &&
-    unsupported.test(error.apiMessage)
-  );
+  return error.type === 'invalid_request_error' && unsupportedImages(error.apiMessage);
 }
 
 function classified(error: unknown, material: TurnInputs['material']): Error {
@@ -545,17 +535,6 @@ export function createAnthropicConnectionCheck(options: AnthropicOptions): Conne
       signal.removeEventListener('abort', abort);
       controller.signal.onabort = null;
     }
-  };
-}
-
-// Strip 3xx bodies before the user size guard or SDK reads them. A large or stalled
-// redirect must not turn a terminal refusal into a retryable transport failure.
-function guardRedirects(next: typeof globalThis.fetch): typeof globalThis.fetch {
-  return async (input, init) => {
-    const response = await next(input, init);
-    if (!redirect(response.status)) return response;
-    void response.body?.cancel().catch(() => undefined);
-    return new Response(null, { status: response.status });
   };
 }
 
