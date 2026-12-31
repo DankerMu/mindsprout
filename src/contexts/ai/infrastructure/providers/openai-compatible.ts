@@ -125,13 +125,24 @@ const IMAGE_CODES: readonly unknown[] = [
   'unsupported_image',
   'image_input_not_supported',
 ];
+
+// Compatible servers may report the same capability discriminator in either field.
+function declaresImageRejection(value: object) {
+  return (
+    ('code' in value && IMAGE_CODES.includes(value.code)) ||
+    ('type' in value && IMAGE_CODES.includes(value.type))
+  );
+}
+
 function imageError(value: unknown, status?: number) {
   if (!value || typeof value !== 'object') return false;
-  if ('code' in value && IMAGE_CODES.includes(value.code)) return true;
+  if (declaresImageRejection(value)) return true;
   if (status !== undefined && ![400, 415, 422].includes(status)) return false;
   if (!('message' in value) || typeof value.message !== 'string') return false;
-  const message = value.message.replace(/image_url/giu, 'image');
-  return unsupportedImages(message) || /image is only supported by certain models/iu.test(message);
+  const message = value.message.replace(/['"“‘`]?\bimage_url\b['"”’`]?/giu, 'image');
+  return (
+    unsupportedImages(message) || /\bimage is only supported by certain models\b/iu.test(message)
+  );
 }
 
 function failedRequest(error: unknown, material: Material) {

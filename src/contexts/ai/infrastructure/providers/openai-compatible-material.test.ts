@@ -119,12 +119,33 @@ it.each([true, false])(
   },
 );
 
+function rejection(status: number, error: unknown) {
+  return status
+    ? Response.json({ error }, { status })
+    : 'data: ' + JSON.stringify({ error }) + '\n\n' + DONE;
+}
+
 const unsupported = {
   type: 'invalid_request_error',
   message: 'Image input is unsupported for this model: private',
 };
 const coded = { code: 'unsupported_image_input', message: 'private' };
+const typed = { type: 'unsupported_image_input', message: 'Unsupported modality: private' };
 it.each([
+  [
+    400,
+    { message: "Invalid content type. 'image_url' is only supported by certain models: private" },
+  ],
+  [
+    0,
+    { message: "Invalid content type. 'image_url' is only supported by certain models: private" },
+  ],
+  [400, { message: 'This model does not support "image_url" input: private' }],
+  [0, { message: 'This model does not support "image_url" input: private' }],
+  [400, { message: 'This model does not support `image_url` input: private' }],
+  [0, { message: 'This model does not support `image_url` input: private' }],
+  [400, typed],
+  [0, typed],
   [400, unsupported],
   [403, coded],
   [400, { message: 'image_url is only supported by certain models' }],
@@ -138,9 +159,7 @@ it.each([
 ] as const)(
   'stops an explicit image rejection %i / %j after one request',
   async (status, error) => {
-    const reply = status
-      ? Response.json({ error }, { status })
-      : 'data: ' + JSON.stringify({ error }) + '\n\n' + DONE;
+    const reply = rejection(status, error);
     const { result, sent, log } = run(materialRequest(), [reply]);
     const outcome = await result;
     expect(outcome).toMatchObject({ error: { code: 'vision-unavailable' }, emitted: [] });
@@ -151,12 +170,19 @@ it.each([
 );
 it.each([
   [materialRequest('paste'), 400, coded],
+  [materialRequest('paste'), 400, typed],
+  [materialRequest('paste'), 0, typed],
+  [materialRequest(), 0, { ...typed, type: 'invalid_request_error' }],
+  [materialRequest(), 400, { message: "Invalid 'image_url' value" }],
+  [materialRequest(), 400, { message: 'preview_image_url is only supported by certain models.' }],
+  [materialRequest(), 0, { message: "This model does not support 'image_url_format'." }],
+  [materialRequest(), 400, { ...typed, type: 'invalid_request_error' }],
   [materialRequest(), 415, { message: 'Unsupported media type' }],
   [materialRequest(), 400, null],
   [materialRequest(), 400, { code: 'invalid_size' }],
   [materialRequest(), 500, unsupported],
 ] as const)('retains transport failure classification %#', async (task, status, error) => {
-  const reply = () => Response.json({ error }, { status });
+  const reply = () => rejection(status, error);
   const { result, sent } = run(task, [reply(), reply()]);
   expect(await result).toMatchObject({ error: { code: 'provider-error' }, emitted: [] });
   expect(sent).toHaveLength(2);
