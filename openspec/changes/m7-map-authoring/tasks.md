@@ -69,13 +69,15 @@ Minimal mergeable slice: atomic: The conversion result and its consumer must agr
 
 ## 5. Make topic categories specific and distinct
 
-- [ ] 5.1 Require one grouping principle per sibling group, topic coverage and concrete actions or examples without filler or restatement. Keep source language, phrase lengths, child counts, depth and root-first tool order.
+- [x] 5.1 Require one grouping principle per sibling group, topic coverage and concrete actions or examples without filler or restatement. Keep source language, phrase lengths, child counts, depth and root-first tool order.
   - Module: Generate instruction
   - Current: The skeleton guidance allows vague headings and synonymous siblings.
   - After: 2.1
   - Specs: ai-provider, authoring-quality
   - Outside: Import, Grow, Chat and live scoring.
   - Verify: Vitest Generate prompt suite checks every prompt constraint, unchanged tool and cap contract, stable instruction across Chinese and English topics and no interpolated topic in system text.
+  - Selected compatibility and examples. Test the shared Generate instruction with both languages against the specified constraints, preserving existing tool schema, ordering, caps, and separation of user input from the stable system text. No model calls.
+  - Documentation selected. Check TECH §5.5 and the user-facing changeset against the actual instruction, without claims of measured results. Public API, configuration, IO, schema, auth, concurrency, resource limits, error handling and deployment excluded because only fixed prompt content changes. Keep the frozen rubric unchanged.
 
 Suggested fixture level: compact - One instruction changes without changing its wire contract.
 
