@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 import {
   type MaterialReader,
   materialFileFormat,
@@ -23,6 +24,9 @@ async function collect(stream: ReadableStream<Uint8Array>, limit: number, signal
   let data = Buffer.alloc(0);
   let used = 0;
   try {
+    // Releasing a reader lock does not restore the consumed prefix. Node accepts
+    // Web Streams here even though its declarations only list Node streams.
+    if (Readable.isDisturbed(stream as unknown as NodeJS.ReadableStream)) throw blank;
     for (;;) {
       const chunk = await reader.read();
       if (chunk.done) return data.subarray(0, used);

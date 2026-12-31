@@ -297,6 +297,38 @@ describe('paginated file admission', () => {
       await expect(once()).resolves.toStrictEqual(first);
     },
   );
+  it.each(['paste', 'file', 'pdf'] as const)(
+    'rejects a previously consumed %s after the first reader unlocks',
+    async (kind) => {
+      const cancel = vi.fn(() => Promise.reject(Error('private')));
+      const bytes = new ReadableStream<Uint8Array>(
+        {
+          start(controller) {
+            controller.enqueue(Buffer.from('private prefix'));
+            controller.enqueue(kind === 'pdf' ? pdf : Buffer.from('valid suffix'));
+          },
+          pull(controller) {
+            controller.close();
+          },
+          cancel,
+        },
+        { highWaterMark: 0 },
+      );
+      const reader = bytes.getReader();
+      expect((await reader.read()).done).toBe(false);
+      reader.releaseLock();
+      const source =
+        kind === 'pdf'
+          ? { kind: 'file' as const, filename: 'private.pdf', bytes }
+          : streamed(bytes, kind);
+      await expect(viaPort(source, signal).then(() => 'partial result')).rejects.toMatchObject(
+        invalid,
+      );
+      expect(cancel).toHaveBeenCalledWith(undefined);
+      expect(bytes.locked).toBe(false);
+      expect(host.spawn).not.toHaveBeenCalled();
+    },
+  );
   it('stops a mismatched document at format verification and checks the raw file limit first', async () => {
     const bytes = Buffer.alloc(20_971_520, 255);
     host.spawn.mockImplementationOnce(() => {
