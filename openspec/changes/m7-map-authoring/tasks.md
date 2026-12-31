@@ -168,13 +168,15 @@ Minimal mergeable slice: atomic: One scope-aware builder must give planning and 
 
 ## 11. Account for visual tiles in context admission
 
-- [ ] 11.1 Estimate the actual initial task text once in wire order with markers and applicable outline, add 1024 tokens per started 512 by 512 image tile and apply the existing four-fifths bound at ratio one. Exclude encoded bytes, history and calibration for material. Keep direct JSON oversize refusal unchanged.
+- [x] 11.1 Estimate the actual initial task text once in wire order with markers and applicable outline, add 1024 tokens per started 512 by 512 image tile and apply the existing four-fifths bound at ratio one. Exclude encoded bytes, history and calibration for material. Keep direct JSON oversize refusal unchanged.
   - Module: AI context estimator
   - Current: The estimator only counts text and optional Chat calibration.
   - After: 4.1
   - Specs: ai-context-budget
   - Outside: Segment packing and provider calls.
   - Verify: Vitest context budget suite accepts 952 text tokens plus a 513 by 512 image at a 3000-token bound, rejects one extra token and proves direct JSON Import still refuses overflow while Chat calibration remains intact.
+  - Selected risk packs: resource limits and compatibility. Vitest checks real ordered task text, markers, outline and image costs, exact-fit and one-token overflow, 512/513 boundaries on both axes and multiple images. Keep text-only rounding, Chat calibration and direct JSON rejection unchanged.
+  - Excluded: public API, config, file IO, schema, auth, concurrency, error recovery, release and migration. Only estimate validated input at ratio one. No segment packing, model access or wire encoding.
 
 Suggested fixture level: compact - Pure occupancy calculation.
 
