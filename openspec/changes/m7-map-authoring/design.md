@@ -312,3 +312,14 @@ Change surface: PDF visual classification and rendering after task 26.1, using t
 - Review focus: complete and deterministic placement, late damage, no proportional allocation on false size claims, decoded geometry versus actual page, 32 MiB before base64, and diagnostics on renderer failure.
 
 Required evidence: Vitest: repeat T, TI, blank, scan as IDs 1–4 on pages 1,2,2,4. Include reliable text, rotated scan, vector on text, uncertain, table-only, blank, cancellation, late damage (422 conversion-failed with no details), 100 vs 101 visuals and 32 MiB vs one extra byte (413). Check native and image wiring where affected.
+
+## Task 28.1 contract
+
+Change surface: Word to PDF adapter joining the validated DOC and DOCX path to the shared paginated reader inside one job.
+
+- Invariant: admit DOC or DOCX with the validated matching format and trusted Writer filter in the same confined job. No active content or link updates. Fixed fonts and locale, fresh profile and generated names, no user path or credentials. Read only a complete PDF with the same 26.1 and 27.1 path. No second job or second reader.
+- Siblings: 21.1 launcher, 22.1 cancellation and slot, 24.1 and 25.1 validators, 29.1 routing, 30.1 offline verification. Preserve existing failure codes for source refusal, busy and limits, and keep uploaded PDF handling unchanged. Do not apply the raw upload cap to the intermediate PDF.
+- Seams under test: controlled Office process backed by real workspace checks, shared PDF extraction and renderer. Ensure stable results independent of profile path. Missing, incomplete or mismatched intermediate output fails with 422 conversion-failed. Diagnostics and content never leave the job on failure.
+- Review focus: correct DOC and DOCX selection after admission, no path or profile reuse, deterministic complete order, cleanup on failure and cancellation, no extra network or deployment.
+
+Required evidence: Vitest exercises both formats repeatedly through the shared path, fixed filter and private profile, complete ordered material, source rejection and overflow, missing, partial or invalid output, abort and late damage without prefix or leaked diagnostics. Accept a valid intermediate PDF larger than 20 MiB with an admitted source and workspace within 256 MiB. Workspace overflow returns 413 material-too-large with cleanup. Verify relevant native wiring and run offline smoke with the candidate when changed.

@@ -169,6 +169,24 @@ function visualOutput(task: Parameters<ConversionStep>[0]): [string[], string] {
     : [['marks', page], 'marks-' + page + '.svg'];
 }
 
+// Poppler can recover a truncated PDF. Require Writer's final cross-reference
+// pointer and end marker before handing the file to the confined PDF tools.
+async function checkWriterOutput(cwd: string) {
+  const file = await open(join(cwd, 'source.pdf'));
+  try {
+    const { size } = await file.stat();
+    const position = Math.max(0, size - 64);
+    const { bytesRead, buffer } = await file.read(Buffer.alloc(64), 0, 64, position);
+    const trailer = /\nstartxref\s+(\d+)\s+%%EOF\s*$/u.exec(
+      buffer.toString('latin1', 0, bytesRead),
+    );
+    if (!trailer || Number(trailer[1]) >= position + trailer.index || !Number(trailer[1]))
+      throw failure;
+  } finally {
+    await file.close();
+  }
+}
+
 async function stage(host: Host, cwd: string, source: Source, signal: AbortSignal) {
   signal.throwIfAborted();
   const { format, bytes } = source;
@@ -179,7 +197,10 @@ async function stage(host: Host, cwd: string, source: Source, signal: AbortSigna
   } catch (error) {
     throw (error as NodeJS.ErrnoException).code === 'ENOSPC' ? overflow : failure;
   }
-  if (format !== 'pdf') await launch(host, cwd, [format], signal);
+  if (format === 'pdf') return false;
+  await launch(host, cwd, [format], signal);
+  await checkWriterOutput(cwd);
+  return true;
 }
 
 // The reader receives only in-memory results. Fence even an escaped or unawaited extraction.
@@ -226,6 +247,13 @@ async function consume<T>(
   }
 }
 
+function conversionError(error: unknown, aborted: boolean, intermediate: boolean) {
+  if (aborted) return rejection(422);
+  // After Word admission, an unsupported PDF means Writer produced bad output.
+  if (error === conversionErrors.blank || (!intermediate && error === unsupported)) return error;
+  return rejection(error === overflow ? 413 : 422);
+}
+
 export async function convertDocument<T>(
   source: Source,
   signal: AbortSignal,
@@ -240,12 +268,13 @@ export async function convertDocument<T>(
     deadline.abort();
   }, 60_000);
   const active = AbortSignal.any([signal, deadline.signal]);
+  let intermediate = false;
   try {
     active.throwIfAborted();
     const cwd = await prepare(host);
     let result: T;
     try {
-      await stage(host, cwd, source, active);
+      intermediate = await stage(host, cwd, source, active);
       result = await consume(host, cwd, active, read);
     } finally {
       await host.rm(cwd, { recursive: true });
@@ -253,9 +282,7 @@ export async function convertDocument<T>(
     if (active.aborted || performance.now() >= end) throw failure;
     return result;
   } catch (error) {
-    if (!active.aborted && [unsupported, conversionErrors.blank].some((fixed) => error === fixed))
-      throw error;
-    throw rejection(error === overflow && !active.aborted ? 413 : 422);
+    throw conversionError(error, active.aborted, intermediate);
   } finally {
     clearTimeout(timer);
     owner[slot] = false;
