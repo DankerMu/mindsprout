@@ -126,3 +126,9 @@ The editor, map store, account persistence, AI tasks and both provider adapters,
 - Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
 - Blast radius: If mock input bypasses evidence validation it gives false safety to the entire verification path.
 - Selected risk packs: schema, privacy, concurrency, error handling and compatibility. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
+
+### Task 16.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: A retry above the task boundary could replay material or bill the same successful segment twice.
+- Selected risk packs: concurrency, resource limits, privacy, error handling, compatibility. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.

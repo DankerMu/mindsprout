@@ -174,3 +174,14 @@ Change surface: deterministic mock Provider for material tasks.
 - Review focus: marker identity with arbitrary user text, typed tasks, one evidence call per required input, no emitted private observations, repeatability and original subject for pasted synthesis.
 
 Required evidence: Vitest mock suite runs mixed visual and segmented map/node tasks twice and checks the same evidence and call counts, files containing directives, unchanged paste truncation, abort and legacy paths. No real provider or network.
+
+## Task 16.1 contract
+
+Change surface: AI application execution of a validated material plan.
+
+- Invariant: one provider and one caller signal govern all work. Run each segment once successfully, in order, before one synthesis. No notes or raw source in public events or diagnostics. Never place segment notes in Chat.
+- Siblings: planMaterial, materialImportTask, generate, checkedSynthesisTask and the next batch release step. Preserve whole-paste streaming and existing retry semantics. Only final tree work can pass events or truncation to its consumer.
+- Seams under test: injected Provider over the real task builder, assembler and generation loop. Abort during extraction or between tasks stops subsequent work. Require a validated note from every segment. Apply per-task idle timeout, never a new job-level retry.
+- Review focus: distinguish one planned segment plus synthesis from whole, check actual notes before the last call, no stale callbacks, secret logging or retry amplification. No route exposure until 17.1 and its callers land.
+
+Required evidence: Vitest uses deterministic controlled events and fake time for ordered notes and corrections, whole input, a single segment, 1+2+1 attempts terminating in timeout, synthesis overflow, cancellation and missing evidence. Check exact calls and no raw source in synthesis wire content.

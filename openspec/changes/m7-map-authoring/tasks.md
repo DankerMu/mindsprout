@@ -248,13 +248,15 @@ Minimal mergeable slice: atomic: The mock needs the same task dispatch and evide
 
 ## 16. Execute ordered segments and one synthesis
 
-- [ ] 16.1 Consume a validated plan with a single resolved Provider and shared abort signal. Run each extraction serially with independent attempt state and 120-second idle timer, then recheck actual note occupancy and synthesise once. Never replay a completed segment, recursively reduce, store notes or invoke a later task after failure.
+- [x] 16.1 Consume a validated plan with a single resolved Provider and shared abort signal. Run each extraction serially with independent attempt state and 120-second idle timer, then recheck actual note occupancy and synthesise once. Never replay a completed segment, recursively reduce, store notes or invoke a later task after failure.
   - Module: AI material execution use case
   - Current: The Import use case runs one conversation.
   - After: 12.1
   - Specs: ai-provider, ai-context-budget
   - Outside: HTTP transport and editor publication.
   - Verify: Vitest material execution suite with controlled provider events proves whole input uses no extraction, a one-segment plan still synthesises, retry of segment two then timeout of three makes four calls total, oversized notes skip synthesis and cancellation prevents later calls.
+  - Selected risk packs: concurrency, resource limits, privacy, error handling, compatibility. Vitest uses deterministic controlled events and fake time for ordered notes and corrections, whole input, a single segment, 1+2+1 attempts terminating in timeout, synthesis overflow, cancellation and missing evidence. Check exact calls and no raw source in synthesis wire content.
+  - Excluded: public HTTP, configuration, IO, schemas, auth changes, packaging and migration. No raw conversion, endpoint selection or live model. Batch publication and final child gate are task 17.1.
 
 Suggested fixture level: expanded - Task ordering controls cost and cancellation.
 
