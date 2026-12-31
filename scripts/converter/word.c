@@ -20,14 +20,13 @@ static const char rules[] =
     "<prop oor:name=\"Field\" oor:op=\"fuse\"><value>false</value></prop>"
     "<prop oor:name=\"Chart\" oor:op=\"fuse\"><value>false</value></prop></item></oor:items>";
 
-int main(int argc, char **argv) {
+int convertWord(const char *format) {
     char path[96], profile[128], input[128], output[128];
-    if (argc != 2 || (strcmp(argv[1], "doc") && strcmp(argv[1], "docx")) ||
-        !getcwd(path, sizeof path) || mkdir("profile", 0700) || mkdir("profile/user", 0700)) return 1;
+    if (!getcwd(path, sizeof path) || mkdir("profile", 0700) || mkdir("profile/user", 0700)) return 1;
     FILE *config = fopen("profile/user/registrymodifications.xcu", "wx");
     if (!config || fputs(rules, config) == EOF || fclose(config)) return 1;
     snprintf(profile, sizeof profile, "file://%s/profile", path);
-    snprintf(input, sizeof input, "file://%s/source.%s", path, argv[1]);
+    snprintf(input, sizeof input, "file://%s/source.%s", path, format);
     snprintf(output, sizeof output, "file://%s/source.pdf", path);
     void *library = dlopen(OFFICE "/libmergedlo.so", RTLD_NOW | RTLD_GLOBAL);
     if (!library) return 1;

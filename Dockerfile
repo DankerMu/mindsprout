@@ -26,7 +26,7 @@ COPY scripts/converter/ ./
 RUN mkdir /out && flags="-O2 -Wall -Wextra -Werror" \
   && cc $flags policy.c launch.c -o /out/launch \
   && cc $flags policy.c probe.c -o /out/probe \
-  && cc $flags -I/kit/usr/include word.c -ldl -o /out/word
+  && cc $flags -I/kit/usr/include admit.c word.c -ldl -o /out/word
 
 # base: Ubuntu with that Node and the pinned pnpm from the npm registry, both checked by version.
 # The converter package delta is relative to this precise amd64 root filesystem.

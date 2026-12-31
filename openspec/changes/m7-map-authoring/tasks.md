@@ -376,13 +376,15 @@ Minimal mergeable slice: atomic: Decoding without enforcing the byte and text bo
 
 ## 24. Validate binary Word containers
 
-- [ ] 24.1 Inspect bounded compound-file Word streams under isolation. Accept genuine DOC regardless of generic MIME. Reject wrong containers, encryption, macros, malformed chains and path escapes before office execution.
+- [x] 24.1 Inspect bounded compound-file Word streams under isolation. Accept genuine DOC regardless of generic MIME. Reject wrong containers, encryption, macros, malformed chains and path escapes before office execution.
   - Module: DOC reader
   - Current: A suffix cannot establish that an upload is a Word 97–2003 document.
   - After: 18.1, 22.1
   - Specs: document-intake
   - Outside: DOCX and page rendering.
   - Verify: Vitest DOC reader suite admits the genuine uppercase sample, rejects renamed DOCX, encrypted and macro content as unsupported-material, and refuses damaged recognized input as conversion-failed without opening a converter.
+  - Selected risk packs: binary format, filesystem safety, process isolation, resource limits, privacy, errors and image packaging. Vitest: at exactly 20 MiB continue DOC validation, at one byte over return 413 material-too-large before parsing or Office. Admit real bilingual DOC (uppercase name, generic MIME independent), reject renamed DOCX, unrelated compound data, protected or macro content, traversal and damaged chains with fixed errors before Office. Run supervisor regression tests, native compile checks and deployment checks for image wiring.
+  - Excluded: no HTTP or file picker (29.1 owns final extension routing), shared state change, migration, auth change, DOCX validation (25.1), or rendering (26.1–28.1).
 
 Suggested fixture level: expanded - Untrusted binary format.
 

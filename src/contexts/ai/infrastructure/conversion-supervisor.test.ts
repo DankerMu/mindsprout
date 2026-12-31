@@ -304,3 +304,30 @@ it.each(['disconnect', 'timeout'])(
     expect(spawn).toHaveBeenCalledTimes(2);
   },
 );
+
+it('maps only an explicit DOC refusal to unsupported material before extraction', async () => {
+  const extract = vi.fn();
+  spawn.mockImplementationOnce(() => exit(43));
+  await expect(
+    convertDocument({ ...pdf, format: 'doc' }, signal, extract, host),
+  ).rejects.toMatchObject({
+    status: 422,
+    code: 'unsupported-material',
+    message: 'unsupported-material',
+  });
+  expect(extract).not.toHaveBeenCalled();
+  expect(await readdir(root)).toEqual([]);
+  spawn.mockImplementationOnce(() => exit(43));
+  await expect(read()).rejects.toMatchObject(failed);
+});
+
+it('admits 20 MiB of DOC to inspection and refuses one byte more before launch', async () => {
+  const inspect = (bytes: Uint8Array) =>
+    convertDocument({ format: 'doc', bytes }, signal, (run) => run('info'), host);
+  const raw = new Uint8Array(20_971_521);
+  spawn.mockImplementationOnce(() => exit(43));
+  await expect(inspect(raw.subarray(1))).rejects.toMatchObject({ code: 'unsupported-material' });
+  await expect(inspect(raw)).rejects.toMatchObject(large);
+  expect(spawn).toHaveBeenCalledTimes(1);
+  expect(await readdir(root)).toEqual([]);
+});

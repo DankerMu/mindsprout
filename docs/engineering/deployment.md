@@ -44,6 +44,8 @@ Use the same checkout and local Docker engine for the build and both checks. Rec
 
 Invoke `/opt/material/launch` directly as UID 10001 in a fresh mode 0700 directory matching `/tmp/mindsprout-XXXXXX` with a generated suffix. Use `doc` or `docx` to convert the matching `source.doc` or `source.docx` to `source.pdf`. For `source.pdf`, use `info`, `images`, `text` or `page N` (1–100) once per output. These write `info`, `images`, `text.xml` or `page-N.png`. Exit 42 means the launcher refused the operation. Treat it as 422 `conversion-failed` and discard the job.
 
+For `doc`, the isolated driver checks the compound file and Word streams before starting Writer. Exit 43 means 422 `unsupported-material` for a different format, protected content, macros or unsafe entry names. Damaged chains and conversion errors yield 422 `conversion-failed`. The supervisor rejects DOC files larger than 20 MiB before staging. The unit suite uses a system C compiler (`/usr/bin/cc`) to check this driver without a host Office installation.
+
 The app runs one Node process per container. Keep its private `/tmp` tmpfs at 256 MiB. The conversion supervisor refuses an unbounded mount. It reserves `/tmp/mindsprout-convert-XXXXXX` for one job at a time and removes abandoned job directories before accepting another source. The 60-second deadline includes preparation and cleanup.
 
 Keep the [converter notices and corresponding sources](deployment-operator.md#converter-notices-and-corresponding-sources) with the image.
