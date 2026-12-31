@@ -312,13 +312,15 @@ Minimal mergeable slice: atomic: The command needs a safe invocation and discove
 
 ## 20. Bundle a redistributable offline converter
 
-- [ ] 20.1 Package pinned LibreOffice Word filters, Poppler utilities, CJK fonts and dependencies in the existing amd64 app image. Include package inventory, applicable license notices and required source provisions inside the image. Refuse an unqualified package set.
+- [x] 20.1 Package pinned LibreOffice Word filters, Poppler utilities, CJK fonts and dependencies in the existing amd64 app image. Include package inventory, applicable license notices and required source provisions inside the image. Refuse an unqualified package set.
   - Module: Application image
   - Current: The runtime image lacks office conversion and PDF tools.
   - After: 19.1
   - Specs: document-intake
   - Outside: Compose services, external downloads at runtime and pnpm policy changes.
   - Verify: After pnpm deploy:build loads the candidate, pnpm test:material-image inventory checks the built image offline for every pinned version, filter, glyph family and redistribution record. Missing assets or unresolved licensing block qualification.
+  - Selected risk packs: configuration, CLI, file IO, package inventory schema, release and dependency compatibility, errors and documentation. Run pnpm deploy:build and pnpm test:material-image inventory on the same commit. Cover tampered version, missing dependency, filter, font, copyright and source record with local rejection cases. Run test:guardrails for the command and test:deploy for existing image contracts.
+  - Excluded: remote deployment, runtime network access, supply of user credentials, DB, concurrency, new Compose service, converter sandbox and parser. No change to pnpm licenses.
 
 Suggested fixture level: expanded - Production image and redistribution.
 

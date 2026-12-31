@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
@@ -36,6 +37,20 @@ const host = 'unix:///var/run/docker.sock';
 const inventory = 'scripts/material-image-inventory.sh';
 const cli = 'scripts/material-image.sh';
 const marker = 'private-test-marker';
+
+test('the runtime inherits the pinned converter and verifies it offline as the app user', () => {
+  const dockerfile = read('Dockerfile');
+  assert.match(dockerfile, /ubuntu:24\.04@sha256:[\da-f]{64} AS base/);
+  assert.match(dockerfile, /FROM base AS converter[\s\S]+material-image-install\.sh/);
+  assert.match(
+    dockerfile,
+    /FROM converter AS runtime[\s\S]+USER mindsprout\nRUN --network=none .*material-image-inventory\.sh/,
+  );
+  const script = read('scripts/material-image-install.sh');
+  assert.match(script, /https:\/\/snapshot\.ubuntu\.com\/ubuntu\/\d{8}T\d{6}Z/);
+  assert.match(script, /source --only-source --download-only/);
+  assert.doesNotMatch(script, /trusted=yes|allow-unauthenticated|Verify-Peer=false/);
+});
 
 // The temporary repository has its own commit. No Docker socket or actual image is needed.
 function fixture(t, mode = 'ok') {
@@ -244,6 +259,13 @@ test('the inventory driver requires each tool and Chinese font support', (t) => 
   const install = (tool) =>
     writeFileSync(join(dir, tool), '#!/bin/sh\necho CJK\n', { mode: 0o755 });
   for (const tool of tools) install(tool);
+  writeFileSync(
+    join(dir, 'fc-match'),
+    '#!/bin/sh\ncase "$3" in Noto*) echo "Noto Sans CJK SC" ;; *) echo "Liberation Sans" ;; esac\n',
+    { mode: 0o755 },
+  );
+  // The real record check runs separately against a synthetic Linux filesystem.
+  writeFileSync(join(dir, 'sh'), '#!/bin/sh\ntest "$#" = 5\n', { mode: 0o755 });
   assert.equal(check(), 0);
   for (const tool of tools) {
     rmSync(join(dir, tool));
@@ -252,4 +274,63 @@ test('the inventory driver requires each tool and Chinese font support', (t) => 
   }
   writeFileSync(join(dir, 'fc-list'), '#!/bin/sh\nexit 0\n');
   assert.notEqual(check(), 0);
+  install('fc-list');
+  install('fc-match');
+  assert.notEqual(check(), 0);
+});
+
+test('inventory rejects missing packages, changed versions, incomplete sources and filter drift', (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'material-records-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const data = 'opt/material';
+  const office = 'usr/lib/libreoffice';
+  const registry = office + '/share/registry/writer.xcd';
+  const notice = 'usr/share/doc/writer/copyright';
+  const archive = data + '/source/writer.tar.xz';
+  const pkgs = 'dependency\t1\td\t1\nwriter\t2\tw\t2\n';
+  const write = (name, body) => {
+    const file = join(cwd, name);
+    mkdirSync(join(file, '..'), { recursive: true });
+    writeFileSync(file, body, { mode: 0o755 });
+    return createHash('sha256').update(body).digest('hex');
+  };
+  const driver = read('scripts/material-image-records.sh');
+  write('bin/dpkg-query', '#!/bin/sh\nsed "s/^/installed /" installed\n');
+  write('installed', pkgs);
+  const pins = [
+    write(data + '/packages.tsv', pkgs),
+    write(data + '/notices.sha256', write(notice, 'notice') + '  ' + notice + '\n'),
+    write(
+      data + '/sources.sha512',
+      createHash('sha512').update('source').digest('hex') + '  writer.tar.xz\n',
+    ),
+    write(registry, 'registered filters'),
+  ];
+  write(archive, 'source');
+  const library = office + '/program/';
+  for (const filter of ['libmswordlo.so', 'libwriterfilterlo.so']) write(library + filter, filter);
+  const check = () =>
+    spawnSync('/bin/sh', ['-c', driver, 'records', ...pins], {
+      cwd,
+      env: { PATH: join(cwd, 'bin') + ':' + process.env.PATH },
+    }).status;
+  assert.equal(check(), 0);
+  for (const [path, replacement] of [
+    ['installed', pkgs.replace('dependency\t1', 'dependency\t2')],
+    ['installed', pkgs.split('\n')[1]],
+    [data + '/packages.tsv', ''],
+    [registry, 'missing DOCX import'],
+    [library + 'libmswordlo.so', ''],
+    [library + 'libwriterfilterlo.so', ''],
+    [notice, 'wrong notice'],
+    [archive, 'wrong source'],
+    [data + '/sources.sha512', ''],
+    [data + '/notices.sha256', ''],
+  ]) {
+    const original = readFileSync(join(cwd, path));
+    write(path, replacement);
+    assert.notEqual(check(), 0, path);
+    write(path, original);
+  }
+  assert.equal(check(), 0);
 });

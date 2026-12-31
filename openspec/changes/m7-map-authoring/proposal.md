@@ -150,3 +150,9 @@ The editor, map store, account persistence, AI tasks and both provider adapters,
 - Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
 - Blast radius: An unchecked Docker invocation could pull or run a different image or disclose host credentials.
 - Selected risk packs: CLI, configuration, path safety, permissions and secrets, errors, release compatibility and documentation. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
+
+### Task 20.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: A floating native toolchain or incomplete redistribution records can invalidate an otherwise functional offline bundle.
+- Selected risk packs: configuration, CLI, file IO, package inventory schema, release and dependency compatibility, errors and documentation. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
