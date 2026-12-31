@@ -209,3 +209,15 @@ Change surface: versioned synthetic intake corpus, manifest and Vitest fixture i
 - Review focus: content parity, corrupt or missing fixtures, safe local paths, scan isolation and chart-only usable quantity. Keep CI deterministic.
 
 Required evidence: Vitest proves manifest integrity, both languages, genuine files, page roles, text and image isolation and malformed controls including renamed ZIP and absent pair. Check A scans have no text layer, B usable quantity only in chart and C reversal last. Verify frozen blob and rendered source fidelity locally.
+
+## Task 19.1 contract
+
+Change surface: local image qualification CLI, daily command table, verification mirror and guardrail self-tests.
+
+- Invariant: use only the local Linux/amd64 app image tagged by the current commit. Pin its inspected image ID once. No fallback, build, pull, remote engine or service startup. Reject extra or unknown arguments before Docker.
+- Preserve every existing verification gate and the three-service deployment contract. Only additive updates to the daily command and verification tables, package script and guardrails. Obtain owner acceptance on AGENTS.md before merge.
+- Siblings: build tag convention, test driver, committed synthetic corpus, Docker context and process environment, verification.surfaces and package manifest. Accept only local Unix socket access. No app env files, credential forwarding, docker.sock mount, ports or privileged mode. Constrain mounts to read-only trusted driver and fixtures. Non-root, no network, no new privileges, drop capabilities and disable the default service entrypoint.
+- Seams under test: the package command with captured Docker invocation in pnpm test:guardrails. Inventory is the only current phase. A bare command runs each registered phase exactly once on the same image, fails on the first error and reports the selected phase and image. The inventory must fail visibly when converter prerequisites are absent. The pinned full package qualification belongs to 20.1.
+- Review focus: hostile CLI/environment, omitted or wrong image, source/driver consistency, fail-closed mount and container arguments, no secret-bearing error output or weakened checks.
+
+Required evidence: pnpm test:guardrails proves registration, exact local arguments and phase dispatch for bare and inventory, rejection of unrecognised phases, absent or incompatible image, remote engine and nonzero driver. Check both command tables and configuration mirror, type/format and scope. No server required.

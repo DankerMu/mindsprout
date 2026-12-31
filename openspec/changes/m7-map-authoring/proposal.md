@@ -144,3 +144,9 @@ The editor, map store, account persistence, AI tasks and both provider adapters,
 - Issue type: test. Fixture level: expanded. Upstream suggested level: compact (override for binary file IO, format and metadata checks).
 - Blast radius: A malformed or answer-bearing fixture can invalidate later blind scoring.
 - Selected risk packs: file IO, formats, compatibility examples, error handling, privacy and documentation. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
+
+### Task 19.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: An unchecked Docker invocation could pull or run a different image or disclose host credentials.
+- Selected risk packs: CLI, configuration, path safety, permissions and secrets, errors, release compatibility and documentation. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.

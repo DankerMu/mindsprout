@@ -296,13 +296,15 @@ Minimal mergeable slice: atomic: A binary sample without an independently author
 
 ## 19. Register a local disconnected image qualification command
 
-- [ ] 19.1 Register pnpm test:material-image, the daily command table and verification mirror together. Run the selected local commit image with no network, read-only synthetic mounts and a test driver, never a server, model or Docker socket. Support the inventory phase first, adding sandbox and reader phases with their consumers. Without a phase, run all registered phases once on the same image. Flag AGENTS.md for owner acceptance and any constraints changes for full review.
+- [x] 19.1 Register pnpm test:material-image, the daily command table and verification mirror together. Run the selected local commit image with no network, read-only synthetic mounts and a test driver, never a server, model or Docker socket. Support the inventory phase first, adding sandbox and reader phases with their consumers. Without a phase, run all registered phases once on the same image. Flag AGENTS.md for owner acceptance and any constraints changes for full review.
   - Module: Local verification harness
   - Current: The build loads an image without checking the converter.
   - After: 1.1
   - Specs: document-intake
   - Outside: Application parser and remote deployment.
   - Verify: pnpm test:guardrails proves command registration and mirror consistency, refuses missing images or unrecognised phases and asserts no network, pull, credential or elevated execution in generated Docker arguments.
+  - Selected risk packs: CLI, configuration, path safety, permissions and secrets, errors, release compatibility and documentation. pnpm test:guardrails proves registration, exact local arguments and phase dispatch for bare and inventory, rejection of unrecognised phases, absent or incompatible image, remote engine and nonzero driver. Check both command tables and configuration mirror, type/format and scope. No server required.
+  - Excluded: public HTTP, database, concurrency, schema migrations and production parsing. No deployment, networked daemon or model calls. Sandbox and reader phases are added when those consumers land.
 
 Suggested fixture level: expanded - Local CLI and gate configuration.
 
