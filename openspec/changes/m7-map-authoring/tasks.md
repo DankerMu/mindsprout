@@ -408,13 +408,15 @@ Minimal mergeable slice: atomic: Inspecting package contents without expansion c
 
 ## 26. Read complete PDF page text and tables
 
-- [ ] 26.1 In isolation check PDF content, encryption, physical page count and every page. Consume Poppler coordinates in reading orientation, retain recoverable paragraph, row, header and cell boundaries and flag uncertain order. Keep one-based blank page positions and bound aggregate text.
+- [x] 26.1 In isolation check PDF content, encryption, physical page count and every page. Consume Poppler coordinates in reading orientation, retain recoverable paragraph, row, header and cell boundaries and flag uncertain order. Keep one-based blank page positions and bound aggregate text.
   - Module: PDF page reader
   - Current: There is no ordered paginated text reader.
   - After: 18.1, 22.1
   - Specs: document-intake
   - Outside: Image creation and Word conversion.
   - Verify: Vitest PDF page suite checks bilingual order, marked cells and blank pages, rejects protected or mismatched files, and discards earlier output on a damaged final page. Accept 100 pages and 2 MiB text, refuse the first excess with 413.
+  - Selected risk packs: PDF format and page ordering, filesystem and process isolation, UTF-8 units, resource limits, confidentiality, error propagation and compatibility. Vitest: bilingual paragraphs, header and marked cells, rotation, ambiguous columns, retained blank pages, repeatability, damaged last page after valid text, wrong signature and encryption, abort and error redaction. Check exact and +1 byte at 20 MiB upload and 2 MiB aggregate text, 100 vs 101 pages. Excess returns 413 material-too-large. Recheck supervisor and native wiring if affected.
+  - Excluded: no HTTP or UI, user auth, persistence, external OCR, image creation (27.1), Word conversion (28.1) or change to the shared slot policy.
 
 Suggested fixture level: expanded - Document decoding and output limits.
 

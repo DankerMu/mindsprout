@@ -290,3 +290,14 @@ Change surface: isolated Word entry point, DOCX recognition and expansion bounds
 - Review focus: ZIP header inconsistency, integrity, bounded decompression including ignored parts, no parser diagnostics or partial material, namespace-aware XML and fixed error propagation. Retain offline packaging and locked runtime dependencies.
 
 Required evidence: Vitest: real bilingual DOCX under generic MIME passes, non-Word ZIP, traversal, links, missing main part and damage stop before Office. Macro and encrypted packages each give 422 unsupported-material without calling Office. Marked malformed XML gives 422 conversion-failed with no source, entry names or diagnostics in either output stream or supervisor error. Check exact and +1 at 20 MiB raw, 2,048 entries and 128 MiB total actual expansion including underreported sizes. Verify supervisor and DOC regressions, native build, docs and deployment wiring.
+
+## Task 26.1 contract
+
+Change surface: confined PDF page inspection and AI infrastructure page reading through the existing conversion supervisor.
+
+- Invariant: accept only the entire readable PDF or a fixed refusal. Run document parsing inside existing isolation. Treat encryption and wrong format as 422 unsupported-material, damaged recognized documents as 422 conversion-failed. Never emit a prefix, raw diagnostics, names or source data in errors.
+- Siblings: 18.1 bilingual corpus, 21.1 Poppler launcher, 22.1 supervisor, 27.1 renderer and 28.1 converted Word path. Preserve cleanup, abort, timeout and fixed errors. Apply 20 MiB to an uploaded PDF, not the intermediate output from Word.
+- Seams under test: production page reader with recorded Poppler results or confined native adapter. Identify every one-based physical page including empty slots. Preserve paragraphs, header and cell order using reading-oriented coordinates. Flag table and uncertain order for visual handling. A page without text may be a scan and must still reach 27.1.
+- Review focus: count physical pages before extraction, totals in emitted UTF-8 bytes including separators, rotated text, missing or truncated output even on nominal tool success. No trust in raw metadata as proof of page completeness.
+
+Required evidence: Vitest: bilingual paragraphs, header and marked cells, rotation, ambiguous columns, retained blank pages, repeatability, damaged last page after valid text, wrong signature and encryption, abort and error redaction. Check exact and +1 byte at 20 MiB upload and 2 MiB aggregate text, 100 vs 101 pages. Excess returns 413 material-too-large. Recheck supervisor and native wiring if affected.

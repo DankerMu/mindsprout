@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
-import { lstat, mkdtemp, readdir, readFile, rm, statfs, writeFile } from 'node:fs/promises';
+import { lstat, mkdtemp, open, readdir, readFile, rm, statfs, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 interface Host {
@@ -14,10 +14,16 @@ interface Source {
   format: 'doc' | 'docx' | 'pdf';
   bytes: Uint8Array;
 }
-type Extract = (task: 'info' | 'text' | 'images' | number) => Promise<Buffer>;
+export type ConversionStep = (task: 'info' | 'text' | 'images' | number) => Promise<Buffer>;
 const LIMIT = 256 * 1024 * 1024;
-const overflow = new Error('material-too-large');
-const unsupported = new Error('unsupported-material');
+// Compare by identity at the job boundary. Arbitrary child or callback errors are never trusted.
+const unsupportedCode = 'unsupported-material';
+export const conversionErrors = {
+  overflow: rejection(413),
+  unsupported: Object.assign(new Error(unsupportedCode), { code: unsupportedCode, status: 422 }),
+  failure: rejection(422),
+};
+const { overflow, unsupported } = conversionErrors;
 const failure = new Error('conversion-failed');
 // The standalone container has one Node process. All bundles in that process must share admission.
 const slot = Symbol.for('mindsprout.conversion');
@@ -55,6 +61,35 @@ async function checkSize(cwd: string, signal: AbortSignal) {
   }
 }
 
+async function checkDiagnostics(cwd: string, op: string, status: number | null) {
+  const report = await open(join(cwd, op + '.errors'));
+  try {
+    // Read at most one fixed message plus a byte, even on very noisy failures.
+    const password = 'Command Line Error: Incorrect password\n';
+    const { bytesRead, buffer } = await report.read(Buffer.alloc(password.length + 1));
+    if (op === 'info' && status === 1 && buffer.toString('utf8', 0, bytesRead) === password)
+      throw unsupported;
+    if (bytesRead) throw failure;
+  } finally {
+    await report.close();
+  }
+}
+
+function checkWordExit(op: string | undefined, status: number | null) {
+  if ((op === 'doc' || op === 'docx') && status === 43) throw unsupported;
+  if (op === 'docx' && status === 44) throw overflow;
+}
+
+async function checkResult(host: Host, cwd: string, op: string | undefined, status: number | null) {
+  if (status !== 0 && (await host.statfs(cwd)).bavail === 0) throw overflow;
+  if (op === 'info' && status === 45) throw unsupported;
+  if (op === 'info' || op === 'text') {
+    await checkDiagnostics(cwd, op, status);
+  }
+  checkWordExit(op, status);
+  if (status !== 0) throw failure;
+}
+
 async function launch(host: Host, cwd: string, argv: string[], signal: AbortSignal) {
   signal.throwIfAborted();
   const child = host.spawn('/opt/material/launch', argv, {
@@ -86,13 +121,15 @@ async function launch(host: Host, cwd: string, argv: string[], signal: AbortSign
   signal.removeEventListener('abort', stop);
   signal.throwIfAborted();
   await checkSize(cwd, signal);
-  // Only the confined Word validators own these exit statuses. Poppler codes are unrelated.
-  if ((argv[0] === 'doc' || argv[0] === 'docx') && status === 43) throw unsupported;
-  if (argv[0] === 'docx' && status === 44) throw overflow;
-  if (status !== 0) throw (await host.statfs(cwd)).bavail === 0 ? overflow : failure;
+  await checkResult(host, cwd, argv[0], status);
 }
 
-async function extract(host: Host, cwd: string, task: Parameters<Extract>[0], signal: AbortSignal) {
+async function extract(
+  host: Host,
+  cwd: string,
+  task: Parameters<ConversionStep>[0],
+  signal: AbortSignal,
+) {
   if (typeof task === 'number') {
     if (!Number.isInteger(task) || task < 1 || task > 100) throw failure;
     await launch(host, cwd, ['page', String(task)], signal);
@@ -107,7 +144,7 @@ async function stage(host: Host, cwd: string, source: Source, signal: AbortSigna
   signal.throwIfAborted();
   const { format, bytes } = source;
   if (!['pdf', 'doc', 'docx'].includes(format)) throw failure;
-  if (bytes.byteLength > (format === 'pdf' ? LIMIT : 20 * 1024 * 1024)) throw overflow;
+  if (bytes.byteLength > 20 * 1024 * 1024) throw overflow;
   try {
     await writeFile(join(cwd, 'source.' + format), bytes, { signal, flag: 'wx', mode: 0o600 });
   } catch (error) {
@@ -121,13 +158,13 @@ async function consume<T>(
   host: Host,
   cwd: string,
   signal: AbortSignal,
-  read: (run: Extract, signal: AbortSignal) => Promise<T>,
+  read: (run: ConversionStep, signal: AbortSignal) => Promise<T>,
 ) {
   signal.throwIfAborted();
   const done = new AbortController();
   const lifetime = AbortSignal.any([signal, done.signal]);
   let pending: Promise<Buffer> | undefined;
-  const run: Extract = (task) => {
+  const run: ConversionStep = (task) => {
     if (lifetime.aborted || pending) throw failure;
     pending = extract(host, cwd, task, lifetime);
     void pending.then(
@@ -163,7 +200,7 @@ async function consume<T>(
 export async function convertDocument<T>(
   source: Source,
   signal: AbortSignal,
-  read: (run: Extract, signal: AbortSignal) => Promise<T>,
+  read: (run: ConversionStep, signal: AbortSignal) => Promise<T>,
   host: Host = { root: '/tmp', spawn, statfs, kill: process.kill.bind(process), rm },
 ): Promise<T> {
   if (owner[slot]) throw rejection(503);
@@ -187,10 +224,7 @@ export async function convertDocument<T>(
     if (active.aborted || performance.now() >= end) throw failure;
     return result;
   } catch (error) {
-    if (error === unsupported && !active.aborted) {
-      const code = unsupported.message;
-      throw Object.assign(new Error(code), { code, status: 422 });
-    }
+    if (error === unsupported && !active.aborted) throw unsupported;
     throw rejection(error === overflow && !active.aborted ? 413 : 422);
   } finally {
     clearTimeout(timer);

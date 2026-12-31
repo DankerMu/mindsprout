@@ -16,8 +16,8 @@ fonts=$(fc-list :lang=zh family)
 # archive checksums, Writer registry and installed runtime payload.
 cd /
 exec sh opt/material/verify.sh \
-  83cc638a2ae5fe881b0cd27122ac989a13bfc60ed44efa72afd5620170c2e430 \
-  e079aa5e1bb3099ce4b9da996ae0c0446b1919a5c6881b91816c2d5d695a46a1 \
-  ae80c4324fc7488e6224a112910a7000cb5e149e8912ea4d70a5e1ecee520181 \
+  7a0c988f9debd12b30665b59f2332d562d9a11e72cf0e1d941588b6ffa271ba4 \
+  3b281050100b10785431330aa4ab0dde773a5deebaa39e06bf411e4f1bcf5152 \
+  6e383aa2acbee3dcef6d86f4bb122d450f96045f7e27e547f05435d5d3b1baa9 \
   0dc589c1288b94d92928e5d206d843f5411285ac6062aa9da0eba956a22ddff5 \
-  abf67e5bfb22057cabf3535b6bbf4dcee430b56b8dffe25e9d7e4e27bce9e7a3
+  cbba0a1c725cf261dbccd1db8649d443e5f9b50ec04e272b1a5b24d3907f2b5c

@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { convertDocument } from './conversion-supervisor';
+import { readPdfPages } from './pdf-pages';
 
 const pdf = { format: 'pdf', bytes: Buffer.from('marker') } as const;
 const failed = { status: 422, code: 'conversion-failed' };
@@ -36,6 +37,7 @@ const spawn = vi.fn((_path: string, [op]: string[], { cwd }: { cwd: string }) =>
     writeFileSync(join(cwd, 'source.pdf'), 'pdf');
   } else {
     const file = op === 'page' ? 'page-100.png' : op === 'text' ? 'text.xml' : 'info';
+    if (op === 'text' || op === 'info') writeFileSync(join(cwd, op + '.errors'), '');
     writeFileSync(join(cwd, file), 'result');
   }
   return exit();
@@ -231,6 +233,7 @@ it.each([0, 1])(
       writeFileSync(cache, '');
       truncateSync(cache, 268435449 + extra);
       writeFileSync(join(cwd, 'info'), 'x');
+      writeFileSync(join(cwd, 'info.errors'), '');
       return exit();
     });
     if (extra) await expect(read()).rejects.toMatchObject(large);
@@ -351,4 +354,72 @@ it('classifies DOCX expansion separately from other failures and never leaks dia
   }
   spawn.mockImplementationOnce(() => exit(44));
   await expect(read()).rejects.toMatchObject(failed);
+});
+
+it('stages exactly 20 MiB of PDF and rejects one extra byte before reading', async () => {
+  const bytes = new Uint8Array(20_971_521);
+  const inspect = (raw: Uint8Array) =>
+    convertDocument({ format: 'pdf', bytes: raw }, signal, (run) => run('info'), host);
+  expect((await inspect(bytes.subarray(1))).toString()).toBe('result');
+  await expect(inspect(bytes)).rejects.toMatchObject(large);
+  expect(spawn).toHaveBeenCalledOnce();
+});
+
+it.each([
+  ['info', 45, '', 'unsupported-material'],
+  ['info', 1, 'Command Line Error: Incorrect password\n', 'unsupported-material'],
+  ['info', 0, 'Syntax Error: damaged marker', 'conversion-failed'],
+  ['text', 0, 'Syntax Error (88): marker', 'conversion-failed'],
+  ['text', 1, 'Command Line Error: Incorrect password\n', 'conversion-failed'],
+] as const)(
+  'discards incomplete %s output and classifies status %i privately',
+  async (task, status, diagnostic, code) => {
+    spawn.mockImplementationOnce((_path, _args, { cwd }) => {
+      writeFileSync(join(cwd, task + '.errors'), diagnostic);
+      writeFileSync(join(cwd, task === 'text' ? 'text.xml' : 'info'), 'partial marker');
+      return exit(status);
+    });
+    await expect(convertDocument(pdf, signal, (run) => run(task), host)).rejects.toMatchObject({
+      status: 422,
+      code,
+      message: code,
+    });
+    expect(await readdir(root)).toEqual([]);
+  },
+);
+
+it('maps actual reader refusals through cleanup and never trusts a caller-supplied error', async () => {
+  for (const [info, error] of [
+    ['Pages: 101\nEncrypted: no\n', large],
+    ['Pages: 1\nEncrypted: yes\n', { status: 422, code: 'unsupported-material' }],
+    ['private', failed],
+  ] as const) {
+    spawn.mockImplementationOnce((_path, _args, { cwd }) => {
+      writeFileSync(join(cwd, 'info'), info);
+      writeFileSync(join(cwd, 'info.errors'), '');
+      return exit();
+    });
+    await expect(convertDocument(pdf, signal, readPdfPages, host)).rejects.toMatchObject({
+      ...error,
+      message: error.code,
+    });
+    expect(await readdir(root)).toEqual([]);
+  }
+  await expect(
+    convertDocument(
+      pdf,
+      signal,
+      () => Promise.reject(Object.assign(new Error('marker'), large)),
+      host,
+    ),
+  ).rejects.toMatchObject(failed);
+});
+
+it('requires the private diagnostic file even on a successful extraction', async () => {
+  spawn.mockImplementationOnce((_path, _args, { cwd }) => {
+    writeFileSync(join(cwd, 'info'), 'marker');
+    return exit();
+  });
+  await expect(read()).rejects.toMatchObject(failed);
+  expect(await readdir(root)).toEqual([]);
 });

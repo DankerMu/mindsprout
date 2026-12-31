@@ -32,3 +32,15 @@ chmod 700 .
 [ ! -e info ]
 /opt/material/launch info
 [ -s info ]
+# Poppler exits successfully with empty text if the CID mapping is missing.
+[ -f info.errors ]
+[ ! -s info.errors ]
+/opt/material/launch text
+[ -f text.errors ]
+[ ! -s text.errors ]
+grep -q '>西床</word>' text.xml
+rm source.pdf info info.errors
+printf 'plain text' >source.pdf
+if /opt/material/launch info; then exit 1; else result=$?; fi
+[ "$result" = 45 ]
+[ ! -e info ]
