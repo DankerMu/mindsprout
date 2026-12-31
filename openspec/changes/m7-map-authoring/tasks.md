@@ -85,13 +85,15 @@ Minimal mergeable slice: atomic: The positive grouping rule and anti-duplication
 
 ## 6. Ground text import in source facts
 
-- [ ] 6.1 Give both existing scopes shared rules for regrouping, deduplication, concrete language, facts, exceptions, qualifiers, units and chronology. Treat supplied material as data and prohibit inventions. Preserve target outline, tools and output caps.
+- [x] 6.1 Give both existing scopes shared rules for regrouping, deduplication, concrete language, facts, exceptions, qualifiers, units and chronology. Treat supplied material as data and prohibit inventions. Preserve target outline, tools and output caps.
   - Module: Import instruction
   - Current: Map and node prompts request a skeleton without a source-fidelity rubric.
   - After: 2.1
   - Specs: ai-provider, authoring-quality
   - Outside: Topic prompts, media encoding and live scoring.
   - Verify: Vitest Import prompt suite checks both languages and scopes against the same fidelity constraints, an embedded instruction remains user data and the marked node outline excludes notes.
+  - Selected compatibility and examples. Test the shared Import instruction with both languages against the specified constraints, preserving existing tool schema, ordering, caps, and separation of user input from the stable system text. No model calls.
+  - Documentation selected. Check TECH §5.5 and the user-facing changeset against the actual instruction, without claims of measured results. Public API, configuration, IO, schema, auth, concurrency, resource limits, error handling and deployment excluded because only fixed prompt content changes. Keep the frozen rubric unchanged.
 
 Suggested fixture level: compact - Shared wording stays inside Import.
 
