@@ -3,7 +3,9 @@ import {
   materialTooLarge,
   multipartLimits,
 } from '../application/material-control';
-import { materialLimits } from '../application/material-input';
+import { materialFileFormat, materialLimits } from '../application/material-input';
+import { requireConversionSlot } from './conversion-supervisor';
+import { isPaginatedFormat } from './material-reader';
 
 const invalid = Object.assign(new Error('invalid-material'), {
   status: 400,
@@ -22,9 +24,17 @@ function decode(bytes: Uint8Array) {
   }
 }
 
+// Retain at most one boundary parameter or two disposition parameters,
+// regardless of how many assignments are in a line.
+function acceptParameter(type: string, key: string) {
+  if (type === 'multipart/form-data') return key === 'boundary';
+  if (key !== 'name' && key !== 'filename') throw invalid;
+  return true;
+}
+
 // Quoted parameters can contain semicolons and escaped quotes. Never split
 // filenames on punctuation or accept a second spelling of the same parameter.
-function parameters(value: string, type: string) {
+function parameters(value: string, type: 'form-data' | 'multipart/form-data') {
   const end = value.indexOf(';');
   if (end < 0 || value.slice(0, end).trim().toLowerCase() !== type) throw invalid;
   const params = new Map<string, string>();
@@ -35,8 +45,12 @@ function parameters(value: string, type: string) {
     const match = pair.exec(value);
     if (!match?.[1]) throw invalid;
     const key = match[1].toLowerCase();
+    if (!acceptParameter(type, key)) continue;
     if (params.has(key)) throw invalid;
-    params.set(key, match[2]?.replace(/\\(.)/gu, '$1') ?? String(match[3]));
+    // Browser FormData preserves literal backslashes in filenames. Unescaping
+    // arbitrary characters here could change an unsupported extension into MD.
+    const raw = match[2] ?? String(match[3]);
+    params.set(key, key === 'filename' ? raw.replace(/\\"/gu, '"') : raw.replace(/\\(.)/gu, '$1'));
   }
   return params;
 }
@@ -52,18 +66,15 @@ function boundary(headers: Headers) {
   }
 }
 
-const HEADER_END = Buffer.from('\r\n\r\n');
-type Field = 'control' | 'text' | 'file';
+const CRLF = Buffer.from('\r\n');
 const limits = {
   control: multipartLimits.control,
   text: materialLimits.paste,
   file: materialLimits.file,
 };
-interface Part {
-  name: Field;
-  filename: string | undefined;
+type Part = ({ name: 'file'; filename: string } | { name: 'text' | 'control' }) & {
   length: number | undefined;
-}
+};
 
 function declaredLength(raw: string | null | undefined, limit: number, control = false) {
   if (raw == null) return;
@@ -73,41 +84,44 @@ function declaredLength(raw: string | null | undefined, limit: number, control =
   return bytes;
 }
 
-function addHeader(fields: Map<string, string>, line: string) {
-  const colon = line.indexOf(':');
-  const key = line.slice(0, colon).toLowerCase();
-  if (colon < 1 || !/^[a-z0-9-]+$/u.test(key) || /[^\t\P{Cc}]/u.test(line)) throw invalid;
-  const value = line.slice(colon + 1).trim();
-  if (!value || fields.has(key) || key === 'content-transfer-encoding') throw invalid;
-  if (['content-disposition', 'content-type', 'content-length'].includes(key))
-    fields.set(key, value);
-}
+// Parse each completed header before asking the stream for another one. Only
+// the disposition, type and declared length consume space after that line.
+class PartHeaders {
+  private disposition?: Map<string, string>;
+  private length?: string;
+  private typed = false;
 
-// Walk a line at a time. Extra headers still count against the body limit,
-// but a large header block cannot create an unbounded array of strings.
-function headerFields(headers: Buffer) {
-  const fields = new Map<string, string>();
-  const text = decode(headers);
-  let start = 0;
-  while (start < text.length) {
-    const end = text.indexOf('\r\n', start);
-    const line = text.slice(start, end < 0 ? text.length : end);
-    addHeader(fields, line);
-    if (end < 0) break;
-    start = end + 2;
+  add(line: string) {
+    const colon = line.indexOf(':');
+    const key = line.slice(0, colon).toLowerCase();
+    if (colon < 1 || !/^[a-z0-9-]+$/u.test(key) || /[^\t\P{Cc}]/u.test(line)) throw invalid;
+    const value = line.slice(colon + 1).trim();
+    if (!value || key === 'content-transfer-encoding') throw invalid;
+    this.record(key, value);
   }
-  return fields;
-}
 
-function disposition(headers: Buffer): Part {
-  const fields = headerFields(headers);
-  const params = parameters(fields.get('content-disposition') ?? '', 'form-data');
-  const name = params.get('name');
-  if (name !== 'control' && name !== 'file' && name !== 'text') throw invalid;
-  if ([...params.keys()].some((k) => k !== 'name' && k !== 'filename')) throw invalid;
-  const filename = params.get('filename');
-  const length = declaredLength(fields.get('content-length'), limits[name], name === 'control');
-  return { name, filename, length };
+  private record(key: string, value: string) {
+    if (key === 'content-disposition') {
+      if (this.disposition) throw invalid;
+      this.disposition = parameters(value, 'form-data');
+    } else if (key === 'content-length') {
+      if (this.length) throw invalid;
+      this.length = value;
+    } else if (key === 'content-type') {
+      if (this.typed) throw invalid;
+      this.typed = true;
+    }
+  }
+
+  part(): Part {
+    const name = this.disposition?.get('name');
+    if (name !== 'control' && name !== 'file' && name !== 'text') throw invalid;
+    const filename = this.disposition?.get('filename');
+    const length = declaredLength(this.length, limits[name], name === 'control');
+    if (name !== 'file') return { name, length };
+    if (!filename) throw invalid;
+    return { name, filename, length };
+  }
 }
 
 // JSON.parse accepts repeated keys with the last value winning. After syntax
@@ -151,6 +165,13 @@ class Section {
     this.data.set(bytes, this.used);
     this.used = size;
   }
+  headerLine() {
+    const bytes = this.bytes();
+    this.used = 0;
+    if (!bytes.subarray(-2).equals(CRLF)) throw invalid;
+    return decode(bytes.subarray(0, -2));
+  }
+
   bytes() {
     return this.data.subarray(0, this.used);
   }
@@ -164,6 +185,7 @@ class Multipart {
   private closed = false;
   private matched = 0;
   private closing = false;
+  private headers = new PartHeaders();
   private part: Part | undefined;
   private section = new Section(multipartLimits.body);
   private control?: Buffer;
@@ -193,13 +215,23 @@ class Multipart {
     const end = lf < 0 ? chunk.length : lf + 1;
     this.section.append(chunk.subarray(pos, end));
     if (lf < 0) return end;
-    const bytes = this.section.bytes();
-    if (!bytes.subarray(-4).equals(HEADER_END)) return end;
-    this.part = disposition(bytes.subarray(0, -4));
-    const { name } = this.part;
-    if (name === 'control' ? this.control : (this.file ?? this.text)) throw invalid;
-    this.section = new Section(limits[name], name === 'control');
+    const line = this.section.headerLine();
+    if (line) {
+      this.headers.add(line);
+      return end;
+    }
+    this.beginPart(this.headers.part());
     return end;
+  }
+
+  private beginPart(part: Part) {
+    const { name } = part;
+    if (name === 'control' ? this.control : (this.file ?? this.text)) throw invalid;
+    if (name === 'file' && isPaginatedFormat(materialFileFormat(part.filename)))
+      requireConversionSlot();
+    this.part = part;
+    this.headers = new PartHeaders();
+    this.section = new Section(limits[name], name === 'control');
   }
 
   private payload(chunk: Uint8Array, pos: number) {
@@ -232,10 +264,9 @@ class Multipart {
     const data = this.section.bytes();
     const part = this.part;
     if (!part || (part.length !== undefined && part.length !== data.byteLength)) throw invalid;
-    if (part.name === 'control') this.control = data;
+    if (part.name === 'file') this.file = { kind: 'file', filename: part.filename, bytes: data };
     else if (part.name === 'text') this.text = data;
-    else if (part.filename) this.file = { kind: 'file', filename: part.filename, bytes: data };
-    else throw invalid;
+    else this.control = data;
     this.closed = this.closing;
     this.matched = 0;
     this.part = undefined;

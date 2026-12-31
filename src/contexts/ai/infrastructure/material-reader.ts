@@ -82,7 +82,7 @@ function parseSource(value: unknown) {
 }
 
 type Format = Awaited<ReturnType<MaterialReader>>['source']['format'];
-function paginated(format: Format | undefined) {
+export function isPaginatedFormat(format: Format | undefined) {
   return format === 'doc' || format === 'docx' || format === 'pdf';
 }
 
@@ -91,7 +91,7 @@ async function admit(value: unknown, signal: AbortSignal) {
   const { format, data } = source;
   try {
     active(signal);
-    if (paginated(format)) requireConversionSlot();
+    if (isPaginatedFormat(format)) requireConversionSlot();
   } catch (error) {
     if (data instanceof ReadableStream) void data.cancel().catch(() => undefined);
     throw error;
@@ -125,7 +125,7 @@ export async function readMaterial(
   const { source, original, format } = await admit(value, signal);
   active(signal);
   if (!format) throw unsupported;
-  const result = paginated(format)
+  const result = isPaginatedFormat(format)
     ? readPaginatedMaterial({ format, bytes: original }, signal, host)
     : readLiteralMaterial(source, signal);
   const input = await result.finally(() => {

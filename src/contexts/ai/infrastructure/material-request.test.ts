@@ -1,4 +1,8 @@
 import { expect, it, vi } from 'vitest';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { convertDocument } from './conversion-supervisor';
 import { readMaterialRequest } from './material-request';
 
 const control = {
@@ -422,3 +426,93 @@ it('does not touch the body when the media type is missing', async () => {
   expect(pull).not.toHaveBeenCalled();
   expect(stream.locked).toBe(false);
 });
+
+it('refuses competing conversions before pulling their body but still admits literal sources', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'material-request-'));
+  const host = {
+    root,
+    spawn: vi.fn(),
+    kill: vi.fn(),
+    rm,
+    statfs: () => Promise.resolve({ type: 0x01021994, blocks: 65536, bsize: 4096, bavail: 1 }),
+  };
+  const controller = new AbortController();
+  const reading = vi.fn(
+    () =>
+      new Promise<never>(() => {
+        /* Keep the first conversion busy until aborted. */
+      }),
+  );
+  const job = convertDocument(
+    { format: 'pdf', bytes: Buffer.of(1) },
+    controller.signal,
+    reading,
+    host,
+  );
+  try {
+    await vi.waitFor(() => {
+      expect(reading).toHaveBeenCalledOnce();
+    });
+    for (const filename of ['会议.DOC', 'd.DocX', 'file.PDF']) {
+      const headers = part('file', '', filename).subarray(0, -2);
+      const { stream, pull, cancel } = observed(Buffer.concat([head, headers]));
+      await reject(request(stream), {
+        status: 503,
+        code: 'conversion-busy',
+        message: 'conversion-busy',
+      });
+      expect(pull).toHaveBeenCalledTimes(1);
+      expect(cancel).toHaveBeenCalledOnce();
+      expect(stream.locked).toBe(false);
+    }
+    for (const literal of [paste, upload, part('file', 'notes', 'a.MD')]) {
+      const out = await readMaterialRequest(request(form(head, literal)));
+      expect(out.control).toStrictEqual(control);
+    }
+    expect(host.spawn).not.toHaveBeenCalled();
+  } finally {
+    controller.abort();
+    await expect(job).rejects.toMatchObject({ code: 'conversion-failed' });
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('refuses an unsupported disposition parameter before requesting more headers', async () => {
+  const prefix = Buffer.from(
+    '--' + key + '\r\nContent-Disposition: form-data; name="text"; strange=1; other=2\r\n',
+  );
+  const { stream, pull, cancel } = observed(prefix);
+  await reject(request(stream));
+  expect(pull).toHaveBeenCalledTimes(1);
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(stream.locked).toBe(false);
+});
+
+it.each(['notes.m\\d', '目录\\笔记.DOC', 'a\\\\b.pdf', '位置\\a;b.txt'])(
+  'keeps browser filename punctuation literal %#',
+  async (filename) => {
+    const body = new FormData();
+    body.append('file', new File(['private'], filename));
+    body.append('control', json);
+    const result = await readMaterialRequest(new Request(url, { method: 'POST', body }));
+    expect(result.source).toMatchObject({ kind: 'file', filename });
+  },
+);
+
+it('preserves quoted filename separators and accepts additional Content-Type parameters', async () => {
+  const body = form(head, part('file', 'notes', 'note\\"s;day.md'));
+  const result = await readMaterialRequest(
+    request(body, 'multipart/form-data; charset=utf-8; boundary="boundary42"'),
+  );
+  expect(result.source).toMatchObject({ kind: 'file', filename: 'note"s;day.md' });
+});
+
+it.each(['Content-Type: text/plain', 'Content-Length: 1'])(
+  'rejects duplicate part headers for %s',
+  async (header) => {
+    const data = form(head, paste)
+      .toString()
+      .replace('name="text"', 'name="text"\r\n' + header + '\r\n' + header);
+    await reject(request(data));
+  },
+);
