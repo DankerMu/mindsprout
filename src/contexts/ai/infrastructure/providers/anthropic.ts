@@ -101,7 +101,7 @@ interface TurnInputs {
   inputs: Map<number, unknown>;
   toolNames: ReadonlySet<string>;
   unfinished: boolean;
-  unknownTool: boolean;
+  unknownTool: boolean | { name: string; json: string };
   replies: boolean;
   replied: boolean;
 }
@@ -111,7 +111,7 @@ interface TurnInputs {
 // the message end is unfinished too. Claude has no content-filter stop reason.
 function turnEnd(reason: BetaStopReason | null, turn: TurnInputs): TurnEnd {
   if (reason === 'refusal') throw new ProviderRefusedError('Claude refused the request');
-  if (turn.unknownTool) throw new ProviderOutputError('Claude called an unknown tool');
+  if (turn.unknownTool === true) throw new ProviderOutputError('Claude called an unknown tool');
   if (turn.unfinished || turn.json.size > 0) throw new ProviderOutputError(UNFINISHED_INPUT);
   if (reason === 'tool_use') return 'tool-use';
   if (reason === 'end_turn' || reason === 'stop_sequence' || reason === 'max_tokens') {
@@ -159,6 +159,12 @@ function stopBlock(index: number, turn: TurnInputs): TurnItem | undefined {
   const open = turn.json.get(index);
   if (open === undefined) return undefined;
   turn.json.delete(index);
+  // As on the text path, suppress later calls until a possible terminal refusal.
+  // Only the material path needs the unoffered arguments for evidence precedence.
+  if (!turn.toolNames.has(open.name)) {
+    turn.unknownTool = open;
+    return undefined;
+  }
   const parsed = parseStrict(open.json);
   if (parsed === undefined) {
     turn.unfinished = true;
@@ -222,10 +228,16 @@ function redirect(status: unknown) {
 // Never expose the SDK error: it can contain material or credentials.
 function imageRejection(error: unknown) {
   if (!(error instanceof APIError)) return false;
-  if (error.status !== undefined && error.status !== 400 && error.status !== 422) return false;
   if (error.errorCode === 'unsupported_image_input') return true;
+  if (
+    error.status !== undefined &&
+    error.status !== 400 &&
+    error.status !== 422 &&
+    error.status !== 415
+  )
+    return false;
   const unsupported =
-    /(?:does not support (?:images?|vision)|(?:images?|vision)(?: inputs?)? (?:is |are )?not supported)/iu;
+    /\b(?:does(?: not|n['’]t) support (?:images?|vision)|(?:images?|vision)(?: inputs?)? (?:is |are )?(?:not supported|unsupported)|unsupported (?:image|vision) inputs?)\b/iu;
   return (
     error.type === 'invalid_request_error' &&
     typeof error.apiMessage === 'string' &&
@@ -359,7 +371,14 @@ async function* streamTurn(
         const item = acceptEvent(event, turn);
         if (item !== undefined) yield item;
       }
-      return { end: turnEnd(stopReason, turn), content };
+      const end = turnEnd(stopReason, turn);
+      if (typeof turn.unknownTool === 'object') {
+        const { name, json } = turn.unknownTool;
+        const parsed = parseStrict(json);
+        if (!parsed) throw new ProviderOutputError(UNFINISHED_INPUT);
+        yield { type: 'tool-input', name, input: parsed.input };
+      }
+      return { end, content };
     } catch (error) {
       stream.controller.abort();
       throw error;

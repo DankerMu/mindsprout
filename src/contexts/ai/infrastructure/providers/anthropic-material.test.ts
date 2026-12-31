@@ -188,3 +188,52 @@ it('forwards cancellation to the live material wire without publishing a note', 
   expect(sent[0]?.signal?.aborted).toBe(true);
   expect(accept).not.toHaveBeenCalled();
 });
+
+it.each([
+  'Image input is unsupported for this model',
+  'Unsupported image input',
+  "This model doesn't support images",
+])('stops both HTTP and streamed image rejection: %s', async (detail) => {
+  const event = { ...rejection, error: { ...rejection.error, message: detail + ': private' } };
+  for (const response of [Response.json(event, { status: 400 }), turn([event])]) {
+    const { result, sent, log } = run(visual, [response], true);
+    const outcome = await result;
+    expect(outcome).toMatchObject({ error: { code: unsupported }, emitted: [] });
+    expect(String(outcome.error) + JSON.stringify(log.info.mock.calls)).not.toContain('private');
+    expect(sent).toHaveLength(1);
+  }
+});
+
+it.each([
+  [visual, 415, structured, unsupported, 1],
+  [paste, 415, structured, 'provider-error', 2],
+  [visual, 415, { error: { message: 'wrong content type' } }, 'provider-error', 2],
+  [visual, 500, rejection, 'provider-error', 2],
+] as const)(
+  'distinguishes capability signals from HTTP failures %#',
+  async (task, status, body, code, count) => {
+    const response = () => Response.json(body, { status });
+    const { result, sent } = run(task, [response(), response()]);
+    expect(await result).toMatchObject({ error: { code }, emitted: [] });
+    expect(sent).toHaveLength(count);
+  },
+);
+
+it.each([
+  [materialRequest('segment'), rawToolUse(0, 'other', '{}', 'other')],
+  [materialRequest('node'), [...record, ...rawToolUse(1, 'title', '{}', 'set_title')]],
+] as const)(
+  'waits for refusal after an unoffered call and suppresses later output %#',
+  async (task, blocks) => {
+    const response = (end: string) =>
+      turn([...blocks, ...toolUse(2, 'late', call('root', 'n'))], end);
+    for (const [end, code, count] of [
+      ['refusal', 'refused', 1],
+      ['end_turn', 'invalid-output', 2],
+    ] as const) {
+      const { result, sent } = run(task, [response(end), response(end)]);
+      expect(await result).toMatchObject({ error: { code }, emitted: [] });
+      expect(sent).toHaveLength(count);
+    }
+  },
+);
