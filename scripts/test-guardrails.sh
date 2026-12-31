@@ -165,6 +165,8 @@ expect_accept "test-pairing guard (clean tree)" bash scripts/check-test-pairing.
 # Use the installed checker with the worktree's matching inventory, routes and tests.
 expect_accept "docs gate (clean tree)" node "$repo_root/scripts/check-docs.mjs"
 expect_accept "decisions gate (clean tree)" node scripts/check-decisions.mjs
+expect_accept --what "offline image contract tests" "material image guard" \
+  node --test "$repo_root/scripts/material-image.test.mjs"
 expect_accept --what "the deterministic Changesets release contract" \
   "changesets release publication contract" \
   node --test "$repo_root/scripts/changesets-release.test.mjs"
