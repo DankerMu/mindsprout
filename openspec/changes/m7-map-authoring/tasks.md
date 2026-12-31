@@ -344,13 +344,15 @@ Minimal mergeable slice: atomic: Launching a parser before all confinement contr
 
 ## 22. Own one temporary conversion lifecycle
 
-- [ ] 22.1 Enforce one slot, fresh profile and generated names, 256 MiB private workspace, 60-second deadline and cancellation of all descendants. Remove residue before release and on startup. Expose only fixed errors, never source, names, images or tool diagnostics.
+- [x] 22.1 Enforce one slot, fresh profile and generated names, 256 MiB private workspace, 60-second deadline and cancellation of all descendants. Remove residue before release and on startup. Expose only fixed errors, never source, names, images or tool diagnostics.
   - Module: Conversion job supervisor
   - Current: The app has no bounded per-container converter slot.
   - After: 21.1
   - Specs: document-intake
   - Outside: Word and PDF content rules.
   - Verify: Vitest supervisor suite simulates contention without queueing (503 conversion-busy), timeout (422 conversion-failed), overflow by one byte (413 material-too-large), successful completion, disconnect and restart. Every exit removes artifacts before reuse and leaks no marker to logs.
+  - Selected risk packs: concurrency, auth and secrets, filesystem safety, limits, errors, configuration and release compatibility. Vitest verifies successful and failed cleanup, active and competing callers, exact-boundary and one-byte-over accounting, late exit after abort, timeout, stale residue, fixed error privacy and rejection before reuse on cleanup failure. Check deployment tests for any required volume change.
+  - Excluded: public HTTP route, user schema, database, migrations and document-specific semantics. No remote deployment or paid provider. Leave parser and admission rules to their slices.
 
 Suggested fixture level: expanded - Shared slot, file lifetime and cancellation.
 

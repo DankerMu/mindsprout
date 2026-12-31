@@ -44,6 +44,8 @@ Use the same checkout and local Docker engine for the build and both checks. Rec
 
 Invoke `/opt/material/launch` directly as UID 10001 in a fresh mode 0700 directory matching `/tmp/mindsprout-XXXXXX` with a generated suffix. Use `doc` or `docx` to convert the matching `source.doc` or `source.docx` to `source.pdf`. For `source.pdf`, use `info`, `images`, `text` or `page N` (1–100) once per output. These write `info`, `images`, `text.xml` or `page-N.png`. Exit 42 means the launcher refused the operation. Treat it as 422 `conversion-failed` and discard the job.
 
+The app runs one Node process per container. Keep its private `/tmp` tmpfs at 256 MiB. The conversion supervisor refuses an unbounded mount. It reserves `/tmp/mindsprout-convert-XXXXXX` for one job at a time and removes abandoned job directories before accepting another source. The 60-second deadline includes preparation and cleanup.
+
 Keep the [converter notices and corresponding sources](deployment-operator.md#converter-notices-and-corresponding-sources) with the image.
 
 If the build or either check fails, stop before bundling. Check the selected local image and the build log. Rebuild from the same clean commit for a transient download failure. For a pin update, review the amd64 base digest, signed [Ubuntu snapshot](https://snapshot.ubuntu.com/), binary and source versions, LibreOfficeKit headers, notices and Writer filter registration together. Recompute the five pins in `scripts/material-image-inventory.sh` from those reviewed artifacts, including the installed payload digest defined in `scripts/material-image-records.sh`. Qualify the new commit. A missing source, unresolved redistribution term or mismatched digest blocks hand-over.
