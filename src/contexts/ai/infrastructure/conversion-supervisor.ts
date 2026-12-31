@@ -14,11 +14,15 @@ interface Source {
   format: 'doc' | 'docx' | 'pdf';
   bytes: Uint8Array;
 }
-export type ConversionStep = (task: 'info' | 'text' | 'images' | number) => Promise<Buffer>;
+export type ConversionStep = (
+  task: 'info' | 'text' | 'images' | `marks:${number}` | number,
+) => Promise<Buffer>;
+export const maxImageBytes = 32 * 1024 * 1024;
 const LIMIT = 256 * 1024 * 1024;
 // Compare by identity at the job boundary. Arbitrary child or callback errors are never trusted.
 const unsupportedCode = 'unsupported-material';
 export const conversionErrors = {
+  blank: rejection(400),
   overflow: rejection(413),
   unsupported: Object.assign(new Error(unsupportedCode), { code: unsupportedCode, status: 422 }),
   failure: rejection(422),
@@ -29,10 +33,13 @@ const failure = new Error('conversion-failed');
 const slot = Symbol.for('mindsprout.conversion');
 const owner: NodeJS.Process & { [slot]?: boolean } = process;
 
-function rejection(status: 413 | 422 | 503) {
-  const code = { 413: 'material-too-large', 422: 'conversion-failed', 503: 'conversion-busy' }[
-    status
-  ];
+function rejection(status: 400 | 413 | 422 | 503) {
+  const code = {
+    400: 'invalid-material',
+    413: 'material-too-large',
+    422: 'conversion-failed',
+    503: 'conversion-busy',
+  }[status];
   return Object.assign(new Error(code), { code, status });
 }
 
@@ -86,6 +93,10 @@ async function checkResult(host: Host, cwd: string, op: string | undefined, stat
   if (op === 'info' || op === 'text') {
     await checkDiagnostics(cwd, op, status);
   }
+  if (op && ['images', 'marks', 'page'].includes(op)) {
+    await checkDiagnostics(cwd, 'visual', status);
+    await rm(join(cwd, 'visual.errors'));
+  }
   checkWordExit(op, status);
   if (status !== 0) throw failure;
 }
@@ -130,14 +141,32 @@ async function extract(
   task: Parameters<ConversionStep>[0],
   signal: AbortSignal,
 ) {
-  if (typeof task === 'number') {
-    if (!Number.isInteger(task) || task < 1 || task > 100) throw failure;
-    await launch(host, cwd, ['page', String(task)], signal);
-    return readFile(join(cwd, `page-${String(task)}.png`), { signal });
+  if (task === 'info' || task === 'text') {
+    await launch(host, cwd, [task], signal);
+    return readFile(join(cwd, task === 'text' ? 'text.xml' : task), { signal });
   }
-  if (!['info', 'text', 'images'].includes(task)) throw failure;
-  await launch(host, cwd, [task], signal);
-  return readFile(join(cwd, task === 'text' ? 'text.xml' : task), { signal });
+  const [args, file] = visualOutput(task);
+  await launch(host, cwd, args, signal);
+  const path = join(cwd, file);
+  const { size } = await lstat(path);
+  if (typeof task === 'number' && size > maxImageBytes) throw overflow;
+  // A very large drawing report is ambiguous. Retain the full render instead.
+  const bytes =
+    typeof task === 'string' && size > 4 * 1024 * 1024
+      ? Buffer.alloc(0)
+      : await readFile(path, { signal });
+  await rm(path);
+  return bytes;
+}
+
+function visualOutput(task: Parameters<ConversionStep>[0]): [string[], string] {
+  if (task === 'images') return [['images'], 'images'];
+  const render = typeof task === 'number';
+  const page = render ? String(task) : /^marks:(\d{1,3})$/u.exec(task)?.[1];
+  if (!page || !/^(?:[1-9]\d?|100)$/u.test(page)) throw failure;
+  return render
+    ? [['page', page], 'page-' + page + '.png']
+    : [['marks', page], 'marks-' + page + '.svg'];
 }
 
 async function stage(host: Host, cwd: string, source: Source, signal: AbortSignal) {
@@ -224,7 +253,8 @@ export async function convertDocument<T>(
     if (active.aborted || performance.now() >= end) throw failure;
     return result;
   } catch (error) {
-    if (error === unsupported && !active.aborted) throw unsupported;
+    if (!active.aborted && [unsupported, conversionErrors.blank].some((fixed) => error === fixed))
+      throw error;
     throw rejection(error === overflow && !active.aborted ? 413 : 422);
   } finally {
     clearTimeout(timer);

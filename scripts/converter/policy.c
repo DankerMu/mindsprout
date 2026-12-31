@@ -131,6 +131,9 @@ _Noreturn void confine(char *const argv[], const char *source, const char *outpu
         errors = open("info.errors", O_CREAT | O_WRONLY | O_EXCL | O_CLOEXEC, 0600);
     } else if (!strcmp(argv[0], "/usr/bin/pdftotext")) {
         errors = open("text.errors", O_CREAT | O_WRONLY | O_EXCL | O_CLOEXEC, 0600);
+    } else if (!strcmp(argv[0], "/usr/bin/pdfimages") || !strcmp(argv[0], "/usr/bin/pdftocairo") ||
+               !strcmp(argv[0], "/usr/bin/pdftoppm")) {
+        errors = open("visual.errors", O_CREAT | O_WRONLY | O_EXCL | O_CLOEXEC, 0600);
     }
     int out = output ? open(output, O_CREAT | O_WRONLY | O_EXCL | O_CLOEXEC, 0600) : sink;
     if (sink < 3 || out < 3 || errors < 3 || dup2(sink, 0) || dup2(out, 1) < 0 || dup2(errors, 2) < 0) reject();

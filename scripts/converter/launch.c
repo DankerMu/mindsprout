@@ -7,10 +7,16 @@
 int main(int argc, char **argv) {
     if (argc < 2) reject();
     const char *op = argv[1];
-    if (argc == 3 && !strcmp(op, "page")) {
+    if (argc == 3 && (!strcmp(op, "page") || !strcmp(op, "marks"))) {
         char *page = argv[2], name[16];
         if (!*page || *page == '0' || strlen(page) > 3 ||
             page[strspn(page, "0123456789")] || atoi(page) > 100) reject();
+        if (!strcmp(op, "marks")) {
+            // Inspect visible marks on the same media box as pdftoppm.
+            snprintf(name, sizeof name, "marks-%s.svg", page);
+            confine((char *[]){"/usr/bin/pdftocairo", "-svg", "-nocrop", "-f", page, "-l", page,
+                "source.pdf", name, NULL}, "source.pdf", NULL);
+        }
         snprintf(name, sizeof name, "page-%s", page);
         confine((char *[]){"/usr/bin/pdftoppm", "-singlefile", "-f", page, "-l", page,
             "-scale-to", "1600", "-png", "source.pdf", name, NULL}, "source.pdf", NULL);

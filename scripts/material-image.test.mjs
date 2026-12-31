@@ -303,7 +303,15 @@ test('the inventory driver requires each tool and Chinese font support', async (
   const dir = mkdtempSync(join(tmpdir(), 'material-driver-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const check = () => spawnSync('/bin/sh', ['-c', read(inventory)], { env: { PATH: dir } }).status;
-  const tools = ['soffice', 'pdftotext', 'pdftoppm', 'pdfinfo', 'fc-list'];
+  const tools = [
+    'soffice',
+    'pdfimages',
+    'pdftocairo',
+    'pdftotext',
+    'pdftoppm',
+    'pdfinfo',
+    'fc-list',
+  ];
   const install = (tool) =>
     writeFileSync(join(dir, tool), '#!/bin/sh\necho CJK\n', { mode: 0o755 });
   for (const tool of tools) install(tool);
@@ -320,7 +328,7 @@ test('the inventory driver requires each tool and Chinese font support', async (
     assert.notEqual(check(), 0);
     install(tool);
   }
-  for (const tool of ['pdftotext', 'pdftoppm', 'pdfinfo']) {
+  for (const tool of ['pdfimages', 'pdftocairo', 'pdftotext', 'pdftoppm', 'pdfinfo']) {
     // command -v still succeeds when the dynamic loader cannot open libpoppler.
     writeFileSync(join(dir, tool), '#!/bin/sh\nexit 127\n');
     await t.test(tool + ' cannot start', () => assert.notEqual(check(), 0));

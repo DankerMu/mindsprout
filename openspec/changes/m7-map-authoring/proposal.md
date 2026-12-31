@@ -192,3 +192,9 @@ The editor, map store, account persistence, AI tasks and both provider adapters,
 - Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
 - Blast radius: A missed or reordered page or cell changes the material silently, including the input to later visual planning.
 - Selected risk packs: PDF format and page ordering, filesystem and process isolation, UTF-8 units, resource limits, confidentiality, error propagation and compatibility. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
+
+### Task 27.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: Omitting a diagram or scan loses facts silently. Rendering unnecessary pages changes cost and can overflow the image budget.
+- Selected risk packs: image format and units, page order, filesystem and process isolation, resource limits, errors, privacy and release compatibility. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.

@@ -1,32 +1,10 @@
+import { report, page, documentText, line } from '../../../../tests/support/pdf-layout';
 import { expect, it, vi } from 'vitest';
 import { readPdfPages } from './pdf-pages';
 
 const signal = new AbortController().signal;
-const report = (count: number, rotation = 0) => `Pages:           ${String(count)}
-Encrypted:       no
-${Array.from({ length: count }, (_, i) => 'Page    ' + String(i + 1) + ' rot:   ' + String(rotation)).join('\n')}
-PDF version:     1.3
-`;
-const page = (lines = '') =>
-  '<page width="595.275600" height="841.889800">\n' + lines + '</page>\n';
-const documentText = (pages: string) =>
-  Buffer.from(
-    '<html>\n<head>\n<title>private</title>\n</head>\n<body>\n<doc>\n' +
-      pages +
-      '</doc>\n</body>\n</html>\n',
-  );
 const tool = (info: string, text: Buffer) =>
   vi.fn((task: string | number) => Promise.resolve(task === 'info' ? Buffer.from(info) : text));
-
-// Reading-oriented boxes from the bilingual frozen corpus, tests/support/intake/18–19.pdf.
-function line(x: number, y: number, words: string[]) {
-  const box = (left: number) =>
-    `xMin="${String(left)}" yMin="${String(y)}" xMax="${String(left + 30)}" yMax="${String(y + 14)}"`;
-  const body = words
-    .map((word, i) => `          <word ${box(x + 34 * i)}>${word}</word>\n`)
-    .join('');
-  return `    <flow>\n      <block ${box(x)}>\n        <line ${box(x)}>\n${body}        </line>\n      </block>\n    </flow>\n`;
-}
 
 it('retains physical positions including pages without text and decodes only emitted words', async () => {
   const run = tool(
