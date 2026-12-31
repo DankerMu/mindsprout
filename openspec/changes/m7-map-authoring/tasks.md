@@ -280,13 +280,15 @@ Minimal mergeable slice: atomic: The buffer and completion check form one observ
 
 ## 18. Freeze genuine bilingual intake fixtures
 
-- [ ] 18.1 Pair synthetic Chinese and English DOC, DOCX, PDF, MD and TXT files with a manifest of format, page order, marked cells, chart labels and expected text endpoints. Include a mixed four-page PDF with a blank page, a scan and a literal external reference. Include exact bilingual A DOC, B DOCX, C MD and D TXT matching the frozen pastes, image-only A and chart-only B PDFs and mixed C with the proposal first and reversal last.
+- [x] 18.1 Pair synthetic Chinese and English DOC, DOCX, PDF, MD and TXT files with a manifest of format, page order, marked cells, chart labels and expected text endpoints. Include a mixed four-page PDF with a blank page, a scan and a literal external reference. Include exact bilingual A DOC, B DOCX, C MD and D TXT matching the frozen pastes, image-only A and chart-only B PDFs and mixed C with the proposal first and reversal last.
   - Module: Document test corpus
   - Current: Mock Import covers pasted strings only.
   - After: 1.1, 2.1
-  - Specs: document-intake
+  - Specs: document-intake, authoring-quality
   - Outside: Quality scoring and provider calls.
   - Verify: Vitest fixture suite checks hashes, authentic binary signatures, bilingual pairs and page expectations against the manifest and rejects a renamed ZIP or missing pair. Pin file digests, IDs and fact equivalence to the frozen keys. Record a context size and filler recipe forcing C across segments without changing its answer.
+  - Selected risk packs: file IO, formats, compatibility examples, error handling, privacy and documentation. Vitest proves manifest integrity, both languages, genuine files, page roles, text and image isolation and malformed controls including renamed ZIP and absent pair. Check A scans have no text layer, B usable quantity only in chart and C reversal last. Verify frozen blob and rendered source fidelity locally.
+  - Excluded: public API, new runtime parser, auth changes, concurrency, config, shipping and migration. No AI calls, file upload UI or production converter.
 
 Suggested fixture level: compact - Test-only reference data with no production reader.
 
