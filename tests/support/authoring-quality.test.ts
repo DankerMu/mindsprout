@@ -151,6 +151,30 @@ it.each([
   const result = replayQuality(batch);
   expect(result.pass).toBe(false);
   expect(result.errors).toContain('topic/A-zh/candidate ' + reason);
+  expect(result.pairs['topic/A-zh']).toBeUndefined();
+  expect(result.topic).toEqual({ wins: 7, losses: 0, ties: 0 });
+  expect(result.material).toEqual({ wins: 8, losses: 0, ties: 0 });
+});
+
+it.each([0, 1, 2, 3, 4])('never counts an incomplete output at slot %i', (slot) => {
+  for (const zeroed of [false, true]) {
+    const batch = recording();
+    const score = batch.scores[slot];
+    if (!score) throw Error('missing fixture');
+    score.complete = false;
+    if (zeroed) score.marks.fill(0);
+    const result = replayQuality(batch);
+    const key = score.group + '/A-zh';
+    expect(result.pass).toBe(false);
+    expect(result.errors).toEqual([key + '/' + score.source + ' missing output']);
+    expect(result.pairs[key]).toBeUndefined();
+    expect(result[score.group]).toEqual({ wins: 7, losses: 0, ties: 0 });
+    expect(result[score.group === 'topic' ? 'material' : 'topic']).toEqual({
+      wins: 8,
+      losses: 0,
+      ties: 0,
+    });
+  }
 });
 
 it.each([

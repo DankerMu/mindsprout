@@ -107,7 +107,10 @@ export function replayQuality(batch: QualityBatch) {
           return undefined;
         }
         const failure = provenance(batch, entry, ids);
-        if (failure) errors.push(key + ' ' + failure);
+        if (failure) {
+          errors.push(key + ' ' + failure);
+          return undefined;
+        }
         if (!validMarks(entry)) {
           errors.push(key + ' invalid marks');
           return undefined;
