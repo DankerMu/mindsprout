@@ -42,8 +42,8 @@ export type AiEvent =
   | { type: 'activity' };
 
 // One attempt: its events in emission order.
-export interface Provider {
-  streamEvents(task: AiTask, signal: AbortSignal): AsyncIterable<AiEvent>;
+export interface Provider<Task = AiTask> {
+  streamEvents: (task: Task, signal: AbortSignal) => AsyncIterable<AiEvent>;
 }
 
 export type ConnectionCheck = (signal: AbortSignal) => Promise<ConnectionResult>;

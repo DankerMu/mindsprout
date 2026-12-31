@@ -138,3 +138,15 @@ Change surface: Import task builder and typed ordered user content.
 - Review focus: consistent one-based labels, Unicode ranges, exactly one evidence-first tool option where required, one-turn extraction, eight-turn tree result, medium effort and fixed source-language instructions. The 8000-token output limit remains adapter-owned.
 
 Required evidence: Vitest Import suite covers both scopes and all variants, a scan, page and scalar ranges, corrections and duplicate facts, selected-target outline isolation, ordered note observations, wrong source variants and tool ordering. Verify legacy paste and no new provider calls.
+
+## Task 13.1 contract
+
+Change surface: Anthropic adapter and its injected transport suite.
+
+- Invariant: a confirmed MaterialTask can use only its selected endpoint, model and inline ordered data. Keep the typed material provider entry separate from adapters without support. Reuse the existing client setup, user response guard, abort signal and turn loop.
+- Preserve text tasks including direct JSON Import fallback behavior. Omit fallback beta and options for all material turns. Set manual redirects and fail closed on 3xx, never issue a follow-up request. A fallback event must stop material processing, including on a continuation.
+- Siblings: turn decoding, request-body construction, continuation cache marker, provider error classification, user fetch guards and generation retry. Verify exactly one failed request on explicit image incompatibility or prohibited rerouting, keeping unrelated failures distinct.
+- Seams under test: the injected Anthropic transport with actual SDK serialization, material tasks and assembler. The current generation loop remains the owner of retries. No API keys, bytes or private model messages in outcomes.
+- Review focus: every changed line, wire user-block order, trusted errors, unoffered tree tools decoded before ordinary allowlist classification for material, no cross-attempt state.
+
+Required evidence: Vitest Anthropic transport observes two images with table text, last-block cache breakpoint and identical continuation, one-turn extraction, unsupported image, redirect, fallback, abort, limits, malformed JSON and premature tree calls. Assert codes and request counts including ordinary text controls.
