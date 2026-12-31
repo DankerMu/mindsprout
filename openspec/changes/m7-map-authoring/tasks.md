@@ -200,13 +200,15 @@ Minimal mergeable slice: atomic: The chosen boundaries and advertised call ceili
 
 ## 13. Send ordered Claude material without fallback
 
-- [ ] 13.1 Encode labelled image blocks inline with matching media type and first-user cache marker on its last block. Keep order on continuation, omit material fallback options, reject fallback blocks and redirects, classify explicit visual refusal as vision-unavailable. Maintain existing user response limits and abort handling.
+- [x] 13.1 Encode labelled image blocks inline with matching media type and first-user cache marker on its last block. Keep order on continuation, omit material fallback options, reject fallback blocks and redirects, classify explicit visual refusal as vision-unavailable. Maintain existing user response limits and abort handling.
   - Module: Anthropic provider adapter
   - Current: Claude sends text and permits server-side fallback.
   - After: 10.1
   - Specs: ai-provider
   - Outside: OpenAI-compatible transport and routing.
   - Verify: Vitest injected Claude transport suite inspects two turns around an intervening table, one-turn segment completion, cache marker, no redirect or fallback replay, one rejection on unsupported images and ordinary text compatibility. At this boundary distinguish a well-formed early tree call or missing evidence (terminal material-incomplete, no retry) from malformed wire JSON (ordinary pre-output retry only).
+  - Selected risk packs: schema, auth and secrets, concurrency, resource limits, error handling and legacy compatibility. Vitest Anthropic transport observes two images with table text, last-block cache breakpoint and identical continuation, one-turn extraction, unsupported image, redirect, fallback, abort, limits, malformed JSON and premature tree calls. Assert codes and request counts including ordinary text controls.
+  - Excluded: public HTTP route, configuration, file IO, release packaging and migration. No real provider, new endpoint, provider selection or changes to the OpenAI-compatible adapter.
 
 Suggested fixture level: expanded - Critical provider path carries private inputs and billing.
 

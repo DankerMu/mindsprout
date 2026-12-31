@@ -6,6 +6,7 @@ import {
   ProviderRefusedError,
   ProviderTransportError,
 } from '../domain/errors';
+import type { MaterialTask } from './import-prompt';
 import type { OpAssembler } from './op-assembler';
 import type { AiEvent, AiTask, Provider } from './provider';
 
@@ -141,7 +142,11 @@ function* emit(event: GenerateEvent, tally: Tally): Generator<GenerateEvent, voi
 }
 
 // A retry gets a fresh capture even if an adapter never creates its assembler.
-function trackAttempt(task: AiTask, report: GenerateOptions['onTruncation'], material: boolean) {
+function trackAttempt<T extends AiTask | MaterialTask>(
+  task: T,
+  report: GenerateOptions['onTruncation'],
+  material: boolean,
+) {
   let assembler: OpAssembler | undefined;
   const createAssembler: AiTask['createAssembler'] = (idFactory) => {
     assembler = task.createAssembler(idFactory);
@@ -156,9 +161,9 @@ function trackAttempt(task: AiTask, report: GenerateOptions['onTruncation'], mat
   };
 }
 
-async function* runAttempts(
-  provider: Provider,
-  task: AiTask,
+async function* runAttempts<T extends AiTask | MaterialTask>(
+  provider: Provider<T>,
+  task: T,
   signal: AbortSignal,
   link: AbortLink,
   tally: Tally,
@@ -201,9 +206,9 @@ async function* runAttempts(
 // one `ai.generate` log entry per exit. Returns normally on success and on client abort (the
 // caller tells them apart by `signal.aborted`); throws GenerationError otherwise.
 // Port precondition: a provider rejects promptly once its signal aborts, so no timer race here.
-export async function* generate(
-  provider: Provider,
-  task: AiTask,
+export async function* generate<T extends AiTask | MaterialTask>(
+  provider: Provider<T>,
+  task: T,
   signal: AbortSignal,
   options: GenerateOptions,
 ): AsyncGenerator<GenerateEvent, void, undefined> {
@@ -215,7 +220,8 @@ export async function* generate(
     ? undefined
     : linkAbort(signal, options.timeoutMs ?? DEFAULT_TIMEOUT_MS, task.limit);
   try {
-    const material = task.mode === 'import' && options.material === true;
+    const material =
+      task.mode === 'import' && (options.material === true || typeof task.user !== 'string');
     if (link !== undefined)
       yield* runAttempts(provider, task, signal, link, tally, options.onTruncation, material);
   } finally {

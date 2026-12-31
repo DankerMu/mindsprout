@@ -3,7 +3,8 @@ import type { TreeOp } from '../../src/contexts/ai/acl/map';
 import { chatTask, type ChatTaskInput } from '../../src/contexts/ai/application/chat-prompt';
 import { generateTask } from '../../src/contexts/ai/application/generate-prompt';
 import { growTask } from '../../src/contexts/ai/application/grow-prompt';
-import { importTask } from '../../src/contexts/ai/application/import-prompt';
+import { importTask, materialImportTask } from '../../src/contexts/ai/application/import-prompt';
+import { parseMaterialInput } from '../../src/contexts/ai/application/material-input';
 import type { AiEvent, AiTask, Provider } from '../../src/contexts/ai/application/provider';
 import { summaryTask } from '../../src/contexts/ai/application/summary-prompt';
 import type { TurnEnd } from '../../src/contexts/ai/application/turn-loop';
@@ -133,6 +134,33 @@ export function importRequest(
       ? { targetId: ROOT_ID, title: '', roots: [{ id: ROOT_ID, text: '', children: [] }] }
       : growForest('导入目标', ['旧 1', '旧 2', '旧 3', '旧 4']);
   return [importTask({ text, scope, ...target }), signal];
+}
+
+// Same ordered scans and table for both protocols, with one note sink per attempt suite.
+export function materialRequest(
+  scope: ImportScope | 'segment' | 'paste' = 'map',
+  onSegment = vi.fn(),
+) {
+  const roots = [{ id: ROOT_ID, text: 'private', children: [] }];
+  const target = {
+    scope: scope === 'node' ? ('node' as const) : ('map' as const),
+    targetId: ROOT_ID,
+    title: 'private',
+    roots,
+  };
+  if (scope === 'paste') return materialImportTask(target, { kind: 'paste', text: 'private' });
+  const scan = { kind: 'image', width: 1, height: 1 };
+  const parts = [
+    { ...scan, id: 1, page: 1, mediaType: 'image/png', bytes: Uint8Array.of(1, 2) },
+    { kind: 'table', id: 2, page: 2, text: 'private\t2' },
+    { ...scan, id: 3, page: 2, mediaType: 'image/jpeg', bytes: Uint8Array.of(3) },
+  ];
+  const kind = scope === 'segment' ? { kind: 'segment', segment: 1 } : { kind: 'whole' };
+  const input = parseMaterialInput({ ...kind, pages: 2, parts });
+  if (input?.kind === 'segment')
+    return materialImportTask(target, { kind: 'segment', input, onSegment });
+  if (input?.kind === 'whole') return materialImportTask(target, { kind: 'file', input });
+  throw Error('invalid material fixture');
 }
 
 // The Chat forest, aliased n1..n5 in pre-order: the primary root with 节点甲 (noted), 节点乙
