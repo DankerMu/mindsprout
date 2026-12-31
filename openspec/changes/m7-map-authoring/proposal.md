@@ -54,3 +54,9 @@ The editor, map store, account persistence, AI tasks and both provider adapters,
 - Issue type: test. Fixture level: compact. Upstream suggested level: compact (agree, isolated in-memory test helper).
 - Blast radius: a false pass could qualify a weaker candidate.
 - Selected risk packs: Legacy compatibility / examples, Error handling / partial outputs. Evidence floor: replay the frozen pairs and vetoes with Vitest in the node project.
+
+### Task 4.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: ambiguous or reordered parts could lose evidence before the model receives it.
+- Selected risk packs: schema, resource limits, legacy compatibility, error handling. Evidence floor: AI application contract tests, scoped coverage, typecheck and boundaries. Keep this port on the material integration branch until consumed.

@@ -78,3 +78,15 @@ None for implementation. Model quality, converter isolation and platform capacit
 ## Not yet specified
 
 None.
+
+## Task 4.1 contract
+
+- Change surface: AI application conversion port and typed inputs to the Import task builder.
+- Must preserve: the string user turn and existing Generate, Grow, JSON Import, Chat and Summary call sites. Do not widen a text-only adapter to accept and ignore visual input.
+- Must add: ordered text, table and inline image parts with stable one-based positions, optional one-based pages, positive integral pixel dimensions and nonempty PNG or JPEG bytes.
+- Governing invariant: every part is unambiguous, every page and part keeps its source identity. The consumer receives the entire validated input or nothing.
+- Sibling surfaces: future reader, planner and task builder. Keep material distinct from a transport-ready text task until the builder and transports consume it.
+- Seams under test: the application conversion boundary and discriminated Import input. A whole source numbers parts from one. A segment may start later and carries its original part ids, page and any half-open scalar ranges. Synthesis accepts ordered notes rather than raw source.
+- Required evidence: cover a scan-only page, skipped blank pages, mixed parts, text-only compatibility, invalid shape, page order, duplicate ids, invalid dimensions, empty input and bad discriminants. Reject before any outbound work.
+- Non-goals: parsing document bytes, token planning, evidence-tool validation, HTTP or adapter encoding. Those remain with their dedicated slices.
+- Review focus: strictness, retained source ordinals, text compatibility and failure without material leakage.
