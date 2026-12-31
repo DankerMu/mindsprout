@@ -60,3 +60,9 @@ The editor, map store, account persistence, AI tasks and both provider adapters,
 - Issue type: feature. Fixture level: compact. Upstream suggested level: compact (agree, fixed Generate instruction).
 - Blast radius: changing protocol, language or the cache prefix per request would break stable Generate calls.
 - Selected risk packs: Legacy compatibility / examples and Documentation / migration notes. Evidence floor: scoped prompt Vitest, typecheck, boundaries, TECH §5.5 and changeset.
+
+### Task 6.1
+
+- Issue type: feature. Fixture level: compact. Upstream suggested level: compact (agree, fixed Import instruction).
+- Blast radius: changing protocol, language or the cache prefix per request would break stable Import calls.
+- Selected risk packs: Legacy compatibility / examples and Documentation / migration notes. Evidence floor: scoped prompt Vitest, typecheck, boundaries, TECH §5.5 and changeset.
