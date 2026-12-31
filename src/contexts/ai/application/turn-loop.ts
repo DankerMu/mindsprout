@@ -35,6 +35,12 @@ interface Reply {
   said: boolean;
 }
 
+function checkOffered(name: string, offered: ReadonlySet<string>, assembler: OpAssembler) {
+  if (offered.has(name)) return;
+  assembler.checkUnoffered?.(name);
+  throw new ProviderOutputError('tool call names an unoffered tool');
+}
+
 // Drains one turn, yielding each op once its input is assembled and each text, usage or activity
 // item as it arrives; those never reach the assembler. `open` is true only while
 // the turn is suspended on an item being processed: an assembler error, an abort or a consumer
@@ -66,7 +72,7 @@ async function* drainTurn(
         continue;
       }
       const { name, input } = item;
-      if (!offered.has(name)) throw new ProviderOutputError('tool call names an unoffered tool');
+      checkOffered(name, offered, assembler);
       for (const op of assembler.assemble({ name, input })) {
         yield { type: 'op', op };
         signal.throwIfAborted();
@@ -112,6 +118,7 @@ export async function* runTurnLoop({
   }
   // An abort during the last turn wins over both normal completion and invalid output.
   signal.throwIfAborted();
+  assembler.validateEnd?.();
   // A text task may answer in words only; any other task needs an accepted call.
   if (assembler.accepted === 0 && !reply.said) {
     throw new ProviderOutputError('attempt ended without an accepted call or reply text');

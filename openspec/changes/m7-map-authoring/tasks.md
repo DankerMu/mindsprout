@@ -136,13 +136,15 @@ Minimal mergeable slice: atomic: Visual and segment payloads share one coverage 
 
 ## 9. Finalize evidence on the successful attempt only
 
-- [ ] 9.1 Extend the shared assembler completion contract to require record_visuals first and once for whole visual tasks, or exactly one record_segment and no tree tools for extraction. Release the internal note only on normal completion. Reject malformed wire JSON first. Check decoded tree calls for outstanding evidence before the ordinary tool allowlist and emit no evidence events.
+- [x] 9.1 Extend the shared assembler completion contract to require record_visuals first and once for whole visual tasks, or exactly one record_segment and no tree tools for extraction. Release the internal note only on normal completion. Reject malformed wire JSON first. Check decoded tree calls for outstanding evidence before the ordinary tool allowlist and emit no evidence events.
   - Module: Import tool assembly and turn completion
   - Current: An attempt with no accepted tool normally produces retryable invalid-output.
   - After: 8.1
   - Specs: ai-provider
   - Outside: Transport encoding and segment scheduling.
   - Verify: Vitest turn-loop suite verifies one request and terminal material-incomplete on natural end without evidence, repeated evidence or premature tree calls including node set_title and segment add_children. Without outstanding evidence, an unoffered node title follows ordinary invalid-output rules. Repeated malformed wire JSON or unrelated unoffered calls before emission fail after exactly two requests. No evidence leaks or carries across attempts.
+  - Selected risk packs: error handling, schema, concurrency, secrets and compatibility. Vitest turn and generation suites assert exact call counts, terminal codes, no note on failure, no transfer across retries, no evidence events and continued legacy behavior. Test ordinary completion, abort after evidence and invalid JSON represented by the adapter error.
+  - Excluded: HTTP, configuration, IO, auth changes, resource ceiling changes, release and migration. Transport parsing, model payloads, planning and segment scheduling belong to downstream tasks.
 
 Suggested fixture level: expanded - Attempt state controls paid retries and publication.
 
