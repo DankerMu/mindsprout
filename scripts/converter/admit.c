@@ -89,12 +89,14 @@ static void nameOf(Bytes entry, char name[32]) {
     name[n] = 0;
     if (!strcmp(name, ".") || !strcmp(name, "..") || !strcmp(name, "macros") ||
         !strcmp(name, "vba") || !strcmp(name, "_vba_project") ||
+        !strcmp(name, "\006dataspaces") || !strcmp(name, "\tdrmcontent") ||
         !strcmp(name, "encryptedpackage") || !strcmp(name, "encryptioninfo")) exit(UNSUPPORTED);
 }
 
-static unsigned streamSize(Bytes entry) {
+static unsigned streamSize(Bytes entry, unsigned sectorWidth) {
     unsigned size = u32(entry + 120);
-    if (u32(entry + 124) || size > LIMIT) exit(1);
+    // MS-CFB 2.6.3: v3 (512-byte sectors) can leave the high DWORD uninitialized.
+    if ((sectorWidth == 4096 && u32(entry + 124)) || size > LIMIT) exit(1);
     return size;
 }
 
@@ -107,7 +109,8 @@ static void document(Stream word, Stream tables[2]) {
     if (word.size < 32) exit(1);
     if (u16(fib) != 0xa5ec) exit(UNSUPPORTED);
     unsigned flags = u16(fib + 10);
-    if (flags & (0x100 | 0x800 | 0x8000)) exit(UNSUPPORTED);
+    // fObfuscated only qualifies fEncrypted. Refuse encryption and write passwords.
+    if (flags & (0x100 | 0x800)) exit(UNSUPPORTED);
     Stream table = tables[(flags >> 9) & 1];
     if (word.size < 154 || u16(fib + 32) != 14 || u16(fib + 62) != 22 ||
         u32(fib + 64) > word.size) exit(1);
@@ -139,7 +142,10 @@ static void document(Stream word, Stream tables[2]) {
         if (endCp <= start || position > word.size ||
             endCp - start > (word.size - position) / (compressed ? 1 : 2)) exit(1);
     }
-    if (u32(cp) < u32(fib + 76)) exit(1);
+    // MS-DOC 2.8.35: skip the reserved field at byte 88. Subdocuments add one final CP.
+    uint64_t others = (uint64_t)u32(fib + 80) + u32(fib + 84) + u32(fib + 92) +
+                      u32(fib + 96) + u32(fib + 100) + u32(fib + 104);
+    if (u32(cp) != u32(fib + 76) + others + (others != 0)) exit(1);
 }
 
 static void checkUnused(Sectors s) {
@@ -157,7 +163,7 @@ static void directory(Bytes root, unsigned count, Sectors regular, Sectors mini)
     for (unsigned head = 0; head < tail; head++) {
         unsigned id = queue[head];
         Bytes entry = root + 128 * id;
-        unsigned kind = entry[66], size = streamSize(entry);
+        unsigned kind = entry[66], size = streamSize(entry, regular.width);
         char name[32];
         nameOf(entry, name);
         if (!id) {
@@ -172,8 +178,9 @@ static void directory(Bytes root, unsigned count, Sectors regular, Sectors mini)
             Sectors s = size < 4096 ? mini : regular;
             unsigned blocks = (size + s.width - 1) / s.width;
             if (target) {
-                if (target->data || !blocks || blocks > s.count) exit(1);
-                *target = (Stream){ allocate(blocks, s.width), size };
+                if (target->data || blocks > s.count) exit(1);
+                // Distinguish a present but empty unused table from a missing stream.
+                *target = (Stream){ allocate(blocks ? blocks * s.width : 1, 1), size };
             }
             chain(s, u32(entry + 116), blocks, target ? target->data : NULL);
         } else if (kind != 1 || size || u32(entry + 116)) exit(1);
@@ -214,7 +221,7 @@ static void inspect(Bytes h, size_t size) {
     unsigned char *root = allocate(count, width);
     unsigned entries = chain(regular, u32(h + 48), dirs ? dirs : UINT32_MAX, root) / 128;
     if (!entries) exit(1);
-    unsigned miniSize = streamSize(root), miniCount = miniSize / 64;
+    unsigned miniSize = streamSize(root, width), miniCount = miniSize / 64;
     unsigned char *data = allocate(count, width);
     Sectors mini = { data, allocate(count, width), allocate(miniCount + 1, 1), miniCount, 64 };
     unsigned tableSize = chain(regular, u32(h + 60), u32(h + 64), mini.fat);
