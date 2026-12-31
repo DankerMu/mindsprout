@@ -14,7 +14,8 @@ RUN test -n "$NODE_VERSION" && apt-get update \
   && mkdir /opt/node && tar -xJf "node-v$NODE_VERSION-linux-x64.tar.xz" -C /opt/node --strip-components=1 --no-same-owner
 
 # base: Ubuntu with that Node and the pinned pnpm from the npm registry, both checked by version.
-FROM --platform=linux/amd64 ubuntu:24.04 AS base
+# The converter package delta is relative to this precise amd64 root filesystem.
+FROM --platform=linux/amd64 ubuntu:24.04@sha256:2cdbdced2e493da98397988c0b9d4da21e8d4e4294a9bda51ee17d2df95e246a AS base
 ARG NODE_VERSION
 ARG PNPM_VERSION
 COPY --from=node /opt/node /opt/node
@@ -40,12 +41,20 @@ RUN pnpm build && rm -rf .next/cache \
   && find .next/server .next/build -name '*.map' -delete \
   && sh scripts/deploy/env-check-build.sh env-check
 
+# Keep the converter independent of application sources and the pnpm lockfile.
+FROM base AS converter
+COPY scripts/material-image-records.sh /opt/material/verify.sh
+RUN --mount=type=bind,from=node,source=/etc/ssl/certs/ca-certificates.crt,target=/etc/ssl/certs/ca-certificates.crt \
+    --mount=type=bind,source=scripts/material-image-install.sh,target=/tmp/install.sh \
+    /bin/bash /tmp/install.sh
+
 # runtime: the production dependencies, installed with lifecycle scripts disabled, cleared of the
 # development dependencies that production packages name as peers by prune-dev-dependencies.mjs (bound
 # for this step only, not kept), and verified by pnpm native:installed; either fails the build when it
 # fails. Then the build output; the migrations and their runner; the environment check, run as
 # `node env-check/scripts/deploy/env-check.js`.
-FROM inputs AS runtime
+FROM converter AS runtime
+COPY --from=inputs /app/ /app/
 RUN --mount=type=bind,source=scripts/deploy/prune-dev-dependencies.mjs,target=/tmp/prune.mjs \
   pnpm install --prod --frozen-lockfile --ignore-scripts --store-dir /tmp/pnpm-store \
   && rm -rf /tmp/pnpm-store && node /tmp/prune.mjs /app && pnpm native:installed
@@ -58,6 +67,7 @@ COPY --from=build /app/.next ./.next
 # next start writes its runtime cache under .next/cache; the rest of /app stays root's, read-only.
 RUN install -d -o mindsprout -g mindsprout .next/cache
 USER mindsprout
+RUN --network=none --mount=type=bind,source=scripts/material-image-inventory.sh,target=/tmp/inventory.sh /bin/sh /tmp/inventory.sh
 # The environment check reads NODE_ENV as the server does: next start runs in production.
 ENV NODE_ENV=production
 EXPOSE 3000

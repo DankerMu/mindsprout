@@ -221,3 +221,15 @@ Change surface: local image qualification CLI, daily command table, verification
 - Review focus: hostile CLI/environment, omitted or wrong image, source/driver consistency, fail-closed mount and container arguments, no secret-bearing error output or weakened checks.
 
 Required evidence: pnpm test:guardrails proves registration, exact local arguments and phase dispatch for bare and inventory, rejection of unrecognised phases, absent or incompatible image, remote engine and nonzero driver. Check both command tables and configuration mirror, type/format and scope. No server required.
+
+## Task 20.1 contract
+
+Change surface: linux/amd64 application image and offline inventory qualification.
+
+- Invariant: qualify only the exact converter packages and supporting dependencies from a pinned, authenticated Ubuntu source. Record the resolved binary and corresponding source versions. Include applicable notices, licenses and matching source provisions in the image, not a live download requirement. A generic license URL is insufficient.
+- Preserve the Ubuntu 24.04 amd64 app, Node and pnpm pins, unprivileged runtime user, offline three-service bundle, health check, existing credential boundaries and isolated local driver. Keep build-only tools outside the runtime unless required for conversion.
+- Siblings: Dockerfile, committed inventory driver and its guardrail fixtures, notices and package records. Retain the existing command and its local-only guard. No untracked sources, host Office installation, deployment or paid request.
+- Seams under test: local build from the clean candidate and the inventory command from that same commit. Verify actual Writer DOC and DOCX filter registration, Poppler tools, matching CJK and Latin font support and readable per-package records. Document rebuild and failure handling.
+- Review focus: authenticated archives, version drift or missing package and license material hard-fail. Never lower or skip signature checks. Revert as a unit before downstream converters use the image.
+
+Required evidence: Run pnpm deploy:build and pnpm test:material-image inventory on the same commit. Cover tampered version, missing dependency, filter, font, copyright and source record with local rejection cases. Run test:guardrails for the command and test:deploy for existing image contracts.

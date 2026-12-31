@@ -22,6 +22,7 @@ For a new tag, run these commands in order. Stop at the first failure throughout
 
 ```sh
 pnpm deploy:build &&
+  pnpm test:material-image inventory &&
   pnpm deploy:bundle
 ```
 
@@ -33,6 +34,14 @@ Both files stay uncommitted in `deploy/out/`.
 - `mindsprout-<tag>.tar.sha256`
 
 Freeze the pair from shipment to the acceptance server until the owner ticks the hand-over in the Epic. Keep both originals. After owner acceptance, identify the tag running at acceptance, including any later fix. Verify the archive's SHA-256 against its checksum file, record that tag and digest in the Epic and tell the owner both paths. The owner confirms hand-over and carries those exact files to production. Use the [operator's guide](deployment-operator.md) for placement, checksum verification and installation.
+
+### Converter inventory
+
+Use the same checkout and local Docker engine for the build and the inventory check. Record the tag, image ID and passing phase. The driver runs without network access as the application user. It checks the installed files and links, the Writer launchers and import filters for Word 97 and Office Open XML, and the Noto Sans CJK SC and Liberation Sans fonts. It starts each required Poppler utility with `-v`. File conversion in isolation still needs its own rehearsal.
+
+Keep the [converter notices and corresponding sources](deployment-operator.md#converter-notices-and-corresponding-sources) with the image.
+
+If the build or inventory check fails, stop before bundling. Check the selected local image and the build log. Rebuild from the same clean commit for a transient download failure. For a pin update, review the amd64 base digest, signed [Ubuntu snapshot](https://snapshot.ubuntu.com/), binary and source versions, notices and Writer filter registration together. Recompute the five pins in `scripts/material-image-inventory.sh` from those reviewed artifacts, including the installed payload digest defined in `scripts/material-image-records.sh`. Qualify the new commit. A missing source, unresolved redistribution term or mismatched digest blocks hand-over.
 
 ## Acceptance server
 
@@ -127,6 +136,8 @@ Consult [authority and failure handling](../../AGENTS.md#servers) before retryin
 | `pnpm deploy:tunnel` | The stack stays unchanged. Check the direct destination, authentication and local port availability. Retry after resolving the cause and confirming the old tunnel has ended.                                                                                                                                                                              |
 
 ## Known Limitations
+
+The first converter build needs access to the Ubuntu archive and adds about 1.51 GB of compressed source packages to the image. Allow for the expanded application, the archive and retained prior releases when sizing local and destination storage. The preflight minimum alone does not estimate that working space.
 
 Run one `secrets` command at a time. Concurrent writes can overwrite each other. A power loss just after `secrets init` may leave the file incomplete. Recovery may require the operator's protected copy.
 
