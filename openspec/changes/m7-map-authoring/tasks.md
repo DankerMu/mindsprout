@@ -22,7 +22,7 @@ Minimal mergeable slice: atomic: The same review needs the cross-cutting boundar
 
 ## 2. Freeze bilingual examples and blind scoring keys
 
-- [ ] 2.1 Write the exact bilingual A–D prompts, disordered texts and reference facets before tuning. Define exclusions, random side masking, immutable pre-M7 release baseline and separate visual answer keys. Obtain the owner’s dated freeze of exact strings, keys and masking protocol in the Epic before either prompt is tuned.
+- [x] 2.1 Write the exact bilingual A–D prompts, disordered texts and reference facets before tuning. Define exclusions, random side masking, immutable pre-M7 release baseline and separate visual answer keys. Obtain the owner’s dated freeze of exact strings, keys and masking protocol in the Epic before either prompt is tuned.
   - Module: Quality reference set
   - Current: Live checks assert timing and depth without judging usefulness.
   - After: -
@@ -38,13 +38,16 @@ Minimal mergeable slice: atomic: Frozen examples need matching keys to prevent p
 
 ## 3. Prove independent quality gates on recorded scores
 
-- [ ] 3.1 Add a test-only score reducer consumed by recorded bilingual scorecards. Reject unpaired sides, duplicate or missing IDs, unblinded settings, fabricated key facts and missing chart or scan evidence. Surface per-pair reasons.
+- [x] 3.1 Add a test-only score reducer consumed by recorded bilingual scorecards. Reject unpaired sides, duplicate or missing IDs, unblinded settings, fabricated key facts and missing chart or scan evidence. Surface per-pair reasons.
   - Module: Evaluation test fixtures
   - Current: No replay checks that a pooled win can mask material losses.
   - After: 2.1
   - Specs: authoring-quality
   - Outside: Live traffic and runtime scoring.
   - Verify: Vitest quality suite proves independent win counts, lower file/paste score, tie failure, changed model refusal and fabricated-fact veto on otherwise winning scores. Match all manifest IDs to the frozen bilingual reference keys.
+  - Legacy compatibility / examples selected. Use the [frozen rubric](../../../docs/authoring-quality.md) and [approval](https://github.com/DankerMu/mindsprout/issues/1034#issuecomment-8239187625). Replay 40 locked scores from A–D in both languages, keyed by pair, group and source. Check four or six integer dimensions in 0–2. Compare material totals 11 and 8 to baseline 9 as one loss, never pool groups or count ties as wins.
+  - Error handling / partial outputs selected. In the same node Vitest suite require pair-specific diagnostics on missing, duplicate or mismatched scores, changed sample or settings, invalid blind protocol, fabrication on either candidate and missing or failed A scans, B charts or mixed C. A complete valid winning batch must pass. No partial batch can qualify.
+  - Excluded: public API, config, file IO, persisted schema, auth, concurrency, resource limits, packaging and migration. Test support only, with no public reader, model traffic, rubric changes or runtime dependencies. Run `pnpm vitest run tests/support/authoring-quality.test.ts` and scoped coverage on the helper.
 
 Suggested fixture level: compact - Offline fixture logic.
 

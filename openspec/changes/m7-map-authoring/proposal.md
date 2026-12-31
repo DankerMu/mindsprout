@@ -48,3 +48,9 @@ The editor, map store, account persistence, AI tasks and both provider adapters,
 - Issue type: test (reference document only). Fixture level: none. Upstream suggested level: none (agree).
 - Blast radius: changing prompts, answers or masking after seeing results invalidates both bilingual comparisons.
 - Selected risk packs: Documentation / migration notes and Legacy compatibility / examples. Evidence floor: task 2.1 rubric audit, `pnpm docs:check` and dated owner approval of the exact revision in the Epic.
+
+### Task 3.1
+
+- Issue type: test. Fixture level: compact. Upstream suggested level: compact (agree, isolated in-memory test helper).
+- Blast radius: a false pass could qualify a weaker candidate.
+- Selected risk packs: Legacy compatibility / examples, Error handling / partial outputs. Evidence floor: replay the frozen pairs and vetoes with Vitest in the node project.
