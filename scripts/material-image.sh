@@ -8,9 +8,10 @@ export GIT_NO_REPLACE_OBJECTS=1 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=
 export GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL=
 CMD=test:material-image
 . scripts/deploy/commit.sh
-phases=(inventory)
+phases=(inventory sandbox)
 if [ "$#" -gt 0 ]; then
-  [ "$#" -eq 1 ] && [ "$1" = inventory ] || dev_refuse "$CMD: expected inventory or no phase"
+  [ "$#" -eq 1 ] && [[ "$1" = inventory || "$1" = sandbox ]] ||
+    dev_refuse "$CMD: expected inventory, sandbox or no phase"
   phases=("$1")
 fi
 
@@ -55,9 +56,14 @@ chmod -R a+rX "$work/suite"
 
 for phase in "${phases[@]}"; do
   printf '%s: %s %s %s\n' "$CMD" "$phase" "$app" "$image"
+  # Only the sandbox phase needs writable space, private to its disposable container.
+  set --
+  if [ "$phase" = sandbox ]; then
+    set -- --tmpfs /tmp:rw,noexec,nodev,nosuid,size=256m,mode=1777
+  fi
   client run --rm --pull=never --platform=linux/amd64 --network=none \
     --read-only --no-healthcheck --user=10001:10001 --cap-drop=ALL \
-    --security-opt=no-new-privileges \
+    --security-opt=no-new-privileges "$@" \
     --mount "type=bind,src=$work/suite,dst=/qualification,readonly" \
     --entrypoint=/bin/sh "$image" "/qualification/$phase.sh" >/dev/null ||
       dev_refuse "$CMD: $phase failed"

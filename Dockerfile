@@ -13,6 +13,21 @@ RUN test -n "$NODE_VERSION" && apt-get update \
   && grep " node-v$NODE_VERSION-linux-x64.tar.xz\$" SHASUMS256.txt | sha256sum -c - \
   && mkdir /opt/node && tar -xJf "node-v$NODE_VERSION-linux-x64.tar.xz" -C /opt/node --strip-components=1 --no-same-owner
 
+# Keep the compiler and the LibreOfficeKit headers out of the runtime.
+FROM node AS launcher
+WORKDIR /build
+RUN rm /etc/apt/sources.list.d/ubuntu.sources && for suite in noble noble-updates noble-security; do \
+    echo "deb https://snapshot.ubuntu.com/ubuntu/20261229T000000Z $suite main"; done > /etc/apt/sources.list \
+  && apt-get -o Acquire::Retries=4 update --error-on=any \
+  && apt-get -o Acquire::Retries=4 install -y --no-install-recommends gcc libc6-dev \
+  && apt-get download libreofficekit-dev=4:24.2.7-0ubuntu0.24.04.7 \
+  && dpkg-deb -x libreofficekit-dev_*.deb /kit
+COPY scripts/converter/ ./
+RUN mkdir /out && flags="-O2 -Wall -Wextra -Werror" \
+  && cc $flags policy.c launch.c -o /out/launch \
+  && cc $flags policy.c probe.c -o /out/probe \
+  && cc $flags -I/kit/usr/include word.c -ldl -o /out/word
+
 # base: Ubuntu with that Node and the pinned pnpm from the npm registry, both checked by version.
 # The converter package delta is relative to this precise amd64 root filesystem.
 FROM --platform=linux/amd64 ubuntu:24.04@sha256:2cdbdced2e493da98397988c0b9d4da21e8d4e4294a9bda51ee17d2df95e246a AS base
@@ -54,6 +69,7 @@ RUN --mount=type=bind,from=node,source=/etc/ssl/certs/ca-certificates.crt,target
 # fails. Then the build output; the migrations and their runner; the environment check, run as
 # `node env-check/scripts/deploy/env-check.js`.
 FROM converter AS runtime
+COPY --from=launcher /out/ /opt/material/
 COPY --from=inputs /app/ /app/
 RUN --mount=type=bind,source=scripts/deploy/prune-dev-dependencies.mjs,target=/tmp/prune.mjs \
   pnpm install --prod --frozen-lockfile --ignore-scripts --store-dir /tmp/pnpm-store \

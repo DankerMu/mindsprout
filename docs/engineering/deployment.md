@@ -22,7 +22,7 @@ For a new tag, run these commands in order. Stop at the first failure throughout
 
 ```sh
 pnpm deploy:build &&
-  pnpm test:material-image inventory &&
+  pnpm test:material-image &&
   pnpm deploy:bundle
 ```
 
@@ -35,13 +35,18 @@ Both files stay uncommitted in `deploy/out/`.
 
 Freeze the pair from shipment to the acceptance server until the owner ticks the hand-over in the Epic. Keep both originals. After owner acceptance, identify the tag running at acceptance, including any later fix. Verify the archive's SHA-256 against its checksum file, record that tag and digest in the Epic and tell the owner both paths. The owner confirms hand-over and carries those exact files to production. Use the [operator's guide](deployment-operator.md) for placement, checksum verification and installation.
 
-### Converter inventory
+### Converter qualification
 
-Use the same checkout and local Docker engine for the build and the inventory check. Record the tag, image ID and passing phase. The driver runs without network access as the application user. It checks the installed files and links, the Writer launchers and import filters for Word 97 and Office Open XML, and the Noto Sans CJK SC and Liberation Sans fonts. It starts each required Poppler utility with `-v`. File conversion in isolation still needs its own rehearsal.
+Use the same checkout and local Docker engine for the build and both checks. Record the tag, image ID and both passing phases. Each phase runs offline as the application user. To investigate a failure, run one phase at a time.
+
+- `pnpm test:material-image inventory` checks the installed files and links, Writer launchers, Word 97 and Office Open XML import filters, Noto Sans CJK SC and Liberation Sans fonts. It starts each required Poppler utility with `-v`.
+- `pnpm test:material-image sandbox` checks file access, sockets, environment, descriptors, resource limits and refusal on isolation failure. It also reads a synthetic PDF through the launcher. The local kernel must meet the [server requirements](deployment-operator.md#what-the-server-needs). CPU emulation alone does not guarantee support.
+
+Invoke `/opt/material/launch` directly as UID 10001 in a fresh mode 0700 directory matching `/tmp/mindsprout-XXXXXX` with a generated suffix. Use `doc` or `docx` to convert the matching `source.doc` or `source.docx` to `source.pdf`. For `source.pdf`, use `info`, `images`, `text` or `page N` (1–100) once per output. These write `info`, `images`, `text.xml` or `page-N.png`. Exit 42 means the launcher refused the operation. Treat it as 422 `conversion-failed` and discard the job.
 
 Keep the [converter notices and corresponding sources](deployment-operator.md#converter-notices-and-corresponding-sources) with the image.
 
-If the build or inventory check fails, stop before bundling. Check the selected local image and the build log. Rebuild from the same clean commit for a transient download failure. For a pin update, review the amd64 base digest, signed [Ubuntu snapshot](https://snapshot.ubuntu.com/), binary and source versions, notices and Writer filter registration together. Recompute the five pins in `scripts/material-image-inventory.sh` from those reviewed artifacts, including the installed payload digest defined in `scripts/material-image-records.sh`. Qualify the new commit. A missing source, unresolved redistribution term or mismatched digest blocks hand-over.
+If the build or either check fails, stop before bundling. Check the selected local image and the build log. Rebuild from the same clean commit for a transient download failure. For a pin update, review the amd64 base digest, signed [Ubuntu snapshot](https://snapshot.ubuntu.com/), binary and source versions, LibreOfficeKit headers, notices and Writer filter registration together. Recompute the five pins in `scripts/material-image-inventory.sh` from those reviewed artifacts, including the installed payload digest defined in `scripts/material-image-records.sh`. Qualify the new commit. A missing source, unresolved redistribution term or mismatched digest blocks hand-over.
 
 ## Acceptance server
 

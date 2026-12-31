@@ -233,3 +233,15 @@ Change surface: linux/amd64 application image and offline inventory qualificatio
 - Review focus: authenticated archives, version drift or missing package and license material hard-fail. Never lower or skip signature checks. Revert as a unit before downstream converters use the image.
 
 Required evidence: Run pnpm deploy:build and pnpm test:material-image inventory on the same commit. Cover tampered version, missing dependency, filter, font, copyright and source record with local rejection cases. Run test:guardrails for the command and test:deploy for existing image contracts.
+
+## Task 21.1 contract
+
+Change surface: Linux converter launcher in existing amd64 image, local sandbox driver and phase dispatcher.
+
+- Invariant: before a parser can open source bytes, restrict the whole child tree to trusted executable choices, read-only runtime assets and its one private workspace. No shell expansion, application credentials, inherited host descriptors, external fetches or write access outside that workspace. Fail closed if any necessary isolation control is unavailable.
+- Preserve the existing non-root 10001 app, local nonprivileged driver and offline qualification. The same commit image must pass inventory and sandbox. Never change the daemon, whitelist a test by host identity, bypass required controls or report a refusal as successful confinement.
+- Siblings: build-only dependencies and any installed launcher, local phase runner, real converter tools, future job supervisor (22.1) and editor error mapping. Use generated filenames only and keep profile, macro and external-action controls explicit. A fixed isolation error maps to 422 conversion-failed before any user parser launch. A later HTTP slice owns actual responses.
+- Seams under test: a real benign child under the exact production launcher policy in the offline candidate. Exercise restricted reads and writes with synthetic sentinels, denied network at child level, cleared environment and descriptor set, 1 GiB address-space limit per process, at most 32 processes, and a forced setup failure without input access. Keep test probes separate from selectable parser commands.
+- Review focus: allowlist and file identity through symlinks, inherited restrictions and limits, untrusted argument rejection, fixed diagnostics and clean refusal on incompatible kernels. Verify actual kernel support on the qualification host rather than relying on image architecture alone.
+
+Required evidence: Run guardrail coverage for bare, inventory, sandbox and invalid arguments. Build the actual linux/amd64 tag, run pnpm test:material-image sandbox and recheck inventory. Require positive and negative offline proof, including unavailable isolation. No privileged container or Docker socket mounts.
