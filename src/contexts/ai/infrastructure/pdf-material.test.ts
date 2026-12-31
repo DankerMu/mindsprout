@@ -1,6 +1,5 @@
-import { crc32, deflateSync } from 'node:zlib';
 import { expect, it, vi } from 'vitest';
-import { report, page, documentText, line } from '../../../../tests/support/pdf-layout';
+import { chunk, png, report, page, documentText, line } from '../../../../tests/support/pdf-layout';
 import { readPdfMaterial } from './pdf-material';
 
 const signal = new AbortController().signal;
@@ -11,27 +10,6 @@ const table =
   line(80, 212, ['西床']) +
   line(292, 212, ['23']);
 
-function chunk(type: string, bytes: Buffer) {
-  const buffer = Buffer.alloc(12 + bytes.length);
-  buffer.writeUInt32BE(bytes.length);
-  buffer.write(type, 4);
-  bytes.copy(buffer, 8);
-  buffer.writeUInt32BE(crc32(buffer.subarray(4, -4)), buffer.length - 4);
-  return buffer;
-}
-function png(width = 1132, height = 1600, pixels = Buffer.alloc((width * 3 + 1) * height)) {
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(width);
-  header.writeUInt32BE(height, 4);
-  header[8] = 8;
-  header[9] = 2;
-  return Buffer.concat([
-    Buffer.from('89504e470d0a1a0a', 'hex'),
-    chunk('IHDR', header),
-    chunk('IDAT', deflateSync(pixels)),
-    chunk('IEND', Buffer.alloc(0)),
-  ]);
-}
 const image = png();
 
 const svg = (content = '') =>

@@ -198,3 +198,9 @@ The editor, map store, account persistence, AI tasks and both provider adapters,
 - Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
 - Blast radius: Omitting a diagram or scan loses facts silently. Rendering unnecessary pages changes cost and can overflow the image budget.
 - Selected risk packs: image format and units, page order, filesystem and process isolation, resource limits, errors, privacy and release compatibility. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
+
+### Task 28.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: Reporting success on a missing, invalid or incomplete intermediate document loses evidence or misattributes a converter failure to the source.
+- Selected risk packs: format compatibility, process isolation, path and profile safety, ordering, limits, confidentiality and failure handling. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.

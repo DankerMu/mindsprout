@@ -440,13 +440,15 @@ Minimal mergeable slice: atomic: Selection and placement of each rendered page d
 
 ## 28. Convert both admitted Word formats to PDF
 
-- [ ] 28.1 Use the confined LibreOffice converter with fixed fonts, locale, private profile and disabled active content and link updates. Hand the resulting PDF to the same page reader and renderer. Require a complete reproducible result.
+- [x] 28.1 Use the confined LibreOffice converter with fixed fonts, locale, private profile and disabled active content and link updates. Hand the resulting PDF to the same page reader and renderer. Require a complete reproducible result.
   - Module: Office conversion adapter
   - Current: The PDF path cannot consume Word binaries.
   - After: 24.1, 25.1, 27.1
   - Specs: document-intake
   - Outside: Native file submission, PDF extraction rules and alternate conversion services.
   - Verify: Vitest office adapter suite routes both Word formats through the shared PDF path with the correct filter, rejects missing output and incomplete conversion with 422 conversion-failed and never returns a partial tree or raw diagnostic.
+  - Selected risk packs: format compatibility, process isolation, path and profile safety, ordering, limits, confidentiality and failure handling. Vitest exercises both formats repeatedly through the shared path, fixed filter and private profile, complete ordered material, source rejection and overflow, missing, partial or invalid output, abort and late damage without prefix or leaked diagnostics. Accept a valid intermediate PDF larger than 20 MiB with an admitted source and workspace within 256 MiB. Workspace overflow returns 413 material-too-large with cleanup. Verify relevant native wiring and run offline smoke with the candidate when changed.
+  - Excluded: no HTTP, auth change, persistence, external converter, native model upload, or new PDF reading policy.
 
 Suggested fixture level: expanded - Untrusted conversion process and output handling.
 

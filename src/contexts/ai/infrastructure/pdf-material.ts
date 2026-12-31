@@ -1,6 +1,11 @@
 import { crc32, inflateSync } from 'node:zlib';
 import { parseMaterialInput } from '../application/material-input';
-import { conversionErrors, maxImageBytes, type ConversionStep } from './conversion-supervisor';
+import {
+  conversionErrors,
+  convertDocument,
+  maxImageBytes,
+  type ConversionStep,
+} from './conversion-supervisor';
 import { readPdfPages } from './pdf-pages';
 
 const { failure, overflow, blank } = conversionErrors;
@@ -166,4 +171,13 @@ export async function readPdfMaterial(run: ConversionStep, signal: AbortSignal) 
       throw error;
     throw failure;
   }
+}
+
+// The launcher admits Word and writes its PDF in the same slot as extraction.
+export function readPaginatedMaterial(
+  source: Parameters<typeof convertDocument>[0],
+  signal: AbortSignal,
+  host?: Parameters<typeof convertDocument>[3],
+) {
+  return convertDocument(source, signal, readPdfMaterial, host);
 }
