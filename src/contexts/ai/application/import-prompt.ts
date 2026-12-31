@@ -105,7 +105,6 @@ Input:
 }
 
 export const IMPORT_SYSTEM_PROMPTS = treePrompts('pasted text');
-const FILE_PROMPTS = treePrompts('labelled document parts');
 const SYNTHESIS_PROMPTS = treePrompts(
   'ordered segment notes and image observations',
   `\nUse every segment. Reconcile overlaps without erasing conflicting facts.`,
@@ -225,7 +224,7 @@ function fileTask(target: ImportTarget, input: Whole, user: Block[]): MaterialTa
   return {
     ...baseTask(target, 'file', visual ? { visuals: input } : undefined),
     user,
-    system: (visual ? VISUAL_PROMPTS : FILE_PROMPTS)[scope],
+    system: (visual ? VISUAL_PROMPTS : IMPORT_SYSTEM_PROMPTS)[scope],
     tools: visual ? [RECORD_VISUALS_TOOL, ...IMPORT_TOOLS[scope]] : IMPORT_TOOLS[scope],
   };
 }

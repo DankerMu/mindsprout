@@ -511,6 +511,9 @@ describe('ordered Import tasks', () => {
     expect(task.tools).toEqual(importTask(target).tools);
     expect(task.subject).toBe('file');
     expect(task.system).toBe(build('other').system);
+    expect(task.system).toBe(
+      materialImportTask(target, { kind: 'paste', text: 'mock:refused' }).system,
+    );
     expect(task.system).not.toContain('record_visuals');
   });
 
