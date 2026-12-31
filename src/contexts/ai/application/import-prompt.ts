@@ -169,7 +169,7 @@ export interface MaterialTask extends Omit<AiTask, 'user'> {
   user: readonly Block[];
 }
 
-function orderedParts(input: Whole | Segment) {
+function orderedParts(input: Pick<Segment, 'parts'>) {
   const blocks: Block[] = [];
   for (const part of input.parts) {
     const page = part.page === undefined ? '' : ` page ${String(part.page)}`;
@@ -181,13 +181,25 @@ function orderedParts(input: Whole | Segment) {
   return blocks;
 }
 
-function noteBlocks({ notes }: Synthesis): Block[] {
-  return notes.map(({ segment, summary, visuals }) => ({
-    kind: 'text',
-    text:
-      `[segment ${String(segment)}]\n${summary}\n` +
-      visuals.map(({ id, observation }) => `[image ${String(id)}]\n${observation}\n`).join(''),
-  }));
+export function segmentContent(input: Pick<Segment, 'segment' | 'parts'>) {
+  const heading = `[segment ${String(input.segment)}]\n`;
+  const user: Block[] = [{ kind: 'text', text: heading }, ...orderedParts(input)];
+  return { system: EXTRACT, user };
+}
+
+// Before extraction only the segment labels, separators and target are known.
+export function synthesisContent(target: ImportTarget, input: Synthesis | number) {
+  const length = typeof input === 'number' ? input : input.notes.length;
+  const user = Array.from({ length }, (_, i): Block => {
+    const note = typeof input === 'number' ? undefined : input.notes[i];
+    const label = `[segment ${String(note?.segment ?? i + 1)}]\n`;
+    const observations = note?.visuals
+      .map(({ id, observation }) => `[image ${String(id)}]\n${observation}\n`)
+      .join('');
+    return { kind: 'text', text: label + (note?.summary ?? '') + '\n' + (observations ?? '') };
+  });
+  if (target.scope === 'node') user.unshift({ kind: 'text', text: nodePrefix(target) });
+  return { system: SYNTHESIS_PROMPTS[target.scope], user };
 }
 
 export function materialImportTask(target: ImportTarget, source: MaterialSource): MaterialTask {
@@ -199,22 +211,19 @@ export function materialImportTask(target: ImportTarget, source: MaterialSource)
     throw new MaterialError('material-incomplete');
   if (source.kind === 'segment') {
     const { input, onSegment } = source;
-    const heading = `[segment ${String(input.segment)}]\n`;
     return {
       ...baseTask(target, 'segment', { segment: input, onSegment }),
-      system: EXTRACT,
-      user: [{ kind: 'text', text: heading }, ...orderedParts(input)],
+      ...segmentContent(input),
       tools: [RECORD_SEGMENT_TOOL],
       maxTurns: 1,
     };
   }
-  const { scope } = target;
-  const user = source.kind === 'synthesis' ? noteBlocks(source.input) : orderedParts(source.input);
-  if (scope === 'node') user.unshift({ kind: 'text', text: nodePrefix(target) });
   if (source.kind === 'synthesis') {
     const subject = source.origin === 'file' ? 'file' : firstLine(source.origin.paste);
-    return { ...baseTask(target, subject), user, system: SYNTHESIS_PROMPTS[scope] };
+    return { ...baseTask(target, subject), ...synthesisContent(target, source.input) };
   }
+  const user = orderedParts(source.input);
+  if (target.scope === 'node') user.unshift({ kind: 'text', text: nodePrefix(target) });
   return fileTask(target, source.input, user);
 }
 
