@@ -456,13 +456,15 @@ Minimal mergeable slice: atomic: Both validated inputs share one conversion boun
 
 ## 29. Expose a complete ordered material reader
 
-- [ ] 29.1 Route one paste or one file through the admitted reader by case-insensitive final extension and verified content. Reject unsupported or mixed input and stop at 20 MiB file or 1 MiB paste before buffering excess. Return complete ordered parts and measured totals for plan and run. Propagate cancellation and fixed errors.
+- [x] 29.1 Route one paste or one file through the admitted reader by case-insensitive final extension and verified content. Reject unsupported or mixed input and stop at 20 MiB file or 1 MiB paste before buffering excess. Return complete ordered parts and measured totals for plan and run. Propagate cancellation and fixed errors.
   - Module: AI intake adapter
   - Current: The application port needs one concrete source-to-parts implementation.
   - After: 23.1, 27.1, 28.1
   - Specs: document-intake
   - Outside: Multipart control, model invocation and consent.
   - Verify: Vitest application-port contract suite verifies stable identities, byte totals, pages and visual counts on repeated reads of each format, blank and unknown input, streamed overflow, late damage and abort. No prefix, user text or filename escapes on failure. Treat binary input as opaque up to the format reader and verify 400 blank versus 422 malformed text files.
+  - Selected risk packs: schema and byte units, untrusted filenames, streaming limits, ordering and cancellation, privacy, error propagation and compatibility. Vitest: repeat paste and all five file formats with stable IDs, source format, original bytes, physical pages, visual count and extracted UTF-8 textBytes including tables. Verify BOM and binary content, blank, unknown, mixed, malformed, abort, busy and late failure. Exact 1 MiB paste or 20 MiB file passes admission. One additional streamed byte returns 413 and stops before reading more or converting.
+  - Excluded: multipart framing and auth belong to 31.1 and later HTTP slices. No model, consent, CLI, configuration, persistence, release or new filesystem paths.
 
 Suggested fixture level: expanded - Parser dispatch and shared application boundary.
 

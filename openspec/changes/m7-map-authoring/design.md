@@ -323,3 +323,14 @@ Change surface: Word to PDF adapter joining the validated DOC and DOCX path to t
 - Review focus: correct DOC and DOCX selection after admission, no path or profile reuse, deterministic complete order, cleanup on failure and cancellation, no extra network or deployment.
 
 Required evidence: Vitest exercises both formats repeatedly through the shared path, fixed filter and private profile, complete ordered material, source rejection and overflow, missing, partial or invalid output, abort and late damage without prefix or leaked diagnostics. Accept a valid intermediate PDF larger than 20 MiB with an admitted source and workspace within 256 MiB. Workspace overflow returns 413 material-too-large with cleanup. Verify relevant native wiring and run offline smoke with the candidate when changed.
+
+## Task 29.1 contract
+
+Change surface: AI application material reader port and one server-side dispatch implementation using the literal and paginated readers.
+
+- Invariant: one complete paste or one complete file yields the same ordered validated whole and accurate disclosure totals on each read. Reject mixed, multiple, missing and blank sources. No shared state or provider invocation. Never expose raw errors, names or partial output.
+- Siblings: 4.1 MaterialReader, 23.1 strict text, 26.1–28.1 paginated adapter, 30.1 offline exercise, 31.1 multipart and later plan and run handlers. Reuse existing validation and the shared application contract. Preserve JSON Import and the planner. Keep request-scoped original bytes available to the caller for binding, without retaining them beyond the request.
+- Seams under test: admit typed input and bounded streamed data. Measure actual raw bytes before appending chunks. Strict UTF-8 for paste (400 invalid-material on invalid bytes or NUL), opaque binary file data until the matching format reader. Select the final extension case-insensitively. Distinguish blank 400 from 422 unsupported-material or conversion-failed. Propagate 413 material-too-large, 503 conversion-busy and cancellation.
+- Review focus: no material in failures, correct typed-array view sizes, stop stream on excess or disconnect, no partial read on late damage, no redundant decoding or duplicated dispatch.
+
+Required evidence: Vitest: repeat paste and all five file formats with stable IDs, source format, original bytes, physical pages, visual count and extracted UTF-8 textBytes including tables. Verify BOM and binary content, blank, unknown, mixed, malformed, abort, busy and late failure. Exact 1 MiB paste or 20 MiB file passes admission. One additional streamed byte returns 413 and stops before reading more or converting.
