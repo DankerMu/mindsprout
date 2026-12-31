@@ -26,7 +26,7 @@ IMAGES_SHA256=<64 hexadecimal characters>
 
 The two pinned references name the official Postgres and Caddy images by their digests under local tags. The server never asks a registry for an image. The bundle contains no server secrets, settings or loose application source tree.
 
-Treat `images.tar` as application code. Its app image contains the compiled application, generated types and diagnostics, `next.config.ts`, package manifest and lockfile, dependency patches, native installation scripts, database migrations and their runner, and the compiled environment check. Packaging checks every app layer for source maps under `.next/server` and `.next/build` and rejects any that remain. Stack traces may identify compiled locations only.
+Treat `images.tar` as application code. Its app image contains the compiled application, generated types and diagnostics, `next.config.ts`, package manifest and lockfile, dependency patches, native installation scripts, database migrations and their runner, the compiled environment check and the compiled material reader with its qualification driver digest. The driver and synthetic documents stay on the build machine. Packaging checks every app layer for source maps under `.next/server` and `.next/build` and rejects any that remain. Stack traces may identify compiled locations only.
 
 ### Converter notices and corresponding sources
 

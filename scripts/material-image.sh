@@ -8,10 +8,10 @@ export GIT_NO_REPLACE_OBJECTS=1 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=
 export GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL=
 CMD=test:material-image
 . scripts/deploy/commit.sh
-phases=(inventory sandbox)
+phases=(inventory sandbox reader)
 if [ "$#" -gt 0 ]; then
-  [ "$#" -eq 1 ] && [[ "$1" = inventory || "$1" = sandbox ]] ||
-    dev_refuse "$CMD: expected inventory, sandbox or no phase"
+  [ "$#" -eq 1 ] && [[ "$1" = inventory || "$1" = sandbox || "$1" = reader ]] ||
+    dev_refuse "$CMD: expected inventory, sandbox, reader or no phase"
   phases=("$1")
 fi
 
@@ -45,27 +45,39 @@ while IFS= read -r -d '' entry; do
     dev_refuse "$CMD: cannot read fixture blob"
 done < "$work/entries"
 [ -s "$work/suite/intake/manifest.json" ] || dev_refuse "$CMD: missing fixture manifest"
+phase_driver() {
+  entrypoint=/bin/sh file="$1.sh"
+  if [ "$1" = reader ]; then
+    entrypoint=/opt/node/bin/node file=reader.mjs
+  fi
+}
 for phase in "${phases[@]}"; do
-  driver="scripts/material-image-$phase.sh"
+  phase_driver "$phase"
+  driver="scripts/material-image-$file"
   entry=$(git ls-tree "$commit" -- "$driver" 2>/dev/null) &&
     [[ "$entry" = '100644 blob '* ]] &&
-    committed_blob "$driver" > "$work/suite/$phase.sh" 2>/dev/null &&
-    [ -s "$work/suite/$phase.sh" ] || dev_refuse "$CMD: missing $phase driver"
+    committed_blob "$driver" > "$work/suite/$file" 2>/dev/null &&
+    [ -s "$work/suite/$file" ] || dev_refuse "$CMD: missing $phase driver"
 done
 chmod -R a+rX "$work/suite"
 
 for phase in "${phases[@]}"; do
   printf '%s: %s %s %s\n' "$CMD" "$phase" "$app" "$image"
-  # Only the sandbox phase needs writable space, private to its disposable container.
+  phase_driver "$phase"
+  # Conversion jobs use only this disposable, bounded workspace.
   set --
-  if [ "$phase" = sandbox ]; then
+  if [ "$phase" != inventory ]; then
     set -- --tmpfs /tmp:rw,noexec,nodev,nosuid,size=256m,mode=1777
   fi
   client run --rm --pull=never --platform=linux/amd64 --network=none \
     --read-only --no-healthcheck --user=10001:10001 --cap-drop=ALL \
     --security-opt=no-new-privileges "$@" \
     --mount "type=bind,src=$work/suite,dst=/qualification,readonly" \
-    --entrypoint=/bin/sh "$image" "/qualification/$phase.sh" >/dev/null ||
+    --entrypoint="$entrypoint" "$image" "/qualification/$file" >"$work/result" ||
       dev_refuse "$CMD: $phase failed"
+  if [ "$phase" = reader ]; then
+    # Do not accept an early zero exit or print unexpected reader output.
+    printf 'reader complete\n' | cmp -s - "$work/result" || dev_refuse "$CMD: reader failed"
+  fi
   printf '%s: %s passed\n' "$CMD" "$phase"
 done

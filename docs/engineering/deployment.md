@@ -37,10 +37,13 @@ Freeze the pair from shipment to the acceptance server until the owner ticks the
 
 ### Converter qualification
 
-Use the same checkout and local Docker engine for the build and both checks. Record the tag, image ID and both passing phases. Each phase runs offline as the application user. To investigate a failure, run one phase at a time.
+Use the same clean commit and local image for all three checks. Record the tag, pinned image ID and passing phases. Each phase runs offline as the application user. To investigate a failure, run one phase at a time.
 
 - `pnpm test:material-image inventory` checks the installed files and links, Writer launchers, Word 97 and Office Open XML import filters, Noto Sans CJK SC and Liberation Sans fonts. It starts each required Poppler utility with `-v`.
 - `pnpm test:material-image sandbox` checks file access, sockets, environment, descriptors, resource limits and refusal on isolation failure. It also checks Chinese table text through the launcher and rejects a non-PDF. Poppler needs the bundled character maps in `/usr/share/poppler` to read CID fonts. The local kernel must meet the [server requirements](deployment-operator.md#what-the-server-needs). CPU emulation alone does not guarantee support.
+- `pnpm test:material-image reader` runs the compiled production reader twice on each of the 19 synthetic documents. It compares ordered text, pages, visuals and disclosure totals and checks the rendered PNGs against visually reviewed references. It exercises a Word hyperlink, macro refusal, child isolation and cleanup after cancellation, a real 60-second timeout and restart. Allow several minutes, especially under emulation.
+
+The reader driver and corpus come from the commit in a read-only mount. The image contains the compiled intake code and the expected driver digest. No host Office installation, privileged container or service is required. The driver stops on the first mismatch. If a rendering change is intentional, inspect the full candidate renders first. Confirm Chinese and English text, marked cells, chart labels and scans against the [reference corpus](../../tests/support/intake/manifest.json) before updating the corresponding checked digests in `scripts/material-image-reader.mjs`. Rebuild and qualify the reviewed commit.
 
 Invoke `/opt/material/launch` directly as UID 10001 in a fresh mode 0700 directory matching `/tmp/mindsprout-XXXXXX` with a generated suffix. Use `doc` or `docx` to convert the matching `source.doc` or `source.docx` to `source.pdf`. For `source.pdf`, use `info`, `text`, `images`, `marks N` or `page N` (1–100) once per output. These write `info`, `text.xml`, `images`, `marks-N.svg` or `page-N.png`. Exit 42 means the launcher refused the operation. Treat it as 422 `conversion-failed` and discard the job.
 
@@ -58,7 +61,7 @@ The app runs one Node process per container. Keep its private `/tmp` tmpfs at 25
 
 Keep the [converter notices and corresponding sources](deployment-operator.md#converter-notices-and-corresponding-sources) with the image.
 
-If the build or either check fails, stop before bundling. Check the selected local image and the build log. Rebuild from the same clean commit for a transient download failure. For a pin update, review the amd64 base digest, signed [Ubuntu snapshot](https://snapshot.ubuntu.com/), binary and source versions, LibreOfficeKit headers, notices and Writer filter registration together. Recompute the five pins in `scripts/material-image-inventory.sh` from those reviewed artifacts, including the installed payload digest defined in `scripts/material-image-records.sh`. Qualify the new commit. A missing source, unresolved redistribution term or mismatched digest blocks hand-over.
+If the build or any check fails, stop before bundling. Check the selected local image and the build log. Rebuild from the same clean commit for a transient download failure. For a pin update, review the amd64 base digest, signed [Ubuntu snapshot](https://snapshot.ubuntu.com/), binary and source versions, LibreOfficeKit headers, notices and Writer filter registration together. Recompute the five pins in `scripts/material-image-inventory.sh` from those reviewed artifacts, including the installed payload digest defined in `scripts/material-image-records.sh`. Qualify the new commit. A missing source, unresolved redistribution term or mismatched digest blocks hand-over.
 
 ## Acceptance server
 
