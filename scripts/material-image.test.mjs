@@ -184,6 +184,37 @@ test('ambient Git and shell settings cannot change the source commit or inject a
   assert.ok(lines('calls').includes(tag));
 });
 
+for (const [operation, reason] of [
+  ['ls-tree -rz *', 'cannot read fixture tree'],
+  ['cat-file *:tests/support/intake/01.doc', 'cannot read fixture blob'],
+  ['ls-tree * -- scripts/material-image-inventory.sh', 'missing inventory driver'],
+  ['cat-file *:scripts/material-image-inventory.sh', 'missing inventory driver'],
+]) {
+  test('missing local object stops offline qualification at ' + operation, (t) => {
+    const { run, path, lines } = fixture(t);
+    const git = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+    symlinkSync(git, path('bin/real-git'));
+    writeFileSync(
+      path('bin/git'),
+      `#!/bin/sh
+printf '%s:%s\\n' "\${GIT_NO_LAZY_FETCH-unset}" "\${GIT_ALLOW_PROTOCOL-unset}" >> git-flags
+case "$*" in
+  ${operation.replaceAll(' ', '\\ ')}) echo '${marker}' >&2; exit 1 ;;
+esac
+exec "$(dirname "$0")/real-git" "$@"
+`,
+      { mode: 0o755 },
+    );
+    const result = run([], { GIT_NO_LAZY_FETCH: '0', GIT_ALLOW_PROTOCOL: 'ssh' });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, new RegExp('test:material-image: ' + reason));
+    assert.deepEqual([...new Set(lines('git-flags'))], ['1:']);
+    const calls = lines('calls');
+    assert.equal(calls.includes('run'), false);
+    assert.equal(existsSync(calls[1]), false);
+  });
+}
+
 for (const [mode, message] of [
   ['missing', /missing local image/],
   ['wrong', /invalid local linux\/amd64/],

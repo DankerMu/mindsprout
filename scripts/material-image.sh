@@ -4,6 +4,8 @@ set -eu
 # A different object store, checkout or replacement ref would invalidate the image tag.
 for name in "${!GIT_@}"; do unset "$name"; done
 export GIT_NO_REPLACE_OBJECTS=1 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+# Never hydrate a partial clone. Deny transports even on Git without the lazy-fetch switch.
+export GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL=
 CMD=test:material-image
 . scripts/deploy/commit.sh
 phases=(inventory)
@@ -32,18 +34,21 @@ identity=$(client image inspect --format '{{.Os}}/{{.Architecture}} {{.Id}}' "$a
 image=${BASH_REMATCH[1]}
 
 # Only Git blobs enter the mount. A symlink or modified working copy is not an input.
-git ls-tree -rz "$commit" -- tests/support/intake > "$work/entries"
+git ls-tree -rz "$commit" -- tests/support/intake > "$work/entries" 2>/dev/null ||
+  dev_refuse "$CMD: cannot read fixture tree"
 while IFS= read -r -d '' entry; do
   path=${entry#*$'\t'}
   [[ "$entry" = '100644 blob '* && "$path" =~ ^tests/support/intake/(manifest\.json|[0-9]{2}\.(docx?|md\.gz|txt|pdf))$ ]] ||
     dev_refuse "$CMD: invalid fixture entry"
-  committed_blob "$path" > "$work/suite/intake/${path##*/}"
+  committed_blob "$path" > "$work/suite/intake/${path##*/}" 2>/dev/null ||
+    dev_refuse "$CMD: cannot read fixture blob"
 done < "$work/entries"
 [ -s "$work/suite/intake/manifest.json" ] || dev_refuse "$CMD: missing fixture manifest"
 for phase in "${phases[@]}"; do
   driver="scripts/material-image-$phase.sh"
-  [[ "$(git ls-tree "$commit" -- "$driver")" = '100644 blob '* ]] &&
-    committed_blob "$driver" > "$work/suite/$phase.sh" &&
+  entry=$(git ls-tree "$commit" -- "$driver" 2>/dev/null) &&
+    [[ "$entry" = '100644 blob '* ]] &&
+    committed_blob "$driver" > "$work/suite/$phase.sh" 2>/dev/null &&
     [ -s "$work/suite/$phase.sh" ] || dev_refuse "$CMD: missing $phase driver"
 done
 chmod -R a+rX "$work/suite"
