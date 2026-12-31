@@ -360,13 +360,15 @@ Minimal mergeable slice: atomic: Slot ownership must last through cleanup or the
 
 ## 23. Bound and decode literal material
 
-- [ ] 23.1 Admit a single nonblank paste or case-insensitive MD or TXT. Count actual UTF-8 bytes, remove an optional file BOM and preserve literal text and links in unpaginated ordered parts. Reject malformed UTF-8, NUL and unsupported encodings in files without guessing.
+- [x] 23.1 Admit a single nonblank paste or case-insensitive MD or TXT. Count actual UTF-8 bytes, remove an optional file BOM and preserve literal text and links in unpaginated ordered parts. Reject malformed UTF-8, NUL and unsupported encodings in files without guessing.
   - Module: Text intake reader
   - Current: The text import path accepts a string without file recognition.
   - After: 4.1, 18.1
   - Specs: document-intake
   - Outside: Heading-to-tree conversion and HTTP framing.
   - Verify: Vitest literal reader suite covers both languages, zero and whitespace-only sources, BOM, malformed files, inert links, 1 MiB paste, 20 MiB file and 2 MiB extracted limits with one-byte overflows. Assert fixed 400, 413 and 422 outcomes without prefixes. Require 422 for malformed encoding or NUL in MD/TXT, 400 for blank text or file, 413 for excess bytes.
+  - Selected risk packs: schema and byte units, untrusted filenames, resource limits, ordering, privacy and errors. Vitest: bilingual literal input and inert links round trip. Empty or blank inputs and invalid paste yield 400 invalid-material, unsupported extension, malformed or NUL files yield 422 unsupported-material. Exercise exact and +1 byte at 1 MiB paste, 20 MiB raw file and 2 MiB extracted. Overflow gives 413 material-too-large before decoding at the raw limit.
+  - Excluded: HTTP admission and duplicate fields belong to 31.1, full format routing to 29.1. No filesystem, shared state, release, configuration, auth, CLI, persistence or direct JSON change.
 
 Suggested fixture level: expanded - Untrusted bytes and parser limits.
 

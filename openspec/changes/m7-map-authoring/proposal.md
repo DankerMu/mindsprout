@@ -168,3 +168,9 @@ The editor, map store, account persistence, AI tasks and both provider adapters,
 - Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
 - Blast radius: A second conversion or late child could see another request’s data or leave private files behind.
 - Selected risk packs: concurrency, auth and secrets, filesystem safety, limits, errors, configuration and release compatibility. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
+
+### Task 23.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: A guessed encoding, truncated prefix or interpreted markup would corrupt the material shown to the model.
+- Selected risk packs: schema and byte units, untrusted filenames, resource limits, ordering, privacy and errors. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.

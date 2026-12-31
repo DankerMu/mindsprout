@@ -257,3 +257,14 @@ Change surface: AI infrastructure conversion job supervisor and the private temp
 - Review focus: slot and process lifetime, no hidden background work, fixed errors 503 conversion-busy, 413 material-too-large and 422 conversion-failed. Keep unexposed in the integration stack before the consumer ships.
 
 Required evidence: Vitest verifies successful and failed cleanup, active and competing callers, exact-boundary and one-byte-over accounting, late exit after abort, timeout, stale residue, fixed error privacy and rejection before reuse on cleanup failure. Check deployment tests for any required volume change.
+
+## Task 23.1 contract
+
+Change surface: AI infrastructure literal reader at the application MaterialReader source boundary for paste, MD and TXT.
+
+- Invariant: one complete literal source becomes one ordered, unpaginated whole with id 1 through parseMaterialInput, or a fixed error without source data, names or partial output.
+- Siblings: task 4.1 MaterialReader, 29.1 format routing and measured totals, 31.1 strict paste decoding before this string boundary, and the material planner. Preserve the existing JSON Import path and all whitespace, line endings, table markers and links. No fetch, markup execution or tree inference.
+- Seams under test: typed paste or opaque file bytes, case-insensitive final extension only. Count actual bytes before decoding, remove only the leading file BOM and measure extracted text separately. Never guess encodings.
+- Review focus: distinguish file and paste errors, raw versus extracted bytes, Unicode and inert references, repeatable output and no partial disclosure.
+
+Required evidence: Vitest: bilingual literal input and inert links round trip. Empty or blank inputs and invalid paste yield 400 invalid-material, unsupported extension, malformed or NUL files yield 422 unsupported-material. Exercise exact and +1 byte at 1 MiB paste, 20 MiB raw file and 2 MiB extracted. Overflow gives 413 material-too-large before decoding at the raw limit.
