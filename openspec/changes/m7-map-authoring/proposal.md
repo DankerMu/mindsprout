@@ -162,3 +162,9 @@ The editor, map store, account persistence, AI tasks and both provider adapters,
 - Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
 - Blast radius: Reading user documents without enforceable runtime confinement could expose private files or credentials.
 - Selected risk packs: process and CLI boundaries, path safety, configuration, resource limits, errors, secrets, release and compatibility. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
+
+### Task 22.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: A second conversion or late child could see another request’s data or leave private files behind.
+- Selected risk packs: concurrency, auth and secrets, filesystem safety, limits, errors, configuration and release compatibility. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.

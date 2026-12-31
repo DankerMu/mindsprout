@@ -37,6 +37,9 @@ services:
     image: mindsprout-app:${APP_TAG:-}
     pull_policy: never
     restart: unless-stopped
+    # Bound the converter's live output, including the profile and intermediate PDF.
+    tmpfs:
+      - /tmp:rw,noexec,nodev,nosuid,size=256m,mode=1777
     depends_on:
       db:
         condition: service_healthy

@@ -245,3 +245,15 @@ Change surface: Linux converter launcher in existing amd64 image, local sandbox 
 - Review focus: allowlist and file identity through symlinks, inherited restrictions and limits, untrusted argument rejection, fixed diagnostics and clean refusal on incompatible kernels. Verify actual kernel support on the qualification host rather than relying on image architecture alone.
 
 Required evidence: Run guardrail coverage for bare, inventory, sandbox and invalid arguments. Build the actual linux/amd64 tag, run pnpm test:material-image sandbox and recheck inventory. Require positive and negative offline proof, including unavailable isolation. No privileged container or Docker socket mounts.
+
+## Task 22.1 contract
+
+Change surface: AI infrastructure conversion job supervisor and the private temporary volume needed to enforce its limit.
+
+- Invariant: one conversion slot per application container. Acquire before reading a source, no waiting queue. Hold through child termination and workspace cleanup. Serialise startup sweep and acquisition, never delete a live job or unrelated temporary files. Fail closed if safe cleanup cannot be established.
+- Preserve the fixed launcher, private generated mode 0700 workspace and unprivileged UID. Enforce a hard 256 MiB aggregate workspace limit for all artifacts including profile and output while the child runs, with exact byte checks and a fixed overflow classification. A bounded tmpfs may supply the OS backstop. Never rely on a post-hoc size check alone.
+- Siblings: launcher allowlist and cancellation, next reader adapter, offline driver, deployed app filesystem. No inherited credentials, raw names, source or diagnostic text. Only job-owned paths. Kill and await all work at the 60 s deadline from acquisition, including failure and abort. No overlap after cancellation.
+- Seams under test: supervisor with controlled launch and time plus temporary-directory fixtures. Simulate two callers, abort on admission and mid-step, failures, restart after residue and cleanup races.
+- Review focus: slot and process lifetime, no hidden background work, fixed errors 503 conversion-busy, 413 material-too-large and 422 conversion-failed. Keep unexposed in the integration stack before the consumer ships.
+
+Required evidence: Vitest verifies successful and failed cleanup, active and competing callers, exact-boundary and one-byte-over accounting, late exit after abort, timeout, stale residue, fixed error privacy and rejection before reuse on cleanup failure. Check deployment tests for any required volume change.

@@ -1,0 +1,306 @@
+import { ChildProcess } from 'node:child_process';
+import {
+  mkdirSync,
+  readdirSync,
+  statSync,
+  symlinkSync,
+  truncateSync,
+  writeFileSync,
+} from 'node:fs';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { convertDocument } from './conversion-supervisor';
+
+const pdf = { format: 'pdf', bytes: Buffer.from('marker') } as const;
+const failed = { status: 422, code: 'conversion-failed' };
+const busy = { status: 503, code: 'conversion-busy' };
+const large = { status: 413, code: 'material-too-large' };
+const mount = { type: 0x01021994, blocks: 65536, bsize: 4096, bavail: 1 };
+const signal = new AbortController().signal;
+let root: string;
+
+function exit(code = 0) {
+  const child = new ChildProcess();
+  queueMicrotask(() => {
+    if (code === -2) child.emit('error', new Error('marker'));
+    child.emit('close', code);
+  });
+  return child;
+}
+
+const spawn = vi.fn((_path: string, [op]: string[], { cwd }: { cwd: string }) => {
+  if (op === 'docx') {
+    mkdirSync(join(cwd, 'profile'));
+    writeFileSync(join(cwd, 'source.pdf'), 'pdf');
+  } else {
+    const file = op === 'page' ? 'page-100.png' : op === 'text' ? 'text.xml' : 'info';
+    writeFileSync(join(cwd, file), 'result');
+  }
+  return exit();
+});
+const host = {
+  get root() {
+    return root;
+  },
+  spawn,
+  rm,
+  statfs: () => Promise.resolve(mount),
+  kill: vi.fn(),
+};
+const read = (caller = signal) => convertDocument(pdf, caller, (run) => run('info'), host);
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'supervisor-'));
+});
+afterEach(async () => {
+  vi.clearAllMocks();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  await rm(root, { recursive: true });
+});
+
+it('uses fresh private profiles, a fixed launcher and generated output names', async () => {
+  const word = { ...pdf, format: 'docx' } as const;
+  for (const task of ['text', 100] as const) {
+    const result = await convertDocument(
+      word,
+      signal,
+      (run) => {
+        const cwd = spawn.mock.calls.at(-1)?.[2].cwd ?? '';
+        expect(cwd).toMatch(/mindsprout-convert-[a-zA-Z0-9]{6}$/);
+        expect(statSync(cwd).mode & 0o777).toBe(0o700);
+        expect(readdirSync(cwd).sort()).toEqual(['profile', 'source.docx', 'source.pdf']);
+        return run(task);
+      },
+      host,
+    );
+    expect(result.toString()).toBe('result');
+    expect(await readdir(root)).toEqual([]);
+  }
+  const cwd = spawn.mock.calls[0]?.[2].cwd;
+  expect(cwd).not.toBe(spawn.mock.calls[2]?.[2].cwd);
+  expect(spawn).toHaveBeenCalledWith('/opt/material/launch', ['docx'], {
+    cwd,
+    detached: true,
+    env: {},
+    stdio: 'ignore',
+  });
+  expect(spawn.mock.calls.at(-1)?.[1]).toEqual(['page', '100']);
+});
+
+it('sweeps only abandoned workspaces before reuse and fails closed on refused cleanup', async () => {
+  mkdirSync(join(root, 'mindsprout-convert-f0rmEr'));
+  mkdirSync(join(root, 'mindsprout-other'));
+  const remove = vi.spyOn(host, 'rm').mockRejectedValue(new Error('marker'));
+  await expect(read()).rejects.toMatchObject(failed);
+  expect(spawn).not.toHaveBeenCalled();
+  remove.mockRestore();
+  await read();
+  expect(await readdir(root)).toEqual(['mindsprout-other']);
+});
+
+it('holds the slot across reloads and failed cleanup without reading the next source', async () => {
+  const remove = vi.spyOn(host, 'rm');
+  let refuse!: (reason: Error) => void;
+  remove.mockImplementationOnce(
+    () =>
+      new Promise((_, reject) => {
+        refuse = reject;
+      }),
+  );
+  const first = read();
+  await vi.waitFor(() => {
+    expect(remove).toHaveBeenCalledOnce();
+  });
+  vi.resetModules();
+  const second = (await import('./conversion-supervisor')).convertDocument;
+  const bytes = vi.fn(() => pdf.bytes);
+  const source = {
+    format: 'pdf' as const,
+    get bytes() {
+      return bytes();
+    },
+  };
+  await expect(second(source, signal, (run) => run('info'), host)).rejects.toMatchObject(busy);
+  expect(bytes).not.toHaveBeenCalled();
+  refuse(new Error('marker'));
+  await expect(first).rejects.toMatchObject(failed);
+  remove.mockRejectedValueOnce(new Error('refused'));
+  await expect(read()).rejects.toMatchObject(failed);
+  expect(spawn).toHaveBeenCalledTimes(1);
+  await read();
+  expect(await readdir(root)).toEqual([]);
+});
+
+it('refuses early abort, escaped filenames and excess bytes before launch', async () => {
+  await expect(read(AbortSignal.abort('marker'))).rejects.toMatchObject(failed);
+  const bad = { ...pdf, format: '../source' as 'pdf' };
+  await expect(convertDocument(bad, signal, (run) => run(1), host)).rejects.toMatchObject(failed);
+  const big = { ...pdf, bytes: new Uint8Array(268435457) };
+  await expect(convertDocument(big, signal, (run) => run(1), host)).rejects.toMatchObject(large);
+  expect(spawn).not.toHaveBeenCalled();
+  expect(await readdir(root)).toEqual([]);
+});
+
+it.each([0, 1.5, 101, '../marker' as 'text'])('rejects unsafe output %s', async (task) => {
+  await expect(convertDocument(pdf, signal, (run) => run(task), host)).rejects.toMatchObject(
+    failed,
+  );
+  expect(spawn).not.toHaveBeenCalled();
+});
+
+it('rejects output links without following them', async () => {
+  spawn.mockImplementationOnce((_path, _argv, { cwd }) => {
+    symlinkSync(join(cwd, 'source.pdf'), join(cwd, 'info'));
+    return exit();
+  });
+  await expect(read()).rejects.toMatchObject(failed);
+  expect(await readdir(root)).toEqual([]);
+});
+
+it.each(['disconnect', 'timeout'])(
+  'kills the group on %s and awaits delayed close',
+  async (reason) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    const caller = new AbortController();
+    const child = new ChildProcess();
+    Object.defineProperty(child, 'pid', { value: 907 });
+    const started = new Promise<void>((resolve) => {
+      spawn.mockImplementationOnce(() => {
+        resolve();
+        return child;
+      });
+    });
+    vi.spyOn(host, 'statfs').mockImplementationOnce(() => {
+      vi.advanceTimersByTime(12000);
+      return Promise.resolve(mount);
+    });
+    const first = read(caller.signal);
+    await started;
+    if (reason === 'disconnect') caller.abort('marker');
+    else {
+      vi.advanceTimersByTime(47999);
+      expect(host.kill).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+    }
+    expect(host.kill).toHaveBeenCalledWith(-907, 'SIGKILL');
+    await expect(read()).rejects.toMatchObject(busy);
+    child.emit('close', 0);
+    await expect(first).rejects.toMatchObject(failed);
+    expect(await readdir(root)).toEqual([]);
+    await read();
+  },
+);
+
+it.each(['parallel', 'orphan'])('refuses %s work and awaits its termination', async (mode) => {
+  const readAhead = () =>
+    convertDocument(
+      pdf,
+      signal,
+      (run) => {
+        void run('info');
+        return mode === 'parallel' ? run('info') : Promise.resolve(Buffer.from('early'));
+      },
+      host,
+    );
+  await expect(readAhead()).rejects.toMatchObject(failed);
+  expect(spawn).toHaveBeenCalledOnce();
+  expect(await readdir(root)).toEqual([]);
+});
+
+it('erases source and hides launcher and reader diagnostics', async () => {
+  const logs = vi.spyOn(process.stderr, 'write');
+  spawn.mockImplementationOnce(() => exit(-2));
+  const error: unknown = await read().catch((e: unknown) => e);
+  expect(error).toMatchObject(failed);
+  expect(JSON.stringify(error) + String(error)).not.toContain('marker');
+  const reject = () => Promise.reject(new Error('marker'));
+  await expect(convertDocument(pdf, signal, reject, host)).rejects.toMatchObject(failed);
+  expect(JSON.stringify(logs.mock.calls)).not.toContain('marker');
+  expect(await readdir(root)).toEqual([]);
+});
+
+it.each([0, 1])(
+  'counts original, nested profile and output at 256 MiB + %i bytes',
+  async (extra) => {
+    spawn.mockImplementationOnce((_path, _argv, { cwd }) => {
+      mkdirSync(join(cwd, 'profile'));
+      const cache = join(cwd, 'profile', 'cache');
+      writeFileSync(cache, '');
+      truncateSync(cache, 268435449 + extra);
+      writeFileSync(join(cwd, 'info'), 'x');
+      return exit();
+    });
+    if (extra) await expect(read()).rejects.toMatchObject(large);
+    else expect((await read()).toString()).toBe('x');
+    expect(await readdir(root)).toEqual([]);
+  },
+);
+
+it('requires the bounded tmpfs and classifies a converter exhausting it', async () => {
+  const probe = vi.spyOn(host, 'statfs');
+  probe
+    .mockResolvedValueOnce({ ...mount, type: 0 })
+    .mockResolvedValueOnce({ ...mount, blocks: 65537 });
+  await expect(read()).rejects.toMatchObject(failed);
+  await expect(read()).rejects.toMatchObject(failed);
+  expect(spawn).not.toHaveBeenCalled();
+  probe.mockResolvedValue({ ...mount, bavail: 0 });
+  spawn.mockImplementationOnce(() => exit(1));
+  await expect(read()).rejects.toMatchObject(large);
+  expect(await readdir(root)).toEqual([]);
+});
+
+it.each(['disconnect', 'timeout'])(
+  'releases on %s between extractions and fences a late reader',
+  async (reason) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    const caller = new AbortController();
+    let resume!: () => void;
+    let ready!: () => void;
+    const paused = new Promise<void>((resolve) => {
+      ready = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    const rejected = vi.fn();
+    const late = vi.fn();
+    const first = convertDocument(
+      pdf,
+      caller.signal,
+      async (run) => {
+        await run('info');
+        ready();
+        await gate;
+        try {
+          return await run('text');
+        } catch (error) {
+          late(error);
+          throw new Error('marker');
+        }
+      },
+      host,
+    );
+    void first.catch(rejected);
+    await paused;
+    if (reason === 'disconnect') caller.abort('marker');
+    else vi.advanceTimersByTime(60_000);
+    try {
+      await vi.waitFor(() => {
+        expect(rejected).toHaveBeenCalledOnce();
+      });
+      await expect(first).rejects.toMatchObject(failed);
+      expect(await readdir(root)).toEqual([]);
+      expect(host.kill).not.toHaveBeenCalled();
+      expect(await read()).toEqual(Buffer.from('result'));
+    } finally {
+      resume();
+      await first.catch(() => undefined);
+    }
+    expect(late).toHaveBeenCalledWith(new Error('conversion-failed'));
+    expect(spawn).toHaveBeenCalledTimes(2);
+  },
+);
