@@ -216,13 +216,15 @@ Minimal mergeable slice: atomic: Material encoding must never ship through a pat
 
 ## 14. Send ordered OpenAI-compatible material inline
 
-- [ ] 14.1 Send ordered labels and image_url data URLs inline across continuations, disallow redirects and automatic model or text fallback, preserve user response limits and cancellation, classify explicit image rejection as vision-unavailable and keep unrelated transport errors distinct.
+- [x] 14.1 Send ordered labels and image_url data URLs inline across continuations, disallow redirects and automatic model or text fallback, preserve user response limits and cancellation, classify explicit image rejection as vision-unavailable and keep unrelated transport errors distinct.
   - Module: OpenAI-compatible provider adapter
   - Current: Chat Completions receives a string user message.
   - After: 10.1
   - Specs: ai-provider
   - Outside: Claude transport and routing.
   - Verify: Vitest injected OpenAI-compatible transport suite checks two scans around table text across turns, one-turn extraction, redirect refusal, no file API or external media request and exactly one rejected image attempt without platform replay. At this boundary distinguish a well-formed early tree call or missing evidence (terminal material-incomplete, no retry) from malformed wire JSON (ordinary pre-output retry only).
+  - Selected risk packs: schema, auth and secrets, concurrency, resource limits, error handling and legacy compatibility. Vitest injected adapter suite inspects ordered image_url data URLs and table on two turns, single segment extraction, no fallback on text or image material, abort and response bounds, one-request redirect and explicit rejection, malformed retry and compatibility controls.
+  - Excluded: public HTTP route, config, file IO, release packaging and migration. No live provider, alternate protocol or router changes.
 
 Suggested fixture level: expanded - Critical provider path carries private inputs and billing.
 

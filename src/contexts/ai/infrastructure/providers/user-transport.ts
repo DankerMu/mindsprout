@@ -40,3 +40,24 @@ export function createUserFetch(
     return new Response(body.pipeThrough(limit, options), response);
   };
 }
+
+export function redirect(status: unknown) {
+  return typeof status === 'number' && status >= 300 && status < 400;
+}
+
+// Strip 3xx bodies before the user size guard or SDK reads them. A large or stalled
+// redirect must not turn a terminal refusal into a retryable transport failure.
+export function guardRedirects(next: typeof globalThis.fetch): typeof globalThis.fetch {
+  return async (input, init) => {
+    const response = await next(input, init);
+    if (!redirect(response.status)) return response;
+    void response.body?.cancel().catch(() => undefined);
+    return new Response(null, { status: response.status });
+  };
+}
+
+export function unsupportedImages(message: unknown) {
+  const unsupported =
+    /\b(?:does(?: not|n['’]t) support (?:images?|vision)|(?:images?|vision)(?: inputs?)? (?:is |are )?(?:not supported|unsupported)|unsupported (?:image|vision) inputs?)\b/iu;
+  return typeof message === 'string' && unsupported.test(message);
+}

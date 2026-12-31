@@ -4,6 +4,9 @@ import {
 } from '@ai-sdk/openai-compatible';
 import {
   APICallError,
+  NoSuchToolError,
+  StreamProviderError,
+  TypeValidationError,
   generateText,
   jsonSchema,
   streamText,
@@ -15,6 +18,7 @@ import {
   type ToolSet,
 } from 'ai';
 import type { NodeId } from '../../acl/map';
+import type { MaterialTask } from '../../application/import-prompt';
 import type {
   AiTask,
   ConnectionCheck,
@@ -23,12 +27,13 @@ import type {
 } from '../../application/provider';
 import { runTurnLoop, type TurnEnd, type TurnItem } from '../../application/turn-loop';
 import {
+  MaterialError,
   ProviderOutputError,
   ProviderRefusedError,
   ProviderTransportError,
 } from '../../domain/errors';
 import { connectionResult } from './connection-result';
-import { createUserFetch } from './user-transport';
+import { createUserFetch, guardRedirects, redirect, unsupportedImages } from './user-transport';
 
 // The OpenAI-compatible adapter (design D3, D4): one single-step AI SDK `streamText` call per turn,
 // driven by the shared turn loop. The turn's tool calls are buffered and judged once at the stream
@@ -37,6 +42,7 @@ import { createUserFetch } from './user-transport';
 // transport, not from SDK raw parts (#598). Every failure becomes a provider error with a fixed
 // message and no cause.
 
+type Task = AiTask | MaterialTask;
 type Fetch = typeof globalThis.fetch;
 
 interface OpenAICompatibleOptions {
@@ -81,16 +87,89 @@ interface ToolCall {
 // finish part is judged like one whose provider sent no finish_reason.
 interface TurnParts {
   calls: ToolCall[];
+  arguments: Map<string, string>;
   invalid: boolean;
-  failed: boolean;
+  failed?: Error;
   finish: FinishReason;
 }
 
-// `tool-error` parts are ignored: one always follows an invalid call, which already decides.
-function collect(part: Part, turn: TurnParts): void {
+type Material = false | 'text' | 'visual';
+
+// The SDK requires a message even on structured errors. A code-only HTTP error
+// retains just responseBody; a code-only stream event fails chunk validation.
+function rejectedImage(error: unknown) {
+  if (StreamProviderError.isInstance(error)) return imageError(error, error.statusCode);
+  let payload: unknown;
+  if (APICallError.isInstance(error)) {
+    try {
+      payload = error.data ?? JSON.parse(error.responseBody ?? '');
+    } catch {
+      // A non-JSON failure has no structured image refusal.
+      return false;
+    }
+  } else if (TypeValidationError.isInstance(error)) payload = error.value;
+  return errorEnvelope(payload, APICallError.isInstance(error) ? error.statusCode : undefined);
+}
+
+function errorEnvelope(payload: unknown, status?: number) {
+  return (
+    typeof payload === 'object' &&
+    payload !== null &&
+    'error' in payload &&
+    imageError(payload.error, status)
+  );
+}
+
+const IMAGE_CODES: readonly unknown[] = [
+  'unsupported_image_input',
+  'unsupported_image',
+  'image_input_not_supported',
+];
+function imageError(value: unknown, status?: number) {
+  if (!value || typeof value !== 'object') return false;
+  if ('code' in value && IMAGE_CODES.includes(value.code)) return true;
+  if (status !== undefined && ![400, 415, 422].includes(status)) return false;
+  if (!('message' in value) || typeof value.message !== 'string') return false;
+  const message = value.message.replace(/image_url/giu, 'image');
+  return unsupportedImages(message) || /image is only supported by certain models/iu.test(message);
+}
+
+function failedRequest(error: unknown, material: Material) {
+  if (material && APICallError.isInstance(error) && redirect(error.statusCode))
+    return new ProviderRefusedError('OpenAI-compatible redirect refused');
+  if (material === 'visual' && rejectedImage(error)) return new MaterialError('vision-unavailable');
+  return new ProviderTransportError(REQUEST_FAILED);
+}
+
+// The SDK also marks a decoded but unoffered tool invalid and presents empty
+// arguments as {}. Check wire syntax before applying the material evidence rules.
+function decodable(
+  part: Extract<Part, { type: 'tool-call' }>,
+  turn: TurnParts,
+  material: Material,
+) {
+  if (!material) return !part.invalid;
+  const raw = turn.arguments.get(part.toolCallId) ?? '';
+  if (!raw.trim()) return false;
+  if (!part.invalid) return true;
+  if (!NoSuchToolError.isInstance(part.error)) return false;
+  try {
+    JSON.parse(raw);
+    return true;
+  } catch {
+    // Malformed arguments follow the existing pre-output retry policy.
+    return false;
+  }
+}
+
+// `tool-error` parts follow a call the SDK marked invalid, already recorded here.
+function collect(part: Part, turn: TurnParts, material: Material): void {
   switch (part.type) {
+    case 'tool-input-delta':
+      if (material) turn.arguments.set(part.id, (turn.arguments.get(part.id) ?? '') + part.delta);
+      break;
     case 'tool-call':
-      if (part.invalid === true) turn.invalid = true;
+      if (!decodable(part, turn, material)) turn.invalid = true;
       else
         turn.calls.push({
           toolCallId: part.toolCallId,
@@ -100,7 +179,7 @@ function collect(part: Part, turn: TurnParts): void {
       break;
     case 'error':
     case 'abort':
-      turn.failed = true;
+      turn.failed = failedRequest(part.type === 'error' ? part.error : undefined, material);
       break;
     case 'finish':
       turn.finish = part.finishReason;
@@ -129,7 +208,7 @@ const REQUEST_FAILED = 'OpenAI-compatible request failed';
 // refusal (even over an invalid call), invalid call, then the turn end. A failure is returned, not
 // thrown, so the turn throws it only after leaving the SDK's scope.
 function verdict(turn: TurnParts): TurnEnd | Error {
-  if (turn.failed) return new ProviderTransportError(REQUEST_FAILED);
+  if (turn.failed) return turn.failed;
   const end = FINISH_VERDICT[turn.finish];
   if (end === 'unsupported') {
     return new ProviderTransportError('OpenAI-compatible turn ended without a supported finish');
@@ -318,12 +397,13 @@ interface TurnTransport {
 // result promise unobserved.
 async function* streamTurn(
   { model, count }: TurnTransport,
+  material: Material,
   instructions: string,
   tools: ToolSet,
   history: ModelMessage[],
   signal: AbortSignal,
 ): AsyncGenerator<TurnItem, TurnOutcome, undefined> {
-  const turn: TurnParts = { calls: [], invalid: false, failed: false, finish: 'error' };
+  const turn: TurnParts = { calls: [], arguments: new Map(), invalid: false, finish: 'error' };
   let end: TurnEnd | Error;
   const turnAbort = new AbortController();
   try {
@@ -347,7 +427,7 @@ async function* streamTurn(
       }
       const report = reportOf(part);
       if (report !== undefined) yield report;
-      collect(part, turn);
+      collect(part, turn, material);
       if (turn.failed) break;
     }
     end = verdict(turn);
@@ -355,10 +435,10 @@ async function* streamTurn(
       const { messages } = (await result.finalStep).response;
       history.push(...messages, acknowledged(turn.calls));
     }
-  } catch {
+  } catch (error) {
     // Swallows the SDK's error (such as a mid-body read failure): an APICallError carries the
     // request body with the topic and may carry the response body.
-    end = new ProviderTransportError(REQUEST_FAILED);
+    end = failedRequest(error, material);
   }
   if (end instanceof Error) throw end;
   return { end, calls: turn.calls };
@@ -369,19 +449,42 @@ async function* streamTurn(
 function attemptTurns(
   options: OpenAICompatibleOptions,
   fetch: Fetch,
-  task: AiTask,
+  task: Task,
   signal: AbortSignal,
 ) {
   // Prior messages first, each a plain string, then the task's user message; tool replays follow.
   const history: ModelMessage[] = [
     ...(task.messages ?? []).map(({ role, text }) => ({ role, content: text })),
-    { role: 'user', content: task.user },
+    {
+      role: 'user',
+      content:
+        typeof task.user === 'string'
+          ? task.user
+          : task.user.map((block) =>
+              block.kind === 'text'
+                ? { type: 'text' as const, text: block.text }
+                : { type: 'file' as const, data: block.bytes, mediaType: block.mediaType },
+            ),
+    },
   ];
+  const material =
+    typeof task.user === 'string'
+      ? false
+      : task.user.some((p) => p.kind === 'image')
+        ? 'visual'
+        : 'text';
   const tools = toolsFor(task.tools);
   return async function* runTurn(): AsyncGenerator<TurnItem, TurnEnd, undefined> {
     const count: ChunkCount = { counted: 0, wake: undefined, cancel: undefined };
     const model = createChatModel({ ...options, fetch: countingFetch(fetch, count) });
-    const { end, calls } = yield* streamTurn({ model, count }, task.system, tools, history, signal);
+    const { end, calls } = yield* streamTurn(
+      { model, count },
+      material,
+      task.system,
+      tools,
+      history,
+      signal,
+    );
     for (const { toolName, input } of calls) yield { type: 'tool-input', name: toolName, input };
     return end;
   };
@@ -466,16 +569,20 @@ export function createOpenAICompatibleConnectionCheck(
 export function createOpenAICompatibleProvider({
   idFactory,
   ...options
-}: OpenAICompatibleProviderOptions): Provider {
+}: OpenAICompatibleProviderOptions): Provider<Task> {
   // Resolved per request, as the SDK does with no fetch set; the user transport wraps it once.
   const base: Fetch = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
-  const fetch =
+  const withLimits = (next: Fetch) =>
     options.userEndpoint === true
-      ? createUserFetch(base, {
+      ? createUserFetch(next, {
           mode: 'errors',
           onOverflow: () => new Error('Generation response exceeds the size limit'),
         })
-      : base;
+      : next;
+  const fetch = withLimits(base);
+  const materialFetch = withLimits(
+    guardRedirects((input, init) => base(input, { ...init, redirect: 'manual' })),
+  );
   return {
     async *streamEvents(task, signal) {
       yield* runTurnLoop({
@@ -485,7 +592,12 @@ export function createOpenAICompatibleProvider({
         maxTurns: task.maxTurns,
         tools: task.tools,
         text: task.text,
-        runTurn: attemptTurns(options, fetch, task, signal),
+        runTurn: attemptTurns(
+          options,
+          typeof task.user === 'string' ? fetch : materialFetch,
+          task,
+          signal,
+        ),
       });
     },
   };
