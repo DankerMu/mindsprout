@@ -100,6 +100,8 @@ interface Cell {
   x: number;
   y: number;
   height: number;
+  right: number;
+  paragraph?: boolean;
   text: string;
 }
 
@@ -117,28 +119,84 @@ function readLine(lines: Layout, cells: Cell[]) {
     const height = pos.bottom - pos.y;
     // A large horizontal gap within one Poppler line can still be a cell boundary.
     if (!cell || pos.x - edge > Math.max(height, cell.height)) {
-      cell = { x: pos.x, y: pos.y, height, text: word };
+      cell = { x: pos.x, y: pos.y, height, right: pos.right, text: word };
       cells.push(cell);
-    } else cell.text += ' ' + word;
+    } else {
+      cell.text += ' ' + word;
+      cell.right = Math.max(pos.right, cell.right);
+    }
     edge = pos.right;
   }
   if (!cell) throw failure;
 }
 
-function rowText(row: Cell[], header: Map<number, number>, lines: Layout) {
-  // Insert empty cells only where both adjacent columns line up with the header.
-  const fields: string[] = [];
-  let previous: number | undefined;
+interface Grid {
+  columns: Map<number, { index: number; edge: number }>;
+  previous: number;
+  confirmed: boolean;
+}
+
+function followsHeader(grid: Grid, first: Cell, count: number, next?: Cell) {
+  // Separate distant regions. Two split phrases followed by a left-aligned
+  // paragraph across a gap need another aligned line to establish a grid.
+  const distance = (first.y - grid.previous) / first.height;
+  if (distance > 4) return false;
+  if (grid.confirmed || grid.columns.size > 2 || count > 1 || distance <= 2) return true;
+  if (grid.columns.get(Math.round(first.x))?.index !== 0) return true;
+  return next && next.y - first.y <= 4 * first.height && grid.columns.has(Math.round(next.x));
+}
+
+function align(row: Cell[], grid: Grid) {
+  const fields = new Map<number, string>();
   for (const cell of row) {
-    const column = header.get(Math.round(cell.x));
-    if (previous !== undefined && column !== undefined && column > previous + 1) {
-      const gap = column - previous - 1;
-      lines.measure(gap);
-      fields.push('\t'.repeat(gap) + cell.text);
-    } else fields.push(cell.text);
-    previous = column;
+    const column = grid.columns.get(Math.round(cell.x));
+    // A line spanning the next column is prose, not a left-aligned table value.
+    if (!column || cell.right > column.edge || fields.has(column.index)) return;
+    fields.set(column.index, cell.text);
   }
-  return fields.join('\t');
+  return fields;
+}
+
+function rowText(row: Cell[], grid: Grid, lines: Layout, next?: Cell) {
+  const first = row[0];
+  if (!first) throw failure;
+  const fields = followsHeader(grid, first, row.length, next) ? align(row, grid) : undefined;
+  grid.previous = first.y;
+  grid.confirmed = !!fields;
+  if (fields) {
+    // Each absent field adds one separator beyond those already counted with words.
+    lines.measure(grid.columns.size - row.length);
+    return Array.from({ length: grid.columns.size }, (_, i) => fields.get(i) ?? '').join('\t');
+  }
+  grid.columns.clear();
+  if (row.length > 1)
+    row.forEach((cell, index) =>
+      grid.columns.set(Math.round(cell.x), { index, edge: row[index + 1]?.x ?? Infinity }),
+    );
+  if (grid.columns.size !== row.length) grid.columns.clear();
+  return row.map((cell) => cell.text).join('\t');
+}
+
+function emitRows(cells: Cell[], lines: Layout, rows: string[]) {
+  cells.sort((a, b) => a.y - b.y);
+
+  let columns = 0;
+  const grid: Grid = { columns: new Map(), previous: 0, confirmed: false };
+  let row: Cell[] = [];
+  function flush(next?: Cell) {
+    row.sort((a, b) => a.x - b.x);
+    rows.push(rowText(row, grid, lines, next));
+    if (row.length > 1 || grid.confirmed) columns++;
+    row = [];
+  }
+  for (const cell of cells) {
+    const first = row[0];
+    // Allow baseline drift of up to half the smaller line height.
+    if (first && cell.y - first.y > Math.min(cell.height, first.height) / 2) flush(cell);
+    row.push(cell);
+  }
+  if (row.length) flush();
+  return columns;
 }
 
 function arrange(cells: Cell[], lines: Layout) {
@@ -150,28 +208,21 @@ function arrange(cells: Cell[], lines: Layout) {
       (cell.y < prior.y || Math.abs(cell.x - prior.x) > Math.max(cell.height, prior.height) * 3)
     );
   });
-  cells.sort((a, b) => a.y - b.y);
   const rows: string[] = [];
+  let singles: Cell[] = [];
   let columns = 0;
-  const header = new Map<number, number>();
-  let row: Cell[] = [];
-  function flush() {
-    row.sort((a, b) => a.x - b.x);
-    rows.push(rowText(row, header, lines));
-    if (row.length === 1) header.clear();
-    else {
-      columns++;
-      if (!header.size) row.forEach((cell, i) => header.set(Math.round(cell.x), i));
-    }
-    row = [];
-  }
+  // Never merge independent paragraph blocks into rows across columns.
   for (const cell of cells) {
-    const first = row[0];
-    // Allow baseline drift of up to half the smaller line height.
-    if (first && cell.y - first.y > Math.min(cell.height, first.height) / 2) flush();
-    row.push(cell);
+    if (!cell.paragraph) singles.push(cell);
+    else {
+      if (singles.length) {
+        columns += emitRows(singles, lines, rows);
+        singles = [];
+      }
+      rows.push(cell.text);
+    }
   }
-  if (row.length) flush();
+  if (singles.length) columns += emitRows(singles, lines, rows);
   uncertain ||= columns > 0;
   return { text: rows.join('\n'), table: columns > 1, uncertain };
 }
@@ -181,11 +232,16 @@ function readFlow(lines: Layout, cells: Cell[]) {
   for (let block = lines.next(); block !== '</flow>'; block = lines.next()) {
     box(block, 'block');
     const first = cells.length;
+    let count = 0;
     for (let line = lines.next(); line !== '</block>'; line = lines.next()) {
       box(line, 'line');
       readLine(lines, cells);
+      count++;
     }
     if (first === cells.length) throw failure;
+    if (count > 1 && cells.length - first === count) {
+      for (const cell of cells.slice(first)) cell.paragraph = true;
+    }
   }
   if (start === cells.length) throw failure;
 }

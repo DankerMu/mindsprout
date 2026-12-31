@@ -248,3 +248,117 @@ it('treats a 101st physical page in the layout as overflow even on a short repor
     readPdfPages(tool(report(100), documentText(page().repeat(101))), signal),
   ).rejects.toMatchObject(overflow);
 });
+
+const heading = line(20, 10, ['Bed']) + line(100, 10, ['Owner']) + line(200, 10, ['Count']);
+
+it('keeps empty columns and repeated single-value rows aligned under the same header', async () => {
+  const body =
+    heading +
+    line(100, 40, ['林']) +
+    line(200, 40, ['23']) +
+    line(200, 70, ['17']) +
+    line(100, 100, ['Lee']) +
+    line(20, 130, ['West']) +
+    line(20, 160, ['East']) +
+    line(100, 160, ['Ash']) +
+    line(20, 190, ['North']) +
+    line(200, 190, ['8']);
+  await expect(
+    readPdfPages(tool(report(1), documentText(page(body))), signal),
+  ).resolves.toMatchObject([
+    {
+      text: 'Bed\tOwner\tCount\n\t林\t23\n\t\t17\n\tLee\t\nWest\t\t\nEast\tAsh\t\nNorth\t\t8',
+      table: true,
+      uncertain: true,
+    },
+  ]);
+});
+
+it('distinguishes adjacent prose and a new table from sparse data', async () => {
+  const body =
+    heading +
+    line(200, 30, ['17']) +
+    line(20, 50, ['Summary', 'of', 'these', 'figures']) +
+    line(100, 70, ['Next']) +
+    line(20, 90, ['A']) +
+    line(300, 90, ['B']) +
+    line(300, 110, ['4']) +
+    line(20, 230, ['End']);
+  await expect(
+    readPdfPages(tool(report(1), documentText(page(body))), signal),
+  ).resolves.toMatchObject([
+    {
+      text: 'Bed\tOwner\tCount\n\t\t17\nSummary of these figures\nNext\nA\tB\n\t4\nEnd',
+      table: true,
+      uncertain: true,
+    },
+  ]);
+});
+
+it('includes leading, interior and trailing empty cells in the exact 2 MiB budget', async () => {
+  const body = heading + line(100, 40, ['林']) + line(20, 70, ['West']) + line(200, 70, ['23']);
+  const expected = 'Bed\tOwner\tCount\n\t林\t\nWest\t\t23';
+  const remaining = 'x'.repeat(2097152 - Buffer.byteLength(expected));
+  const run = (extra: string) =>
+    readPdfPages(
+      tool(report(2), documentText(page(body) + page(line(10, 10, [remaining + extra])))),
+      signal,
+    );
+  expect((await run(''))[0]?.text).toBe(expected);
+  await expect(run('x').then(() => false)).rejects.toMatchObject(overflow);
+});
+
+// The two lines belong to the same Poppler block, unlike the single-line table cells.
+function paragraph(x: number, y: number, label: string) {
+  const first = line(x, y, [label + '1']);
+  const second = line(x, y + 18, [label + '2']);
+  return (
+    first.slice(0, first.indexOf('      </block>')) + second.slice(second.indexOf('        <line'))
+  );
+}
+
+it('reads each independent multiline block to its end on aligned column baselines', async () => {
+  const columns = paragraph(20, 10, 'A') + paragraph(300, 10, 'B');
+  const sameFlow = columns.replace('    </flow>\n    <flow>\n', '');
+  await expect(
+    readPdfPages(tool(report(2), documentText(page(columns) + page(sameFlow))), signal),
+  ).resolves.toMatchObject([
+    { text: 'A1\nA2\nB1\nB2', table: false, uncertain: true },
+    { text: 'A1\nA2\nB1\nB2', table: false, uncertain: true },
+  ]);
+});
+
+it('keeps paragraph order around column-first table cells on the same page', async () => {
+  const body =
+    paragraph(20, 10, 'A') +
+    paragraph(300, 10, 'B') +
+    line(20, 90, ['Bed']) +
+    line(20, 110, ['West']) +
+    line(300, 90, ['Count']) +
+    line(300, 110, ['23']) +
+    paragraph(20, 130, 'End');
+  await expect(
+    readPdfPages(tool(report(1), documentText(page(body))), signal),
+  ).resolves.toMatchObject([
+    {
+      text: 'A1\nA2\nB1\nB2\nBed\tCount\nWest\t23\nEnd1\nEnd2',
+      table: true,
+      uncertain: true,
+    },
+  ]);
+});
+
+it('retains a left-only first data row before the next aligned sparse row', async () => {
+  const pair =
+    line(20, 10, ['Item']) +
+    line(200, 10, ['Count']) +
+    line(20, 50, ['North']) +
+    line(200, 90, ['8']);
+  const triple = heading + line(20, 50, ['East']);
+  await expect(
+    readPdfPages(tool(report(2), documentText(page(pair) + page(triple))), signal),
+  ).resolves.toMatchObject([
+    { text: 'Item\tCount\nNorth\t\n\t8', table: true },
+    { text: 'Bed\tOwner\tCount\nEast\t\t', table: true },
+  ]);
+});
