@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -251,7 +252,7 @@ for (const [mode, message] of [
   });
 }
 
-test('the inventory driver requires each tool and Chinese font support', (t) => {
+test('the inventory driver requires each tool and Chinese font support', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'material-driver-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const check = () => spawnSync('/bin/sh', ['-c', read(inventory)], { env: { PATH: dir } }).status;
@@ -265,11 +266,17 @@ test('the inventory driver requires each tool and Chinese font support', (t) => 
     { mode: 0o755 },
   );
   // The real record check runs separately against a synthetic Linux filesystem.
-  writeFileSync(join(dir, 'sh'), '#!/bin/sh\ntest "$#" = 5\n', { mode: 0o755 });
+  writeFileSync(join(dir, 'sh'), '#!/bin/sh\ntest "$#" = 6\n', { mode: 0o755 });
   assert.equal(check(), 0);
   for (const tool of tools) {
     rmSync(join(dir, tool));
     assert.notEqual(check(), 0);
+    install(tool);
+  }
+  for (const tool of ['pdftotext', 'pdftoppm', 'pdfinfo']) {
+    // command -v still succeeds when the dynamic loader cannot open libpoppler.
+    writeFileSync(join(dir, tool), '#!/bin/sh\nexit 127\n');
+    await t.test(tool + ' cannot start', () => assert.notEqual(check(), 0));
     install(tool);
   }
   writeFileSync(join(dir, 'fc-list'), '#!/bin/sh\nexit 0\n');
@@ -279,7 +286,7 @@ test('the inventory driver requires each tool and Chinese font support', (t) => 
   assert.notEqual(check(), 0);
 });
 
-test('inventory rejects missing packages, changed versions, incomplete sources and filter drift', (t) => {
+test('inventory rejects missing packages, changed versions, incomplete sources and filter drift', async (t) => {
   const cwd = mkdtempSync(join(tmpdir(), 'material-records-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const data = 'opt/material';
@@ -292,10 +299,15 @@ test('inventory rejects missing packages, changed versions, incomplete sources a
     const file = join(cwd, name);
     mkdirSync(join(file, '..'), { recursive: true });
     writeFileSync(file, body, { mode: 0o755 });
+    // The fixture's expected execute bits must not depend on the caller's umask.
+    chmodSync(file, 0o755);
     return createHash('sha256').update(body).digest('hex');
   };
   const driver = read('scripts/material-image-records.sh');
-  write('bin/dpkg-query', '#!/bin/sh\nsed "s/^/installed /" installed\n');
+  write(
+    'bin/dpkg-query',
+    '#!/bin/sh\nif [ "$1" = -L ]; then cat assets; else sed "s/^/installed /" installed; fi\n',
+  );
   write('installed', pkgs);
   const pins = [
     write(data + '/packages.tsv', pkgs),
@@ -308,7 +320,39 @@ test('inventory rejects missing packages, changed versions, incomplete sources a
   ];
   write(archive, 'source');
   const library = office + '/program/';
-  for (const filter of ['libmswordlo.so', 'libwriterfilterlo.so']) write(library + filter, filter);
+  const poppler = 'usr/lib/x86_64-linux-gnu/libpoppler.so.134';
+  const font = 'usr/share/fonts/noto.ttc';
+  const files = [
+    library + 'libmswordlo.so',
+    library + 'libwriterfilterlo.so',
+    library + 'oosplash',
+    library + 'soffice.bin',
+    poppler,
+  ];
+  const assets = createHash('sha256');
+  for (const name of files)
+    assets.update(JSON.stringify([name, '', 0o111, write(name, name)]) + '\n');
+  const link = poppler + '.link';
+  symlinkSync('libpoppler.so.134', join(cwd, link));
+  assets.update(
+    JSON.stringify([
+      link,
+      'libpoppler.so.134',
+      0o111,
+      createHash('sha256').update(poppler).digest('hex'),
+    ]) + '\n',
+  );
+  assets.update(JSON.stringify([font, '', 0o111, write(font, 'CJK')]) + '\n');
+  pins.push(assets.digest('hex'));
+  write(
+    'assets',
+    [...files, link, font]
+      .map((f) => '/' + f)
+      .reverse()
+      .join('\n') + '\n',
+  );
+  write('bin/ldd', '#!/bin/sh\ncat linked\n');
+  write('linked', 'libc.so.6 => /lib/libc.so.6');
   const check = () =>
     spawnSync('/bin/sh', ['-c', driver, 'records', ...pins], {
       cwd,
@@ -322,6 +366,10 @@ test('inventory rejects missing packages, changed versions, incomplete sources a
     [registry, 'missing DOCX import'],
     [library + 'libmswordlo.so', ''],
     [library + 'libwriterfilterlo.so', ''],
+    [library + 'libwriterfilterlo.so', 'different filter'],
+    [poppler, 'different library'],
+    [font, 'different font'],
+    ['linked', 'libX11.so.6 => not found'],
     [notice, 'wrong notice'],
     [archive, 'wrong source'],
     [data + '/sources.sha512', ''],
@@ -329,8 +377,23 @@ test('inventory rejects missing packages, changed versions, incomplete sources a
   ]) {
     const original = readFileSync(join(cwd, path));
     write(path, replacement);
-    assert.notEqual(check(), 0, path);
+    await t.test(path + ' changed to ' + replacement.trim(), () => assert.notEqual(check(), 0));
     write(path, original);
   }
+  for (const name of [library + 'oosplash', library + 'soffice.bin', poppler]) {
+    const path = join(cwd, name);
+    if (name !== poppler) {
+      chmodSync(path, 0o644);
+      await t.test(name + ' not executable', () => assert.notEqual(check(), 0));
+    }
+    rmSync(path);
+    await t.test(name + ' missing', () => assert.notEqual(check(), 0));
+    write(name, name);
+  }
+  rmSync(join(cwd, link));
+  symlinkSync('./libpoppler.so.134', join(cwd, link));
+  await t.test('link target changed', () => assert.notEqual(check(), 0));
+  rmSync(join(cwd, link));
+  symlinkSync('libpoppler.so.134', join(cwd, link));
   assert.equal(check(), 0);
 });

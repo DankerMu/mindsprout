@@ -37,11 +37,11 @@ Freeze the pair from shipment to the acceptance server until the owner ticks the
 
 ### Converter inventory
 
-Use the same checkout and local Docker engine for the build and the inventory check. Record the tag, image ID and passing phase. The driver runs without network access as the application user. It checks Writer's Word 97 and Office Open XML import filters, the Poppler utilities, Noto Sans CJK SC and Liberation Sans. File conversion in isolation still needs its own rehearsal.
+Use the same checkout and local Docker engine for the build and the inventory check. Record the tag, image ID and passing phase. The driver runs without network access as the application user. It checks the installed files and links, the Writer launchers and import filters for Word 97 and Office Open XML, and the Noto Sans CJK SC and Liberation Sans fonts. It starts each required Poppler utility with `-v`. File conversion in isolation still needs its own rehearsal.
 
 Keep the [converter notices and corresponding sources](deployment-operator.md#converter-notices-and-corresponding-sources) with the image.
 
-If the build or inventory check fails, stop before bundling. Check the selected local image and the build log. Rebuild from the same clean commit for a transient download failure. For a pin update, review the amd64 base digest, signed [Ubuntu snapshot](https://snapshot.ubuntu.com/), binary and source versions, notices and Writer filter registration together. Recompute the four pins in `scripts/material-image-inventory.sh` from those reviewed artifacts and qualify the new commit. A missing source, unresolved redistribution term or mismatched digest blocks hand-over.
+If the build or inventory check fails, stop before bundling. Check the selected local image and the build log. Rebuild from the same clean commit for a transient download failure. For a pin update, review the amd64 base digest, signed [Ubuntu snapshot](https://snapshot.ubuntu.com/), binary and source versions, notices and Writer filter registration together. Recompute the five pins in `scripts/material-image-inventory.sh` from those reviewed artifacts, including the installed payload digest defined in `scripts/material-image-records.sh`. Qualify the new commit. A missing source, unresolved redistribution term or mismatched digest blocks hand-over.
 
 ## Acceptance server
 
