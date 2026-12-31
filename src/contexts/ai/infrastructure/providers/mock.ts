@@ -1,5 +1,7 @@
 import type { NodeId } from '../../acl/map';
 import { GROW_TOOL_DEFINITIONS } from '../../application/grow-prompt';
+import type { MaterialTask } from '../../application/import-prompt';
+import { RECORD_SEGMENT_TOOL, RECORD_VISUALS_TOOL } from '../../application/material-evidence';
 import type { AiTask, ConnectionCheck, Provider } from '../../application/provider';
 import type { GrowAction } from '../../domain/ai-mode';
 import {
@@ -110,14 +112,31 @@ const THIRD_LEVEL_CALL = call(
   (id) => `要点 ${id.slice(1).split('-').join('.')}`,
 );
 
+type Task = AiTask | MaterialTask;
+
+function observations(task: Task) {
+  if (typeof task.user === 'string') return [];
+  return task.user.flatMap((block) =>
+    block.kind === 'image'
+      ? [{ id: block.id, observation: `图像尺寸 ${String(block.width)} × ${String(block.height)}` }]
+      : [],
+  );
+}
+
 // Import (design D13): a title only where set_title is offered (map scope), then a tree three
 // levels deep over two turns, the second ending naturally. error-after-1 emits one op, as for Grow.
-function importScript(subject: string, titled: boolean): MockScript {
-  if (subject === 'mock:error-after-1') {
+function importScript(task: Task): MockScript {
+  if (task.subject === 'mock:error-after-1') {
     return scriptOf([{ steps: [ROOT_CALL, transportFailure()], end: 'tool-use' }]);
   }
+  const steps: MockStep[] = [];
+  const visuals = observations(task);
+  if (visuals.length)
+    steps.push({ type: 'tool-input', name: RECORD_VISUALS_TOOL.name, input: { visuals } });
+  if (task.tools.some((tool) => tool.name === SET_TITLE_TOOL_NAME)) steps.push(TITLE);
+  steps.push(ROOT_CALL);
   return scriptOf([
-    { steps: titled ? [TITLE, ROOT_CALL] : [ROOT_CALL], end: 'tool-use' },
+    { steps, end: 'tool-use' },
     { steps: [...FIRST_LEVEL.map(firstLevelCall), THIRD_LEVEL_CALL], end: 'natural' },
   ]);
 }
@@ -188,8 +207,18 @@ function summaryScript(subject: string): MockScript {
 }
 
 // The scripted model calls only the tools its task offers.
-export function mockScriptFor(task: AiTask): MockScript {
-  const { mode, subject, action, aliases, tools } = task;
+export function mockScriptFor(task: Task): MockScript {
+  if ('segment' in task) {
+    const input = {
+      segment: task.segment,
+      summary: `第 ${String(task.segment)} 段摘要`,
+      visuals: observations(task),
+    };
+    return scriptOf([
+      { steps: [{ type: 'tool-input', name: RECORD_SEGMENT_TOOL.name, input }], end: 'natural' },
+    ]);
+  }
+  const { mode, subject, action, aliases } = task;
   if (mode === 'summary') return summaryScript(subject);
   const name = action === undefined ? GENERATE_TOOL_NAME : GROW_TOOL_DEFINITIONS[action].name;
   if (subject === 'mock:invalid-first') {
@@ -199,22 +228,21 @@ export function mockScriptFor(task: AiTask): MockScript {
     const refusal: MockStep = { type: 'error', error: new ProviderRefusedError('mock refused') };
     return scriptOf([{ steps: [refusal], end: 'natural' }]);
   }
-  if (mode === 'import') {
-    return importScript(
-      subject,
-      tools.some((tool) => tool.name === SET_TITLE_TOOL_NAME),
-    );
-  }
-  if (mode === 'chat') return chatScript(subject, task.user, aliases);
-  if (action === undefined) {
-    if (subject === 'mock:over-cap') return OVER_CAP;
-    if (subject !== 'mock:error-after-2') return SKELETON;
-    return scriptOf([
-      { steps: [ROOT_CALL], end: 'tool-use' },
-      { steps: [firstLevelCall('p1'), transportFailure()], end: 'tool-use' },
-    ]);
-  }
-  return growScript(name, action, subject, aliases);
+  if (mode === 'import') return importScript(task);
+  if (mode === 'chat' && typeof task.user === 'string')
+    return chatScript(subject, task.user, aliases);
+  return action === undefined
+    ? generateScript(subject)
+    : growScript(name, action, subject, aliases);
+}
+
+function generateScript(subject: string): MockScript {
+  if (subject === 'mock:over-cap') return OVER_CAP;
+  if (subject !== 'mock:error-after-2') return SKELETON;
+  return scriptOf([
+    { steps: [ROOT_CALL], end: 'tool-use' },
+    { steps: [firstLevelCall('p1'), transportFailure()], end: 'tool-use' },
+  ]);
 }
 
 function growScript(
@@ -293,7 +321,11 @@ export function createMockConnectionCheck(): ConnectionCheck {
   return () => Promise.resolve({ result: 'ok' });
 }
 
-export function createMockProvider({ idFactory, delayMs, script }: MockProviderOptions): Provider {
+export function createMockProvider({
+  idFactory,
+  delayMs,
+  script,
+}: MockProviderOptions): Provider<Task> {
   return {
     async *streamEvents(task, signal) {
       const turns = script ?? mockScriptFor(task);

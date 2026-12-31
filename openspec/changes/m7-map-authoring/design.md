@@ -162,3 +162,15 @@ Change surface: OpenAI-compatible Chat Completions adapter and injected transpor
 - Review focus: every changed line. Fail closed on 3xx before consuming its body. Never include source, credentials or diagnostic details in emitted errors.
 
 Required evidence: Vitest injected adapter suite inspects ordered image_url data URLs and table on two turns, single segment extraction, no fallback on text or image material, abort and response bounds, one-request redirect and explicit rejection, malformed retry and compatibility controls.
+
+## Task 15.1 contract
+
+Change surface: deterministic mock Provider for material tasks.
+
+- Invariant: all mock material tool inputs pass through the real turn loop, evidence validation and assembly. Never infer media identity by parsing arbitrary source text.
+- Preserve string calls, Chat, Grow, Summary, Generate and direct JSON Import. No new reserved user strings are needed. Keep deterministic synthetic notes internal, no outbound requests.
+- Siblings: ordered parts, task subject and tool list, cancellation, retry, note delivery and truncation. Source content cannot masquerade as a reserved command when read from a file or during extraction.
+- Seams under test: generate with a mock provider and controlled scripts including malformed wire equivalent, early unoffered tree call and no evidence.
+- Review focus: marker identity with arbitrary user text, typed tasks, one evidence call per required input, no emitted private observations, repeatability and original subject for pasted synthesis.
+
+Required evidence: Vitest mock suite runs mixed visual and segmented map/node tasks twice and checks the same evidence and call counts, files containing directives, unchanged paste truncation, abort and legacy paths. No real provider or network.

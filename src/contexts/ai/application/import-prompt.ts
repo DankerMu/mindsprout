@@ -167,6 +167,8 @@ type Block = { kind: 'text'; text: string } | Extract<Whole['parts'][number], { 
 // Ordered blocks cannot be passed to an adapter expecting a string user turn.
 export interface MaterialTask extends Omit<AiTask, 'user'> {
   user: readonly Block[];
+  // Extraction identity for the mock, independent of markers in untrusted source text.
+  segment?: number;
 }
 
 function orderedParts(input: Pick<Segment, 'parts'>) {
@@ -214,6 +216,7 @@ export function materialImportTask(target: ImportTarget, source: MaterialSource)
     return {
       ...baseTask(target, 'segment', { segment: input, onSegment }),
       ...segmentContent(input),
+      segment: input.segment,
       tools: [RECORD_SEGMENT_TOOL],
       maxTurns: 1,
     };

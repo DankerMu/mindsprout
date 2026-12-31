@@ -232,13 +232,15 @@ Minimal mergeable slice: atomic: The adapter must enforce destination policy on 
 
 ## 15. Exercise material tools with deterministic mock input
 
-- [ ] 15.1 Drive visual observations, segment summaries and tree calls through the same validation path. Use a fixed file subject, keep the original first line of segmented pastes for final production and apply reserved scripts only to tree output.
+- [x] 15.1 Drive visual observations, segment summaries and tree calls through the same validation path. Use a fixed file subject, keep the original first line of segmented pastes for final production and apply reserved scripts only to tree output.
   - Module: Mock provider adapter
   - Current: Mock Import selects tree scripts from a source line.
   - After: 10.1
   - Specs: ai-provider
   - Outside: Real provider traffic and editor controls.
   - Verify: Vitest mock provider suite repeats mixed-page and segmented inputs with stable evidence, shows file contents cannot trigger reserved scripts and preserves whole-paste error and truncation cases without a network request. At this boundary distinguish a well-formed early tree call or missing evidence (terminal material-incomplete, no retry) from malformed wire JSON (ordinary pre-output retry only).
+  - Selected risk packs: schema, privacy, concurrency, error handling and compatibility. Vitest mock suite runs mixed visual and segmented map/node tasks twice and checks the same evidence and call counts, files containing directives, unchanged paste truncation, abort and legacy paths. No real provider or network.
+  - Excluded: public HTTP, file IO, runtime configuration, deployment, migration and new limits. No new production model calls or real adapter changes.
 
 Suggested fixture level: expanded - Shared verification provider must exercise production contracts.
 
