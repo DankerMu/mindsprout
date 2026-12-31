@@ -76,7 +76,9 @@ it.each(['id', 'page', 'width', 'height'])('checks safe positive %s values', (ke
 const paste = { kind: 'whole', pages: 0, parts: [text] };
 
 it('exposes only validated whole inputs at the conversion port, distinct from text tasks', () => {
-  type Converted = Awaited<ReturnType<MaterialReader>>;
+  type Result = Awaited<ReturnType<MaterialReader>>;
+  type Converted = Result['input'];
+  expectTypeOf<Result['original']>().toEqualTypeOf<Uint8Array>();
   expectTypeOf<Converted['kind']>().toEqualTypeOf<'whole'>();
   expectTypeOf<Converted>().toExtend<MaterialInput>();
   expectTypeOf<Parameters<MaterialReader>[1]>().toEqualTypeOf<AbortSignal>();

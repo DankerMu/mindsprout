@@ -204,3 +204,9 @@ The editor, map store, account persistence, AI tasks and both provider adapters,
 - Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
 - Blast radius: Reporting success on a missing, invalid or incomplete intermediate document loses evidence or misattributes a converter failure to the source.
 - Selected risk packs: format compatibility, process isolation, path and profile safety, ordering, limits, confidentiality and failure handling. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
+
+### Task 29.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: A discrepancy between the plan and run source could hide a missing page, partial upload or the true scope of disclosure.
+- Selected risk packs: schema and byte units, untrusted filenames, streaming limits, ordering and cancellation, privacy, error propagation and compatibility. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.

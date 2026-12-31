@@ -107,10 +107,37 @@ const synthesis = z
 const material = z.discriminatedUnion('kind', [whole, segment, synthesis]).brand<'MaterialInput'>();
 export type MaterialInput = z.infer<typeof material>;
 
+export const materialLimits = { paste: 1_048_576, file: 20 * 1_048_576 } as const;
+const formats = z.enum(['doc', 'docx', 'pdf', 'md', 'txt']);
+export function materialFileFormat(filename: string) {
+  const dot = filename.lastIndexOf('.');
+  return dot < 0 ? undefined : formats.safeParse(filename.slice(dot + 1).toLowerCase()).data;
+}
+
+const incoming = z.union([
+  z.custom<Uint8Array>((value) => value instanceof Uint8Array),
+  z.custom<ReadableStream<Uint8Array>>((value) => value instanceof ReadableStream),
+]);
+export const materialSource = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('paste'), text: z.union([z.string(), incoming]) }),
+  z.strictObject({ kind: z.literal('file'), filename: z.string(), bytes: incoming }),
+]);
+
 export type MaterialReader = (
-  source: { kind: 'paste'; text: string } | { kind: 'file'; filename: string; bytes: Uint8Array },
+  source: z.infer<typeof materialSource>,
   signal: AbortSignal,
-) => Promise<Extract<MaterialInput, { kind: 'whole' }>>;
+) => Promise<{
+  input: Extract<MaterialInput, { kind: 'whole' }>;
+  // For request-local binding only. Only source is safe to disclose to the editor.
+  original: Uint8Array;
+  source: {
+    format: 'paste' | z.infer<typeof formats>;
+    bytes: number;
+    pages: number;
+    visuals: number;
+    textBytes: number;
+  };
+}>;
 
 // Never return a schema diagnostic: even the offending property names can contain source data.
 export function parseMaterialInput(value: unknown): MaterialInput | undefined {

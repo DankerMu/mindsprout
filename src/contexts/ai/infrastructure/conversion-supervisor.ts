@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
 import { lstat, mkdtemp, open, readdir, readFile, rm, statfs, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { materialLimits } from '../application/material-input';
 
 interface Host {
   root: string;
@@ -191,7 +192,7 @@ async function stage(host: Host, cwd: string, source: Source, signal: AbortSigna
   signal.throwIfAborted();
   const { format, bytes } = source;
   if (!['pdf', 'doc', 'docx'].includes(format)) throw failure;
-  if (bytes.byteLength > 20 * 1024 * 1024) throw overflow;
+  if (bytes.byteLength > materialLimits.file) throw overflow;
   try {
     await writeFile(join(cwd, 'source.' + format), bytes, { signal, flag: 'wx', mode: 0o600 });
   } catch (error) {
@@ -254,13 +255,19 @@ function conversionError(error: unknown, aborted: boolean, intermediate: boolean
   return rejection(error === overflow ? 413 : 422);
 }
 
+// A streamed source can be refused before any bytes are pulled. Recheck atomically
+// at conversion because another job may have started during upload.
+export function requireConversionSlot() {
+  if (owner[slot]) throw rejection(503);
+}
+
 export async function convertDocument<T>(
   source: Source,
   signal: AbortSignal,
   read: (run: ConversionStep, signal: AbortSignal) => Promise<T>,
   host: Host = { root: '/tmp', spawn, statfs, kill: process.kill.bind(process), rm },
 ): Promise<T> {
-  if (owner[slot]) throw rejection(503);
+  requireConversionSlot();
   owner[slot] = true;
   const deadline = new AbortController();
   const end = performance.now() + 60_000;
