@@ -120,13 +120,15 @@ Minimal mergeable slice: atomic: Terminal codes and retry classification must cr
 
 ## 8. Validate visual and segment evidence calls
 
-- [ ] 8.1 Define strict record_visuals and record_segment contracts. Match the planned one-based segment and ordered visual part ids exactly. Enforce nonblank summary up to 2048 UTF-16 units and trimmed 2–256 unit observations with a letter or number beyond an id-only answer. Allow an empty visuals list only for a text-only segment.
+- [x] 8.1 Define strict record_visuals and record_segment contracts. Match the planned one-based segment and ordered visual part ids exactly. Enforce nonblank summary up to 2048 UTF-16 units and trimmed 2–256 unit observations with a letter or number beyond an id-only answer. Allow an empty visuals list only for a text-only segment.
   - Module: Import evidence tool contract
   - Current: Import accepts tree-producing tools only.
   - After: 4.1, 7.1
   - Specs: ai-provider
   - Outside: Attempt lifecycle and tree mutation.
   - Verify: Vitest evidence tool suite accepts exact bounds and rejects extra keys, missing, repeated or reordered ids, unreadable, id-only or oversized observations, wrong segment and blank or oversized notes with material-incomplete.
+  - Selected risk packs: schema, error handling, resource limits, secrets and compatibility. Vitest evidence suite checks wire shape, exact limits and ±1, a scan, text-only segment, unknown keys, wrong segment, unreadable and missing, duplicate or reordered observations. Fail with material-incomplete and fixed diagnostics. Typecheck downstream note compatibility.
+  - Excluded: HTTP and CLI, config, IO, auth changes, concurrency, migration and packaging. No turn sequencing, adapters, endpoint, or real models.
 
 Suggested fixture level: expanded - Model-controlled evidence crosses a strict schema.
 

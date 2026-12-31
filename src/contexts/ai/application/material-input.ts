@@ -78,7 +78,7 @@ const segment = z
   );
 
 const nonblank = z.string().refine((s) => s.trim() !== '');
-const note = z.strictObject({
+export const segmentNoteSchema = z.strictObject({
   segment: ordinal,
   summary: nonblank,
   visuals: z.array(z.strictObject({ id: ordinal, observation: nonblank })),
@@ -89,7 +89,7 @@ const note = z.strictObject({
 const synthesis = z
   .strictObject({
     kind: z.literal('synthesis'),
-    notes: z.array(note).min(1),
+    notes: z.array(segmentNoteSchema).min(1),
   })
   .refine(({ notes }) => {
     let lastId = 0;
