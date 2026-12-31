@@ -37,8 +37,19 @@ const image = 'sha256:' + 'a'.repeat(64);
 const host = 'unix:///var/run/docker.sock';
 const inventory = 'scripts/material-image-inventory.sh';
 const sandbox = 'scripts/material-image-sandbox.sh';
+const reader = 'scripts/material-image-reader.mjs';
 const cli = 'scripts/material-image.sh';
 const marker = 'private-test-marker';
+
+test('the image compiles only the production reader and keeps the rehearsal out of runtime layers', () => {
+  const [build, runtime] = read('Dockerfile').split('FROM converter AS runtime');
+  assert.match(
+    build,
+    /tsc [^]*--outDir material src\/contexts\/ai\/infrastructure\/material-reader\.ts/,
+  );
+  assert.match(runtime, /COPY --from=build \/app\/material \.\/material/);
+  assert.doesNotMatch(runtime, /material-image-reader|tests\/support|COPY --from=build \/app\/ /);
+});
 
 test('the runtime gets the launcher and separate probe built with the same policy', () => {
   const imageRecipe = read('Dockerfile');
@@ -101,6 +112,7 @@ function fixture(t, mode = 'ok') {
   if (mode === 'foreign') write('tests/support/intake/secret-file', marker);
   write(inventory, read(inventory));
   write(sandbox, read(sandbox));
+  write(reader, 'committed reader');
   write(cli, read(cli));
   const env = { HOME: cwd, PATH: path('bin') + ':' + process.env.PATH };
   const git = (...args) => {
@@ -115,6 +127,7 @@ function fixture(t, mode = 'ok') {
   // The driver and documents must come from that exact commit, even with ignored local files.
   write(inventory, marker);
   write(sandbox, marker);
+  write(reader, marker);
   write('tests/support/intake/01.doc', marker);
   write('tests/support/intake/02.txt', marker);
   write('setup', 'echo ' + marker + ' >&2\n');
@@ -137,6 +150,13 @@ case "$5" in
     for arg in "$@"; do
       case "$arg" in type=bind,src=*) dir=\${arg#type=bind,src=}; dir=\${dir%%,*}; cp -R "$dir" mounted || exit 2 ;; esac
     done
+    if [ "$arg" = /qualification/reader.mjs ]; then
+      case '${mode}' in
+        partial) echo '${marker}' ;;
+        failed-reader) exit 9 ;;
+        *) echo 'reader complete' ;;
+      esac
+    fi
     [ '${mode}' != failure ] || exit 7 ;;
   *) exit 3 ;;
 esac
@@ -162,12 +182,12 @@ esac
   return { run, tag, path, lines };
 }
 
-for (const args of [[], ['inventory'], ['sandbox']]) {
+for (const args of [[], ['inventory'], ['sandbox'], ['reader']]) {
   test('qualifies the pinned amd64 image offline with ' + (args[0] ?? 'all phases'), (t) => {
     const { run, path, tag, lines } = fixture(t);
     const result = run(args);
     assert.equal(result.status, 0, result.stderr);
-    const phases = args.length ? args : ['inventory', 'sandbox'];
+    const phases = args.length ? args : ['inventory', 'sandbox', 'reader'];
     for (const phase of phases) assert.ok(result.stdout.includes(phase + ' passed'));
     assert.ok(result.stdout.includes(image));
     const calls = lines('calls');
@@ -196,24 +216,29 @@ for (const args of [[], ['inventory'], ['sandbox']]) {
       '--user=10001:10001',
       '--cap-drop=ALL',
       '--security-opt=no-new-privileges',
-      ...(phase === 'sandbox'
+      ...(phase !== 'inventory'
         ? ['--tmpfs', '/tmp:rw,noexec,nodev,nosuid,size=256m,mode=1777']
         : []),
       '--mount',
       mount,
-      '--entrypoint=/bin/sh',
+      phase === 'reader' ? '--entrypoint=/opt/node/bin/node' : '--entrypoint=/bin/sh',
       image,
-      '/qualification/' + phase + '.sh',
+      phase === 'reader' ? '/qualification/reader.mjs' : '/qualification/' + phase + '.sh',
     ];
     assert.deepEqual(calls, [...inspect, ...phases.flatMap(runPhase)]);
     assert.equal(existsSync(config), false);
     assert.equal(existsSync(mount.split(',')[1].slice(4)), false);
     assert.ok(!lines('docker-env').some((line) => line.includes(marker)));
-    for (const phase of phases)
+    for (const phase of phases) {
+      if (phase === 'reader') {
+        assert.equal(readFileSync(path('mounted/reader.mjs'), 'utf8'), 'committed reader');
+        continue;
+      }
       assert.equal(
         readFileSync(path('mounted/' + phase + '.sh'), 'utf8'),
         read('scripts/material-image-' + phase + '.sh'),
       );
+    }
     assert.equal(readFileSync(path('mounted/intake/01.doc'), 'utf8'), 'synthetic');
     assert.equal(existsSync(path('mounted/intake/02.txt')), false);
   });
@@ -221,7 +246,12 @@ for (const args of [[], ['inventory'], ['sandbox']]) {
 
 test('unknown or extra phases and remote engines fail before Docker', (t) => {
   const { run, path } = fixture(t);
-  for (const args of [['--privileged'], ['reader'], ['inventory', 'inventory']]) {
+  for (const args of [
+    ['--privileged'],
+    ['unknown'],
+    ['reader', 'sandbox'],
+    ['inventory', 'inventory'],
+  ]) {
     const r = run(args);
     assert.notEqual(r.status, 0);
     assert.match(r.stderr, /expected inventory/);
@@ -251,6 +281,7 @@ for (const [operation, reason] of [
   ['ls-tree * -- scripts/material-image-inventory.sh', 'missing inventory driver'],
   ['cat-file *:scripts/material-image-inventory.sh', 'missing inventory driver'],
   ['cat-file *:scripts/material-image-sandbox.sh', 'missing sandbox driver'],
+  ['cat-file *:scripts/material-image-reader.mjs', 'missing reader driver'],
 ]) {
   test('missing local object stops offline qualification at ' + operation, (t) => {
     const { run, path, lines } = fixture(t);
@@ -296,6 +327,17 @@ for (const [mode, message] of [
     assert.equal(calls.includes('run'), mode === 'failure');
     assert.ok(!calls.includes('/qualification/sandbox.sh'));
     assert.equal(existsSync(calls[1]), false);
+  });
+}
+
+for (const mode of ['partial', 'failed-reader']) {
+  test('reader refuses ' + mode + ' evidence without exposing its output', (t) => {
+    const { run, lines } = fixture(t, mode);
+    const result = run(['reader']);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /reader failed/);
+    assert.doesNotMatch(result.stdout, /passed/);
+    assert.equal(existsSync(lines('calls')[1]), false);
   });
 }
 
@@ -452,3 +494,216 @@ test('inventory rejects missing packages, changed versions, incomplete sources a
   symlinkSync('libpoppler.so.134', join(cwd, link));
   assert.equal(check(), 0);
 });
+
+test('reader rejects a repeatable but incomplete or altered result', async () => {
+  const { verifyReading } = await import('./material-image-reader.mjs');
+  const { files } = JSON.parse(read('tests/support/intake/manifest.json'));
+  const literal = files.find((f) => f.file === '07.txt');
+  const text = read('tests/support/intake/07.txt');
+  const original = Buffer.from(text);
+  const part = { kind: 'text', id: 1, text };
+  const result = {
+    input: { kind: 'whole', pages: 0, parts: [part] },
+    source: {
+      format: 'txt',
+      bytes: original.length,
+      pages: 0,
+      visuals: 0,
+      textBytes: original.length,
+    },
+    original,
+  };
+  assert.equal(verifyReading(literal, result), true);
+  for (const delta of [{ id: 0 }, { page: 1 }, { text: text.slice(1) }, { kind: 'image' }]) {
+    const input = { ...result.input, parts: [{ ...part, ...delta }] };
+    assert.throws(() => verifyReading(literal, { ...result, input }), /evidence/);
+  }
+  for (const delta of [
+    { original: original.subarray(1) },
+    { source: { ...result.source, bytes: 3 } },
+    { input: { ...result.input, parts: [part, part] } },
+  ]) {
+    assert.throws(() => verifyReading(literal, { ...result, ...delta }), /evidence/);
+  }
+});
+
+test('reader rejects missing and unreadable scans even on an otherwise complete page', async () => {
+  const { verifyReading } = await import('./material-image-reader.mjs');
+  const { files } = JSON.parse(read('tests/support/intake/manifest.json'));
+  const entry = files.find((f) => f.file === '09.pdf');
+  const original = readFileSync(new URL('../tests/support/intake/09.pdf', import.meta.url));
+  const image = {
+    kind: 'image',
+    id: 1,
+    page: 1,
+    width: 1132,
+    height: 1600,
+    mediaType: 'image/png',
+    bytes: Buffer.alloc(1),
+  };
+  for (const parts of [[], [image]]) {
+    const result = {
+      original,
+      input: { kind: 'whole', pages: 1, parts },
+      source: {
+        format: 'pdf',
+        bytes: original.length,
+        pages: 1,
+        visuals: parts.length,
+        textBytes: 0,
+      },
+    };
+    assert.throws(() => verifyReading(entry, result), /evidence/);
+  }
+});
+
+test('the mounted reader refuses to qualify outside the isolated candidate', () => {
+  const result = spawnSync(process.execPath, [reader], {
+    env: { MATERIAL_SENTINEL: marker },
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, '');
+  assert.equal(result.stderr, 'reader qualification failed\n');
+});
+
+test('the build binds the qualification driver to the exact candidate', () => {
+  assert.match(
+    read('Dockerfile'),
+    /sha256sum scripts\/material-image-reader.mjs .* > material\/reader.sha256/,
+  );
+});
+
+test('the reader verifies both manifest and input bytes before using a path', async () => {
+  const { readCorpus } = await import('./material-image-reader.mjs');
+  const root = new URL('../tests/support/intake/', import.meta.url);
+  const corpus = readCorpus(root);
+  assert.equal(corpus.length, 19);
+  assert.deepEqual(
+    corpus.map(({ entry }) => entry.file),
+    JSON.parse(read('tests/support/intake/manifest.json')).files.map((f) => f.file),
+  );
+  const dir = mkdtempSync(join(tmpdir(), 'corpus-'));
+  try {
+    const manifest = read('tests/support/intake/manifest.json');
+    const file = join(dir, 'manifest.json');
+    writeFileSync(file, manifest.replace('01.doc', '../file.doc'));
+    assert.throws(() => readCorpus(dir), /evidence/);
+    writeFileSync(file, manifest);
+    writeFileSync(join(dir, '01.doc'), 'partial');
+    assert.throws(() => readCorpus(dir), /evidence/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('reader requires real termination, a full timeout and cleanup before success', async () => {
+  const { verifyInterruption } = await import('./material-image-reader.mjs');
+  const timeout = {
+    aborted: false,
+    signal: 'SIGKILL',
+    residue: [],
+    elapsed: 60_001,
+    error: { status: 422, code: 'conversion-failed', message: 'conversion-failed' },
+  };
+  assert.equal(verifyInterruption(timeout), true);
+  const abort = {
+    ...timeout,
+    aborted: true,
+    elapsed: 1,
+    error: { name: 'AbortError', message: 'Aborted' },
+  };
+  assert.equal(verifyInterruption(abort), true);
+  assert.equal(verifyInterruption({ ...abort, elapsed: 29_999 }), true);
+  for (const elapsed of [60_001, 30_000]) {
+    assert.throws(() => verifyInterruption({ ...abort, elapsed }), /evidence/);
+  }
+  for (const delta of [
+    { signal: null },
+    { residue: ['source.pdf'] },
+    { elapsed: 12 },
+    { error: { ...timeout.error, message: marker } },
+    { error: null },
+    { aborted: true },
+  ])
+    assert.throws(() => verifyInterruption({ ...timeout, ...delta }), /evidence/);
+  assert.throws(
+    () => verifyInterruption({ ...abort, error: { name: 'AbortError', message: marker } }),
+    /evidence/,
+  );
+});
+
+test('reader exercises an external Word reference and a macro marker on copies only', async () => {
+  const { challengeSources, readCorpus } = await import('./material-image-reader.mjs');
+  const input = readCorpus(new URL('../tests/support/intake/', import.meta.url));
+  const { linked, macro } = challengeSources(input);
+  assert.ok(linked.bytes.includes(Buffer.from('HYPERLINK "https://example.invalid/seedlings"')));
+  assert.ok(macro.bytes.includes(Buffer.from('Macros\0', 'utf16le')));
+  for (const { source, entry } of input)
+    assert.equal(createHash('sha256').update(source.bytes).digest('hex'), entry.sha256);
+});
+
+// Project only the text roles so the guard can be tested without shipping
+// additional rendered images. Include adjusted disclosure totals after each edit.
+for (const [file, kind, change] of [
+  ['01.doc', 'text', 'open'],
+  ['03.docx', 'table', 'note'],
+  ['03.docx', 'table', 'separator'],
+  ['03.docx', 'table', 'kind'],
+  ['18.pdf', 'text', 'page'],
+]) {
+  test('rejects repeatable paginated text loss or misplacement: ' + change, async () => {
+    const { readCorpus, verifyReading } = await import('./material-image-reader.mjs');
+    const { entry, source, reference } = readCorpus(
+      new URL('../tests/support/intake/', import.meta.url),
+    ).find((row) => row.entry.file === file);
+    const {
+      first,
+      last,
+      table: [a, b, c, d, e, f],
+    } = reference.zh;
+    const texts =
+      file === '18.pdf'
+        ? [
+            first + '\nhttps://example.invalid/seedlings',
+            a + '\t' + b + '\n' + c + '\t' + d + '\n' + e + '\t' + f + '\n' + last,
+          ]
+        : [
+            read('docs/authoring-quality.md')
+              .split('### ' + entry.id + '\n')[1]
+              .split('```text\n')[1]
+              .split('\n```')[0],
+          ];
+    const parts = texts.map((text, i) => ({
+      kind: i ? 'table' : kind,
+      id: i + 1,
+      page: i + 1,
+      text,
+    }));
+    const projected = { ...entry, pages: entry.pages.replaceAll('TI', 'T').replaceAll('I', 'B') };
+    const pages = entry.pages.split(',').length;
+    const verify = () =>
+      verifyReading(projected, {
+        input: { kind: 'whole', parts, pages },
+        original: source.bytes,
+        source: {
+          format: file.split('.')[1],
+          bytes: source.bytes.length,
+          visuals: 0,
+          pages,
+          textBytes: parts.reduce((n, p) => n + Buffer.byteLength(p.text), 0),
+        },
+      });
+    assert.equal(verify(), true);
+    if (change === 'open') parts[0].text = parts[0].text.replace('图书馆照常开放。', '');
+    if (change === 'note') parts[0].text = parts[0].text.replace('两只罐的标称容量各为', '');
+    if (change === 'separator') parts[0].text = parts[0].text.replace('可用容量\t', '可用容量\t\t');
+    if (change === 'kind') parts[0].kind = 'text';
+    if (change === 'page') {
+      const [head, url] = parts[0].text.split('\n');
+      parts[0].text = head;
+      parts[1].text = url + '\n' + parts[1].text;
+    }
+    assert.throws(verify, /evidence/);
+  });
+}

@@ -55,6 +55,13 @@ COPY . .
 RUN pnpm build && rm -rf .next/cache \
   && find .next/server .next/build -name '*.map' -delete \
   && sh scripts/deploy/env-check-build.sh env-check
+# Keep an importable copy of the production port for the mounted offline driver.
+# The source uses extensionless imports, so emit CommonJS as for the environment check.
+RUN node node_modules/typescript/bin/tsc --module commonjs --target es2022 --strict --skipLibCheck \
+  --types node --rootDir src/contexts/ai --outDir material src/contexts/ai/infrastructure/material-reader.ts \
+  && printf '%s\n' '{"type":"commonjs"}' > material/package.json \
+  && sha256sum scripts/material-image-reader.mjs | cut -d' ' -f1 > material/reader.sha256 \
+  && test -s material/reader.sha256
 
 # Keep the converter independent of application sources and the pnpm lockfile.
 FROM base AS converter
@@ -79,6 +86,7 @@ COPY next.config.ts ./
 COPY db/migrations ./db/migrations
 COPY scripts/db-migrate.mjs ./scripts/
 COPY --from=build /app/env-check ./env-check
+COPY --from=build /app/material ./material
 COPY --from=build /app/.next ./.next
 # next start writes its runtime cache under .next/cache; the rest of /app stays root's, read-only.
 RUN install -d -o mindsprout -g mindsprout .next/cache

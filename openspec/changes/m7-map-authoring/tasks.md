@@ -472,13 +472,15 @@ Minimal mergeable slice: atomic: A single dispatch contract prevents planning an
 
 ## 30. Prove real conversion without network access
 
-- [ ] 30.1 Provide a repeatable local disconnected rehearsal using the candidate app image and real reader with synthetic fixtures mounted only for the test. Record the candidate and results in the Epic. Block release on missing runtime assets, unstable conversion, unsafe execution or unreadable evidence. Add the reader phase using a test-only launcher for the compiled production intake port in the candidate image. Mount only the matching driver and synthetic corpus read-only. No HTTP route or host parser.
+- [x] 30.1 Provide a repeatable local disconnected rehearsal using the candidate app image and real reader with synthetic fixtures mounted only for the test. Record the candidate and results in the Epic. Block release on missing runtime assets, unstable conversion, unsafe execution or unreadable evidence. Add the reader phase using a test-only launcher for the compiled production intake port in the candidate image. Mount only the matching driver and synthetic corpus read-only. No HTTP route or host parser.
   - Module: Offline conversion rehearsal
   - Current: Injected reader tests cannot establish production-image fidelity or isolation.
   - After: 29.1
   - Specs: document-intake
   - Outside: Live inference, server deployment and authenticated HTTP flows.
   - Verify: After pnpm deploy:build, pnpm test:material-image reader runs the real intake port twice on all five formats, confirms identical ordered evidence and readable Chinese table and chart labels, no link fetch, macros or secret exposure, and empty workspaces after abort, timeout and restart. No host office tools or privileged access.
+  - Selected risk packs: CLI and image configuration, filesystem mounts, process isolation, credentials, output identity, timeout and restart, release packaging and documentation. Run guardrails and deployment tests for bare and named phases, invalid or missing inputs and failed driver. Build with pnpm deploy:build, run pnpm test:material-image reader twice per fixture internally plus inventory and sandbox on the same disconnected candidate. Require expected text, readable bilingual visuals, identical order and content, no leaked markers or remaining jobs after completion, abort, timeout and restart.
+  - Excluded: no HTTP, real user material, model, server, migrations, privileged mode, external tools on the host, production control surface or new deployment access.
 
 Suggested fixture level: expanded - Real image qualification and transient data isolation.
 

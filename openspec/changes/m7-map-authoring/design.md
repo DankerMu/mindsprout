@@ -334,3 +334,14 @@ Change surface: AI application material reader port and one server-side dispatch
 - Review focus: no material in failures, correct typed-array view sizes, stop stream on excess or disconnect, no partial read on late damage, no redundant decoding or duplicated dispatch.
 
 Required evidence: Vitest: repeat paste and all five file formats with stable IDs, source format, original bytes, physical pages, visual count and extracted UTF-8 textBytes including tables. Verify BOM and binary content, blank, unknown, mixed, malformed, abort, busy and late failure. Exact 1 MiB paste or 20 MiB file passes admission. One additional streamed byte returns 413 and stops before reading more or converting.
+
+## Task 30.1 contract
+
+Change surface: the existing local material-image command, candidate app image and test-only reader driver.
+
+- Invariant: qualify the fixed local linux/amd64 candidate via its compiled readMaterial port without any network. Mount only a test driver and the committed synthetic corpus read-only. Do not copy test code or corpus into runtime layers. No alternate parser. Each failed check blocks release with fixed, non-sensitive diagnostics.
+- Siblings: 18.1 immutable corpus, 19.1 phase dispatch and pinning, 20.1 package notices, 21.1 sandbox, 22.1 supervision, 29.1 ordered intake and final release requalification. Preserve all previous checks, non-root UID, dropped capabilities, no privileged access, bounded private storage, no client config or credential forwarding. Use the same production conversion settings.
+- Seams under test: repeat every format with the signed-off text and image expectations, including scanned and mixed pages and real external references. Verify readable marked cells and chart labels with independently inspected pixel evidence. Repeated corruption or self-comparison alone cannot establish legibility.
+- Review focus: no release from partial output, phase or commit mismatch, no hidden test-only changes in production. Inspect process termination and residue on active cancellation, timeout and fresh process after a stopped job. Confirm macro refusal, no external access or inherited secret. Record the final commit, immutable image ID and evidence on #1034.
+
+Required evidence: Run guardrails and deployment tests for bare and named phases, invalid or missing inputs and failed driver. Build with pnpm deploy:build, run pnpm test:material-image reader twice per fixture internally plus inventory and sandbox on the same disconnected candidate. Require expected text, readable bilingual visuals, identical order and content, no leaked markers or remaining jobs after completion, abort, timeout and restart.
