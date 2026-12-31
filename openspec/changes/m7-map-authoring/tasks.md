@@ -488,13 +488,15 @@ Minimal mergeable slice: atomic: The release claim requires the actual packaged 
 
 ## 31. Bound multipart admission and validate the outline
 
-- [ ] 31.1 Add the streaming multipart reader for control and a single source, checking actual and declared body, part limits, exact fields, target, duplicate IDs, strict UTF-8 and cancellation without exposing raw errors. Decode control and paste only, treating file bytes as opaque. Measure compact canonical run control with plan echo and the projected multipart length before consent.
+- [x] 31.1 Add the streaming multipart reader for control and a single source, checking actual and declared body, part limits, exact fields, target, duplicate IDs, strict UTF-8 and cancellation without exposing raw errors. Decode control and paste only, treating file bytes as opaque. Measure compact canonical run control with plan echo and the projected multipart length before consent.
   - Module: Material request reader
   - Current: The import reader accepts strict JSON only.
   - After: 1.1
   - Specs: material-import, document-intake
   - Outside: Session and converter invocation.
   - Verify: Vitest request reader suite accepts exact limits and deep valid roots, refuses overflow by one, duplicates, malformed boundaries, missing or mixed sources and invalid node scopes without buffering excess bytes. Assert 400 for invalid UTF-8, NUL or blank paste and malformed control, preserving opaque file bytes for 422 handling downstream.
+  - Selected risk packs: public request schema, filename handling, byte limits, ordering and cancellation, privacy, errors, JSON compatibility. Vitest: exact and one byte over declared and streamed 22 MiB body, 1 MiB paste/control, 20 MiB file and both projected limits. Excess gives 413 material-too-large with limit=control for control overflow. Missing media boundary gives 415, malformed framing, duplicate IDs, mixed sources, malformed control and paste give 400. Check opaque MD/TXT, full echo, deep valid/invalid targets and JSON Import regressions. A browser form preserves 会议.DOC and binary bytes. Marked malformed or failed streams reveal no filename, content or diagnostics. Abort while stalled stops pulls, releases the lock and returns no prefix or private reason.
+  - Excluded: no file system, auth, converter, binding verification, provider, published route, database, CLI or deployment change. Session and HTTP publication follow in 33.1–35.1.
 
 Suggested fixture level: expanded - Untrusted body and public schema.
 

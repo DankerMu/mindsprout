@@ -216,3 +216,9 @@ The editor, map store, account persistence, AI tasks and both provider adapters,
 - Issue type: release. Fixture level: expanded. Upstream suggested level: expanded (agree).
 - Blast radius: Offline evidence is invalid if the test uses a different build, parser, data or privileges than the shipping reader.
 - Selected risk packs: CLI and image configuration, filesystem mounts, process isolation, credentials, output identity, timeout and restart, release packaging and documentation. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
+
+### Task 31.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: An unbounded or ambiguous request could disclose the wrong source, accept an invalid target or offer a confirmation that cannot be sent.
+- Selected risk packs: public request schema, filename handling, byte limits, ordering and cancellation, privacy, errors, JSON compatibility. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.

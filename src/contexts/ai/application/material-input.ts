@@ -108,10 +108,12 @@ const material = z.discriminatedUnion('kind', [whole, segment, synthesis]).brand
 export type MaterialInput = z.infer<typeof material>;
 
 export const materialLimits = { paste: 1_048_576, file: 20 * 1_048_576 } as const;
-const formats = z.enum(['doc', 'docx', 'pdf', 'md', 'txt']);
+export const materialFileFormats = z.enum(['doc', 'docx', 'pdf', 'md', 'txt']);
 export function materialFileFormat(filename: string) {
   const dot = filename.lastIndexOf('.');
-  return dot < 0 ? undefined : formats.safeParse(filename.slice(dot + 1).toLowerCase()).data;
+  return dot < 0
+    ? undefined
+    : materialFileFormats.safeParse(filename.slice(dot + 1).toLowerCase()).data;
 }
 
 const incoming = z.union([
@@ -131,7 +133,7 @@ export type MaterialReader = (
   // For request-local binding only. Only source is safe to disclose to the editor.
   original: Uint8Array;
   source: {
-    format: 'paste' | z.infer<typeof formats>;
+    format: 'paste' | z.infer<typeof materialFileFormats>;
     bytes: number;
     pages: number;
     visuals: number;
