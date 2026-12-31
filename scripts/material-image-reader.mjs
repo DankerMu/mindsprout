@@ -41,7 +41,6 @@ function check(condition) {
 }
 
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
-const compact = (text) => text.replaceAll(/\s/gu, '');
 
 export function readCorpus(root) {
   const dir = root instanceof URL ? fileURLToPath(root) : root;
@@ -58,41 +57,38 @@ export function readCorpus(root) {
   });
 }
 
-function checkText(entry, text, reference, original) {
-  if (entry.file.endsWith('.txt') || entry.file.endsWith('.md')) {
-    check(Buffer.from(text).equals(original));
-    return;
-  }
-  const zh = entry.id.endsWith('-zh');
-  const { first, last, table } = zh ? reference.zh : reference.en;
-  const anchors = {
-    A: zh ? ['Mei', '5月12日', '西门', '5月12日'] : ['Mei', '12 May', 'west entrance', '12 May'],
-    B: zh
-      ? ['未接通', '项目', '读数', '储水罐数量', '2', '可用容量', '50 L', '后来补记']
-      : [
-          'disconnected',
-          'Item',
-          'Reading',
-          'Number of tanks',
-          '2',
-          'Usable capacity',
-          '50 L',
-          'Later note',
-        ],
-    'B-chart': zh ? ['未接通', '后来补记', '50 L'] : ['disconnected', 'Later note', '50 L'],
-    'A-scan': [],
-    'C-mixed': ['样本中的原话', '网站的键盘操作'],
-    word: [first, ...table, last],
-    ooxml: [first, ...table, last],
-    mixed: [first, 'https://example.invalid/seedlings', ...table, last],
-  };
-  let rest = compact(text);
-  for (const token of anchors[entry.id.replace(/-(zh|en)$/u, '')]) {
-    const key = compact(token);
-    const offset = rest.indexOf(key);
-    check(offset >= 0);
-    rest = rest.slice(offset + key.length);
-  }
+// Independent page references from the reviewed bilingual corpus. Bind the
+// physical page and part kind along with every internal tab, line and word.
+// Trim outer whitespace only (Writer adds a final tab to the two B tables).
+const textPages = {
+  '01.doc': ['356e038ae73ff47e68201e11725ea85e5f6db4e1729f1f8e6675d77dcf6e0385'],
+  '02.doc': ['e2813ad7bd89e42962c1abc8e44bd6fc0a30270666e1da18706d88698d25c3e1'],
+  '03.docx': ['459b5b9959195f8088b38716a40bf2c35e47497babe93f7228c371252ae968d9'],
+  '04.docx': ['31fd18360e47c856e6bfaabce64e62fb09a5839e09d7f9687706bab62c8879a9'],
+  '09.pdf': [],
+  '10.pdf': [],
+  '11.pdf': ['d282dd8b850478564ceaa63e6fa208e1c618572b27c42af36a70a4c1d85de300'],
+  '12.pdf': ['37b0ffa13fe3cdec3211c42df13ea01eb5455651f28b0e3f1512e5a134c8262a'],
+  '13.pdf': ['6f99a88fdb4963ccdecfc39cfaa4e8269390247b1c48b476f74ba7a55eef48d9'],
+  '14.doc': ['0398092672946269c096a7967fd2f9aba8618374b3d9971e879ab795cde5c2a1'],
+  '15.doc': ['b5f3a211aa8f04d7af54a65de2d744bfc8416458b646d6b094224dff2483fbff'],
+  '16.docx': ['0398092672946269c096a7967fd2f9aba8618374b3d9971e879ab795cde5c2a1'],
+  '17.docx': ['b5f3a211aa8f04d7af54a65de2d744bfc8416458b646d6b094224dff2483fbff'],
+  '18.pdf': [
+    'cf69b8cd6b65d745b87388028c4dea22d531ea353521480d1166487c0239001a',
+    '183f4c83129f582037ffe55329e9c9a004c59e9ac3682523e690416cc1aaa8f4',
+  ],
+  '19.pdf': [
+    'be5e29f31268ad4b19d6fea8dacbc9b93d89b62f318ad43fc8b9a35112fbe253',
+    '37873bb6ebc57a5458aa8a00581f28acc4468fe336cb21e9994d84874018b245',
+  ],
+};
+
+function checkText(file, parts) {
+  const actual = parts.map(({ page, kind, text }) =>
+    hash(JSON.stringify([page, kind, text.trim()])),
+  );
+  check(isDeepStrictEqual(actual, textPages[file]));
 }
 
 function checkRender(file, part) {
@@ -115,7 +111,7 @@ function verifyParts(entry, parts, literal) {
         visuals++;
       } else {
         check(['table', 'text'].includes(part.kind) && part.text.trim());
-        texts.push(part.text);
+        texts.push(part);
       }
     }
   }
@@ -123,15 +119,16 @@ function verifyParts(entry, parts, literal) {
   return { texts, visuals };
 }
 
-export function verifyReading(entry, { original, input, source }, reference) {
+export function verifyReading(entry, { original, input, source }) {
   check(hash(original) === entry.sha256);
   const format = entry.file.split('.')[1];
   const literal = format === 'md' || format === 'txt';
   const pages = literal ? 0 : entry.pages.split(',').length;
   check(input.kind === 'whole' && input.pages === pages);
   const { texts, visuals } = verifyParts(entry, input.parts, literal);
-  checkText(entry, texts.join(''), reference, original);
-  const textBytes = texts.reduce((n, text) => n + Buffer.byteLength(text), 0);
+  if (literal) check(texts[0].kind === 'text' && Buffer.from(texts[0].text).equals(original));
+  else checkText(entry.file, texts);
+  const textBytes = texts.reduce((n, { text }) => n + Buffer.byteLength(text), 0);
   check(isDeepStrictEqual(source, { format, bytes: original.length, pages, visuals, textBytes }));
   return true;
 }
@@ -203,9 +200,10 @@ async function verifyIsolation(readMaterial, corpus) {
   );
   check(!residue().length);
   const { input } = await readMaterial(linked, signal);
-  const text = input.parts.map((part) => part.text).join('');
-  const { entry, reference } = corpus.find(({ entry }) => entry.file === linked.filename);
-  checkText(entry, text, reference);
+  checkText(
+    linked.filename,
+    input.parts.filter((part) => part.kind !== 'image'),
+  );
   check(input.parts.some((p) => p.kind === 'image') && !residue().length);
 }
 
@@ -239,8 +237,12 @@ function gone(pid) {
 
 export function verifyInterruption({ aborted, signal, residue, elapsed, error }) {
   check(signal === 'SIGKILL' && residue.length === 0);
-  if (aborted) check(error?.name === 'AbortError' && error.message === 'Aborted');
-  else {
+  if (aborted) {
+    // A timeout can surface as AbortError after the caller disconnects.
+    // Require cancellation in the first half of the real production deadline.
+    check(elapsed >= 0 && elapsed < 30_000);
+    check(error?.name === 'AbortError' && error.message === 'Aborted');
+  } else {
     // setTimeout uses millisecond ticks. Allow one tick at the deadline.
     check(elapsed >= 59_999 && elapsed < 90_000);
     check(
@@ -331,14 +333,14 @@ async function run() {
   await verifyIsolation(readMaterial, corpus);
   await interrupt(readMaterial, word, true);
   await interrupt(readMaterial, word, false);
-  for (const { entry, reference, source } of corpus) {
+  for (const { entry, source } of corpus) {
     const read = async () => {
       const result = await readMaterial(source, new AbortController().signal);
       check(!residue().length);
       return result;
     };
     const first = await read();
-    verifyReading(entry, first, reference);
+    verifyReading(entry, first);
     check(isDeepStrictEqual(first, await read()));
   }
   process.stdout.write('reader complete\n');

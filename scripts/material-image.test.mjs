@@ -497,7 +497,7 @@ test('inventory rejects missing packages, changed versions, incomplete sources a
 
 test('reader rejects a repeatable but incomplete or altered result', async () => {
   const { verifyReading } = await import('./material-image-reader.mjs');
-  const { files, reference } = JSON.parse(read('tests/support/intake/manifest.json'));
+  const { files } = JSON.parse(read('tests/support/intake/manifest.json'));
   const literal = files.find((f) => f.file === '07.txt');
   const text = read('tests/support/intake/07.txt');
   const original = Buffer.from(text);
@@ -513,23 +513,23 @@ test('reader rejects a repeatable but incomplete or altered result', async () =>
     },
     original,
   };
-  assert.equal(verifyReading(literal, result, reference), true);
+  assert.equal(verifyReading(literal, result), true);
   for (const delta of [{ id: 0 }, { page: 1 }, { text: text.slice(1) }, { kind: 'image' }]) {
     const input = { ...result.input, parts: [{ ...part, ...delta }] };
-    assert.throws(() => verifyReading(literal, { ...result, input }, reference), /evidence/);
+    assert.throws(() => verifyReading(literal, { ...result, input }), /evidence/);
   }
   for (const delta of [
     { original: original.subarray(1) },
     { source: { ...result.source, bytes: 3 } },
     { input: { ...result.input, parts: [part, part] } },
   ]) {
-    assert.throws(() => verifyReading(literal, { ...result, ...delta }, reference), /evidence/);
+    assert.throws(() => verifyReading(literal, { ...result, ...delta }), /evidence/);
   }
 });
 
 test('reader rejects missing and unreadable scans even on an otherwise complete page', async () => {
   const { verifyReading } = await import('./material-image-reader.mjs');
-  const { files, reference } = JSON.parse(read('tests/support/intake/manifest.json'));
+  const { files } = JSON.parse(read('tests/support/intake/manifest.json'));
   const entry = files.find((f) => f.file === '09.pdf');
   const original = readFileSync(new URL('../tests/support/intake/09.pdf', import.meta.url));
   const image = {
@@ -553,7 +553,7 @@ test('reader rejects missing and unreadable scans even on an otherwise complete 
         textBytes: 0,
       },
     };
-    assert.throws(() => verifyReading(entry, result, reference), /evidence/);
+    assert.throws(() => verifyReading(entry, result), /evidence/);
   }
 });
 
@@ -614,6 +614,10 @@ test('reader requires real termination, a full timeout and cleanup before succes
     error: { name: 'AbortError', message: 'Aborted' },
   };
   assert.equal(verifyInterruption(abort), true);
+  assert.equal(verifyInterruption({ ...abort, elapsed: 29_999 }), true);
+  for (const elapsed of [60_001, 30_000]) {
+    assert.throws(() => verifyInterruption({ ...abort, elapsed }), /evidence/);
+  }
   for (const delta of [
     { signal: null },
     { residue: ['source.pdf'] },
@@ -638,3 +642,68 @@ test('reader exercises an external Word reference and a macro marker on copies o
   for (const { source, entry } of input)
     assert.equal(createHash('sha256').update(source.bytes).digest('hex'), entry.sha256);
 });
+
+// Project only the text roles so the guard can be tested without shipping
+// additional rendered images. Include adjusted disclosure totals after each edit.
+for (const [file, kind, change] of [
+  ['01.doc', 'text', 'open'],
+  ['03.docx', 'table', 'note'],
+  ['03.docx', 'table', 'separator'],
+  ['03.docx', 'table', 'kind'],
+  ['18.pdf', 'text', 'page'],
+]) {
+  test('rejects repeatable paginated text loss or misplacement: ' + change, async () => {
+    const { readCorpus, verifyReading } = await import('./material-image-reader.mjs');
+    const { entry, source, reference } = readCorpus(
+      new URL('../tests/support/intake/', import.meta.url),
+    ).find((row) => row.entry.file === file);
+    const {
+      first,
+      last,
+      table: [a, b, c, d, e, f],
+    } = reference.zh;
+    const texts =
+      file === '18.pdf'
+        ? [
+            first + '\nhttps://example.invalid/seedlings',
+            a + '\t' + b + '\n' + c + '\t' + d + '\n' + e + '\t' + f + '\n' + last,
+          ]
+        : [
+            read('docs/authoring-quality.md')
+              .split('### ' + entry.id + '\n')[1]
+              .split('```text\n')[1]
+              .split('\n```')[0],
+          ];
+    const parts = texts.map((text, i) => ({
+      kind: i ? 'table' : kind,
+      id: i + 1,
+      page: i + 1,
+      text,
+    }));
+    const projected = { ...entry, pages: entry.pages.replaceAll('TI', 'T').replaceAll('I', 'B') };
+    const pages = entry.pages.split(',').length;
+    const verify = () =>
+      verifyReading(projected, {
+        input: { kind: 'whole', parts, pages },
+        original: source.bytes,
+        source: {
+          format: file.split('.')[1],
+          bytes: source.bytes.length,
+          visuals: 0,
+          pages,
+          textBytes: parts.reduce((n, p) => n + Buffer.byteLength(p.text), 0),
+        },
+      });
+    assert.equal(verify(), true);
+    if (change === 'open') parts[0].text = parts[0].text.replace('图书馆照常开放。', '');
+    if (change === 'note') parts[0].text = parts[0].text.replace('两只罐的标称容量各为', '');
+    if (change === 'separator') parts[0].text = parts[0].text.replace('可用容量\t', '可用容量\t\t');
+    if (change === 'kind') parts[0].kind = 'text';
+    if (change === 'page') {
+      const [head, url] = parts[0].text.split('\n');
+      parts[0].text = head;
+      parts[1].text = url + '\n' + parts[1].text;
+    }
+    assert.throws(verify, /evidence/);
+  });
+}
