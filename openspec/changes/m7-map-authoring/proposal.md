@@ -102,3 +102,9 @@ The editor, map store, account persistence, AI tasks and both provider adapters,
 - Issue type: feature. Fixture level: compact. Upstream suggested level: compact (agree, internal pure computation).
 - Blast radius: An incorrect tile count can admit oversized requests or force unnecessary splitting.
 - Selected risk packs: resource limits and compatibility. Evidence floor: scoped Vitest with per-file coverage, typecheck and boundaries.
+
+### Task 12.1
+
+- Issue type: feature. Fixture level: compact. Upstream suggested level: compact (agree, internal pure computation).
+- Blast radius: An underestimated plan can drop content or understate billed calls.
+- Selected risk packs: resource limits, error handling, compatibility and examples. Evidence floor: scoped Vitest with per-file coverage, typecheck and boundaries.

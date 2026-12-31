@@ -184,13 +184,15 @@ Minimal mergeable slice: atomic: The tile adjustment and text rounding jointly d
 
 ## 12. Plan complete bounded material coverage
 
-- [ ] 12.1 Choose whole whenever it fits, otherwise greedily pack longest contiguous prefixes with intact image markers, scalar-safe ranges, page identities and all delimiters. Reject impossible next units, segment 17 and oversized fixed synthesis overhead. Return strategy, segments and retry-inclusive maxCalls of 16 or 2N+16. Check actual final notes against the same bound before synthesis.
+- [x] 12.1 Choose whole whenever it fits, otherwise greedily pack longest contiguous prefixes with intact image markers, scalar-safe ranges, page identities and all delimiters. Reject impossible next units, segment 17 and oversized fixed synthesis overhead. Return strategy, segments and retry-inclusive maxCalls of 16 or 2N+16. Check actual final notes against the same bound before synthesis.
   - Module: AI material planner
   - Current: Oversized requests have only a refusal path.
   - After: 10.1, 11.1
   - Specs: ai-context-budget, ai-provider
   - Outside: Consent binding and executing the plan.
   - Verify: Vitest planner suite reconstructs a mixed source byte-for-byte across scalar boundaries, reproduces the same plan, distinguishes one segment plus synthesis from whole, accepts 16 segments and refuses 17, indivisible overflow or reduction one token over without trimming.
+  - Selected risk packs: resource limits, error handling, compatibility and examples. Vitest planner suite exercises #1044 builder and #1045 estimator at full and sliced boundaries. Use deterministic ordered ranges and real labels including width changes. Prove longest fitting prefixes, exact reconstruction, 16 vs 17, image indivisibility, full and segmented call ceilings, and fixed or actual synthesis overflow returning material-too-large. Keep existing paste behavior.
+  - Excluded: HTTP, config, IO, persisted schemas, auth, concurrency, deployment and migration. Pure in-memory planning only, no model access, scheduling or transport.
 
 Suggested fixture level: compact - Pure deterministic partition and budget policy.
 
