@@ -356,3 +356,14 @@ Change surface: bounded material multipart reader for Web Requests, shared Impor
 - Review focus: boundaries split across chunks and lookalikes in files, duplicate or unknown parts and fields, raw NUL, malformed UTF-8, extra or missing plan, opaque upload versus strict paste, cancellation while stalled, fixed errors with no user data.
 
 Required evidence: Vitest: exact and one byte over declared and streamed 22 MiB body, 1 MiB paste/control, 20 MiB file and both projected limits. Excess gives 413 material-too-large with limit=control for control overflow. Missing media boundary gives 415, malformed framing, duplicate IDs, mixed sources, malformed control and paste give 400. Check opaque MD/TXT, full echo, deep valid/invalid targets and JSON Import regressions. A browser form preserves 会议.DOC and binary bytes. Marked malformed or failed streams reveal no filename, content or diagnostics. Abort while stalled stops pulls, releases the lock and returns no prefix or private reason.
+
+## Task 32.1 contract
+
+Change surface: server-only material consent and the existing AI service resolution boundary.
+
+- Invariant: issue and confirm against the actual resolved service snapshot. Preserve the mock override, user-first resolution, platform defaults, unavailable states and ordinary AI service cache behavior. Only kind, safe origin and model identify the destination publicly. Include the effective port and omit URL path, credentials, query and fragment. Mock origin is null.
+- Siblings: authenticated session and account identity, resolved provider factory, 29.1 intake, canonical control and plan echo (31.1), 33.1–34.1 preparation and execution. Distinguish same-user sessions. Use a standard library MAC and a process-local random key as D3 requires. Keep serialization deterministic, unambiguous and safe for deep outlines. No new persistence, logs or public raw credentials, material, hashes or private settings.
+- Seams under test: freshly resolved effective endpoint, protocol, credential, model, context, original bytes, format, ordered parts (including visual bytes), title, roots, scope, target, session, public plan counts and costs. Bind all with expiry. A restart invalidates prior plans. Use only already selected provider, no fallback, probes or model calls.
+- Review focus: fail closed on malformed or stale binding, safe origin projection, private configuration never escapes in a result, consistent snapshot through run and exact five-minute boundary.
+
+Required evidence: Vitest: same inputs at issuance and +299999 ms pass, +300000 ms and restart fail. Reject changed session, owner, same-origin path, key, provider, scope, target, outline, equal-size source, changed part/order or counts and altered costs as stale. Verify destination redaction, deep outlines, provider precedence and unavailable states with zero live calls. Run existing service tests and scoped coverage.

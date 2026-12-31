@@ -1,6 +1,7 @@
 import { nanoid } from 'nanoid';
 import type { GenerationLog } from '@/contexts/ai/application/generate';
-import type { ConnectionCheck, Provider } from '@/contexts/ai/application/provider';
+import type { MaterialTask } from '@/contexts/ai/application/import-prompt';
+import type { AiTask, ConnectionCheck, Provider } from '@/contexts/ai/application/provider';
 import {
   createAnthropicConnectionCheck,
   createAnthropicProvider,
@@ -15,12 +16,13 @@ import {
 } from '@/contexts/ai/infrastructure/providers/openai-compatible';
 import { DEFAULT_CONTEXT_TOKENS, type Env, loadEnv } from '@/shared/env';
 import { logger } from '@/shared/logger';
+import { materialConsent } from './material-consent';
 import { providerSettingsForUser } from './account-services';
 
 // The AI composition root (design D1): the only module that imports adapters and translates
 // resolved user credentials into the same plain configuration used by the platform factories.
-export interface AiService {
-  provider: Provider;
+export interface AiService<Task = AiTask> {
+  provider: Provider<Task>;
   providerId: NonNullable<Env['AI_PROVIDER']>;
   model: string;
   log: GenerationLog;
@@ -28,6 +30,8 @@ export interface AiService {
   // user configuration, its stored value or DEFAULT_CONTEXT_TOKENS.
   contextTokens: number;
 }
+
+type MaterialService = AiService<AiTask | MaterialTask>;
 
 export interface ProviderConfig {
   protocol: 'anthropic' | 'openai-compatible';
@@ -59,7 +63,7 @@ export function providerFromConfig(
   config: ProviderConfig,
   contextTokens: number,
   source: 'platform' | 'user' = 'platform',
-): AiService {
+): MaterialService {
   const { model } = config;
   if (config.protocol === 'anthropic') {
     const provider = createAnthropicProvider({
@@ -104,83 +108,101 @@ export function connectionCheckFor(config: ProviderConfig): ConnectionCheck {
 // No vendor model is called, so `model` is a constant even when the owner's `.env` sets AI_MODEL.
 // This cache is independent of the platform cache, which may already hold another provider. It is
 // keyed on the context length, so a changed AI_CONTEXT_TOKENS composes a new mock, never a stale one.
-let cachedMock: AiService | undefined;
-function mockService(contextTokens: number): AiService {
+let cachedMock: MaterialService | undefined;
+function mockService(contextTokens: number): MaterialService {
   if (cachedMock?.contextTokens === contextTokens) return cachedMock;
   const provider = createMockProvider({ idFactory, delayMs: MOCK_DELAY_MS });
   cachedMock = { provider, providerId: 'mock', model: 'mock', log: logger, contextTokens };
   return cachedMock;
 }
 
-// Boxed so an unset provider (`undefined`) is cached too. Only the no-user-configuration branch
-// calls this helper, with the env already parsed by `aiServiceFor`. A throw is never cached. Like
-// the provider, the context length is fixed by the first composition until the module reloads.
-let cachedPlatform: { service: AiService | undefined } | undefined;
-function platformService(
-  env: Env,
-  provider: Exclude<Env['AI_PROVIDER'], 'mock'>,
-): AiService | undefined {
-  if (cachedPlatform) return cachedPlatform.service;
-  let service: AiService | undefined;
-  switch (provider) {
-    case undefined:
-      service = undefined;
-      break;
-    case 'anthropic':
-      service = providerFromConfig(
-        {
-          protocol: 'anthropic',
-          model: required(env.AI_MODEL, 'AI_MODEL'),
-          ...(env.ANTHROPIC_API_KEY === undefined ? {} : { apiKey: env.ANTHROPIC_API_KEY }),
-          ...(env.ANTHROPIC_BASE_URL === undefined ? {} : { baseURL: env.ANTHROPIC_BASE_URL }),
-        },
-        env.AI_CONTEXT_TOKENS,
-      );
-      break;
-    case 'openai-compatible':
-      service = providerFromConfig(
-        {
-          protocol: 'openai-compatible',
-          model: required(env.AI_MODEL, 'AI_MODEL'),
-          apiKey: required(env.OPENAI_API_KEY, 'OPENAI_API_KEY'),
-          ...(env.OPENAI_BASE_URL === undefined ? {} : { baseURL: env.OPENAI_BASE_URL }),
-        },
-        env.AI_CONTEXT_TOKENS,
-      );
-      break;
-  }
-  cachedPlatform = { service };
-  return service;
+// Ordinary requests retain the first platform composition, including an unset
+// provider. Material plans must re-resolve the effective endpoint and key each time.
+let cachedPlatform: AiServiceForResult | undefined;
+
+function platformConfig(env: Env, provider: 'anthropic' | 'openai-compatible'): ProviderConfig {
+  const model = required(env.AI_MODEL, 'AI_MODEL');
+  if (provider === 'anthropic')
+    return {
+      protocol: provider,
+      model,
+      apiKey: required(env.ANTHROPIC_API_KEY, 'ANTHROPIC_API_KEY'),
+      ...(env.ANTHROPIC_BASE_URL === undefined ? {} : { baseURL: env.ANTHROPIC_BASE_URL }),
+    };
+  return {
+    protocol: provider,
+    model,
+    apiKey: required(env.OPENAI_API_KEY, 'OPENAI_API_KEY'),
+    baseURL: required(env.OPENAI_BASE_URL, 'OPENAI_BASE_URL'),
+  };
 }
 
-export async function aiServiceFor(userId: string): Promise<AiServiceForResult> {
-  // Inspect the platform without constructing it. In particular, verification's mock never reads
-  // account resources, while non-mock user resolution precedes every platform factory call.
-  const env = loadEnv(process.env);
-  if (env.AI_PROVIDER === 'mock') {
-    return { kind: 'service', service: mockService(env.AI_CONTEXT_TOKENS), source: 'platform' };
+interface MaterialSession {
+  sessionToken: string;
+}
+type MaterialResolution =
+  | Exclude<AiServiceForResult, { kind: 'service' }>
+  | {
+      kind: 'service';
+      source: 'platform' | 'user';
+      service: MaterialService;
+      consent: ReturnType<typeof materialConsent>;
+    };
+
+export function aiServiceFor(userId: string, session: MaterialSession): Promise<MaterialResolution>;
+export function aiServiceFor(userId: string): Promise<AiServiceForResult>;
+export async function aiServiceFor(
+  userId: string,
+  session?: MaterialSession,
+): Promise<AiServiceForResult | MaterialResolution> {
+  function select(
+    config: ProviderConfig | undefined,
+    contextTokens: number,
+    source: 'platform' | 'user',
+  ) {
+    // Pin the SDK default explicitly for material so disclosure and transport share one URL.
+    if (session && config?.protocol === 'anthropic') config.baseURL ??= 'https://api.anthropic.com';
+    const service = config
+      ? providerFromConfig(config, contextTokens, source)
+      : mockService(contextTokens);
+    const selected = { kind: 'service', service, source } as const;
+    if (!session) return selected;
+    const selection = config
+      ? {
+          kind: source,
+          model: config.model,
+          protocol: config.protocol,
+          endpoint: required(config.baseURL, 'baseURL'),
+          apiKey: config.apiKey,
+        }
+      : { kind: 'mock' as const, model: service.model };
+    return {
+      ...selected,
+      consent: materialConsent(userId, session.sessionToken, selection, contextTokens),
+    };
   }
 
+  const env = loadEnv(process.env);
+  if (env.AI_PROVIDER === 'mock') return select(undefined, env.AI_CONTEXT_TOKENS, 'platform');
   const credentials = await providerSettingsForUser(userId).resolveProviderCredentials();
   if (credentials === 'unavailable') return { kind: 'provider-settings-unavailable' };
-  if (credentials !== 'none') {
-    const service = providerFromConfig(
+  if (credentials !== 'none')
+    return select(
       {
         protocol: credentials.protocol,
         baseURL: credentials.baseUrl,
         model: credentials.model,
         ...(credentials.apiKey === undefined ? {} : { apiKey: credentials.apiKey }),
       },
-      // A user configuration never reads AI_CONTEXT_TOKENS (ai-context-budget spec).
       credentials.contextTokens ?? DEFAULT_CONTEXT_TOKENS,
       'user',
     );
-    // User services and their plaintext configuration are deliberately not cached.
-    return { kind: 'service', service, source: 'user' };
-  }
 
-  const service = platformService(env, env.AI_PROVIDER);
-  return service === undefined
-    ? { kind: 'ai-unavailable' }
-    : { kind: 'service', service, source: 'platform' };
+  if (!session && cachedPlatform) return { ...cachedPlatform };
+  const resolved =
+    env.AI_PROVIDER === undefined
+      ? ({ kind: 'ai-unavailable' } as const)
+      : select(platformConfig(env, env.AI_PROVIDER), env.AI_CONTEXT_TOKENS, 'platform');
+  if (!session) cachedPlatform = { ...resolved };
+  return resolved;
 }

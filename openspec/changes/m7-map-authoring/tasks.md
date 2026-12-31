@@ -504,13 +504,15 @@ Minimal mergeable slice: atomic: One framing parser must enforce both byte consu
 
 ## 32. Bind consent to a private provider snapshot
 
-- [ ] 32.1 Project destination kind, safe origin and model from the actual resolved configuration. Bind the echoed plan to session, effective credentials, endpoint, source and part identities, outline, scope and five-minute expiry under D3. Recheck before run, retaining no original or credentials beyond request scope.
+- [x] 32.1 Project destination kind, safe origin and model from the actual resolved configuration. Bind the echoed plan to session, effective credentials, endpoint, source and part identities, outline, scope and five-minute expiry under D3. Recheck before run, retaining no original or credentials beyond request scope.
   - Module: AI service resolution
   - Current: The service factory resolves a model but issues no plan identity.
   - After: 1.1
   - Specs: material-import
   - Outside: Multipart parsing and conversion.
   - Verify: Vitest consent suite proves same-input acceptance before expiry, rejection at expiry or after restart, same-origin path or key rotation, equal-length file substitution, owner change and altered cost, with no private fields in output.
+  - Selected risk packs: session and credential confidentiality, destination selection, plan identity and expiry, compatibility, schema and errors. Vitest: same inputs at issuance and +299999 ms pass, +300000 ms and restart fail. Reject changed session, owner, same-origin path, key, provider, scope, target, outline, equal-size source, changed part/order or counts and altered costs as stale. Verify destination redaction, deep outlines, provider precedence and unavailable states with zero live calls. Run existing service tests and scoped coverage.
+  - Excluded: no HTTP publication, new client flow, converter, credential persistence, new config or provider invocation. Existing account and provider contracts stay in force.
 
 Suggested fixture level: expanded - Identity and confidential settings.
 
