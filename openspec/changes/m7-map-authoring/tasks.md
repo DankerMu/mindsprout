@@ -104,13 +104,15 @@ Minimal mergeable slice: atomic: The two scopes consume one common instruction b
 
 ## 7. Preserve terminal material errors across attempts
 
-- [ ] 7.1 Carry fixed vision-unavailable, material-incomplete and material-too-large outcomes through generation without replay or raw diagnostics. Keep caller abort and idle timeout precedence and the existing single transport or invalid-output retry before emission.
+- [x] 7.1 Carry fixed vision-unavailable, material-incomplete and material-too-large outcomes through generation without replay or raw diagnostics. Keep caller abort and idle timeout precedence and the existing single transport or invalid-output retry before emission.
   - Module: AI generation error boundary
   - Current: Unknown failures are normalised to provider-error and malformed tool output can retry.
   - After: 4.1
   - Specs: ai-provider
   - Outside: HTTP status mapping and adapter response parsing.
   - Verify: Vitest generation suite proves each terminal error ends after one attempt with redacted logs, abort and timeout win their races and an ordinary transport error retries only before emission. At this boundary distinguish a well-formed early tree call or missing evidence (terminal material-incomplete, no retry) from malformed wire JSON (ordinary pre-output retry only).
+  - Selected risk packs: error handling, concurrency, secrets, legacy compatibility. Vitest generation suite exercises all three codes, caller cancellation and timeout races, spoofed codes, pre-output malformed-wire retry, redaction and post-output refusal to replay. Verify unaffected text tasks with existing tests.
+  - Excluded: public API, configuration, IO, storage, schema changes, packaging, document limits and migration. No changes to HTTP, provider parsing, credentials or the idle interval.
 
 Suggested fixture level: expanded - Misclassification can repeat a billed attempt or leak input.
 

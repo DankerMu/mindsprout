@@ -25,3 +25,22 @@ export class ProviderRefusedError extends ProviderError {
   override readonly name = 'ProviderRefusedError';
   override readonly code = 'refused';
 }
+
+const MATERIAL_CODES = ['vision-unavailable', 'material-incomplete', 'material-too-large'] as const;
+export type MaterialErrorCode = (typeof MATERIAL_CODES)[number];
+
+// A material task can fail without a provider failure. Never retry this signal as bad tool JSON.
+export class MaterialError extends Error {
+  override readonly name = 'MaterialError';
+  readonly #code: MaterialErrorCode | undefined;
+
+  constructor(code: MaterialErrorCode) {
+    super('Material processing failed');
+    this.#code = MATERIAL_CODES.find((known) => known === code);
+  }
+
+  // A thrown provider object can carry an arbitrary public code or even share the prototype.
+  static codeOf(error: unknown): MaterialErrorCode | undefined {
+    return error instanceof MaterialError && #code in error ? error.#code : undefined;
+  }
+}

@@ -1,10 +1,29 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
+  MaterialError,
   type ProviderErrorCode,
   ProviderOutputError,
   ProviderRefusedError,
   ProviderTransportError,
 } from './errors';
+
+describe('material failures', () => {
+  it('never treats an unchecked constructor argument as a terminal code', () => {
+    const invalid: unknown = Reflect.construct(MaterialError, ['raw source text']);
+    expect(MaterialError.codeOf(invalid)).toBeUndefined();
+  });
+
+  it.each(['vision-unavailable', 'material-incomplete', 'material-too-large'] as const)(
+    'recognises only a material failure created for %s',
+    (code) => {
+      const failure = new MaterialError(code);
+      expect(MaterialError.codeOf(failure)).toBe(code);
+      expect(MaterialError.codeOf({ name: 'MaterialError', code })).toBeUndefined();
+      expect(MaterialError.codeOf(Object.create(MaterialError.prototype))).toBeUndefined();
+      expect(MaterialError.codeOf(new ProviderOutputError(code))).toBeUndefined();
+    },
+  );
+});
 
 describe('provider errors', () => {
   it.each([
