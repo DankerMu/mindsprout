@@ -152,13 +152,15 @@ Minimal mergeable slice: atomic: Empty and incomplete attempts can only be disti
 
 ## 10. Build whole, segment and synthesis Import tasks
 
-- [ ] 10.1 Reuse the existing scope instructions, tree assembler and fixed tool lists. Label ordered parts with page and scalar ranges and identify each image immediately before it. Add the visual evidence rule and unreadable signal. Extract facts in order in one turn. Reconcile complete ordered notes and observations in synthesis without raw parts. Restrict target outline to node tree production. Preserve medium effort, 8000 output tokens per turn and eight-turn tree limit.
+- [x] 10.1 Reuse the existing scope instructions, tree assembler and fixed tool lists. Label ordered parts with page and scalar ranges and identify each image immediately before it. Add the visual evidence rule and unreadable signal. Extract facts in order in one turn. Reconcile complete ordered notes and observations in synthesis without raw parts. Restrict target outline to node tree production. Preserve medium effort, 8000 output tokens per turn and eight-turn tree limit.
   - Module: Import task builder
   - Current: Import constructs only a whole pasted-text conversation.
   - After: 6.1, 9.1
   - Specs: ai-provider
   - Outside: Provider transport and budget decisions.
   - Verify: Vitest Import task suite compares both scopes across all task kinds, checking fixed system text, tool offerings, source-language rules, conflicting evidence, ordered user blocks, one-turn extraction and unchanged whole paste text.
+  - Selected risk packs: schema, compatibility, secrets, error handling, resource limits. Vitest Import suite covers both scopes and all variants, a scan, page and scalar ranges, corrections and duplicate facts, selected-target outline isolation, ordered note observations, wrong source variants and tool ordering. Verify legacy paste and no new provider calls.
+  - Excluded: HTTP, deployment, file IO, config, auth changes, migration, concurrency. Adapter encoding and context accounting are downstream.
 
 Suggested fixture level: expanded - The task builder controls model inputs and offered tools.
 

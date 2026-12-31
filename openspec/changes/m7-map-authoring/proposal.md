@@ -90,3 +90,9 @@ The editor, map store, account persistence, AI tasks and both provider adapters,
 - Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
 - Blast radius: A stale or premature segment note could survive cancellation or a failed paid request.
 - Selected risk packs: error handling, schema, concurrency, secrets and compatibility. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
+
+### Task 10.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: A mislabelled image, leaked outline or missing note could change what the model is asked to interpret.
+- Selected risk packs: schema, compatibility, secrets, error handling, resource limits. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
