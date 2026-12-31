@@ -126,3 +126,15 @@ Change surface: shared Import assembler, decoded turn dispatch and successful at
 - Review focus: attempt-local capture, first-call ordering and exactly one release, including a final transport failure after evidence, early close, retry and reordered turns.
 
 Required evidence: Vitest turn and generation suites assert exact call counts, terminal codes, no note on failure, no transfer across retries, no evidence events and continued legacy behavior. Test ordinary completion, abort after evidence and invalid JSON represented by the adapter error.
+
+## Task 10.1 contract
+
+Change surface: Import task builder and typed ordered user content.
+
+- Invariant: the same builder supplies planned and actual user input. Do not duplicate extracted text, expose unneeded source or let a string-only adapter silently consume a partial multimodal request.
+- Preserve unencoded whole pastes, model-independent fixed instructions and existing target markers. Keep the shared scope tool lists, assembler and terminal evidence behavior from task 9.1.
+- Sibling surfaces: provider port, future context estimator and both protocol adapters. Retain one ordered source of content, never put material in system text. Do not activate new tasks until transport support is ready.
+- Seams under test: inspect built tasks and run their assembler via the application boundary with synthetic parts. Require fixed file subject, preserve segmented paste first line for the final mock task. No raw inputs in synthesis.
+- Review focus: consistent one-based labels, Unicode ranges, exactly one evidence-first tool option where required, one-turn extraction, eight-turn tree result, medium effort and fixed source-language instructions. The 8000-token output limit remains adapter-owned.
+
+Required evidence: Vitest Import suite covers both scopes and all variants, a scan, page and scalar ranges, corrections and duplicate facts, selected-target outline isolation, ordered note observations, wrong source variants and tool ordering. Verify legacy paste and no new provider calls.
