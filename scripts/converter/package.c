@@ -6,13 +6,18 @@
 #include "word-input.h"
 
 enum { MAX_PARTS = 2048, EXPANDED = 128 * 1024 * 1024 };
+typedef struct { char *id; int image; } Link;
+
 typedef struct {
     char *name;
+    const char *extension;
+    Link *links;
+    size_t linkCount, capacity;
     Bytes header;
     unsigned offset;
     Bytes data;
     unsigned size;
-    int xml, overridden, defaulted;
+    int xml, image, overridden, defaulted;
 } Part;
 
 static void safeName(const char *name) {
@@ -124,11 +129,16 @@ static void readPart(Part *part, Bytes source, unsigned end, unsigned char *out,
 #define RELS "http://schemas.openxmlformats.org/package/2006/relationships|"
 #define WORD "http://schemas.openxmlformats.org/wordprocessingml/2006/main|"
 #define STRICT "http://purl.oclc.org/ooxml/wordprocessingml/main|"
+#define OFFICE_REL "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+#define STRICT_REL "http://purl.oclc.org/ooxml/officeDocument/relationships"
+#define DRAWING "http://schemas.openxmlformats.org/drawingml/2006/main|"
+#define STRICT_DRAWING "http://purl.oclc.org/ooxml/drawingml/main|"
 #define MAIN "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
 
 typedef struct {
-    Part *parts, *main, *declared, *current;
-    unsigned count, depth, bodies;
+    Part *parts, *main, *declared, *current, *relationships;
+    Part *extensions[MAX_PARTS];
+    unsigned count, depth, bodies, documents;
     enum { CONTENT, ROOT, LINKS, DOCUMENT, OTHER } role;
     int strict;
 } Package;
@@ -141,7 +151,7 @@ static int byName(const void *a, const void *b) {
 static Part *lookup(Package *pkg, const char *name, int failure) {
     Part key = { .name = (char *)name };
     Part *part = bsearch(&key, pkg->parts, pkg->count, sizeof(Part), byName);
-    if (!part) exit(failure);
+    if (!part && failure) exit(failure);
     return part;
 }
 
@@ -157,6 +167,23 @@ static void rejectActive(const char *value) {
     }
 }
 
+static int byExtension(const void *a, const void *b) {
+    const Part *const *x = a, *const *y = b;
+    return strcasecmp((*x)->extension, (*y)->extension);
+}
+
+// Binary search over cached extensions. Each matching group is processed once,
+// even when many Default declarations refer to extensions absent from the ZIP.
+static unsigned firstExtension(Package *pkg, const char *extension) {
+    unsigned lo = 0, hi = pkg->count;
+    while (lo < hi) {
+        unsigned mid = lo + (hi - lo) / 2;
+        if (strcasecmp(pkg->extensions[mid]->extension, extension) < 0) lo = mid + 1;
+        else hi = mid;
+    }
+    return lo;
+}
+
 static void contentType(Package *pkg, const char *name, const char **attrs) {
     if (pkg->depth == 1 && !strcmp(name, TYPES "Types")) return;
     int override = !strcmp(name, TYPES "Override");
@@ -167,22 +194,26 @@ static void contentType(Package *pkg, const char *name, const char **attrs) {
     rejectActive(mime);
     size_t len = strlen(mime);
     int xml = (len >= 4 && !strcasecmp(mime + len - 4, "+xml")) || !strcasecmp(mime, "application/xml");
+    int image = !strncasecmp(mime, "image/", 6) && mime[6];
     if (override) {
         Part *entry = lookup(pkg, part + 1, UNSUPPORTED);
         if (entry->overridden) exit(UNSUPPORTED);
         entry->overridden = 1;
         entry->xml = xml;
+        entry->image = image;
         if (!strcasecmp(mime, MAIN)) {
             if (entry != pkg->main) exit(UNSUPPORTED);
             pkg->declared = entry;
         } else if (entry == pkg->main) exit(UNSUPPORTED);
     } else {
-        for (Part *entry = pkg->parts; entry < pkg->parts + pkg->count; ++entry) {
-            const char *ext = strrchr(entry->name, '.');
-            if (entry->overridden || !ext || strcasecmp(ext + 1, part)) continue;
+        for (unsigned i = firstExtension(pkg, part); i < pkg->count; ++i) {
+            Part *entry = pkg->extensions[i];
+            if (strcasecmp(entry->extension, part)) break;
             if (entry->defaulted) exit(UNSUPPORTED);
             entry->defaulted = 1;
+            if (entry->overridden) continue;
             entry->xml = xml;
+            entry->image = image;
             if (entry == pkg->main && !strcasecmp(mime, MAIN)) pkg->declared = entry;
         }
     }
@@ -219,22 +250,70 @@ static Part *resolve(Package *pkg, const char *path, int main) {
     return part;
 }
 
+static int byId(const void *a, const void *b) {
+    const Link *x = a, *y = b;
+    return strcmp(x->id, y->id);
+}
+
+static Link *appendLink(Part *part, const char *id) {
+    if (part->linkCount == part->capacity) {
+        // Each stored ID comes from a distinct relationship in the bounded XML.
+        part->capacity = part->capacity ? 2 * part->capacity : 8;
+        part->links = realloc(part->links, part->capacity * sizeof(Link));
+        if (!part->links) exit(1);
+    }
+    Link *link = &part->links[part->linkCount++];
+    *link = (Link){ .id = strdup(id) };
+    if (!link->id) exit(1);
+    return link;
+}
+
 static void relationship(Package *pkg, const char *name, const char **attrs) {
     if (pkg->depth == 1 && !strcmp(name, RELS "Relationships")) return;
     if (pkg->depth != 2 || strcmp(name, RELS "Relationship")) exit(UNSUPPORTED);
     const char *type = attribute(attrs, "Type"), *mode = attribute(attrs, "TargetMode");
     const char *path = attribute(attrs, "Target");
-    if (!*type || !*path || !*attribute(attrs, "Id")) exit(UNSUPPORTED);
+    const char *id = attribute(attrs, "Id");
+    if (!*type || !*path || !*id) exit(UNSUPPORTED);
+    Link *link = appendLink(pkg->current, id);
     rejectActive(type);
     int main = pkg->role == ROOT &&
-        (!strcmp(type, "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument") ||
-         !strcmp(type, "http://purl.oclc.org/ooxml/officeDocument/relationships/officeDocument"));
+        (!strcmp(type, OFFICE_REL "/officeDocument") ||
+         !strcmp(type, STRICT_REL "/officeDocument"));
     if (!main && !strcmp(mode, "External")) return; // Inert, never resolved.
     if (*mode && strcmp(mode, "Internal")) exit(UNSUPPORTED);
     Part *target = resolve(pkg, path, main);
+    link->image = target->image && target->size &&
+        (!strcmp(type, OFFICE_REL "/image") || !strcmp(type, STRICT_REL "/image"));
     if (main) {
-        if (pkg->main) exit(UNSUPPORTED);
+        pkg->documents++;
         pkg->main = target;
+    }
+}
+
+// The same relationship ID can refer to different media in a header and the body.
+static Part *linksFor(Package *pkg, const char *name) {
+    const char *slash = strrchr(name, '/');
+    size_t prefix = slash ? (size_t)(slash + 1 - name) : 0;
+    size_t length = strlen(name);
+    char *path = allocate(length + sizeof("_rels/.rels"), 1);
+    memcpy(path, name, prefix);
+    memcpy(path + prefix, "_rels/", 6);
+    memcpy(path + prefix + 6, name + prefix, length - prefix);
+    memcpy(path + length + 6, ".rels", sizeof(".rels"));
+    Part *links = lookup(pkg, path, 0);
+    free(path);
+    return links;
+}
+
+static void embeddedImage(Package *pkg, const char **attrs) {
+    for (; *attrs; attrs += 2) {
+        if (strcmp(*attrs, OFFICE_REL "|embed") && strcmp(*attrs, STRICT_REL "|embed")) continue;
+        Part *part = pkg->relationships;
+        if (!part || !part->linkCount) exit(1);
+        Link key = { .id = (char *)attrs[1] };
+        Link *link = bsearch(&key, part->links, part->linkCount, sizeof(Link), byId);
+        if (!link || !link->image) exit(1);
     }
 }
 
@@ -251,8 +330,16 @@ static void start(void *data, const char *name, const char **attrs) {
             pkg->bodies++;
         }
     }
-    if (!strcmp(name, WORD "writeProtection") || !strcmp(name, STRICT "writeProtection"))
-        exit(UNSUPPORTED);
+    if (!strcmp(name, DRAWING "blip") || !strcmp(name, STRICT_DRAWING "blip"))
+        embeddedImage(pkg, attrs);
+    if (!strcmp(name, WORD "writeProtection") || !strcmp(name, STRICT "writeProtection")) {
+        // A read-only recommendation alone does not reserve writes with a password.
+        const char *key = !strcmp(name, WORD "writeProtection") ? WORD "recommended" : STRICT "recommended";
+        const char *v = attribute(attrs, key);
+        if (!*v || attrs[2] || (strcmp(v, "true") && strcmp(v, "on") && strcmp(v, "1") &&
+                               strcmp(v, "false") && strcmp(v, "off") && strcmp(v, "0")))
+            exit(UNSUPPORTED);
+    }
     if (!strcmp(name, WORD "documentProtection") || !strcmp(name, STRICT "documentProtection")) {
         const char *flag = attribute(attrs, !strcmp(name, WORD "documentProtection")
                                            ? WORD "enforcement" : STRICT "enforcement");
@@ -283,31 +370,46 @@ static void parse(Package *pkg, Part *part) {
     if (XML_Parse(parser, (const char *)part->data, part->size, XML_TRUE) != XML_STATUS_OK)
         exit(1);
     XML_ParserFree(parser);
+    if (part->linkCount > 1) {
+        qsort(part->links, part->linkCount, sizeof(Link), byId);
+        for (size_t i = 1; i < part->linkCount; i++)
+            if (!byId(&part->links[i - 1], &part->links[i])) exit(1);
+    }
 }
 
 static void validate(Part *parts, unsigned count) {
     Package pkg = { .parts = parts, .count = count, .role = ROOT };
     qsort(parts, count, sizeof(*parts), byName);
-    for (unsigned i = 1; i < count; i++)
-        if (!byName(&parts[i - 1], &parts[i])) exit(UNSUPPORTED);
+    for (unsigned i = 0; i < count; i++) {
+        if (i && !byName(&parts[i - 1], &parts[i])) exit(UNSUPPORTED);
+        const char *ext = strrchr(parts[i].name, '.');
+        parts[i].extension = ext ? ext + 1 : "";
+        pkg.extensions[i] = &parts[i];
+    }
+    qsort(pkg.extensions, count, sizeof(Part *), byExtension);
     Part *root = lookup(&pkg, "_rels/.rels", UNSUPPORTED);
     Part *types = lookup(&pkg, "[Content_Types].xml", UNSUPPORTED);
     parse(&pkg, root);
-    if (!pkg.main || pkg.main == root || pkg.main == types) exit(UNSUPPORTED);
+    if (pkg.documents != 1 || pkg.main == root || pkg.main == types) exit(UNSUPPORTED);
     pkg.role = CONTENT;
     parse(&pkg, types);
     if (pkg.main != pkg.declared) exit(UNSUPPORTED);
+    // Resolve all relationship parts first, independent of the archive or filename order.
+    pkg.role = LINKS;
+    for (Part *part = parts; part < parts + count; part++) {
+        if (part != root && !strcasecmp(part->extension, "rels")) parse(&pkg, part);
+    }
     for (Part *part = parts; part < parts + count; part++) {
         if (part == root || part == types) continue;
         const char *base = strrchr(part->name, '/');
         base = base ? base + 1 : part->name;
         if (!strcasecmp(base, "vbaProject.bin") || !strcasecmp(base, "vbaData.xml"))
             exit(UNSUPPORTED);
-        const char *ext = strrchr(part->name, '.');
         if (part == pkg.main) pkg.role = DOCUMENT;
-        else if (ext && !strcasecmp(ext, ".rels")) pkg.role = LINKS;
-        else if (part->xml || (ext && !strcasecmp(ext, ".xml"))) pkg.role = OTHER;
+        else if (!strcasecmp(part->extension, "rels")) continue;
+        else if (part->xml || !strcasecmp(part->extension, "xml")) pkg.role = OTHER;
         else continue;
+        pkg.relationships = linksFor(&pkg, part->name);
         parse(&pkg, part);
     }
     if (pkg.bodies != 1) exit(UNSUPPORTED);
@@ -324,7 +426,11 @@ void inspectPackage(Bytes source, size_t size) {
         used += parts[i].size;
     }
     validate(parts, count);
-    for (unsigned i = 0; i < count; i++) free(parts[i].name);
+    for (unsigned i = 0; i < count; i++) {
+        for (size_t j = 0; j < parts[i].linkCount; j++) free(parts[i].links[j].id);
+        free(parts[i].links);
+        free(parts[i].name);
+    }
     free(output);
     free(parts);
 }

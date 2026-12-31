@@ -302,3 +302,150 @@ it('accepts a DOCX exactly 20 MiB long and distinguishes excess bytes from damag
 it('does not reject ordinary media named after its subject', () => {
   inspect(zip([...valid, { name: 'word/media/macroEnabledChart.bin' }]), 0);
 });
+
+const namespaces = [
+  {
+    word: 'http://schemas.openxmlformats.org/wordprocessingml/2006/main',
+    drawing: 'http://schemas.openxmlformats.org/drawingml/2006/main',
+    rel: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
+  },
+  {
+    word: 'http://purl.oclc.org/ooxml/wordprocessingml/main',
+    drawing: 'http://purl.oclc.org/ooxml/drawingml/main',
+    rel: 'http://purl.oclc.org/ooxml/officeDocument/relationships',
+  },
+];
+
+it.each(namespaces)(
+  'allows a read-only recommendation without password credentials in $word',
+  ({ word }) => {
+    const setting = (attributes: string) =>
+      zip([
+        ...valid,
+        {
+          name: 'word/settings.xml',
+          content:
+            '<w:settings xmlns:w="' +
+            word +
+            '"><w:writeProtection ' +
+            attributes +
+            '/></w:settings>',
+        },
+      ]);
+    for (const flag of ['1', 'true', 'on', '0', 'false', 'off'])
+      inspect(setting('w:recommended="' + flag + '"'), 0);
+    for (const attributes of [
+      'w:recommended="1" w:hash="marker"',
+      'w:recommended="on" w:hashValue="marker"',
+      'w:recommended="invalid"',
+      'w:password="marker"',
+      '',
+    ])
+      inspect(setting(attributes), 43);
+  },
+);
+
+const externalLink =
+  '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" TargetMode="External" Target="https://example.invalid"/>';
+const relationships = (records: string, source = 'document') => ({
+  name: 'word/_rels/' + source + '.xml.rels',
+  content:
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+    records +
+    '</Relationships>',
+});
+
+it('requires unique relationship IDs within the package root, including external links', () => {
+  const duplicate = {
+    ...root,
+    content: root.content.replace('</Relationships>', externalLink + '</Relationships>'),
+  };
+  inspect(zip([types, duplicate, main]), 1);
+});
+it('requires unique IDs within each relationships part independently', () => {
+  inspect(zip([...valid, relationships(externalLink), relationships(externalLink, 'header')]), 0);
+  inspect(zip([...valid, relationships(externalLink + externalLink)]), 1);
+});
+
+it('rejects a lost reference to the image in the Chinese DOCX corpus with valid ZIP checksums', () => {
+  const doc = fixture('16.docx');
+  const local = doc.indexOf(main.name) - 30;
+  const central = doc.lastIndexOf(main.name) - 46;
+  const start = local + 30 + main.name.length + doc.readUInt16LE(local + 28);
+  const xml = doc.subarray(start, start + doc.readUInt32LE(local + 18));
+  xml.write('rId0', xml.indexOf('rId9'));
+  doc.writeUInt32LE(crc32(xml), local + 14);
+  doc.writeUInt32LE(crc32(xml), central + 16);
+  inspect(doc, 1);
+});
+
+it.each(namespaces)(
+  'resolves embedded images against each source part in $word',
+  ({ word, drawing, rel }) => {
+    const embed = '<a:blip xmlns:a="' + drawing + '" xmlns:r="' + rel + '" r:embed="rId1"/>';
+    const doc = {
+      ...main,
+      content: '<document xmlns="' + word + '"><body>' + embed + '</body></document>',
+    };
+    const header = {
+      name: 'word/header.xml',
+      content: '<hdr xmlns="' + word + '">' + embed + '</hdr>',
+    };
+    const media = { name: 'word/media/picture.png', content: 'fixture' };
+    const declaration = {
+      ...types,
+      content: types.content.replace(
+        '</Types>',
+        '<Default Extension="png" ContentType="image/png"/></Types>',
+      ),
+    };
+    const image = '<Relationship Id="rId1" Type="' + rel + '/image" Target="media/picture.png"/>';
+    const records = [declaration, root, doc, header, media];
+    const bodyLinks = relationships(image),
+      headerLinks = relationships(image, 'header');
+    inspect(zip([...records, bodyLinks, headerLinks]), 0);
+    inspect(zip([...records, bodyLinks]), 1);
+    inspect(zip([...records, headerLinks]), 1);
+    for (const invalid of [
+      image.replace('rId1', 'rId2'),
+      image.replace('/image"', '/styles"'),
+      image.replace('media/picture.png', 'document.xml'),
+      image.replace('Target=', 'TargetMode="External" Target='),
+      image + image,
+    ])
+      inspect(zip([...records, headerLinks, relationships(invalid)]), 1);
+  },
+);
+
+it('handles many unrelated defaults while preserving per-part overrides and default uniqueness', () => {
+  const defaults = Array.from(
+    { length: 4096 },
+    (_, i) =>
+      '<Default Extension="unused' + String(i) + '" ContentType="application/octet-stream"/>',
+  ).join('');
+  const padding = Array.from({ length: 1024 }, (_, i) => ({
+    name: 'media/' + String(i) + 'a'.repeat(160) + '.BIN',
+    stored: true,
+  }));
+  const defaultXml = '<Default Extension="ALT" ContentType="application/xml"/>';
+  const packageWith = (extra: string) =>
+    zip([
+      {
+        ...types,
+        content: types.content
+          .replace(main.name, 'word/main.alt')
+          .replace('</Types>', defaults + defaultXml + extra + '</Types>'),
+      },
+      { ...root, content: root.content.replace(main.name, 'word/main.alt') },
+      { ...main, name: 'word/main.alt' },
+      ...padding,
+    ]);
+  inspect(packageWith(''), 0);
+  inspect(packageWith(defaultXml.replace('ALT', 'alt')), 43);
+  inspect(
+    packageWith(
+      '<Default Extension="unusedActive" ContentType="application/vnd.ms-office.vbaProject"/>',
+    ),
+    43,
+  );
+});
