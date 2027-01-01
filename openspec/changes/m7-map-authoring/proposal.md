@@ -252,3 +252,9 @@ The editor, map store, account persistence, AI tasks and both provider adapters,
 - Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
 - Blast radius: A loose field could corrupt saved maps, while default injection would silently rewrite old envelopes.
 - Selected risk packs: persisted schema, legacy compatibility, validation errors and field ownership. Evidence floor: paired tests with per-file coverage, typecheck and boundaries.
+
+### Task 37.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: A contract that requires layout or omits it on a wire path could invalidate old maps or lose the saved direction on restore.
+- Selected risk packs: public schema, field ownership, backwards compatibility, documentation and errors. Evidence floor: paired tests with per-file coverage, typecheck and boundaries.

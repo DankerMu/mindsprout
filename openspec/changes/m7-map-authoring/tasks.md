@@ -584,13 +584,15 @@ Minimal mergeable slice: atomic: An optional field must be accepted by both the 
 
 ## 37. Publish the map layout wire contract
 
-- [ ] 37.1 Expose the optional string enum on the shared schema-1 map used by save, read and restore. Refresh the contract snapshot and retain the invalid-map error contract.
+- [x] 37.1 Expose the optional string enum on the shared schema-1 map used by save, read and restore. Refresh the contract snapshot and retain the invalid-map error contract.
   - Module: Map HTTP schema
   - Current: The published map shape omits layout.
   - After: 36.1
   - Specs: map-persistence, map-versions
   - Outside: New endpoints, nodes and version payload fields.
   - Verify: pnpm test:contract verifies the shared map shape allows omission and exactly LR, TB and BOTH, with no change to node shape or schema version.
+  - Selected risk packs: public schema, field ownership, backwards compatibility, documentation and errors. Run pnpm test:contract for exact optional enum, schema number 1, unchanged strict nodes and version fields, GET/PUT/restore references and invalid-map. Require byte-identical snapshot, current domain regression tests and documentation checks.
+  - Excluded: no change to routes, runtime behavior, auth, limits, persistence logic, node or version fields. PostgreSQL evidence is 38.1.
 
 Suggested fixture level: expanded - Public map schema.
 
