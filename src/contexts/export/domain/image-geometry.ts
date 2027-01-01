@@ -9,6 +9,8 @@ export interface ImageSize {
 
 export interface ImageLayout {
   positions: ReadonlyMap<string, { x: number; y: number }>;
+  // Parent side for each incoming edge, keyed by the child. Roots have none.
+  incoming: ReadonlyMap<string, 'right' | 'left' | 'bottom'>;
   sizes: ReadonlyMap<string, ImageSize>;
   bounds: { minX: number; minY: number; maxX: number; maxY: number };
 }

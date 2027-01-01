@@ -499,3 +499,14 @@ Change surface: active canvas node drag and editor layout-change guard.
 - Review focus: no sticky lock or stale operation, no extra render-driven cancellation, immediate busy state and safe recovery for next mouse or touch gesture.
 
 Required evidence: Vitest covers live refusal, stale stop on replacement and reflow for pointer and touch, cancellation, teardown, new valid gesture and one undo. Exercise normal and refused drops, absence of stale save or history and direction switch after release. Playwright verifies drag and touch with screenshot evidence and no console errors. Run pnpm e2e.
+
+## Task 46.1 contract
+
+Change surface: export ACL, measured expanded geometry and SVG serialisation feeding PNG.
+
+- Invariant: use the editor’s current unsaved direction and export-specific measured boxes through the one shared forest projection. Expand every node without changing the original. Keep primary and floating anchors even on overlap. Preserve padded negative extents, preorder, title wrapping and one path per true edge.
+- Siblings: 40.1 and 41.1 measured orientations, export ACL and image read model, SVG writer and PNG rasterisation. Keep LR as the absent default and preserve image scale limits. No node notes, selection or controls in the output. Keep Markdown and OPML independent.
+- Seams under test: once oriented, start and end at facing midpoints. Horizontal controls use the midpoint x at each endpoint y, including mirrored sides. Downward controls use midpoint y at each endpoint x. No second direction algorithm or dependency on saved state.
+- Review focus: asymmetric measured sizes, mirrored descendants, hidden branches, orientation in floating trees, missing or invalid inputs, no partial SVG and existing privacy rules.
+
+Required evidence: Vitest checks exact horizontal, left and vertical cubic paths, sizes, 24 px padding, negative anchors and overlapping expanded roots, omitted LR parity, invalid measurement and unchanged input. Verify PNG consumes the same SVG, existing size limits and absence of notes and controls. Run affected export and layout suites.

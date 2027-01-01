@@ -40,8 +40,11 @@ export function expandedLayout(map: MindMap, sizes: ReadonlyMap<string, ImageSiz
     return { ...node, collapsed: false, children: node.children.map(expand) };
   }
   const forest = { ...map, roots: map.roots.map(expand) };
-  const layout = layoutForest(forest, { direction: 'LR', nodeSize: measured });
+  const layout = layoutForest(forest, { direction: map.layout ?? 'LR', nodeSize: measured });
   const bounds = contentBounds(layout);
   if (!bounds) throw new Error('Cannot lay out an empty map');
-  return { positions: layout.positions, sizes: measured, bounds };
+  const incoming = new Map(
+    layout.edges.map(({ target, sides }) => [target, sides?.source ?? 'right'] as const),
+  );
+  return { positions: layout.positions, incoming, sizes: measured, bounds };
 }

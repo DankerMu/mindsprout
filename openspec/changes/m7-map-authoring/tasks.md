@@ -728,13 +728,15 @@ Minimal mergeable slice: atomic: Capture and release checks must refer to the sa
 
 ## 46. Use oriented expanded geometry for image export
 
-- [ ] 46.1 Feed the unsaved map direction and fully expanded sizes through the existing ACL. Return oriented edge geometry for SVG and its PNG source. Use midpoint control coordinates along the advancing axis and preserve anchored bounds.
+- [x] 46.1 Feed the unsaved map direction and fully expanded sizes through the existing ACL. Return oriented edge geometry for SVG and its PNG source. Use midpoint control coordinates along the advancing axis and preserve anchored bounds.
   - Module: Export image projection
   - Current: The read-only ACL supplies LR and the SVG serializer always curves horizontally.
   - After: 41.1
   - Specs: map-export, canvas-layout
   - Outside: Changing raster scales or structural order.
   - Verify: Vitest image export suite checks horizontal, mirrored and vertical cubic endpoints and controls, padded negative bounds, hidden descendants, overlapping trees and an unmodified input map.
+  - Selected risk packs: export schema and order, coordinate units, image compatibility, confidentiality, geometry errors and resource bounds. Vitest checks exact horizontal, left and vertical cubic paths, sizes, 24 px padding, negative anchors and overlapping expanded roots, omitted LR parity, invalid measurement and unchanged input. Verify PNG consumes the same SVG, existing size limits and absence of notes and controls. Run affected export and layout suites.
+  - Excluded: no raster scale changes, diagram repositioning, structural exports, model, new API or persisted data. Browser switch and download walk follows at 50.1.
 
 Suggested fixture level: expanded - Image format and ACL contract.
 
