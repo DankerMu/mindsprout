@@ -1,16 +1,17 @@
 import { MaterialError } from '../domain/errors';
 import { fitsMaterial } from './context-budget';
 import { materialImportTask, segmentContent, synthesisContent } from './import-prompt';
-import { type MaterialInput, parseMaterialInput } from './material-input';
+import {
+  materialCallLimit,
+  materialLimits,
+  type MaterialInput,
+  parseMaterialInput,
+} from './material-input';
 
 type Target = Parameters<typeof materialImportTask>[0];
 type Source = Extract<Parameters<typeof materialImportTask>[1], { kind: 'paste' | 'file' }>;
 type Segment = Extract<MaterialInput, { kind: 'segment' }>;
 type Parts = Segment['parts'];
-
-// Bound both extraction cost and the number of notes the final conversation has to absorb.
-const MAX_SEGMENTS = 16;
-const ATTEMPTS = 2; // Each task gets at most one retry before output.
 
 // Doubling bounds the work on large sources with a small model window.
 function longest(limit: number, accepts: (n: number) => boolean) {
@@ -60,7 +61,7 @@ function pack(parts: Parts, pages: number, contextTokens: number) {
   let index = 0;
   while (index < parts.length) {
     const segment = chunks.length + 1;
-    if (segment > MAX_SEGMENTS) throw new MaterialError('material-too-large');
+    if (segment > materialLimits.segments) throw new MaterialError('material-too-large');
     const fits = (prefix: Parts) =>
       fitsMaterial(segmentContent({ segment, parts: prefix }), contextTokens);
     const length = longest(parts.length - index, (n) => fits(parts.slice(index, index + n)));
@@ -79,9 +80,8 @@ function pack(parts: Parts, pages: number, contextTokens: number) {
 // discloses only the strategy, segment count and call ceiling from this result.
 export function planMaterial(target: Target, source: Source, contextTokens: number) {
   const task = materialImportTask(target, source);
-  const calls = ATTEMPTS * task.maxTurns;
   if (fitsMaterial(task, contextTokens)) {
-    return { strategy: 'whole', segments: 1, maxCalls: calls } as const;
+    return { strategy: 'whole', segments: 1, maxCalls: materialCallLimit(0) } as const;
   }
   const input =
     source.kind === 'paste'
@@ -93,7 +93,7 @@ export function planMaterial(target: Target, source: Source, contextTokens: numb
   return {
     strategy: 'segmented',
     segments: chunks.length,
-    maxCalls: ATTEMPTS * chunks.length + calls,
+    maxCalls: materialCallLimit(chunks.length),
     chunks,
     contextTokens,
   } as const;

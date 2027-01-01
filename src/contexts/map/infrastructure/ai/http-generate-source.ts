@@ -1,7 +1,10 @@
 import { z } from 'zod';
 import { SESSION_BINDING_HEADER } from '@/shared/session-binding';
-import { GenerateError } from '../../domain/errors';
+import { outlineOf, prepareMaterial } from '../../acl/material';
+import { GenerateError, MaterialRequestError } from '../../domain/errors';
 import type {
+  MaterialInput,
+  MaterialPlan,
   AiSourceEvent,
   ChatInput,
   GenerateInput,
@@ -22,12 +25,6 @@ interface FrameResult {
 }
 // Reads a frame that is neither `op` nor `error`, by the request's mode.
 type ModeFrame = (event: string | undefined, data: string) => FrameResult;
-
-interface GrowOutline {
-  id: string;
-  text: string;
-  children: GrowOutline[];
-}
 
 interface ChatOutline extends Pick<MindNode, 'id' | 'text' | 'note' | 'color'> {
   children: ChatOutline[];
@@ -61,59 +58,78 @@ const providerSettingsUnavailableSchema = z.object({
   error: z.literal('provider-settings-unavailable'),
 });
 
-async function unavailableErrorCode(
+async function readAiJson(
   response: Response,
   signal: AbortSignal,
-): Promise<'ai-unavailable' | 'provider-settings-unavailable' | undefined> {
-  if (signal.aborted) return undefined;
-  if (response.body === null) return 'ai-unavailable';
-  let reader: BodyReader;
-  try {
-    reader = response.body.getReader();
-  } catch {
-    return 'ai-unavailable';
-  }
-  const cancel = (): void => {
-    // An already-errored stream stores the error that `cancel()` rejects with.
-    reader.cancel().catch(() => undefined);
+  remaining = Infinity,
+): Promise<unknown> {
+  if (signal.aborted || response.body === null) return;
+  const reader = response.body.getReader();
+  const cancel = () => {
+    void reader.cancel().catch(() => undefined);
   };
   signal.addEventListener('abort', cancel, { once: true });
-  const decoder = new TextDecoder('utf-8');
-  let text = '';
   try {
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    let text = '';
     for (;;) {
-      let result: ReadableStreamReadResult<Uint8Array>;
-      try {
-        result = await reader.read();
-      } catch {
-        return 'ai-unavailable';
-      }
-      if (result.done) break;
-      text += decoder.decode(result.value, { stream: true });
+      const next = await reader.read();
+      if (next.done) break;
+      remaining -= next.value.length;
+      if (remaining < 0) throw new MaterialRequestError('material-too-large', 'control');
+      text += decoder.decode(next.value, { stream: true });
     }
-    text += decoder.decode();
-    try {
-      const body: unknown = JSON.parse(text);
-      return providerSettingsUnavailableSchema.safeParse(body).success
-        ? 'provider-settings-unavailable'
-        : 'ai-unavailable';
-    } catch {
-      return 'ai-unavailable';
-    }
+    return JSON.parse(text + decoder.decode()) as unknown;
   } finally {
     signal.removeEventListener('abort', cancel);
-    // Cleanup must not replace the selected outcome with an errored stream's cancellation error.
-    reader.cancel().catch(() => undefined);
+    cancel();
     reader.releaseLock();
   }
 }
 
-function outlineOf(node: MindNode): GrowOutline {
-  return {
-    id: node.id,
-    text: node.text,
-    children: node.children.map(outlineOf),
-  };
+async function unavailableErrorCode(response: Response, signal: AbortSignal) {
+  const body = await readAiJson(response, signal).catch(() => undefined);
+  return providerSettingsUnavailableSchema.safeParse(body).success
+    ? ('provider-settings-unavailable' as const)
+    : ('ai-unavailable' as const);
+}
+
+function materialFailure(status: number, value: unknown) {
+  const details = z
+    .object({ error: z.string(), limit: z.literal('control').optional().catch(undefined) })
+    .safeParse(value).data;
+  const code = details?.error;
+  if (status === 401) return new GenerateError('unauthenticated');
+  if (status === 403) return new MaterialRequestError('forbidden');
+  if (status === 413) return new MaterialRequestError('material-too-large', details?.limit);
+  if (status === 503) {
+    if (code === 'conversion-busy') return new MaterialRequestError(code);
+    if (code === 'ai-unavailable' || code === 'provider-settings-unavailable')
+      return new GenerateError(code);
+  }
+  return otherMaterialFailure(status, code);
+}
+
+function otherMaterialFailure(status: number, code: string | undefined) {
+  if (status === 415) return new MaterialRequestError('unsupported-media-type');
+  if (
+    (status === 400 && code === 'invalid-material') ||
+    (status === 422 && (code === 'conversion-failed' || code === 'unsupported-material')) ||
+    (status === 409 && code === 'material-plan-stale')
+  )
+    return new MaterialRequestError(code);
+  return new GenerateError('provider-error');
+}
+
+function checkPlanHeaders(response: Response) {
+  const type = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
+  const directives = response.headers.get('cache-control')?.toLowerCase().split(',');
+  if (
+    response.redirected ||
+    type !== 'application/json' ||
+    !directives?.some((d) => d.trim() === 'no-store')
+  )
+    throw new GenerateError('provider-error');
 }
 
 // Notes and colours as stored, an empty note included; never collapse state or a position.
@@ -241,6 +257,43 @@ export class HttpAiSource implements AiSource {
     private readonly binding?: string,
   ) {}
 
+  async planMaterial(input: MaterialInput, signal: AbortSignal): Promise<MaterialPlan> {
+    signal.throwIfAborted();
+    if (!this.binding?.trim()) throw new GenerateError('unauthenticated');
+    const { body, contentType, disclose, maxPlanBytes } = prepareMaterial(input);
+    const headers = new Headers({
+      'Content-Type': contentType,
+      [SESSION_BINDING_HEADER]: this.binding,
+    });
+    const response = await this.fetchSource('/api/ai/material', {
+      method: 'POST',
+      mode: 'same-origin',
+      redirect: 'error',
+      cache: 'no-store',
+      body,
+      headers,
+      signal,
+    }).catch(() => {
+      signal.throwIfAborted();
+      throw new GenerateError('network');
+    });
+    try {
+      signal.throwIfAborted();
+      if (response.status === 200) checkPlanHeaders(response);
+    } catch (error) {
+      void response.body?.cancel().catch(() => undefined);
+      throw error;
+    }
+    const value = await readAiJson(response, signal, maxPlanBytes).catch((error: unknown) => {
+      signal.throwIfAborted();
+      if (error instanceof MaterialRequestError) throw error;
+      return undefined;
+    });
+    signal.throwIfAborted();
+    if (response.status !== 200) throw materialFailure(response.status, value);
+    return disclose(value);
+  }
+
   async *generate(input: GenerateInput, signal: AbortSignal): AsyncGenerator<AiSourceEvent, void> {
     const body = JSON.stringify({ topic: input.topic, rootId: input.rootId });
     yield* this.stream(GENERATE_PATH, 'generate', body, signal);
@@ -251,7 +304,7 @@ export class HttpAiSource implements AiSource {
       action: input.action,
       targetId: input.targetId,
       title: input.title,
-      roots: input.roots.map(outlineOf),
+      roots: outlineOf(input.roots),
     });
     yield* this.stream(GROW_PATH, 'grow', body, signal);
   }
@@ -263,7 +316,7 @@ export class HttpAiSource implements AiSource {
       scope: input.scope,
       targetId: input.targetId,
       title: input.title,
-      roots: input.roots.map(outlineOf),
+      roots: outlineOf(input.roots),
     });
     yield* this.stream(IMPORT_PATH, 'import', body, signal);
   }
@@ -291,7 +344,7 @@ export class HttpAiSource implements AiSource {
     if (response.status === 503) {
       const code = await unavailableErrorCode(response, signal);
       // Abort wins even if it lands after the body-read helper resolves.
-      if (code === undefined || signal.aborted) return;
+      if (signal.aborted) return;
       throw new GenerateError(code);
     }
     // Abort wins over any status, even from a fetch that ignores the signal. The listener is

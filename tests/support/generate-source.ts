@@ -1,5 +1,7 @@
 import type {
   AiSourceEvent,
+  MaterialInput,
+  MaterialPlan,
   ChatInput,
   GenerateInput,
   GrowInput,
@@ -93,6 +95,16 @@ export class FakeRun<Input = GenerateInput> {
 }
 
 export class FakeAiSource implements AiSource {
+  readonly plans: {
+    input: MaterialInput;
+    signal: AbortSignal;
+    resolve: (value: MaterialPlan) => void;
+    reject: (reason: unknown) => void;
+  }[] = [];
+  planMaterial(input: MaterialInput, signal: AbortSignal): Promise<MaterialPlan> {
+    return new Promise((resolve, reject) => this.plans.push({ input, signal, resolve, reject }));
+  }
+
   readonly runs: FakeRun[] = [];
   readonly growRuns: FakeRun<GrowInput>[] = [];
   readonly importRuns: FakeRun<ImportInput>[] = [];

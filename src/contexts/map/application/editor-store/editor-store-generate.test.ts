@@ -651,7 +651,13 @@ describe('defects', () => {
     const fail = (): never => {
       throw defect;
     };
-    const throwing: AiSource = { generate: fail, grow: fail, importText: fail, chat: fail };
+    const throwing: AiSource = {
+      generate: fail,
+      grow: fail,
+      importText: fail,
+      planMaterial: fail,
+      chat: fail,
+    };
     const store = createEditorStore({ generateSource: throwing });
     store.getState().load(emptyMap());
     await expect(store.getState().generate(TOPIC)).rejects.toBe(defect);

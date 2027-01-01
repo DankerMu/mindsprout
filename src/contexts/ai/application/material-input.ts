@@ -107,7 +107,18 @@ const synthesis = z
 const material = z.discriminatedUnion('kind', [whole, segment, synthesis]).brand<'MaterialInput'>();
 export type MaterialInput = z.infer<typeof material>;
 
-export const materialLimits = { paste: 1_048_576, file: 20 * 1_048_576 } as const;
+export const materialLimits = {
+  paste: 1_048_576,
+  file: 20 * 1_048_576,
+  segments: 16,
+  importTurns: 8,
+} as const;
+
+// Each extraction takes one turn, followed by the tree-producing task.
+// All tasks allow one retry before output. Whole requests skip extraction.
+export function materialCallLimit(extractions: number) {
+  return 2 * (materialLimits.importTurns + extractions);
+}
 export const materialFileFormats = z.enum(['doc', 'docx', 'pdf', 'md', 'txt']);
 export function materialFileFormat(filename: string) {
   const dot = filename.lastIndexOf('.');

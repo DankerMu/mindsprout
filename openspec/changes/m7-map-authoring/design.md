@@ -554,3 +554,14 @@ Change surface: Playwright coverage of editor image downloads while a layout wri
 - Review focus: independent layout expectations, image scale and bounds, no sleeps, release held requests on failure, use test-owned download paths and synthetic data only.
 
 Required evidence: pnpm e2e with mock: hold saves after switching from LR. In BOTH assert A and C right, B left, hidden D further left. In TB assert A, B, C below the root in order and D below B. Check both images for each direction with floating tree and bounds, verify the editor still hides D and saves resume. Inspect screenshots and require no unexpected browser errors.
+
+## Task 51.1 contract
+
+Change surface: AiSource and the map HTTP adapter for authenticated planning only.
+
+- Invariant: one selected source and outline produce one cancellable same-origin plan. No disclosure on failure, cancellation, malformed or inconsistent response, or a projection that cannot be echoed. No automatic run, redirect or retry.
+- Siblings: session binding, existing AI HTTP methods and test sources, map outline projection, shared plan schema, canonical control encoding and size projection, material route. Reuse contracts through allowed boundaries without taking server code into the browser.
+- Seams under test: inspect actual multipart fields at injected fetch, including unmodified UTF-8 or one opaque file. Check response status, media type, no-store, destination shape, source, scope, target, strategy, segment and call counts, context and binding. Distinguish segmented synthesis with one segment from whole.
+- Review focus: no notes, layout, positions or filenames disclosed as outline. Preserve raw line endings, valid deep targets, compact projected run bytes and framing width. Keep cancellation effective during reads, and retain typed server errors including the control limit.
+
+Required evidence: Vitest at HttpAiSource with map and node, file and mixed-newline paste. Reject dual or missing sources and invalid target. Cover inclusive 1 MiB paste/control, 20 MiB file and 22 MiB body ceilings and overflow, especially echoed run control. Reject malformed and mismatched plans, missing binding, redirects and aborted reads without a second fetch. Run existing JSON adapter tests, typecheck and boundaries.

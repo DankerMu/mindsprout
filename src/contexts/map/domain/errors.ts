@@ -68,3 +68,22 @@ export class GenerateError extends Error {
     if (source !== undefined) this.source = source;
   }
 }
+
+// Material failures have their own recovery actions, separate from model errors.
+export class MaterialRequestError extends Error {
+  override readonly name = 'MaterialRequestError';
+  constructor(
+    readonly code:
+      | 'invalid-material'
+      | 'unsupported-material'
+      | 'conversion-failed'
+      | 'conversion-busy'
+      | 'material-too-large'
+      | 'material-plan-stale'
+      | 'forbidden'
+      | 'unsupported-media-type',
+    readonly limit?: 'control',
+  ) {
+    super(code);
+  }
+}
