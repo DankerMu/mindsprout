@@ -552,6 +552,7 @@ export function EditorView({ header, overflowItems, headerAlert }: EditorHeaderS
                 },
               }}
               drag={{
+                beginNodeDrag: (expected) => selection.beginNodeDrag(expected),
                 commitDrop: (expectedMap, expectedSelection, ops) => {
                   const current = store.getState();
                   if (

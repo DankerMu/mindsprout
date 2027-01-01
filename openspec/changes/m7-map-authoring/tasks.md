@@ -712,13 +712,15 @@ Minimal mergeable slice: atomic: Both outcomes consume the same captured order a
 
 ## 45. Cancel gestures on superseded geometry
 
-- [ ] 45.1 Bind the pointer and touch gesture to the captured map and projection. Refuse switching during a live drag and cancel stale release on replacement or reflow without dispatch.
+- [x] 45.1 Bind the pointer and touch gesture to the captured map and projection. Refuse switching during a live drag and cancel stale release on replacement or reflow without dispatch.
   - Module: Canvas drag lifecycle
   - Current: Existing gesture cancellation has no direction-switch coverage.
   - After: 42.1, 44.1
   - Specs: canvas-editing
   - Outside: Reordering algorithm and new shortcuts.
   - Verify: Vitest canvas gesture suite proves a late pointer or touch end changes neither map nor history and a subsequent valid gesture still works.
+  - Selected risk packs: gesture ownership, ordering and stale events, cancellation, interaction compatibility and errors. Vitest covers live refusal, stale stop on replacement and reflow for pointer and touch, cancellation, teardown, new valid gesture and one undo. Exercise normal and refused drops, absence of stale save or history and direction switch after release. Playwright verifies drag and touch with screenshot evidence and no console errors. Run pnpm e2e.
+  - Excluded: no new shortcuts, menu design, drop algorithm, schema or persistence changes. Selector presentation follows in 48.1.
 
 Suggested fixture level: expanded - Gesture ownership and stale release.
 

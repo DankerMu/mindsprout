@@ -69,6 +69,7 @@ export type EditorStoreErrorCode =
   | 'not-editing'
   | 'generating'
   | 'restoring'
+  | 'dragging'
   | 'not-empty'
   | 'invalid-topic'
   | 'not-condensable'
@@ -108,6 +109,9 @@ export interface EditorState extends SelectionSlice, StoredChatSlice, NoticeSlic
   // A version restore runs, from the invocation until it settles (design D8). Meanwhile every
   // action that changes the map, starts an AI session or clears the chat refuses with `restoring`.
   readonly restoring: boolean;
+  // A live canvas gesture owns its projection. Only its own release may unlock layout.
+  readonly dragOwner: symbol | null;
+  beginNodeDrag(expected: MindMap): (() => boolean) | undefined;
   load(map: MindMap): void;
   checkAiStatus(): Promise<void>;
   dispatch(op: TreeOp): void;
@@ -517,6 +521,7 @@ export function createEditorStore(
         groupOpen: history.groupOpen,
         saveState: saveStateFor(map),
         ...notice,
+        dragOwner: null,
         generating: false,
         topicDraft: '',
         ...(keepChat ? {} : CHAT_RESET),
@@ -553,6 +558,7 @@ export function createEditorStore(
       topicDraft: '',
       saveState: 'saved',
       restoring: false,
+      dragOwner: null,
       ...STORED_CHAT_RESET,
       ...EMPTY_SLICE,
 
@@ -645,11 +651,23 @@ export function createEditorStore(
         commitMetadata(renameMetadata(requireMap('rename'), title, now().toISOString()));
       },
 
+      beginNodeDrag(expected) {
+        if (get().map !== expected || get().dragOwner !== null) return;
+        const owner = Symbol();
+        set({ dragOwner: owner });
+        return () => {
+          if (get().dragOwner !== owner) return false;
+          set({ dragOwner: null });
+          return true;
+        };
+      },
+
       setLayout(layout) {
         const map = requireMap('setLayout');
         if ((map.layout ?? 'LR') === layout) return;
         requireNotGenerating('setLayout');
         requireIdle('setLayout');
+        if (get().dragOwner !== null) refuse('dragging', 'setLayout during a drag');
         if (history.groupOpen) throw new HistoryError('group-open', 'setLayout in an open group');
         commitMetadata({ ...map, layout, updatedAt: now().toISOString() });
       },
