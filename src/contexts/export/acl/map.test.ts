@@ -203,6 +203,47 @@ function branch(id: string, children: MindNode[] = [], text = id): MindNode {
 }
 
 describe('expandedLayout', () => {
+  it('expands hidden branches on their measured side and keeps overlapping floating anchors', () => {
+    const hidden = {
+      ...branch('b', [branch('d')], '1234567890'),
+      note: 'private',
+      collapsed: true,
+    };
+    const roots = [
+      branch('r', [branch('a'), hidden, branch('c')]),
+      { ...branch('f', [branch('g'), branch('h')]), position: { x: -155, y: -1 } },
+    ];
+    const map = { ...mapOf(roots), layout: 'BOTH' } as const;
+    const before = structuredClone(map);
+    const sizes = sizesFor(map);
+    const result = acl.expandedLayout(map, sizes);
+    expect([...result.positions]).toStrictEqual([
+      ['r', { x: 0, y: 0 }],
+      ['a', { x: 80, y: -32 }],
+      ['b', { x: -156, y: 0 }],
+      ['d', { x: -236, y: 0 }],
+      ['c', { x: 80, y: 32 }],
+      ['f', { x: -155, y: -1 }],
+      ['g', { x: -75, y: -1 }],
+      ['h', { x: -235, y: -1 }],
+    ]);
+    expect([...result.incoming]).toEqual([
+      ['a', 'right'],
+      ['b', 'left'],
+      ['d', 'left'],
+      ['c', 'right'],
+      ['g', 'right'],
+      ['h', 'left'],
+    ]);
+    expect(imageBounds(result.bounds)).toEqual({ x: -260, y: -56, width: 412, height: 144 });
+    expect(acl.expandedLayout({ ...map, layout: 'LR' }, sizes)).toStrictEqual(
+      acl.expandedLayout(mapOf(roots), sizes),
+    );
+    sizes.delete('d');
+    expect(() => acl.expandedLayout(map, sizes)).toThrow('Missing or invalid size for d');
+    expect(map).toStrictEqual(before);
+  });
+
   it('offers the conversion, expanded layout and original geometry only', () => {
     expect(Object.keys(acl).sort()).toEqual([
       'ESTIMATE_HEIGHT',

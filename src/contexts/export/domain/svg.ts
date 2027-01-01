@@ -53,13 +53,27 @@ export function toSvg(
     }
     return { left, top, right, middle, size };
   }
-  function visit(node: ExportNode, parent?: { right: number; middle: number }) {
-    const { left, top, right, middle, size } = boxOf(node);
+  type Box = ReturnType<typeof boxOf>;
+  function edgePath(parent: Box, child: Box, id: string) {
+    const side = layout.incoming.get(id);
+    if (!side) throw new Error('Missing image geometry');
+    if (side === 'bottom') {
+      const sx = parent.left + parent.size.width / 2;
+      const tx = child.left + child.size.width / 2;
+      const sy = parent.top + parent.size.height;
+      const my = sy / 2 + child.top / 2;
+      return `M${[sx, sy].join(' ')} C${[sx, my, tx, my, tx, child.top].join(' ')}`;
+    }
+    const sx = parent[side];
+    const tx = side === 'left' ? child.right : child.left;
+    const mx = sx / 2 + tx / 2;
+    return `M${[sx, parent.middle].join(' ')} C${[mx, parent.middle, mx, child.middle, tx, child.middle].join(' ')}`;
+  }
+  function visit(node: ExportNode, parent?: Box) {
+    const box = boxOf(node);
+    const { left, top, middle, size } = box;
     if (parent) {
-      const mx = parent.right / 2 + left / 2;
-      const start = [parent.right, parent.middle].join(' ');
-      const curve = [mx, parent.middle, mx, middle, left, middle].join(' ');
-      const d = `M${start} C${curve}`;
+      const d = edgePath(parent, box, node.id);
       edges.push(`<path d="${d}" stroke="${paint(palette.edge)}" fill="none"/>`);
     }
     const fill = node.color === undefined ? palette.background : palette.nodes[node.color];
@@ -77,7 +91,7 @@ export function toSvg(
       return `<tspan x="${String(tx)}" y="${String(ty)}">${encodeXml(line, 'text')}</tspan>`;
     });
     nodes.push(`<text ${text} font-weight="${bold ? '600' : '400'}">${spans.join('')}</text>`);
-    for (const child of node.children) visit(child, { right, middle });
+    for (const child of node.children) visit(child, box);
   }
   for (const root of roots) visit(root);
   return [

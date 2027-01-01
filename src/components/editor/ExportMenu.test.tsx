@@ -178,6 +178,50 @@ it('rasterises the current SVG, rounding only after scaling and preserving undo'
   expect(store.getState().canUndo).toBe(false);
 });
 
+it.each([
+  ['BOTH', 'M110.75 72 C94.75 72 94.75 72 78.75 72', 726, 288],
+  ['TB', 'M138.125 120 C138.125 136 138.125 136 138.125 152', 552, 416],
+] as const)(
+  'rasterises the unsaved %s SVG with the hidden child expanded',
+  async (layout, path, width, height) => {
+    const { store, click, create } = setup();
+    const { decode, drawImage } = pngBrowser();
+    const menu = await openExport();
+    act(() => {
+      store.getState().dispatch({
+        op: 'add_children',
+        parentId: 'r',
+        children: [
+          {
+            id: 'b',
+            text: 'B',
+            collapsed: true,
+            note: 'private',
+            children: [{ id: 'd', text: 'D' }],
+          },
+          { id: 'c', text: 'C' },
+        ],
+      });
+      store.getState().setLayout(layout);
+    });
+    const before = store.getState().map;
+    expect(store.getState().saveState).toBe('saving');
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'PNG 图片' }));
+    await waitFor(() => {
+      expect(click).toHaveBeenCalledTimes(1);
+    });
+    const image = decode.mock.contexts[0] as HTMLImageElement;
+    const svg = decodeURIComponent(image.src.slice('data:image/svg+xml,'.length));
+    expect(svg).toContain(`<path d="${path}"`);
+    expect(svg).toContain('>D</tspan>');
+    expect(svg).not.toContain('private');
+    expect(drawImage).toHaveBeenCalledExactlyOnceWith(image, 0, 0, width, height);
+    fireEvent.click(within(await openExport()).getByRole('menuitem', { name: 'SVG 图片' }));
+    expect(await create.mock.calls[1]?.[0].text()).toBe(svg);
+    expect(store.getState().map).toBe(before);
+  },
+);
+
 it('sizes the raster canvas from the full map including a distant floating root', async () => {
   const { store, click } = setup();
   const { encode, drawImage } = pngBrowser();
