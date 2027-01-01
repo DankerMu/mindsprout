@@ -792,13 +792,15 @@ Minimal mergeable slice: atomic: The evidence depends on observing one saved pre
 
 ## 50. Verify image downloads follow unsaved direction
 
-- [ ] 50.1 Exercise SVG and PNG downloads immediately after switching direction with a collapsed branch and floating tree. Compare oriented node positions and visible descendants to the expanded fixture.
+- [x] 50.1 Exercise SVG and PNG downloads immediately after switching direction with a collapsed branch and floating tree. Compare oriented node positions and visible descendants to the expanded fixture.
   - Module: Editor export browser acceptance
   - Current: Existing download coverage lacks a layout switch before save.
   - After: 48.1
   - Specs: map-export
   - Outside: Changing the export format or benchmark.
   - Verify: pnpm e2e confirms both downloads include a hidden left descendant in BOTH and place it below its parent in TB before save completion, with screenshot evidence and no new console errors.
+  - Selected risk packs: file IO, coordinate units, pending writes and ordering, format compatibility, resource cleanup and error visibility. pnpm e2e with mock: hold saves after switching from LR. In BOTH assert A and C right, B left, hidden D further left. In TB assert A, B, C below the root in order and D below B. Check both images for each direction with floating tree and bounds, verify the editor still hides D and saves resume. Inspect screenshots and require no unexpected browser errors.
+  - Excluded: test-only, no changes to production, format, benchmark, authentication, packaging or configuration.
 
 Suggested fixture level: expanded - Downloaded files and unsaved state.
 

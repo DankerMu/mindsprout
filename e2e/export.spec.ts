@@ -290,3 +290,166 @@ test('SVG export includes hidden and floating trees regardless of zoom, pan or t
   expect(await svg()).toEqual(original);
   expect(await errors.noise()).toEqual([]);
 });
+
+// One-letter titles fit the minimum 48 × 32 box. With the 32 px gap and 24 px
+// margin these are the expanded boxes' top-lefts. F stays (240, 200) from R.
+const imageLayouts = {
+  BOTH: {
+    label: '左右展开',
+    size: [576, 312],
+    positions: {
+      R: [184, 56],
+      A: [264, 24],
+      B: [104, 56],
+      C: [264, 88],
+      D: [24, 56],
+      F: [424, 256],
+      G: [504, 256],
+    },
+  },
+  TB: {
+    label: '从上向下',
+    size: [416, 344],
+    positions: {
+      R: [104, 24],
+      A: [24, 88],
+      B: [104, 88],
+      C: [184, 88],
+      D: [104, 152],
+      F: [344, 224],
+      G: [344, 288],
+    },
+  },
+};
+
+async function checkImages(
+  viewer: Page,
+  layout: keyof typeof imageLayouts,
+  svg: Buffer,
+  png: Buffer,
+) {
+  const expected = imageLayouts[layout];
+  const source = svg.toString('utf8');
+  const diagram = await viewer.evaluate((xml) => {
+    const document = new DOMParser().parseFromString(xml, 'image/svg+xml');
+    const root = document.querySelector('svg');
+    if (!root) throw Error('Missing SVG');
+    const titles = Array.from(root.querySelectorAll('tspan'));
+    const positions = Array.from(root.querySelectorAll('rect[rx]'), (box) => {
+      const x = Number(box.getAttribute('x'));
+      const y = Number(box.getAttribute('y'));
+      if (box.getAttribute('width') !== '48' || box.getAttribute('height') !== '32')
+        throw Error('Unexpected one-letter box size');
+      const contained = titles.filter((span) => {
+        const tx = Number(span.getAttribute('x'));
+        const ty = Number(span.getAttribute('y'));
+        return tx > x && tx < x + 48 && ty > y && ty < y + 32;
+      });
+      const title = contained[0]?.textContent;
+      if (!title || contained.length !== 1) throw Error('Expected one title inside each box');
+      return [title, [x, y]] as const;
+    });
+    return {
+      size: [Number(root.getAttribute('width')), Number(root.getAttribute('height'))],
+      viewBox: root.getAttribute('viewBox'),
+      counts: [titles.length, positions.length],
+      positions: Object.fromEntries(positions),
+    };
+  }, source);
+  expect(diagram).toEqual({
+    size: expected.size,
+    viewBox: '0 0 ' + expected.size.join(' '),
+    counts: [7, 7],
+    positions: expected.positions,
+  });
+
+  // Compare all pixels of the downloaded bitmap against the checked SVG rendered
+  // in the same browser, so font rasterization need not match a different host.
+  expect(png.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+  await viewer.goto('data:image/png;base64,' + png.toString('base64'));
+  const image = viewer.locator('img');
+  const actual = await image.evaluate(async (img: HTMLImageElement, xml) => {
+    await img.decode();
+    const reference = new Image();
+    reference.src = 'data:image/svg+xml,' + encodeURIComponent(xml);
+    await reference.decode();
+    const width = img.naturalWidth;
+    const height = img.naturalHeight;
+    function pixels(input: HTMLImageElement) {
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw Error('No canvas');
+      ctx.drawImage(input, 0, 0, width, height);
+      return ctx.getImageData(0, 0, width, height).data;
+    }
+    const raster = pixels(reference);
+    return { size: [width, height], mismatch: pixels(img).findIndex((v, i) => v !== raster[i]) };
+  }, source);
+  expect(actual).toEqual({ size: expected.size.map((n) => 2 * n), mismatch: -1 });
+  await image.screenshot({ path: '.run/ui-evidence/1084-png-' + layout + '.png' });
+}
+
+test('SVG and PNG expand hidden nodes in each unsaved layout', async ({ page, context }) => {
+  const errors = collectExpectedResponses(page, []);
+  const diagram: MindMap = {
+    ...map,
+    roots: [
+      {
+        id: 'root',
+        text: 'R',
+        children: [
+          { id: 'a', text: 'A', children: [] },
+          { id: 'b', text: 'B', collapsed: true, children: [{ id: 'd', text: 'D', children: [] }] },
+          { id: 'c', text: 'C', children: [] },
+        ],
+      },
+      {
+        id: 'f',
+        text: 'F',
+        position: { x: 240, y: 200 },
+        children: [{ id: 'g', text: 'G', children: [] }],
+      },
+    ],
+  };
+  await seedRecords(page, [envelopeOf(diagram)]);
+  await page.goto('/maps/' + map.id);
+  await expect(nodeAt(page, 'b')).toBeVisible();
+  await expect(nodeAt(page, 'd')).toHaveCount(0);
+  await trackDownloadType(page);
+  const viewer = await context.newPage();
+  const viewerErrors = collectExpectedResponses(viewer, []);
+  const writes = await save.controlWrites(page, map.id);
+  const release = save.holdWrites(writes);
+  try {
+    const trigger = page.getByRole('button', { name: '导出' });
+    const vector = page.getByRole('menuitem', { name: 'SVG 图片' });
+    const bitmap = page.getByRole('menuitem', { name: 'PNG 图片' });
+    for (const layout of ['BOTH', 'TB'] as const) {
+      await page.getByRole('button', { name: '视图与操作' }).click();
+      await page.getByRole('menuitemradio', { name: imageLayouts[layout].label }).click();
+      await expect.poll(() => writes.writes).toBe(1);
+      await expect(save.saveStatus(page)).toHaveText('保存中…');
+      await trigger.click();
+      const svg = await download(page, vector, 'svg', 'image/svg+xml');
+      await trigger.click();
+      const png = await download(page, bitmap, 'png', 'image/png');
+      await checkImages(viewer, layout, svg, png);
+      await expect(nodeAt(page, 'b')).toBeVisible();
+      await expect(nodeAt(page, 'd')).toHaveCount(0);
+      await expect(save.saveStatus(page)).toHaveText('保存中…');
+      expect(await readRecord(page, map.id)).toEqual(envelopeOf(diagram).value);
+      await page.screenshot({ path: '.run/ui-evidence/1084-canvas-' + layout + '.png' });
+    }
+    expect(await viewerErrors.noise()).toEqual([]);
+  } finally {
+    release();
+    await viewer.close();
+  }
+  await save.waitForSaved(page);
+  expect(await readRecord(page, map.id)).toMatchObject({
+    map: { layout: 'TB', roots: diagram.roots },
+  });
+  expect(await errors.noise()).toEqual([]);
+});

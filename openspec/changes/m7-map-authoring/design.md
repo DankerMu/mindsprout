@@ -543,3 +543,14 @@ Change surface: Playwright editor acceptance with two independent clients, two m
 - Review focus: no timing assumptions about autosave, real evidence on both widths, no secrets or session state in files or output.
 
 Required evidence: pnpm e2e with mock: old LR to BOTH, saved geometry in an independent browser, second map unchanged LR, zero layout-only snapshots, real content edit creates a version, restore retains BOTH and the earlier roots on subsequent read. Inspect narrow and desktop screenshots and require zero unexpected browser errors.
+
+## Task 50.1 contract
+
+Change surface: Playwright coverage of editor image downloads while a layout write is pending.
+
+- Invariant: the two real downloads reflect the same current fully expanded tree even while storage still holds the earlier direction. The canvas stays collapsed and the floating root keeps its anchor.
+- Siblings: editor layout menu, save controls, export menu, SVG producer and PNG rasterization. Preserve existing LR and structural export tests.
+- Seams under test: hold writes through paired downloads, inspect the actual SVG geometry and decoded PNG pixels against the fixture, including the floating subtree. A stale or incomplete image must fail even if its dimensions are valid.
+- Review focus: independent layout expectations, image scale and bounds, no sleeps, release held requests on failure, use test-owned download paths and synthetic data only.
+
+Required evidence: pnpm e2e with mock: hold saves after switching from LR. In BOTH assert A and C right, B left, hidden D further left. In TB assert A, B, C below the root in order and D below B. Check both images for each direction with floating tree and bounds, verify the editor still hides D and saves resume. Inspect screenshots and require no unexpected browser errors.
