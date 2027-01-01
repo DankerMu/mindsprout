@@ -1,5 +1,8 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseMaterialInput, type MaterialReader } from '@/contexts/ai/application/material-input';
+import type { MaterialPlan } from '@/contexts/ai/application/material-control';
+import { parseFrames } from '../../../tests/support/chat-route';
+import { call, framedSse, sequence, liveSse } from '../../../tests/support/provider-transport';
 import { aiServiceFor } from './ai-services';
 import { materialResponse } from './material-route';
 
@@ -125,15 +128,15 @@ it.each([
   },
 );
 
+const node = {
+  ...control,
+  scope: 'node',
+  targetId: 'child',
+  roots: [
+    { ...control.roots[0], children: [{ id: 'child', text: 'private-child', children: [] }] },
+  ],
+};
 it('binds the selected node without disclosing its title, outline, settings or original filename', async () => {
-  const node = {
-    ...control,
-    scope: 'node',
-    targetId: 'child',
-    roots: [
-      { ...control.roots[0], children: [{ id: 'child', text: 'private-child', children: [] }] },
-    ],
-  };
   const body = request(node, new File(['\uFEFF' + text], 'private.md'));
   expect(await response(materialResponse(body, session), 200)).toStrictEqual({
     ...whole,
@@ -247,14 +250,6 @@ it('propagates cancellation and drops a conversion that completes after disconne
   expect(await response(result, 400)).toStrictEqual({ error: 'invalid-material' });
 });
 
-it('does not issue a new plan in response to a run echo', async () => {
-  const plan = await response(materialResponse(request(), session), 200);
-  const echo = request({ ...control, phase: 'run', plan });
-  expect(await response(materialResponse(echo, session), 400)).toStrictEqual({
-    error: 'invalid-material',
-  });
-});
-
 // UTF-8 length is independent of key order. The opaque 40-byte binding is 56
 // ASCII characters including padding. Keep incoming control pretty-printed.
 const runBytes = Buffer.byteLength(
@@ -291,4 +286,346 @@ it.each([0, 1])('checks the full projected body at 22 MiB plus %i byte', async (
   const submitted = materialResponse(body, session);
   if (extra) expect(await response(submitted, 413)).toStrictEqual({ error: 'material-too-large' });
   else expect(await response(submitted, 200)).toStrictEqual(whole);
+});
+
+async function confirmed(source: string | File = text, read?: MaterialReader) {
+  const plan = await response(materialResponse(request(control, source), session, read), 200);
+  return { ...control, phase: 'run', plan: plan as MaterialPlan };
+}
+
+it.each(['material', 'owner', 'session', 'path', 'cost', 'expiry', 'outline', 'model'] as const)(
+  'requires fresh consent before any provider work after a change of %s',
+  async (change) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const echo = await confirmed();
+      if (change === 'cost') echo.plan.maxCalls++;
+      if (change === 'path')
+        credentials.mockResolvedValue({ ...selection, baseUrl: selection.baseUrl + '/changed' });
+      if (change === 'model') credentials.mockResolvedValue({ ...selection, model: 'next' });
+      if (change === 'expiry') vi.setSystemTime(Date.now() + 300_000);
+      const caller =
+        change === 'owner'
+          ? { ...session, user: { id: 'other' } }
+          : change === 'session'
+            ? { ...session, token: 'other' }
+            : session;
+      const body = request(
+        change === 'outline' ? { ...echo, title: 'other' } : echo,
+        change === 'material' ? 'private-字' : text,
+      );
+      expect(await response(materialResponse(body, caller), 409)).toStrictEqual({
+        error: 'material-plan-stale',
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+function reply(name: string, args: unknown, finish = 'stop') {
+  const delta = {
+    tool_calls: [
+      {
+        index: 0,
+        id: 'call',
+        type: 'function',
+        function: { name, arguments: JSON.stringify(args) },
+      },
+    ],
+  };
+  return framedSse(
+    'data: ' +
+      JSON.stringify({ choices: [{ index: 0, delta, finish_reason: finish }] }) +
+      '\n\ndata: [DONE]\n\n',
+  );
+}
+
+const add = () => reply('add_children', call('root', 'a'));
+
+function streamBody(reply: Response) {
+  if (!reply.body) throw Error('missing run stream');
+  return reply.body;
+}
+
+async function run(source: string | File, turns: Response[], read?: MaterialReader) {
+  const echo = await confirmed(source, read);
+  const wire = sequence(turns, (r, _signal, started) => {
+    if (r === turns.at(-1)) started();
+    return r;
+  });
+  vi.stubGlobal('fetch', wire.fetch);
+  const caller = new AbortController();
+  const reply = await materialResponse(request(echo, source, caller.signal), session, read);
+  expect(reply.status).toBe(200);
+  expect(reply.headers.get('cache-control')).toBe('no-store');
+  expect(reply.headers.get('content-type')).toBe('text/event-stream');
+  return { ...wire, reply, caller };
+}
+
+describe('confirmed material stream', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    expect(JSON.stringify(log.mock.calls)).not.toMatch(/private|diagnostic/);
+    log.mockClear();
+  });
+
+  it('uses the confirmed node and the mock override without a credential lookup', async () => {
+    vi.stubEnv('AI_PROVIDER', 'mock');
+    vi.stubEnv('AI_CONTEXT_TOKENS', '3000');
+    const file = new File([text], 'private.md');
+    const plan = await response(materialResponse(request(node, file), session), 200);
+    const result = await materialResponse(request({ ...node, phase: 'run', plan }, file), session);
+    expect(result.status).toBe(200);
+    const frames = parseFrames(await result.text());
+    expect(frames[0]?.event).toBe('op');
+    expect(JSON.parse(frames[0]?.data ?? 'null')).toMatchObject({
+      op: 'add_children',
+      parentId: 'child',
+    });
+    expect(frames.slice(0, -1).every((f) => f.event === 'op')).toBe(true);
+    expect(frames.at(-1)).toEqual({ event: 'done', data: '{"truncated":false}' });
+    expect(credentials).not.toHaveBeenCalled();
+  });
+
+  it('does not issue a new plan on run and sends only Import frames for a whole paste', async () => {
+    const { reply, sent } = await run(text, [add()]);
+    const frames = parseFrames(await reply.text());
+    expect(frames.map((f) => f.event)).toEqual(['op', 'done']);
+    expect(JSON.parse(frames[0]?.data ?? 'null')).toMatchObject({
+      op: 'add_children',
+      parentId: 'r',
+      children: [{ text: '节点 a' }],
+    });
+    expect(frames[1]?.data).toBe('{"truncated":false}');
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.url.href).toBe(selection.baseUrl + '/chat/completions');
+    expect(log).toHaveBeenCalledOnce();
+  });
+
+  function note(segment: number, summary = 'private summary') {
+    return reply('record_segment', {
+      segment,
+      summary,
+      visuals: [{ id: segment, observation: 'private observation' }],
+    });
+  }
+  function onlyError(code: string, message: string) {
+    return [{ event: 'error', data: JSON.stringify({ code, message, source: 'user' }) }];
+  }
+
+  it.each([1, 3])('re-extracts %i scans in order then synthesises only once', async (pages) => {
+    credentials.mockResolvedValue({ ...selection, contextTokens: pages === 1 ? 1650 : 2000 });
+    const read = vi.fn(scanReader(pages));
+    const { reply, sent } = await run(
+      pdf,
+      [...Array.from({ length: pages }, (_, i) => note(i + 1)), add()],
+      read,
+    );
+    expect(read).toHaveBeenCalledTimes(2);
+    const body = await reply.text();
+    expect(body).not.toContain('private');
+    expect(parseFrames(body).map((frame) => frame.event)).toEqual(['op', 'done']);
+    expect(sent).toHaveLength(pages + 1);
+    expect(sent.at(-1)?.text).toContain('private summary');
+    expect(sent.at(-1)?.text).not.toContain('image_url');
+    expect(sent.every((item) => item.url.href === selection.baseUrl + '/chat/completions')).toBe(
+      true,
+    );
+  });
+
+  it('keeps segmented paste private until the notes produce a complete tree', async () => {
+    credentials.mockResolvedValue({ ...selection, contextTokens: 1000 });
+    const material = 'first line\n' + 'x'.repeat(2400);
+    const notes = [1, 2].map((segment) =>
+      reply('record_segment', { segment, summary: 'private fact', visuals: [] }),
+    );
+    const job = await run(material, [...notes, add()]);
+    const body = await job.reply.text();
+    expect(body).not.toContain('private');
+    expect(parseFrames(body).map((f) => f.event)).toEqual(['op', 'done']);
+    expect(job.sent).toHaveLength(3);
+    expect(job.sent.at(-1)?.text).not.toContain('first line');
+  });
+
+  it('keeps visual observations and raw files off the wire to the editor', async () => {
+    const evidence = reply(
+      'record_visuals',
+      { visuals: [{ id: 1, observation: 'private chart' }] },
+      'tool_calls',
+    );
+    const job = await run(pdf, [evidence, add()], scanReader(1));
+    const body = await job.reply.text();
+    expect(body).not.toContain('private');
+    expect(parseFrames(body).map((f) => f.event)).toEqual(['op', 'done']);
+    expect(job.sent).toHaveLength(2);
+    expect(job.sent[0]?.text).toContain('image_url');
+    expect(job.sent[0]?.text).not.toMatch(/private-name|private-binary|private-title|private-root/);
+  });
+
+  it('never synthesises oversized observations or replays their extraction', async () => {
+    credentials.mockResolvedValue({ ...selection, contextTokens: 2000 });
+    const job = await run(pdf, [note(1, '稿'.repeat(1500)), note(2)], scanReader(2));
+    expect(parseFrames(await job.reply.text())).toEqual(
+      onlyError('material-too-large', 'The material exceeds the model context limit'),
+    );
+    expect(job.sent).toHaveLength(2);
+  });
+
+  it('refuses a visual task without the required evidence before publishing anything', async () => {
+    const job = await run(pdf, [add()], scanReader(1));
+    expect(parseFrames(await job.reply.text())).toEqual(
+      onlyError('material-incomplete', 'The model did not cover the complete material'),
+    );
+    expect(job.sent).toHaveLength(1);
+  });
+
+  it('does not fall back or retry an explicit image refusal', async () => {
+    const refusal = Response.json(
+      { error: { code: 'unsupported_image_input', message: 'private diagnostic' } },
+      { status: 400 },
+    );
+    const job = await run(pdf, [refusal], scanReader(1));
+    expect(parseFrames(await job.reply.text())).toEqual(
+      onlyError('vision-unavailable', 'The selected model cannot process images'),
+    );
+    expect(job.sent).toHaveLength(1);
+  });
+
+  it('terminates only once on an idle second segment, without any tree ops or remaining work', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    credentials.mockResolvedValue({ ...selection, contextTokens: 2000 });
+    const stall = liveSse();
+    const job = await run(pdf, [note(1), stall.response], scanReader(3));
+    await job.waiting;
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(parseFrames(await job.reply.text())).toEqual(
+      onlyError('timeout', 'The generation exceeded its time limit'),
+    );
+    expect(job.sent).toHaveLength(2);
+    expect(job.sent.at(-1)?.signal?.aborted).toBe(true);
+  });
+
+  it('forwards complete file truncation distinctly from a missing part', async () => {
+    const root = call('root', ...Array.from({ length: 11 }, (_, i) => 'c' + String(i)));
+    const job = await run(new File([text], 'private.md'), [reply('add_children', root)]);
+    const frames = parseFrames(await job.reply.text());
+    expect(frames.map((f) => f.event)).toEqual(['op', 'done']);
+    expect(frames.at(-1)?.data).toBe('{"truncated":true}');
+    expect(job.sent).toHaveLength(1);
+  });
+
+  it.each(['paste', 'file'] as const)(
+    'keeps the %s delivery rule on failure after an op',
+    async (mode) => {
+      const stall = liveSse();
+      const source = mode === 'paste' ? text : new File([text], 'private.txt');
+      const job = await run(source, [
+        reply('add_children', call('root', 'a'), 'tool_calls'),
+        stall.response,
+      ]);
+      await job.waiting;
+      const reader = streamBody(job.reply).getReader();
+      if (mode === 'paste') {
+        const chunk = await reader.read();
+        expect(parseFrames(new TextDecoder().decode(chunk.value)).map((f) => f.event)).toEqual([
+          'op',
+        ]);
+      }
+      stall.push('data: {"error":{"message":"private diagnostic"}}\n\ndata: [DONE]\n\n');
+      stall.end();
+      const last = await reader.read();
+      expect(parseFrames(new TextDecoder().decode(last.value))).toEqual(
+        onlyError('provider-error', 'The AI provider request failed'),
+      );
+      expect(await reader.read()).toStrictEqual({ done: true, value: undefined });
+      expect(job.sent).toHaveLength(2);
+    },
+  );
+
+  it.each(['request', 'stream'])(
+    'aborts the active segment on %s cancellation without later calls',
+    async (via) => {
+      credentials.mockResolvedValue({ ...selection, contextTokens: 2000 });
+      const stall = liveSse();
+      const job = await run(pdf, [note(1), stall.response], scanReader(3));
+      await job.waiting;
+      const signal = job.sent.at(-1)?.signal;
+      expect(signal?.aborted).toBe(false);
+      if (via === 'request') job.caller.abort('private reason');
+      else await streamBody(job.reply).cancel('private reason');
+      try {
+        await vi.waitFor(() => {
+          expect(signal?.aborted).toBe(true);
+        });
+        if (via === 'request') expect(await job.reply.text()).toBe('');
+        await vi.waitFor(() => {
+          expect(log).toHaveBeenLastCalledWith(expect.objectContaining({ outcome: 'aborted' }));
+        });
+        expect(job.sent).toHaveLength(2);
+      } finally {
+        job.caller.abort();
+      }
+    },
+  );
+
+  it('drops all remaining file frames when disconnected after the first delivered op', async () => {
+    const job = await run(new File([text], 'private.txt'), [
+      reply('set_title', { text: 'report' }, 'tool_calls'),
+      add(),
+    ]);
+    const reader = streamBody(job.reply).getReader();
+    const first = await reader.read();
+    expect(parseFrames(new TextDecoder().decode(first.value)).map((f) => f.event)).toEqual(['op']);
+    job.caller.abort();
+    expect(await reader.read()).toStrictEqual({ done: true, value: undefined });
+    expect(job.sent).toHaveLength(2);
+  });
+
+  it('does not send a terminal error when the request aborts at provider completion', async () => {
+    const caller = new AbortController();
+    const read = scanReader(1);
+    const echo = await confirmed(pdf, read);
+    const wire = sequence([add()], (r) => r);
+    vi.stubGlobal('fetch', wire.fetch);
+    // At this boundary generate has classified the failed evidence but not published it.
+    log.mockImplementationOnce(() => {
+      caller.abort('private cancellation');
+    });
+    const result = await materialResponse(request(echo, pdf, caller.signal), session, read);
+    expect(result.status).toBe(200);
+    expect(await result.text()).toBe('');
+    expect(log).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ outcome: 'material-incomplete' }),
+    );
+    expect(wire.sent).toHaveLength(1);
+  });
+
+  it('turns an unexpected stream failure into one fixed error without diagnostics', async () => {
+    log.mockImplementationOnce(() => {
+      throw Error('private diagnostic');
+    });
+    const job = await run(new File([text], 'private.txt'), [add()]);
+    expect(parseFrames(await job.reply.text())).toEqual(
+      onlyError('provider-error', 'The AI provider request failed'),
+    );
+    expect(job.sent).toHaveLength(1);
+  });
+});
+
+it('rechecks even a same-size file before provider contact', async () => {
+  const file = (suffix: string) => new File(['private ' + suffix], 'private.md');
+  const echo = await confirmed(file('a'));
+  expect(await response(materialResponse(request(echo, file('b')), session), 409)).toStrictEqual({
+    error: 'material-plan-stale',
+  });
+});
+
+it('rejects a previously fitting file as stale when a new context cannot admit it', async () => {
+  const read = scanReader(1);
+  const echo = await confirmed(pdf, read);
+  credentials.mockResolvedValue({ ...selection, contextTokens: 1000 });
+  expect(await response(materialResponse(request(echo, pdf), session, read), 409)).toStrictEqual({
+    error: 'material-plan-stale',
+  });
 });

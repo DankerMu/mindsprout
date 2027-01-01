@@ -536,13 +536,15 @@ Minimal mergeable slice: atomic: A plan is observable only after extraction, bud
 
 ## 34. Confirm and stream a bound material run
 
-- [ ] 34.1 Recompute intake and plan for run, reject stale or expired consent before provider contact. Emit Import SSE with fixed errors, stage file and segmented output until success and cancel all work on disconnect. Keep whole-paste streaming and private diagnostics.
+- [x] 34.1 Recompute intake and plan for run, reject stale or expired consent before provider contact. Emit Import SSE with fixed errors, stage file and segmented output until success and cancel all work on disconnect. Keep whole-paste streaming and private diagnostics.
   - Module: Material HTTP handler
   - Current: AI streams have no confirmed preparation phase.
   - After: 33.1, 13.1, 14.1, 15.1, 17.1
   - Specs: material-import, ai-provider
   - Outside: Route publication and editor state.
   - Verify: Vitest handler suite checks 409 without calls, one terminal outcome, unsupported modality, failed middle segment with zero ops, prompt cancellation, no raw markers in errors or logs and no direct JSON regression.
+  - Selected risk packs: billing and consent, stream ordering, cancellation, resource limits, session confidentiality, errors and compatibility. Vitest: changed material, owner or service, edited costs and expired binding return no-store 409 before calls. Confirmed run gives 200 SSE with ops and one done including truncation. Check whole paste progress, file and single/multi-segment success, unsupported images, missing evidence, middle failure, timeout, both disconnect paths, no private markers in errors or logs and JSON Import/Chat regressions. After successful extraction, oversized synthesis notes must yield one material-too-large SSE error, zero ops, no synthesis call and no retry. Use only mock or recorded providers.
+  - Excluded: no new route, OpenAPI publication (35.1), browser state or live provider work.
 
 Suggested fixture level: expanded - Billing, stream state and cancellation.
 
