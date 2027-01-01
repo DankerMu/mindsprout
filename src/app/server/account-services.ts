@@ -175,10 +175,18 @@ export async function signOutRequest(request: Request): Promise<void> {
   await signOut(token, accountResources().ports);
 }
 
-async function requireSession(request: Request) {
+export async function requireSession(
+  request: Request,
+  bindingPolicy: 'optional' | 'required' = 'optional',
+) {
   const session = await resolveRequestSession(request);
   const binding = request.headers.get(SESSION_BINDING_HEADER);
-  if (session && (binding === null || binding === sessionBinding(session.user.username)))
+  if (
+    session &&
+    (binding === null
+      ? bindingPolicy === 'optional'
+      : binding === sessionBinding(session.user.username))
+  )
     return session;
   return Response.json({ error: 'unauthenticated' }, { status: 401 });
 }

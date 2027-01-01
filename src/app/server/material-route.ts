@@ -13,12 +13,12 @@ interface Session {
   token: string;
 }
 
-function json(body: object, status: number) {
+export function materialJson(body: object, status: number) {
   return Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
 }
 
 function stale() {
-  return json({ error: 'material-plan-stale' }, 409);
+  return materialJson({ error: 'material-plan-stale' }, 409);
 }
 
 async function prepare(request: Request, session: Session, read: MaterialReader) {
@@ -26,7 +26,7 @@ async function prepare(request: Request, session: Session, read: MaterialReader)
   const { control, source } = observed;
   const resolved = await aiServiceFor(session.user.id, { sessionToken: session.token });
   request.signal.throwIfAborted();
-  if (resolved.kind !== 'service') return json({ error: resolved.kind }, 503);
+  if (resolved.kind !== 'service') return materialJson({ error: resolved.kind }, 503);
   const material = await read(source, request.signal);
   request.signal.throwIfAborted();
   const input = source.kind === 'paste' ? source : { kind: 'file' as const, input: material.input };
@@ -54,7 +54,7 @@ async function prepare(request: Request, session: Session, read: MaterialReader)
   }
   const plan = resolved.consent.issue(control, material, budget);
   projectMaterialRun(observed, plan);
-  return json(plan, 200);
+  return materialJson(plan, 200);
 }
 
 function refusalCode(error: unknown): unknown {
@@ -66,20 +66,20 @@ function refusal(error: unknown) {
   const code = refusalCode(error);
   switch (code) {
     case 'invalid-material':
-      return json({ error: code }, 400);
+      return materialJson({ error: code }, 400);
     case 'unsupported-media-type':
-      return json({ error: code }, 415);
+      return materialJson({ error: code }, 415);
     case 'unsupported-material':
     case 'conversion-failed':
-      return json({ error: code }, 422);
+      return materialJson({ error: code }, 422);
     case 'conversion-busy':
-      return json({ error: code }, 503);
+      return materialJson({ error: code }, 503);
     case 'material-too-large': {
       const control = error instanceof Error && 'limit' in error && error.limit === 'control';
-      return json(control ? { error: code, limit: 'control' } : { error: code }, 413);
+      return materialJson(control ? { error: code, limit: 'control' } : { error: code }, 413);
     }
     default:
-      return json({ error: 'internal' }, 500);
+      return materialJson({ error: 'internal' }, 500);
   }
 }
 
@@ -92,7 +92,7 @@ export async function materialResponse(
   try {
     return await prepare(request, session, read);
   } catch (error) {
-    if (request.signal.aborted) return json({ error: 'invalid-material' }, 400);
+    if (request.signal.aborted) return materialJson({ error: 'invalid-material' }, 400);
     return refusal(error);
   }
 }
