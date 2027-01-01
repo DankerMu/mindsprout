@@ -571,3 +571,38 @@ describe('MindMapCanvas colour mode', () => {
     expect(modeClasses()).toStrictEqual(['dark']);
   });
 });
+
+it('updates facing handles on measured nodes and on both sides of every root', () => {
+  const map = mapOf(
+    node('r', [node('a'), node('b', [node('c')])]),
+    node('f', [node('u'), node('v', [node('w')])], { position: { x: 900, y: 120 } }),
+  );
+  const { rerender } = render(<MindMapCanvas map={map} />);
+  const ids = ['r', 'a', 'b', 'c', 'f', 'u', 'v', 'w'];
+  canvasObserverOf(observers()).fire(ids.map((id) => borderBoxEntry(mindNodeElement(id), 100, 32)));
+  reactFlowNodeObserverOf(observers()).fire(ids.map((id) => sizedWrapperEntry(id, 100, 32)));
+  const handles = (id: string, type: string) =>
+    Array.from(nodeWrapper(id).querySelectorAll('.react-flow__handle.' + type), (element) =>
+      element.getAttribute('data-handlepos'),
+    ).sort();
+  const right = ['left', 'right'];
+  const down = ['top', 'bottom'];
+  for (const [layout, exits, first, second, position] of [
+    ['TB', ['bottom'], down, down, { x: 66, y: 128 }],
+    ['BOTH', ['left', 'right'], right, ['right', 'left'], { x: -264, y: 0 }],
+    ['LR', ['right'], right, right, { x: 264, y: 32 }],
+  ] as const) {
+    rerender(<MindMapCanvas map={{ ...map, layout }} />);
+    for (const root of ['r', 'f']) {
+      expect(handles(root, 'source')).toEqual(exits);
+      expect(nodeWrapper(root).querySelectorAll(':scope > button')).toHaveLength(1);
+    }
+    for (const id of ['a', 'b', 'c', 'u', 'v', 'w']) {
+      const [incoming, outgoing] = id === 'a' || id === 'u' ? first : second;
+      expect(handles(id, 'target')).toEqual([incoming]);
+      expect(handles(id, 'source')).toEqual([outgoing]);
+      expect(nodeWrapper(id).style.visibility).toBe('visible');
+    }
+    expect(renderedPosition('c')).toEqual(position);
+  }
+});

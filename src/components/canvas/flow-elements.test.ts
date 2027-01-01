@@ -168,3 +168,21 @@ describe('toFlowElements', () => {
     ]);
   });
 });
+
+it('supplies both measured root exits before the new left handle is observed', () => {
+  const map = { ...mapOf(node('r', [node('a'), node('b', [node('c')])])), layout: 'BOTH' as const };
+  const measured = new Map([['r', { width: 103.5, height: 52 }]]);
+  const layout = layoutForest(map, { direction: map.layout, nodeSize: measured });
+  const { nodes, edges } = toFlowElements(map, layout, measured);
+  const sources = nodes[0]?.handles?.filter(({ type }) => type === 'source');
+  expect(sources).toMatchObject([
+    { position: 'right', x: 103.5, y: 26, width: 0, height: 0 },
+    { id: 'left', position: 'left', x: 0, y: 26, width: 0, height: 0 },
+  ]);
+  expect(edges).toStrictEqual([
+    { id: 'a', source: 'r', target: 'a' },
+    { id: 'b', source: 'r', target: 'b', sourceHandle: 'left' },
+    { id: 'c', source: 'b', target: 'c' },
+  ]);
+  expect(toFlowElements(map, layout, new Map()).nodes[0]).not.toHaveProperty('handles');
+});

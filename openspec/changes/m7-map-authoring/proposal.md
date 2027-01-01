@@ -282,3 +282,9 @@ The editor, map store, account persistence, AI tasks and both provider adapters,
 - Issue type: feature. Fixture level: expanded. Upstream suggested level: compact. Override to expanded because the shared geometry contract feeds canvas, drag and export.
 - Blast radius: Reordering children during layout would change side assignment, drag behavior and export order.
 - Selected risk packs: shared geometry, branch ordering, compatibility, bounds and invalid input. Evidence floor: paired tests with per-file coverage, typecheck and boundaries.
+
+### Task 42.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: Stale or incorrect handle bounds can detach an edge or cover a control even with correct tree coordinates.
+- Selected risk packs: shared renderer, measurement and ordering, interactions, accessibility and compatibility. Evidence floor: paired tests with per-file coverage, typecheck and boundaries.
