@@ -7,6 +7,7 @@ import type { TreeOp } from '@/contexts/ai/acl/map';
 import { fits, requestText } from '@/contexts/ai/application/context-budget';
 import { countChanges } from '@/contexts/ai/application/count-changes';
 import type { AiEvent, AiTask } from '@/contexts/ai/application/provider';
+import type { executeMaterial } from '@/contexts/ai/application/material-execution';
 import { GenerationError, generate } from '@/contexts/ai/application/generate';
 
 export type ResolvedAiService = Extract<AiServiceForResult, { kind: 'service' }>;
@@ -129,14 +130,32 @@ async function preparedTask(
   return undefined;
 }
 
-// Streams the task through generate(), writing each op and text frame as it arrives; returns how
+// A material run can span many generation tasks but has one Import terminal frame.
+type StreamTask =
+  | AiTask
+  | {
+      mode: 'material';
+      events: (
+        signal: AbortSignal,
+        options: Parameters<typeof executeMaterial>[3],
+      ) => AsyncIterable<AiEvent>;
+    };
+
+function streamFailure(task: StreamTask, error: unknown) {
+  if (error instanceof GenerationError) return error;
+  // A confirmed material request must always have a fixed terminal diagnostic.
+  if (task.mode === 'material') return new GenerationError('provider-error');
+  throw error;
+}
+
+// Streams the task, writing each op and text frame as it arrives; returns how
 // the stream ended and its terminal frame, which the caller writes after the end hook.
 async function runTask(
   resolved: ResolvedAiService,
-  task: AiTask,
+  task: StreamTask,
   signal: AbortSignal,
   write: Write,
-): Promise<{ end: StreamEnd; terminal: Uint8Array | undefined }> {
+): Promise<{ end: Omit<StreamEnd, 'task'>; terminal: Uint8Array | undefined }> {
   const { service, source } = resolved;
   const { provider, providerId, model, log } = service;
   // What was sent so far, collected synchronously: an await inside the loop would pause
@@ -146,7 +165,7 @@ async function runTask(
   let terminal: Uint8Array | undefined;
   let truncated = false;
   try {
-    for await (const event of generate(provider, task, signal, {
+    const options = {
       providerId,
       model,
       log,
@@ -158,7 +177,13 @@ async function runTask(
               truncated = value;
             },
           }),
-    })) {
+    };
+    const events =
+      task.mode === 'material'
+        ? task.events(signal, options)
+        : generate(provider, task, signal, options);
+    for await (const event of events) {
+      if (task.mode === 'material' && signal.aborted) break;
       const chunk = collect(event, sent);
       if (chunk !== undefined) write(chunk);
     }
@@ -168,43 +193,47 @@ async function runTask(
       terminal = frame('done', done);
     }
   } catch (error) {
-    if (!(error instanceof GenerationError)) throw error;
+    const safe = streamFailure(task, error);
     outcome = 'error';
-    terminal = frame('error', { code: error.code, message: error.message, source });
+    terminal = frame('error', { code: safe.code, message: safe.message, source });
   }
-  return { end: { outcome, task, ...sent }, terminal };
+  return { end: { outcome, ...sent }, terminal };
 }
 
 // Iteration starts in `start`, not on the first pull: `generate`'s timer starts at the first
-// `next()`. Disconnect reaches the provider through `signal` alone (Next aborts it when the
-// response closes); `cancel` only stops writes, because `return()` would queue behind `next()`.
+// `next()`. Next aborts the request signal on disconnect. For material runs also cancel
+// outstanding provider work immediately if the response consumer closes its reader first.
 // A prepare step runs before generate() is created; only it awaits before the provider call.
 // `onEnd` runs once the outcome is decided and before the terminal frame, also after a disconnect.
 function eventStream(
   resolved: ResolvedAiService,
-  input: AiTask | (() => Promise<Prepared>),
+  input: StreamTask | (() => Promise<Prepared>),
   signal: AbortSignal,
   onEnd: ((end: StreamEnd) => Promise<void>) | undefined,
 ): ReadableStream<Uint8Array> {
   let cancelled = false;
+  const disconnect =
+    typeof input !== 'function' && input.mode === 'material' ? new AbortController() : undefined;
+  const active = disconnect ? AbortSignal.any([signal, disconnect.signal]) : signal;
   return new ReadableStream<Uint8Array>({
     async start(controller) {
       // Both enqueue and close throw on a cancelled stream; nothing is written after a cancel.
       const write: Write = (chunk) => {
         if (cancelled) return;
         if (chunk === undefined) controller.close();
-        else controller.enqueue(chunk);
+        else if (!disconnect || !active.aborted) controller.enqueue(chunk);
       };
       const task =
         typeof input === 'function' ? await preparedTask(input, resolved.source, write) : input;
       if (task === undefined) return;
-      const { end, terminal } = await runTask(resolved, task, signal, write);
-      if (onEnd !== undefined) await onEnd(end);
+      const { end, terminal } = await runTask(resolved, task, active, write);
+      if (onEnd !== undefined && task.mode !== 'material') await onEnd({ ...end, task });
       if (terminal !== undefined) write(terminal);
       write();
     },
     cancel() {
       cancelled = true;
+      disconnect?.abort();
     },
   });
 }
@@ -216,12 +245,17 @@ function eventStream(
 // frame; only Chat sets it, to store the turn, and it must not reject.
 export function streamAiEvents(
   resolved: ResolvedAiService,
-  task: AiTask | (() => Promise<Prepared>),
+  task: StreamTask | (() => Promise<Prepared>),
   signal: AbortSignal,
   options: { fit?: true; onEnd?: (end: StreamEnd) => Promise<void> } = {},
 ): Response {
   const { contextTokens } = resolved.service;
-  if (typeof task !== 'function' && options.fit && !fits(requestText(task), 1, contextTokens)) {
+  if (
+    typeof task !== 'function' &&
+    options.fit &&
+    task.mode !== 'material' &&
+    !fits(requestText(task), 1, contextTokens)
+  ) {
     return new Response(refusal('context-too-large', resolved.source), { headers: STREAM_HEADERS });
   }
   return new Response(eventStream(resolved, task, signal, options.onEnd), {

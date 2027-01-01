@@ -378,3 +378,14 @@ Change surface: server-side material plan handler after authenticated admission.
 - Review focus: zero outbound traffic on every outcome, abort propagation, no-store errors and success, no private data in responses or logs, exact projected body with framing and binding.
 
 Required evidence: Vitest covers map and node, whole paste and visual files, single and multiple segments, 200 no-store disclosure and zero provider calls. Reject malformed input, unavailable service or settings (503), conversion failures, cancellation and impossible budgets without a plan. Use marked source text, filename, endpoint and session. All successes and failures are no-store with neither private markers nor underlying diagnostics in the response or logs. Projected control and body pass at 1 and 22 MiB, excess by one gives 413 with limit=control only on control overflow. Verify JSON Import regressions.
+
+## Task 34.1 contract
+
+Change surface: confirmed material phase of the internal server handler and shared Import SSE delivery.
+
+- Invariant: use the same preparation as plan. Re-read source and recompute the selected service snapshot and budget. Confirm against the authenticated session, entire echo, parts and cost before any inference. Reject stale or expired valid requests with 409 material-plan-stale and no model traffic. Never automatically retry a stale plan.
+- Siblings: 33.1 plan, 32.1 consent, 17.1 complete material execution, the existing Import event framing, direct JSON Import and Chat. Use the confirmed provider only. Keep plan errors and SSE no-store. Preserve original JSON behavior and ordinary Import truncation semantics.
+- Seams under test: round-trip plan to run through the handler using offline providers. Whole paste streams progressively. File and segmented work releases operations only upon successful complete generation. Never send private segment notes, raw errors, session data or usage. Forward cancellation on request abort and stream cancellation. A disconnected consumer receives no subsequent frames.
+- Review focus: one connected terminal done or error with fixed code and source, no ops for staged failure, no retry after a staged op, no fallback or extra calls. No duplicate publication machinery.
+
+Required evidence: Vitest: changed material, owner or service, edited costs and expired binding return no-store 409 before calls. Confirmed run gives 200 SSE with ops and one done including truncation. Check whole paste progress, file and single/multi-segment success, unsupported images, missing evidence, middle failure, timeout, both disconnect paths, no private markers in errors or logs and JSON Import/Chat regressions. After successful extraction, oversized synthesis notes must yield one material-too-large SSE error, zero ops, no synthesis call and no retry. Use only mock or recorded providers.
