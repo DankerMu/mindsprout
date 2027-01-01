@@ -276,3 +276,9 @@ The editor, map store, account persistence, AI tasks and both provider adapters,
 - Issue type: feature. Fixture level: expanded. Upstream suggested level: compact. Override to expanded because the shared geometry contract feeds canvas, drag and export.
 - Blast radius: Ignoring a measured dimension would overlap siblings or put a wrapped parent on top of its child.
 - Selected risk packs: geometry and order, shared layout schema, compatibility, invalid sizes and resource bounds. Evidence floor: paired tests with per-file coverage, typecheck and boundaries.
+
+### Task 41.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: compact. Override to expanded because the shared geometry contract feeds canvas, drag and export.
+- Blast radius: Reordering children during layout would change side assignment, drag behavior and export order.
+- Selected risk packs: shared geometry, branch ordering, compatibility, bounds and invalid input. Evidence floor: paired tests with per-file coverage, typecheck and boundaries.

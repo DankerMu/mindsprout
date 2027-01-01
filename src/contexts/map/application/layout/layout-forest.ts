@@ -10,7 +10,8 @@ import type { MindMap, MindNode, NodeId, Position } from '../../domain/types';
 //   stored position: every tree is laid out by the same routine with its root at (0, 0), then
 //   translated by its anchor; columns and rows are computed per tree from that tree's visible
 //   nodes only, so an edit in one tree never moves another (trees may overlap each other);
-// - advance by the maximum extent at each depth plus the gap: width for LR, height for TB;
+// - advance by the maximum extent at each depth plus the gap: width for LR and each side of BOTH,
+//   height for TB;
 // - across that axis, d3 separates node centres by half of each box's span plus the gap.
 //   A parent is centred on its first and last child. The boxes themselves stay upright.
 //
@@ -24,7 +25,7 @@ export interface NodeSize {
 }
 
 export interface LayoutOptions {
-  direction: 'LR' | 'TB';
+  direction: NonNullable<MindMap['layout']>;
   // Measured sizes from the rendered nodes (task 6.1); invalid or missing entries use the estimate.
   nodeSize?: ReadonlyMap<NodeId, NodeSize>;
   gap?: number;
@@ -34,8 +35,12 @@ export interface ForestLayout {
   positions: Map<NodeId, Position>;
   // The size actually used for every positioned node: same keys, same order as positions.
   sizes: Map<NodeId, NodeSize>;
-  // Existing LR edges omit sides and join the parent's right to the child's left.
-  edges: { source: NodeId; target: NodeId; sides?: { source: 'bottom'; target: 'top' } }[];
+  // Rightward edges omit sides and join the parent's right to the child's left.
+  edges: {
+    source: NodeId;
+    target: NodeId;
+    sides?: { source: 'bottom'; target: 'top' } | { source: 'left'; target: 'right' };
+  }[];
 }
 
 // Used when options.gap is absent, not finite or negative; 0 lets boxes touch, never overlap.
@@ -206,16 +211,14 @@ function depthOffsets(root: HierarchyNode<SizedNode>, axis: keyof NodeSize, gap:
   });
 }
 
-// One tree, root top-left at `anchor`: local coordinates (root at (0, 0)) plus the anchor.
-function layoutTree(
-  treeRoot: MindNode,
-  anchor: Position,
-  options: LayoutOptions,
-  out: ForestLayout,
-): void {
-  const gap = gapOf(options.gap);
-  const root = hierarchy(sizedTree(treeRoot, options.nodeSize));
-  const down = options.direction === 'TB';
+// Project one side in place on the private d3 hierarchy. Mirror box edges, not
+// just their origins, so a wide left child stays entirely beyond its parent.
+function projectSide(
+  root: HierarchyNode<SizedNode>,
+  side: 'right' | 'left' | 'bottom',
+  gap: number,
+) {
+  const down = side === 'bottom';
   const offsets = depthOffsets(root, down ? 'height' : 'width', gap);
   const span = down ? 'width' : 'height';
   const rows = tree<SizedNode>()
@@ -223,18 +226,49 @@ function layoutTree(
     .separation((a, b) => (a.data.size[span] + b.data.size[span]) / 2 + gap)(root);
   const start = rows.x - rows.data.size[span] / 2;
   rows.eachBefore((current) => {
-    const { id, size } = current.data;
+    const { size } = current.data;
     const advance = offsets[current.depth] ?? 0;
     const across = current.x - size[span] / 2 - start;
-    out.positions.set(id, {
-      x: anchor.x + (down ? across : advance),
-      y: anchor.y + (down ? advance : across),
-    });
+    current.x = down ? across : advance;
+    current.y = down ? advance : across;
+    if (side === 'left') current.x = root.data.size.width - advance - size.width;
+  });
+  return rows;
+}
+
+function projectTree(root: HierarchyNode<SizedNode>, options: LayoutOptions) {
+  const gap = gapOf(options.gap);
+  const branches = root.children;
+  if (options.direction === 'TB') return projectSide(root, 'bottom', gap);
+  if (options.direction !== 'BOTH' || !branches || branches.length === 1)
+    return projectSide(root, 'right', gap);
+
+  // Both passes operate on the same node objects. Restore the original child
+  // array before emitting any results so preorder never becomes side order.
+  root.children = branches.filter((_, index) => index % 2 === 1);
+  projectSide(root, 'left', gap);
+  root.children = branches.filter((_, index) => index % 2 === 0);
+  const result = projectSide(root, 'right', gap);
+  root.children = branches;
+  return result;
+}
+
+function layoutTree(
+  treeRoot: MindNode,
+  anchor: Position,
+  options: LayoutOptions,
+  out: ForestLayout,
+): void {
+  const root = projectTree(hierarchy(sizedTree(treeRoot, options.nodeSize)), options);
+  root.eachBefore(({ data: { id, size }, x, y, parent }) => {
+    out.positions.set(id, { x: anchor.x + x, y: anchor.y + y });
     out.sizes.set(id, size);
-    if (current.parent !== null) {
-      const edge = { source: current.parent.data.id, target: id };
-      out.edges.push(down ? { ...edge, sides: { source: 'bottom', target: 'top' } } : edge);
-    }
+    if (!parent) return;
+    const edge = { source: parent.data.id, target: id };
+    if (options.direction === 'TB')
+      out.edges.push({ ...edge, sides: { source: 'bottom', target: 'top' } });
+    else if (x < 0) out.edges.push({ ...edge, sides: { source: 'left', target: 'right' } });
+    else out.edges.push(edge);
   });
 }
 

@@ -455,3 +455,14 @@ Change surface: shared layoutForest projection for upright top-down trees and fa
 - Review focus: stable old LR coordinates, unequal heights and wide siblings, multilayer non-overlap, zero gap, mixed estimates, invisible descendants and independent floating trees.
 
 Required evidence: Vitest compares deterministic LR, TB with uneven measurements, wrapped CJK and Latin text, collapsed subtrees, incomplete measurements, custom gap, facing edges, bounds and negative floating anchors. In TB invalid measurements use the wrapped estimate and non-finite floating anchors fail. Confirm input unchanged and exercise existing consumers. Check geometry and size bounds here. Task 72.1 owns the 500-node production performance walk.
+
+## Task 41.1 contract
+
+Change surface: shared measured forest projection and per-edge orientation for BOTH.
+
+- Invariant: the original full root child array determines side. A/C right, B/D left. Restart for each floating tree, maintain top-to-bottom order per side and keep all descendants on the same side. Never reorder the stored map or emitted preorder. Only a structural edit may reindex siblings.
+- Siblings: shared LR and TB calculation, visible layout bounds, history, later canvas, drop ranking and image export. Preserve LR and TB, upright box measurements, collapsed pruning, anchor validation and position of every root.
+- Seams under test: measure unequal children and grandchildren on each side. Advance horizontally beyond the facing edges, including left-to-right attachment for every mirrored edge. No overlap within one tree, even with zero gap and unequal widths. Distinct trees may overlap.
+- Review focus: one canonical layout routine, no duplicate roots or synthetic edges, negative bounds, stable identity on collapse and reindex on delete then undo.
+
+Required evidence: Vitest checks alternating siblings, descendants and facing sides, repeated roots and fixed anchors, collapsed siblings/roots, odd and single-child cases, invalid measurements and non-finite anchors, deterministic order and bounds, deletion and undo, LR/TB and downstream regressions.
