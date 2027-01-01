@@ -74,6 +74,7 @@ it.each([true, false])('lists 导出 before 版本 in 更多 (admin %s)', async 
     '深色',
     '跟随系统',
     '退出登录',
+    '视图与操作',
     '导出',
     '版本',
   ]);

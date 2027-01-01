@@ -100,7 +100,12 @@ describe('EditorView overflow menu', () => {
     expect(chatToggle().className.split(' ')).toContain('max-sm:hidden');
     const slot = within(header()).getByTestId('header-content').parentElement;
     expect(slot?.parentElement).toBe(header());
-    expect(slot?.className.split(' ')).toEqual(['contents', 'max-sm:hidden']);
+    expect(slot?.className.split(' ')).toEqual([
+      'contents',
+      '*:gap-2',
+      'max-sm:hidden',
+      '[&>div>span]:max-w-32',
+    ]);
     // The trigger closes the row, after the session menu's place.
     expect(slot?.nextElementSibling).toBe(trigger());
     expect(header().lastElementChild).toBe(trigger());
@@ -149,7 +154,7 @@ describe('EditorView overflow menu', () => {
       const aiStatus = within(header()).getByTestId('ai-status');
       const stop = within(aiStatus).getByRole('button', { name: '停止生成' });
       expect(aiStatus.className.split(' ')).toEqual(
-        expect.arrayContaining(['sm:w-48', 'max-sm:empty:hidden']),
+        expect.arrayContaining(['sm:w-45', 'sm:gap-1', 'max-sm:empty:hidden']),
       );
       expect(within(aiStatus).getByText('AI 正在生成…').className.split(' ')).toContain(
         'max-sm:hidden',

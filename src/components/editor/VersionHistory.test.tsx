@@ -244,7 +244,7 @@ it.each([true, false])(
       }
       expect(screen.getByRole('dialog')).toBe(popup);
       expect(screen.queryByRole('alertdialog')).toBeNull();
-      for (const name of ['导出', '版本', '对话'])
+      for (const name of ['导出', '版本', '视图与操作', '对话'])
         expect(screen.queryByRole('button', { name })).toBeNull();
       expect(list).toHaveBeenCalledOnce();
       expect(click).not.toHaveBeenCalled();

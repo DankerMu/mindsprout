@@ -521,3 +521,14 @@ Change surface: structural export contract tests at the export ACL and both exis
 - Review focus: exact bytes, including separators, escaping, structure and line endings, compared to independent expectations rather than only cross-direction equality.
 
 Required evidence: Vitest asserts full UTF-8 byte equality for both formats against fixed expectations in each direction and rejects a controlled reordered or incomplete comparison. Run existing structural suites, typecheck and boundaries.
+
+## Task 48.1 contract
+
+Change surface: shared responsive view menu and effective layout selection on desktop and in 更多.
+
+- Invariant: a single accessible group in order LR, TB, BOTH with exactly one selected. Use current store metadata, default absent LR and existing setLayout. No write or viewport jump for the effective choice. No model needed. Preserve focus and keyboard navigation.
+- Siblings: header, 更多, session entries, 导出, 版本, 对话, save and AI status, busy states, active drag, editing, modal and restore. Recheck locks during action. A blocked action must not commit or change the map. Keep existing controls reachable, including Stop. Do not expose a placeholder regeneration item.
+- Seams under test: desktop 视图与操作 after 版本 and before 对话, and below 640 only as a submenu immediately before the final 导出 and 版本 entries. Dismissal returns focus to the trigger at the current width. Keep the selector available when AI is unavailable. Sync current user-facing LR-only limitations while preserving original historical requirements.
+- Review focus: no overflow at 640 and 1280, narrow ordinary and administrator order at 390, active marks, click/keyboard behavior, identity changes and blocked commands.
+
+Required evidence: Vitest and Playwright verify exact order, active states for all layouts, keyboard operation, Escape and focus return on both widths, busy and unavailable cases, saved direction and unchanged prior controls. Run pnpm e2e with screenshots at 390, 640 and 1280, no unexpected console errors, docs and affected coverage.

@@ -318,3 +318,9 @@ The editor, map store, account persistence, AI tasks and both provider adapters,
 - Issue type: test. Fixture level: expanded. Upstream suggested level: expanded (agree).
 - Blast radius: Comparing layouts only with each other would miss a shared ordering regression or loss of a hidden node.
 - Selected risk packs: public file formats, ordering, compatibility and encoding. Evidence floor: paired tests with per-file coverage, typecheck and boundaries.
+
+### Task 48.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: The header is shared with user and administrator actions. A misplaced control can block navigation, commit an edit or hide Stop.
+- Selected risk packs: public UI, focus and keyboard access, responsive geometry, editor busy state, persistence compatibility and documentation. Evidence floor: paired tests with per-file coverage, typecheck and boundaries.
