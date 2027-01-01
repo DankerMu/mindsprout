@@ -222,3 +222,9 @@ The editor, map store, account persistence, AI tasks and both provider adapters,
 - Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
 - Blast radius: An unbounded or ambiguous request could disclose the wrong source, accept an invalid target or offer a confirmation that cannot be sent.
 - Selected risk packs: public request schema, filename handling, byte limits, ordering and cancellation, privacy, errors, JSON compatibility. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
+
+### Task 32.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: If public disclosure and the actual run diverge, private document evidence may reach a different destination or be billed outside consent.
+- Selected risk packs: session and credential confidentiality, destination selection, plan identity and expiry, compatibility, schema and errors. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
