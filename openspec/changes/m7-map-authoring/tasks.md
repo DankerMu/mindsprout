@@ -616,13 +616,15 @@ Minimal mergeable slice: atomic: Only a full save-to-restore sequence detects ac
 
 ## 39. Save an effective direction outside undo history
 
-- [ ] 39.1 Set effective layout through the existing metadata and ordered autosave path. Default omission to LR. Preserve selection, collapse, undo and redo. Block changes under existing editor locks and handle the 1 MiB save bound.
+- [x] 39.1 Set effective layout through the existing metadata and ordered autosave path. Default omission to LR. Preserve selection, collapse, undo and redo. Block changes under existing editor locks and handle the 1 MiB save bound.
   - Module: Editor map state
   - Current: The application saves title metadata without a layout action.
   - After: 36.1
   - Specs: map-persistence
   - Outside: Rendering and menu placement.
   - Verify: Vitest editor store suite proves identical choices do nothing, switching twice 200 ms apart saves only the last value after 500 ms, retry retains it and tree undo/redo never reverts it.
+  - Selected risk packs: shared editor state, locks and ordering, persisted compatibility, byte limits, errors and retry. Vitest: omitted LR and same explicit choices do nothing. Two switches 200 ms apart save only the latest 500 ms after the second. Preserve selection and collapse. Undo, switch and redo without restoring stale metadata. Check no map and locked states, outstanding writes, retry with current layout and the 1 MiB save boundary including one byte over. Verify affected consumers and existing autosave tests.
+  - Excluded: no selector, viewport, geometry, route change or new TreeOp. Gesture and menu-owned locks follow in 45.1 and 48.1.
 
 Suggested fixture level: expanded - Shared editor state and ordered writes.
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   ADD_C,
+  collapsedMap,
   dataOf,
   DELETE_PRIMARY,
   expectFlags,
@@ -295,6 +296,64 @@ describe('createEditorStore: explicit groups', () => {
   });
 });
 
+describe('createEditorStore: layout metadata', () => {
+  it('keeps both history stacks and the current layout through tree undo and redo', () => {
+    const { store, base, afterA, afterB } = intact();
+    store.getState().setLayout('TB');
+    expectFlags(store, true, true);
+    expectStep(store, 'redo', { ...afterB, layout: 'TB', updatedAt: NOW }, true, false);
+    store.getState().setLayout('BOTH');
+    expectStep(store, 'undo', { ...afterA, layout: 'BOTH', updatedAt: NOW }, true, true);
+    store.getState().setLayout('LR');
+    expectStep(store, 'undo', { ...base, layout: 'LR', updatedAt: NOW }, false, true);
+    store.getState().rename('新标题');
+    expectStep(
+      store,
+      'redo',
+      { ...afterA, title: '新标题', layout: 'LR', updatedAt: NOW },
+      true,
+      true,
+    );
+  });
+
+  it('changes only the layout and timestamp, preserving selection, collapsed and floating trees', () => {
+    const original = collapsedMap();
+    const store = loaded(original);
+    store.getState().setSelection(['p', 'f1']);
+    const before = store.getState();
+    const selected = before.selectedIds;
+    before.setLayout('BOTH');
+    expect(store.getState()).toStrictEqual({
+      ...before,
+      map: { ...original, layout: 'BOTH', updatedAt: NOW },
+    });
+    expect(store.getState().selectedIds).toBe(selected);
+    expect(store.getState().map?.roots).toBe(original.roots);
+    expect(original).not.toHaveProperty('layout');
+  });
+
+  it.each(['edit', 'create', 'group'])('refuses a change during %s without closing it', (lock) => {
+    const store = loaded();
+    const state = store.getState();
+    if (lock === 'group') state.beginGroup('move');
+    else if (lock === 'edit') state.startEdit('a');
+    else state.createNode('a');
+    const error = expectUnchanged(store, (s) => {
+      s.setLayout('TB');
+    });
+    if (lock === 'group') {
+      expectHistoryError(error, 'group-open');
+      state.cancelGroup();
+    } else {
+      expect(error).toBeInstanceOf(EditorStoreError);
+      expect(error).toHaveProperty('code', 'already-editing');
+      state.cancelEdit();
+    }
+    state.setLayout('TB');
+    expect(store.getState().map?.layout).toBe('TB');
+  });
+});
+
 describe('createEditorStore: rename', () => {
   it('sets the title and stamps updatedAt without an undo step', () => {
     const base = sampleMap();
@@ -359,6 +418,12 @@ describe('createEditorStore: before a map is loaded', () => {
       },
     ],
     ...GROUP_ACTIONS,
+    [
+      'setLayout',
+      (state) => {
+        state.setLayout('TB');
+      },
+    ],
     [
       'rename',
       (state) => {

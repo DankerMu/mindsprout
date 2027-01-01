@@ -662,6 +662,9 @@ describe('defects', () => {
 describe('lock (spec "Tree editing is locked while generating")', () => {
   // Each listed action: the lock must come before its own preconditions (no edit is open here).
   const refused: Record<string, (state: EditorState) => void> = {
+    setLayout(s) {
+      s.setLayout('TB');
+    },
     dispatch(s) {
       s.dispatch(rootText('x'));
     },

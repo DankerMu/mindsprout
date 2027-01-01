@@ -16,7 +16,7 @@ import {
   // Applies any op list in order through the checked apply helper — the expected-map oracle here.
   undo as applied,
 } from '../../../../../tests/support/map-domain';
-import { httpRepository, MapFetch } from '../../../../../tests/support/map-fetch';
+import { httpRepository, MapFetch, sessionPorts } from '../../../../../tests/support/map-fetch';
 import { heldResult } from '../../../../../tests/support/map-library';
 import { RecordingRepository } from '../../../../../tests/support/map-repository-stub';
 import { StorageUnauthorizedError } from '../../domain/errors';
@@ -618,4 +618,116 @@ describe('HTTP save failure recovery', () => {
     expect(server.requests).toHaveLength(3);
     expect(store.getState().notice).toBeNull();
   });
+});
+
+describe('layout autosave', () => {
+  it.each([{}, { layout: 'LR' }, { layout: 'TB' }, { layout: 'BOTH' }] as const)(
+    'does not publish, stamp or save an unchanged effective layout %j',
+    async (metadata) => {
+      const map: MindMap = { ...sampleMap(), ...metadata };
+      const { store, repository } = saving(map);
+      const before = store.getState();
+      const changed = vi.fn();
+      store.subscribe(changed);
+      before.setLayout(map.layout ?? 'LR');
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(store.getState()).toBe(before);
+      expect(store.getState().map).toBe(map);
+      expect(changed).not.toHaveBeenCalled();
+      expect(repository.puts).toHaveLength(0);
+    },
+  );
+
+  it('saves only the latest direction 500 ms after the last effective switch', async () => {
+    const { store, repository } = saving();
+    const state = store.getState();
+    state.setLayout('TB');
+    expect(currentMap(store)).toStrictEqual({ ...sampleMap(), layout: 'TB', updatedAt: START });
+    expect(store.getState().saveState).toBe('saving');
+    vi.advanceTimersByTime(200);
+    state.setLayout('BOTH');
+    vi.advanceTimersByTime(499);
+    state.setLayout('BOTH');
+    expect(repository.puts).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(repository.puts).toStrictEqual([
+      { ...sampleMap(), layout: 'BOTH', updatedAt: '2026-11-06T08:00:00.700Z' },
+    ]);
+    expect(store.getState().saveState).toBe('saved');
+  });
+
+  it('keeps a failed layout visible and retries it through the normal save state', async () => {
+    const { store, repository } = saving();
+    repository.rejectNext(new Error('offline'));
+    store.getState().setLayout('TB');
+    await vi.advanceTimersByTimeAsync(500);
+    expect(store.getState()).toMatchObject({ map: { layout: 'TB' }, saveState: 'failed' });
+    const before = store.getState();
+    before.setLayout('TB');
+    expect(store.getState()).toBe(before);
+    const held = repository.holdNext();
+    const retry = before.retrySave();
+    expect(store.getState().saveState).toBe('saving');
+    expect(repository.puts.map((map) => map.layout)).toEqual(['TB', 'TB']);
+    held.resolve();
+    await retry;
+    expect(store.getState().saveState).toBe('saved');
+  });
+
+  it('orders bound layout saves and never transfers a pending preference across maps', async () => {
+    const server = new MapFetch();
+    const binding = Buffer.from('Alice').toString('base64url');
+    const { repository } = sessionPorts(server.fetch, binding);
+    const store = createEditorStore({ repository });
+    const state = store.getState();
+    state.load(sampleMap());
+    const held = heldResult<undefined>();
+    server.beforeNextMutation(() => held.promise);
+    state.setLayout('TB');
+    const first = state.flush();
+    state.setLayout('BOTH');
+    state.load(otherMap());
+    expect(server.requests).toHaveLength(1);
+    held.resolve(undefined);
+    await first;
+    expect((await repository.get('m1'))?.layout).toBe('BOTH');
+    const writes = server.requests.filter((r) => r.init?.method === 'PUT');
+    expect(writes).toHaveLength(2);
+    for (const { init } of writes)
+      expect(new Headers(init?.headers).get('x-mindsprout-session-binding')).toBe(binding);
+    expect(currentMap(store)).toStrictEqual(otherMap());
+    expect(store.getState().saveState).toBe('saved');
+  });
+
+  it.each([0, 1])(
+    'sends the complete layout at one MiB plus %i byte and keeps rejected edits',
+    async (extra) => {
+      const server = new MapFetch();
+      const store = createEditorStore({ repository: httpRepository(server) });
+      const base = sampleMap();
+      const size = Buffer.byteLength(
+        JSON.stringify({ schemaVersion: 1, map: { ...base, layout: 'BOTH' } }),
+      );
+      const map = { ...base, title: base.title + 'x'.repeat(1_048_576 + extra - size) };
+      store.getState().load(map);
+      if (extra) server.respondNext(() => Response.json({ error: 'too-large' }, { status: 413 }));
+      store.getState().setLayout('BOTH');
+      await store.getState().flush();
+      const body = server.requests[0]?.init?.body;
+      if (typeof body !== 'string') throw new Error('Expected a full map envelope');
+      expect(Buffer.byteLength(body)).toBe(1_048_576 + extra);
+      expect(JSON.parse(body) as unknown).toStrictEqual({
+        schemaVersion: 1,
+        map: { ...map, updatedAt: START, layout: 'BOTH' },
+      });
+      expect(currentMap(store).layout).toBe('BOTH');
+      expect(store.getState().saveState).toBe(extra ? 'failed' : 'saved');
+      if (extra) {
+        store.getState().rename('短标题');
+        await store.getState().retrySave();
+        expect(store.getState().saveState).toBe('saved');
+        expect((await httpRepository(server).get('m1'))?.layout).toBe('BOTH');
+      }
+    },
+  );
 });
