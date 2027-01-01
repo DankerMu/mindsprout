@@ -35,6 +35,7 @@ const mindMapSchema = z
   .strictObject({
     id: z.string(),
     title: z.string(),
+    layout: z.enum(['LR', 'TB', 'BOTH']).exactOptional(),
     createdAt: z.string(),
     updatedAt: z.string(),
     roots: z.tuple([nodeSchema]).rest(floatingRootSchema),

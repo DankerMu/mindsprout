@@ -400,3 +400,14 @@ Change surface: authenticated POST /api/ai/material route, account session guard
 - Review focus: before-body rejection, defense against mismatched session and browser origins, no model calls on refused inputs, no accidental OPTIONS allowance, exact schema and runtime parity, smoke evidence independent of real models.
 
 Required evidence: Vitest: same-origin reverse proxy succeeds. With valid credentials and binding, cross-site even with forged forwarded headers returns 403 before body. Cross-origin OPTIONS returns 403 without CORS. Missing or wrong binding gives 401 before body while existing JSON callers may omit it. Cover unreadable body on admission failures, successful plan and confirmed run, 409 mismatch/expiry, 400/413 including control limit, 422 format and conversion, 503 busy or unavailable, safe 500, terminal failures and no-store. Run pnpm test:integration, pnpm smoke (415, 401, 403, 400, 413, valid plan, deterministic stale, SSE success and error), pnpm test:contract and pnpm test:guardrails. Record exits and evidence for each, plus docs and strict spec checks.
+
+## Task 36.1 contract
+
+Change surface: map domain MindMap type and the single parseMindMap runtime reader.
+
+- Invariant: schema 1 permits only the optional map-level layout LR, TB or BOTH. Preserve absence, explicit LR and every other field. No write or migration on read. Do not default invalid values.
+- Siblings: map version reader, account persistence and HTTP validation use this domain shape. Keep all strict node fields, primary and floating positions, duplicate-ID checking and TreeOp rules unchanged. No parallel parser.
+- Seams under test: parse the actual map shape including full forests. Check the static type and runtime for agreement. Preserve existing invalid-op diagnostics, detached output and input immutability.
+- Review focus: case sensitivity, present undefined versus omission, no preference inside any node, no loosening unknown fields.
+
+Required evidence: Vitest parses old maps without inserting layout, round-trips each explicit value and rejects null, undefined, numbers, wrong case, unknown direction, layout on primary, nested or floating nodes and duplicate IDs across trees. Verify affected consumers and types.

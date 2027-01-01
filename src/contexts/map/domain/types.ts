@@ -25,6 +25,8 @@ export interface MindNode {
 export interface MindMap {
   id: string;
   title: string;
+  // Omission means LR. Reading an existing map must not add the preference.
+  layout?: 'LR' | 'TB' | 'BOTH';
   // roots[0] is the primary root; roots[1..] are floating subtrees.
   roots: MindNode[];
   createdAt: string;
