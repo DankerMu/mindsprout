@@ -648,13 +648,15 @@ Minimal mergeable slice: atomic: One axis projection needs both measured dimensi
 
 ## 41. Alternate outward branches from each root
 
-- [ ] 41.1 Extend the shared projection to BOTH. Send one-based odd children right and even left, retain the side at depth, restart at each floating root and preserve forest traversal order.
+- [x] 41.1 Extend the shared projection to BOTH. Send one-based odd children right and even left, retain the side at depth, restart at each floating root and preserve forest traversal order.
   - Module: Map forest geometry
   - Current: A tree advances on one axis in one direction.
   - After: 40.1
   - Specs: canvas-layout
   - Outside: User side assignment and inter-tree collision avoidance.
   - Verify: Vitest forest layout suite checks A/C right and B/D left, mirrored child edges, edit and undo reindexing, collapse stability, no overlap within one tree and fixed anchors when trees overlap.
+  - Selected risk packs: shared geometry, branch ordering, compatibility, bounds and invalid input. Vitest checks alternating siblings, descendants and facing sides, repeated roots and fixed anchors, collapsed siblings/roots, odd and single-child cases, invalid measurements and non-finite anchors, deterministic order and bounds, deletion and undo, LR/TB and downstream regressions.
+  - Excluded: no UI, persistence, user-assigned sides, inter-tree collision avoidance or external dependencies. Task 72.1 owns production performance.
 
 Suggested fixture level: compact - Pure branch projection.
 
