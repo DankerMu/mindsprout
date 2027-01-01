@@ -1,5 +1,5 @@
 import type { NodeId } from '../acl/map';
-import { ProviderOutputError } from '../domain/errors';
+import { MaterialError, ProviderOutputError } from '../domain/errors';
 import type { OpAssembler } from './op-assembler';
 import type { AiEvent, AiTask, ToolDefinition } from './provider';
 
@@ -11,6 +11,8 @@ export interface ToolInput {
   type: 'tool-input';
   name: string;
   input: unknown;
+  // A streaming adapter can still receive a refusal after an invalid call.
+  deferFailure?: (error: ProviderOutputError | MaterialError) => void;
 }
 
 // One item of a turn: a tool call, or a text delta, usage or activity passed through to the caller.
@@ -39,6 +41,22 @@ function checkOffered(name: string, offered: ReadonlySet<string>, assembler: OpA
   if (offered.has(name)) return;
   assembler.checkUnoffered?.(name);
   throw new ProviderOutputError('tool call names an unoffered tool');
+}
+
+function assemble(item: ToolInput, offered: ReadonlySet<string>, assembler: OpAssembler) {
+  const { name, input } = item;
+  try {
+    checkOffered(name, offered, assembler);
+    return assembler.assemble({ name, input });
+  } catch (error) {
+    if (
+      !item.deferFailure ||
+      !(error instanceof ProviderOutputError || error instanceof MaterialError)
+    )
+      throw error;
+    item.deferFailure(error);
+    return [];
+  }
 }
 
 // Drains one turn, yielding each op once its input is assembled and each text, usage or activity
@@ -71,9 +89,7 @@ async function* drainTurn(
         signal.throwIfAborted();
         continue;
       }
-      const { name, input } = item;
-      checkOffered(name, offered, assembler);
-      for (const op of assembler.assemble({ name, input })) {
+      for (const op of assemble(item, offered, assembler)) {
         yield { type: 'op', op };
         signal.throwIfAborted();
       }

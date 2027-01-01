@@ -91,9 +91,9 @@ const UNFINISHED_INPUT = 'Claude tool input is unfinished or not valid JSON';
 
 // One turn's tool inputs by content index. `json` holds the tool name and `partial_json` text of
 // each open tool_use block; `inputs` the strict parse of each stopped one. The SDK's `block.input`
-// is never read: it is a partial-JSON parse that silently completes truncated input. Tools the task
-// did not offer are deferred to the stop reason and suppress every later tool input. Unfinished input still aborts
-// when another block starts; only a terminal refusal can supersede either invalidity. `replied`
+// is never read: it is a partial-JSON parse that silently completes truncated input. For material
+// tasks keep the first validation failure until the wire verdict, suppressing subsequent calls.
+// Other tasks still stop at the next block after unfinished input. `replied`
 // records a non-empty text delta of a text task (`replies`), which the turn loop forwards.
 interface TurnInputs {
   material: false | 'text' | 'visual';
@@ -101,7 +101,8 @@ interface TurnInputs {
   inputs: Map<number, unknown>;
   toolNames: ReadonlySet<string>;
   unfinished: boolean;
-  unknownTool: boolean | { name: string; json: string };
+  unknownTool: boolean;
+  invalid?: ProviderOutputError | MaterialError;
   replies: boolean;
   replied: boolean;
 }
@@ -111,8 +112,19 @@ interface TurnInputs {
 // the message end is unfinished too. Claude has no content-filter stop reason.
 function turnEnd(reason: BetaStopReason | null, turn: TurnInputs): TurnEnd {
   if (reason === 'refusal') throw new ProviderRefusedError('Claude refused the request');
-  if (turn.unknownTool === true) throw new ProviderOutputError('Claude called an unknown tool');
+  if (!turn.material) validateInputs(turn);
+  const end = stopKind(reason);
+  if (turn.material) validateInputs(turn);
+  return end;
+}
+
+function validateInputs(turn: TurnInputs) {
+  if (turn.invalid) throw turn.invalid;
+  if (turn.unknownTool) throw new ProviderOutputError('Claude called an unknown tool');
   if (turn.unfinished || turn.json.size > 0) throw new ProviderOutputError(UNFINISHED_INPUT);
+}
+
+function stopKind(reason: BetaStopReason | null): TurnEnd {
   if (reason === 'tool_use') return 'tool-use';
   if (reason === 'end_turn' || reason === 'stop_sequence' || reason === 'max_tokens') {
     return 'natural';
@@ -120,10 +132,15 @@ function turnEnd(reason: BetaStopReason | null, turn: TurnInputs): TurnEnd {
   throw new ProviderTransportError('Claude turn ended with an unsupported stop reason');
 }
 
-function parseStrict(json: string): { input: unknown } | undefined {
+function parseStrict(
+  json: string,
+  material: TurnInputs['material'],
+): { input: unknown } | undefined {
   try {
     return { input: JSON.parse(json) as unknown };
   } catch {
+    // For material, every JSON failure awaits the wire verdict.
+    if (material) return undefined;
     // The explicitly exported vendored parser preserves the pinned SDK's fatal/non-truncated
     // classification. Its value is discarded: JSON.parse remains the only acceptance path.
     try {
@@ -159,19 +176,21 @@ function stopBlock(index: number, turn: TurnInputs): TurnItem | undefined {
   const open = turn.json.get(index);
   if (open === undefined) return undefined;
   turn.json.delete(index);
-  // As on the text path, suppress later calls until a possible terminal refusal.
-  // Only the material path needs the unoffered arguments for evidence precedence.
-  if (!turn.toolNames.has(open.name)) {
-    turn.unknownTool = open;
-    return undefined;
-  }
-  const parsed = parseStrict(open.json);
+  const parsed = parseStrict(open.json, turn.material);
   if (parsed === undefined) {
-    turn.unfinished = true;
+    if (turn.material) turn.invalid = new ProviderOutputError(UNFINISHED_INPUT);
+    else turn.unfinished = true;
     return undefined;
   }
   turn.inputs.set(index, parsed.input);
-  return { type: 'tool-input', name: open.name, input: parsed.input };
+  const item = { type: 'tool-input', name: open.name, input: parsed.input } as const;
+  if (!turn.material) return item;
+  return {
+    ...item,
+    deferFailure(error) {
+      turn.invalid = error;
+    },
+  };
 }
 
 // Returns the text delta or the tool input completed by `event`, if any.
@@ -356,19 +375,13 @@ async function* streamTurn(
         rejectFallback(event, turn.material);
         const usage = turnUsage(event);
         if (usage !== undefined) yield usage;
-        accumulateContent(event, content);
         if (event.type === 'message_delta') stopReason = event.delta.stop_reason;
+        if (turn.invalid) continue;
+        accumulateContent(event, content);
         const item = acceptEvent(event, turn);
         if (item !== undefined) yield item;
       }
-      const end = turnEnd(stopReason, turn);
-      if (typeof turn.unknownTool === 'object') {
-        const { name, json } = turn.unknownTool;
-        const parsed = parseStrict(json);
-        if (!parsed) throw new ProviderOutputError(UNFINISHED_INPUT);
-        yield { type: 'tool-input', name, input: parsed.input };
-      }
-      return { end, content };
+      return { end: turnEnd(stopReason, turn), content };
     } catch (error) {
       stream.controller.abort();
       throw error;

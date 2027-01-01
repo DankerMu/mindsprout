@@ -19,18 +19,19 @@ const visuals = [
   { id: 3, observation: 'Chapter two' },
 ];
 
+function frames(events: { type: string }[]) {
+  return events.map((e) => 'event: ' + e.type + '\ndata: ' + JSON.stringify(e) + '\n\n').join('');
+}
+
 function turn(blocks: { type: string }[], stopReason = 'end_turn') {
   const delta = { type: 'message_delta', delta: { stop_reason: stopReason } };
   const events = [...blocks, delta, { type: 'message_stop' }];
-  return new Response(
-    events.map((e) => 'event: ' + e.type + '\ndata: ' + JSON.stringify(e) + '\n\n').join(''),
-    { headers: { 'content-type': 'text/event-stream' } },
-  );
+  return new Response(frames(events), { headers: { 'content-type': 'text/event-stream' } });
 }
 const record = rawToolUse(0, 'v', JSON.stringify({ visuals }), 'record_visuals');
 const add = toolUse(0, 'c', call('root', 'n'));
 
-function run(task: MaterialTask, replies: Response[], userEndpoint = false) {
+function start(task: MaterialTask, replies: Response[], userEndpoint = false) {
   const wire = sequence(replies, (response) => response);
   const fetch = vi.fn(wire.fetch);
   const model = 'claude-fixture';
@@ -38,10 +39,13 @@ function run(task: MaterialTask, replies: Response[], userEndpoint = false) {
   const provider = createAnthropicProvider({ ...options, userEndpoint, fetch });
   const log = { info: vi.fn() };
   const caller = new AbortController();
-  const result = attempt(
-    generate(provider, task, caller.signal, { providerId: 'anthropic', model, log }),
-  );
-  return { result, caller, log, fetch, sent: wire.sent };
+  const events = generate(provider, task, caller.signal, { providerId: 'anthropic', model, log });
+  return { events, caller, log, fetch, sent: wire.sent };
+}
+
+function run(...args: Parameters<typeof start>) {
+  const job = start(...args);
+  return { ...job, result: attempt(job.events) };
 }
 
 it('caches the last ordered block and preserves the same inline evidence across turns', async () => {
@@ -237,3 +241,76 @@ it.each([
     }
   },
 );
+
+const badTree = rawToolUse(1, 'bad', '{}');
+const badEvidence = rawToolUse(0, 'bad', '{}', 'record_visuals');
+it.each([
+  ['bad tree after evidence', visual, [...record, ...badTree], 'invalid-output'],
+  [
+    'malformed JSON',
+    visual,
+    rawToolUse(0, 'v', '{"private":truX}', 'record_visuals'),
+    'invalid-output',
+  ],
+  ['truncated JSON', paste, rawToolUse(0, 'c', '{'), 'invalid-output'],
+  ['bad paste call', paste, badTree, 'invalid-output'],
+  ['bad visual record', visual, badEvidence, 'material-incomplete'],
+  ['premature tree', visual, badTree, 'material-incomplete'],
+] as const)(
+  'prioritises refusal over %s and keeps the first error on normal end',
+  async (_, task, blocks, normal) => {
+    const reply = (reason: string) =>
+      turn([...blocks, ...toolUse(2, 'later', call('root', 'n'))], reason);
+    for (const [reason, code] of [
+      ['refusal', 'refused'],
+      ['end_turn', normal],
+    ] as const) {
+      const { result, sent } = run(task, [reply(reason), reply(reason)]);
+      expect(await result).toMatchObject({ emitted: [], error: { code } });
+      expect(sent).toHaveLength(code === 'invalid-output' ? 2 : 1);
+    }
+  },
+);
+
+it('lets a transport failure override bad evidence without publishing a segment note', async () => {
+  const accept = vi.fn();
+  const task = materialRequest('segment', accept);
+  const reply = () =>
+    turn([...extract, ...rawToolUse(1, 'dup', '{}', 'record_segment')], 'unexpected');
+  const { result, sent } = run(task, [reply(), reply()]);
+  expect(await result).toMatchObject({ emitted: [], error: { code: 'provider-error' } });
+  expect(sent).toHaveLength(2);
+  expect(accept).not.toHaveBeenCalled();
+});
+
+it('keeps reading after a bad call until an explicit vision rejection', async () => {
+  const { result, sent } = run(visual, [turn([...badEvidence, rejection])]);
+  expect(await result).toMatchObject({ emitted: [], error: { code: 'vision-unavailable' } });
+  expect(sent).toHaveLength(1);
+});
+
+it('forwards valid paste ops before the verdict and never replays a later refusal', async () => {
+  const stream = liveSse();
+  const { events, sent } = start(paste, [stream.response]);
+  stream.push(frames([...add, ...badTree]));
+  expect(await events.next()).toMatchObject({ done: false, value: { type: 'op' } });
+  stream.push(await turn([], 'refusal').text());
+  stream.end();
+  expect(await attempt(events)).toMatchObject({ emitted: [], error: { code: 'refused' } });
+  expect(sent).toHaveLength(1);
+});
+
+it('accepts an abort while awaiting a verdict after an invalid material call', async () => {
+  const stream = liveSse();
+  const marker = { type: 'message_start', message: { usage: { input_tokens: 17 } } };
+  stream.push(frames([...badEvidence, marker]));
+  const { events, caller, sent } = start(visual, [stream.response], true);
+  expect(await events.next()).toMatchObject({
+    done: false,
+    value: { type: 'usage', inputTokens: 17 },
+  });
+  caller.abort();
+  expect(await attempt(events)).toEqual({ emitted: [], error: undefined });
+  expect(sent).toHaveLength(1);
+  expect(sent[0]?.signal?.aborted).toBe(true);
+});
