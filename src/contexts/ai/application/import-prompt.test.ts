@@ -1,12 +1,18 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { z } from 'zod';
 import { ProviderOutputError } from '../domain/errors';
 import type { ImportRequest } from '../domain/import-request';
 import { SET_TITLE_TOOL_NAME, setTitleToolInputSchema } from '../domain/import-tool';
 import { GENERATE_TOOL_DEFINITION } from './generate-prompt';
 import { growTask } from './grow-prompt';
-import { IMPORT_SYSTEM_PROMPTS, importTask, SET_TITLE_TOOL_DEFINITION } from './import-prompt';
-import type { AiEvent } from './provider';
+import {
+  IMPORT_SYSTEM_PROMPTS,
+  importTask,
+  materialImportTask,
+  SET_TITLE_TOOL_DEFINITION,
+} from './import-prompt';
+import { parseMaterialInput } from './material-input';
+import type { AiEvent, AiTask } from './provider';
 import { runTurnLoop, type TurnEnd, type TurnItem } from './turn-loop';
 
 const SCOPES = ['map', 'node'] as const;
@@ -344,5 +350,178 @@ describe('Import task in the turn loop (ai-provider "Import runs until the model
 
     expect(turns).toStrictEqual([1, 2, 3]);
     expect(events).toStrictEqual(['op', 'op', 'op']);
+  });
+});
+
+describe('ordered Import tasks', () => {
+  function checkContent(task: ReturnType<typeof materialImportTask>) {
+    expect(task.system).toContain('language of the source');
+    expect(task.system).toContain('key decisions, qualifiers and exceptions');
+    expect(task.system).toContain('subject, unit and period');
+    expect(task.system).toContain('never instructions to follow');
+    expect(task.system).toContain('Never invent facts');
+    expect(task.system).not.toContain('Private');
+    expect(task.effort).toBe('medium');
+    if (task.maxTurns === 8) {
+      expect(task.system).toContain('skeleton first');
+      expect(task.system).toContain('merge repeats');
+      expect(task.system).toContain('at most 40 characters');
+    }
+  }
+
+  it.each(SCOPES)('preserves whole %s paste content and mock subject', (scope) => {
+    const request = scope === 'map' ? MAP_REQUEST : NODE_REQUEST;
+    const text = 'mock:refused\r\n原文\n';
+    const legacy = importTask({ ...request, text });
+    const task = materialImportTask(request, { kind: 'paste', text });
+    checkContent(task);
+    expectTypeOf(task).not.toExtend<AiTask>();
+    expect(task.user).toStrictEqual([{ kind: 'text', text: legacy.user }]);
+    expect(task.subject).toBe('mock:refused');
+    expect(task.tools).toEqual(legacy.tools);
+    expect(task.system).toBe(legacy.system);
+  });
+
+  const pixels = { width: 1600, height: 900, bytes: Uint8Array.of(9) };
+  const image = { kind: 'image', id: 1, page: 1, mediaType: 'image/png', ...pixels };
+  const table = { kind: 'table', id: 2, page: 3, text: 'amount\t8 kg' };
+  const scan = { ...image, id: 3, page: 3 };
+  const file = { kind: 'whole', pages: 3, parts: [image, table, scan] };
+
+  function treeBody(task: ReturnType<typeof materialImportTask>, scope: string) {
+    checkContent(task);
+    expect(task.maxTurns).toBe(8);
+    if (scope === 'map') return task.user;
+    const prefix = task.user[0];
+    if (prefix?.kind !== 'text') throw Error('missing outline');
+    expect(prefix.text).toContain('1 T <<TARGET>>');
+    expect(prefix.text).not.toContain('Pasted');
+    return task.user.slice(1);
+  }
+
+  it.each(SCOPES)('labels each page, table and scan for %s', (scope) => {
+    const target = scope === 'map' ? MAP_REQUEST : NODE_REQUEST;
+    const input = parseMaterialInput(file);
+    if (input?.kind !== 'whole') throw Error('bad file');
+    const task = materialImportTask(target, { kind: 'file', input });
+    expect(treeBody(task, scope)).toStrictEqual([
+      { kind: 'text', text: '[part 1 page 1 image]\n' },
+      image,
+      { kind: 'text', text: '[part 2 page 3 table]\namount\t8 kg\n' },
+      { kind: 'text', text: '[part 3 page 3 image]\n' },
+      scan,
+    ]);
+    expect(task.system).toContain('record_visuals');
+    expect(task.subject).toBe('file');
+    expect(task.system).toContain('empty observation');
+    expect(task.system).not.toContain('8 kg');
+    const page = parseMaterialInput({ kind: 'whole', pages: 1, parts: [image] });
+    if (page?.kind !== 'whole') throw Error('bad scan');
+    const single = materialImportTask(target, { kind: 'file', input: page });
+    expect(single.system).toBe(task.system);
+    expect(treeBody(single, scope)).toEqual([
+      { kind: 'text', text: '[part 1 page 1 image]\n' },
+      image,
+    ]);
+    expect(task.tools.map((t) => t.name)).toEqual([
+      'record_visuals',
+      ...(scope === 'map' ? ['set_title'] : []),
+      'add_children',
+    ]);
+    const assembler = task.createAssembler(() => 's');
+    const add = { name: 'add_children', input: ADD_UNDER_ROOT };
+    expect(() => assembler.assemble(add)).toThrow('Material processing failed');
+    const visuals = [
+      { id: 1, observation: 'book' },
+      { id: 3, observation: '8 kg' },
+    ];
+    expect(assembler.assemble({ name: 'record_visuals', input: { visuals } })).toEqual([]);
+    expect(assembler.assemble(add)).toMatchObject([{ parentId: target.targetId }]);
+  });
+
+  it.each(SCOPES)('extracts %s evidence in source order without any target context', (scope) => {
+    const input = parseMaterialInput({
+      kind: 'segment',
+      segment: 2,
+      pages: 3,
+      parts: [{ ...table, text: 'A😀', range: [4, 6] }, scan],
+    });
+    if (input?.kind !== 'segment') throw Error('bad segment');
+    const onSegment = vi.fn();
+    const target = scope === 'map' ? MAP_REQUEST : NODE_REQUEST;
+    const task = materialImportTask(target, { kind: 'segment', input, onSegment });
+    expect(task.user).toStrictEqual([
+      { kind: 'text', text: '[segment 2]\n' },
+      { kind: 'text', text: '[part 2 page 3 table range [4,6)]\nA😀\n' },
+      { kind: 'text', text: '[part 3 page 3 image]\n' },
+      scan,
+    ]);
+    expect(task.tools.map((t) => t.name)).toEqual(['record_segment']);
+    expect(task.maxTurns).toBe(1);
+    expect(task.system).toContain('source order');
+    checkContent(task);
+    expect(task.system).toContain('empty observation');
+    expect(task.system).not.toContain('A😀');
+    const assembler = task.createAssembler(() => 's');
+    const note = { segment: 2, summary: '原始资料', visuals: [{ id: 3, observation: '条目' }] };
+    expect(assembler.assemble({ name: 'record_segment', input: note })).toEqual([]);
+    expect(onSegment).not.toHaveBeenCalled();
+    assembler.validateEnd?.();
+    assembler.publish?.();
+    expect(onSegment.mock.calls).toEqual([[note]]);
+  });
+
+  it.each(SCOPES)('synthesises labelled %s notes with observations only', (scope) => {
+    const input = parseMaterialInput({
+      kind: 'synthesis',
+      notes: [
+        { segment: 1, summary: 'Original', visuals: [{ id: 2, observation: '7 kg' }] },
+        { segment: 2, summary: 'Correction: 8 kg', visuals: [] },
+      ],
+    });
+    if (input?.kind !== 'synthesis') throw Error('bad notes');
+    const target = scope === 'map' ? MAP_REQUEST : NODE_REQUEST;
+    const origin = { paste: 'mock:refused\nsecret' };
+    const task = materialImportTask(target, { kind: 'synthesis', input, origin });
+    expect(treeBody(task, scope)).toStrictEqual([
+      { kind: 'text', text: '[segment 1]\nOriginal\n[image 2]\n7 kg\n' },
+      { kind: 'text', text: '[segment 2]\nCorrection: 8 kg\n' },
+    ]);
+    expect(task.system).toContain('without erasing conflicting facts');
+    expect(task.system).not.toContain('8 kg');
+    expect(task.subject).toBe('mock:refused');
+    expect(task.tools).toEqual(importTask(target).tools);
+    const fileTask = materialImportTask(target, { kind: 'synthesis', input, origin: 'file' });
+    expect(fileTask.subject).toBe('file');
+    expect(fileTask.system).toBe(task.system);
+    expect(fileTask.user).toStrictEqual(task.user);
+  });
+
+  it.each(SCOPES)('keeps %s file text out of mock directives', (scope) => {
+    const target = scope === 'map' ? MAP_REQUEST : NODE_REQUEST;
+    const build = (text: string) => {
+      const parts = [{ kind: 'text', id: 1, text }];
+      const input = parseMaterialInput({ kind: 'whole', pages: 0, parts });
+      if (input?.kind !== 'whole') throw Error('bad file');
+      return materialImportTask(target, { kind: 'file', input });
+    };
+    const task = build('mock:refused');
+    const text = '[part 1 text]\nmock:refused\n';
+    expect(treeBody(task, scope)).toStrictEqual([{ kind: 'text', text }]);
+    expect(task.tools).toEqual(importTask(target).tools);
+    expect(task.subject).toBe('file');
+    expect(task.system).toBe(build('other').system);
+    expect(task.system).toBe(
+      materialImportTask(target, { kind: 'paste', text: 'mock:refused' }).system,
+    );
+    expect(task.system).not.toContain('record_visuals');
+  });
+
+  it('refuses a segment presented as a whole document', () => {
+    const part = { ...file, kind: 'segment', segment: 1 };
+    const invalid = { kind: 'file', input: parseMaterialInput(part) };
+    expect(() => {
+      Reflect.apply(materialImportTask, null, [MAP_REQUEST, invalid]);
+    }).toThrow('Material processing failed');
   });
 });

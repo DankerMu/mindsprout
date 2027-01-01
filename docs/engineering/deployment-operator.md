@@ -26,11 +26,22 @@ IMAGES_SHA256=<64 hexadecimal characters>
 
 The two pinned references name the official Postgres and Caddy images by their digests under local tags. The server never asks a registry for an image. The bundle contains no server secrets, settings or loose application source tree.
 
-Treat `images.tar` as application code. Its app image contains the compiled application, generated types and diagnostics, `next.config.ts`, package manifest and lockfile, dependency patches, native installation scripts, database migrations and their runner, and the compiled environment check. Packaging checks every app layer for source maps under `.next/server` and `.next/build` and rejects any that remain. Stack traces may identify compiled locations only.
+Treat `images.tar` as application code. Its app image contains the compiled application, generated types and diagnostics, `next.config.ts`, package manifest and lockfile, dependency patches, native installation scripts, database migrations and their runner, the compiled environment check and the compiled material reader with its qualification driver digest. The driver and synthetic documents stay on the build machine. Packaging checks every app layer for source maps under `.next/server` and `.next/build` and rejects any that remain. Stack traces may identify compiled locations only.
+
+### Converter notices and corresponding sources
+
+The application image includes these records for every binary added or updated by the converter installation, including indirect dependencies:
+
+- `/opt/material/packages.tsv` lists binary name, binary version, source name and source version.
+- `/opt/material/notices.sha256` identifies the accompanying package notices in `/usr/share/doc` and license texts in `/usr/share/common-licenses`.
+- `/opt/material/source/` contains the matching Ubuntu source packages, including descriptors, upstream archives and packaging changes. `/opt/material/sources.sha512` lists their checksums.
+
+Keep these files with the image. No download from the intranet is needed. Allow space for about 1.51 GB of compressed converter sources in addition to the tools and the application.
 
 ## What the server needs
 
 - Linux on amd64 (`uname -m` prints `x86_64`).
+- Document conversion requires Landlock ABI 3 or later and seccomp filters available to the unprivileged app process. If the kernel or container policy prevents isolation, the launcher refuses the job before opening the document. Do not grant extra privileges to make conversion work.
 - A POSIX shell with the usual core utilities, `tar` and `sha256sum` among them.
 - `curl`.
 - Docker Engine with the compose plugin, usable by the operator's user without `sudo`: run as that user, `docker version` exits 0 and prints a `Server:` section, and `docker compose version` prints a version.

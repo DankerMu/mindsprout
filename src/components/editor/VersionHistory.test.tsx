@@ -190,6 +190,9 @@ it.each(['取消', 'Escape'])('keeps the list and writes nothing on %s', async (
       .getAllByRole('button')
       .map((el) => el.textContent),
   ).toEqual(['取消', '恢复']);
+  await waitFor(() => {
+    expect(prompt.contains(document.activeElement)).toBe(true);
+  });
   if (key === 'Escape') fireEvent.keyDown(prompt, { key });
   else fireEvent.click(button(key));
   await waitFor(() => {

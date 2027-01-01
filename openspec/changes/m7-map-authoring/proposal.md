@@ -55,6 +55,12 @@ The editor, map store, account persistence, AI tasks and both provider adapters,
 - Blast radius: a false pass could qualify a weaker candidate.
 - Selected risk packs: Legacy compatibility / examples, Error handling / partial outputs. Evidence floor: replay the frozen pairs and vetoes with Vitest in the node project.
 
+### Task 4.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: ambiguous or reordered parts could lose evidence before the model receives it.
+- Selected risk packs: schema, resource limits, legacy compatibility, error handling. Evidence floor: AI application contract tests, scoped coverage, typecheck and boundaries. Keep this port on the material integration branch until consumed.
+
 ### Task 5.1
 
 - Issue type: feature. Fixture level: compact. Upstream suggested level: compact (agree, fixed Generate instruction).
@@ -66,3 +72,177 @@ The editor, map store, account persistence, AI tasks and both provider adapters,
 - Issue type: feature. Fixture level: compact. Upstream suggested level: compact (agree, fixed Import instruction).
 - Blast radius: changing protocol, language or the cache prefix per request would break stable Import calls.
 - Selected risk packs: Legacy compatibility / examples and Documentation / migration notes. Evidence floor: scoped prompt Vitest, typecheck, boundaries, TECH §5.5 and changeset.
+
+### Task 7.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: Treating a terminal failure as invalid output can repeat billed work.
+- Selected risk packs: error handling, concurrency, secrets, legacy compatibility. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
+
+### Task 8.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: A partial or invented coverage record could admit an incomplete document.
+- Selected risk packs: schema, error handling, resource limits, secrets and compatibility. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
+
+### Task 9.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: A stale or premature segment note could survive cancellation or a failed paid request.
+- Selected risk packs: error handling, schema, concurrency, secrets and compatibility. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
+
+### Task 10.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: A mislabelled image, leaked outline or missing note could change what the model is asked to interpret.
+- Selected risk packs: schema, compatibility, secrets, error handling, resource limits. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
+
+### Task 11.1
+
+- Issue type: feature. Fixture level: compact. Upstream suggested level: compact (agree, internal pure computation).
+- Blast radius: An incorrect tile count can admit oversized requests or force unnecessary splitting.
+- Selected risk packs: resource limits and compatibility. Evidence floor: scoped Vitest with per-file coverage, typecheck and boundaries.
+
+### Task 12.1
+
+- Issue type: feature. Fixture level: compact. Upstream suggested level: compact (agree, internal pure computation).
+- Blast radius: An underestimated plan can drop content or understate billed calls.
+- Selected risk packs: resource limits, error handling, compatibility and examples. Evidence floor: scoped Vitest with per-file coverage, typecheck and boundaries.
+
+### Task 13.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: Automatic fallback or redirect can disclose material to another destination and repeat paid requests.
+- Selected risk packs: schema, auth and secrets, concurrency, resource limits, error handling and legacy compatibility. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
+
+### Task 14.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: An incorrect image conversion, fallback or second paid attempt could disclose private material.
+- Selected risk packs: schema, auth and secrets, concurrency, resource limits, error handling and legacy compatibility. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
+
+### Task 15.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: If mock input bypasses evidence validation it gives false safety to the entire verification path.
+- Selected risk packs: schema, privacy, concurrency, error handling and compatibility. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
+
+### Task 16.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: A retry above the task boundary could replay material or bill the same successful segment twice.
+- Selected risk packs: concurrency, resource limits, privacy, error handling, compatibility. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
+
+### Task 17.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: A failed staged import could release an irreversible partial edit.
+- Selected risk packs: concurrency, limits, error handling, privacy and compatibility. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
+
+### Task 18.1
+
+- Issue type: test. Fixture level: expanded. Upstream suggested level: compact (override for binary file IO, format and metadata checks).
+- Blast radius: A malformed or answer-bearing fixture can invalidate later blind scoring.
+- Selected risk packs: file IO, formats, compatibility examples, error handling, privacy and documentation. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
+
+### Task 19.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: An unchecked Docker invocation could pull or run a different image or disclose host credentials.
+- Selected risk packs: CLI, configuration, path safety, permissions and secrets, errors, release compatibility and documentation. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
+
+### Task 20.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: A floating native toolchain or incomplete redistribution records can invalidate an otherwise functional offline bundle.
+- Selected risk packs: configuration, CLI, file IO, package inventory schema, release and dependency compatibility, errors and documentation. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
+
+### Task 21.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: Reading user documents without enforceable runtime confinement could expose private files or credentials.
+- Selected risk packs: process and CLI boundaries, path safety, configuration, resource limits, errors, secrets, release and compatibility. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
+
+### Task 22.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: A second conversion or late child could see another request’s data or leave private files behind.
+- Selected risk packs: concurrency, auth and secrets, filesystem safety, limits, errors, configuration and release compatibility. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
+
+### Task 23.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: A guessed encoding, truncated prefix or interpreted markup would corrupt the material shown to the model.
+- Selected risk packs: schema and byte units, untrusted filenames, resource limits, ordering, privacy and errors. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
+
+### Task 24.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: Untrusted compound files can exhaust resources, reach Office despite invalid structure or be mistaken for a safe Word source.
+- Selected risk packs: binary format, filesystem safety, process isolation, resource limits, privacy, errors and image packaging. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
+
+### Task 25.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: Accepting a disguised archive, missing active content or trusting declared sizes could send unsafe or incomplete material to Office.
+- Selected risk packs: untrusted archive paths and links, XML and ZIP formats, resource limits, confidentiality, errors, native dependencies and packaging. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
+
+### Task 26.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: A missed or reordered page or cell changes the material silently, including the input to later visual planning.
+- Selected risk packs: PDF format and page ordering, filesystem and process isolation, UTF-8 units, resource limits, confidentiality, error propagation and compatibility. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
+
+### Task 27.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: Omitting a diagram or scan loses facts silently. Rendering unnecessary pages changes cost and can overflow the image budget.
+- Selected risk packs: image format and units, page order, filesystem and process isolation, resource limits, errors, privacy and release compatibility. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
+
+### Task 28.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: Reporting success on a missing, invalid or incomplete intermediate document loses evidence or misattributes a converter failure to the source.
+- Selected risk packs: format compatibility, process isolation, path and profile safety, ordering, limits, confidentiality and failure handling. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
+
+### Task 29.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: A discrepancy between the plan and run source could hide a missing page, partial upload or the true scope of disclosure.
+- Selected risk packs: schema and byte units, untrusted filenames, streaming limits, ordering and cancellation, privacy, error propagation and compatibility. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
+
+### Task 30.1
+
+- Issue type: release. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: Offline evidence is invalid if the test uses a different build, parser, data or privileges than the shipping reader.
+- Selected risk packs: CLI and image configuration, filesystem mounts, process isolation, credentials, output identity, timeout and restart, release packaging and documentation. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
+
+### Task 31.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: An unbounded or ambiguous request could disclose the wrong source, accept an invalid target or offer a confirmation that cannot be sent.
+- Selected risk packs: public request schema, filename handling, byte limits, ordering and cancellation, privacy, errors, JSON compatibility. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
+
+### Task 32.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: If public disclosure and the actual run diverge, private document evidence may reach a different destination or be billed outside consent.
+- Selected risk packs: session and credential confidentiality, destination selection, plan identity and expiry, compatibility, schema and errors. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
+
+### Task 33.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: Returning an unaffordable or inaccurate plan would let a user confirm a different submission or disclose private material.
+- Selected risk packs: public schema, resource and call limits, selection and session privacy, errors, cancellation and compatibility. Evidence floor: paired tests with per-file coverage, typecheck and boundaries.
+
+### Task 34.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: An unchecked confirmation can bill the wrong destination. A failed read or disconnected stream must not leave an apparently successful incomplete batch.
+- Selected risk packs: billing and consent, stream ordering, cancellation, resource limits, session confidentiality, errors and compatibility. Evidence floor: paired tests with per-file coverage, typecheck and boundaries.
+
+### Task 35.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: Exposing an upload without the correct session and origin checks or a matching contract risks private data disclosure and unconfirmed billing.
+- Selected risk packs: public API, origin and session security, credentials and privacy, request and event schemas, errors, byte and call limits, compatibility, documentation and release. Evidence floor: paired tests with per-file coverage, typecheck and boundaries.

@@ -1,0 +1,143 @@
+{
+  "rubricBlob": "fe65fa202f2ea49309cb58a30959834589e1188c",
+  "storage": "For .md append .gz and gunzip before checking the digest or uploading. All other names are literal.",
+  "pages": "One code per physical page (or one unpaginated text). T text, I image, TI both, B blank.",
+  "split": {
+    "id": "C-mixed",
+    "contextTokens": 24576,
+    "filler": "none",
+    "imageLongEdge": 1600
+  },
+  "reference": {
+    "zh": {
+      "first": "观测开始：北区温室",
+      "last": "观测结束：记录完整",
+      "table": ["测区", "苗株数", "东床", "17", "西床", "23"],
+      "markedCell": "西床 / 苗株数 = 23",
+      "figure": "西床 23 株"
+    },
+    "en": {
+      "first": "Survey opens: North greenhouse",
+      "last": "Survey closed: record complete",
+      "table": ["Bed", "Seedlings", "East", "17", "West", "23"],
+      "markedCell": "West / Seedlings = 23",
+      "figure": "West: 23 seedlings"
+    }
+  },
+  "files": [
+    {
+      "id": "A-zh",
+      "file": "01.doc",
+      "sha256": "bfa5b76c6d0c44ec20a163d7b1e1fb602cb307f9eb9d7ddd8f717bdbcc722f9f",
+      "pages": "T"
+    },
+    {
+      "id": "A-en",
+      "file": "02.doc",
+      "sha256": "f7e1cddd8f75ff3630ff36ef877c2ab1448b4a9dbe25f317ec3c486e29c8463f",
+      "pages": "T"
+    },
+    {
+      "id": "B-zh",
+      "file": "03.docx",
+      "sha256": "b40560964cb17c1f4b742bb83be1021c92171bed98d7454afe70f5d1ef3ced5e",
+      "pages": "TI"
+    },
+    {
+      "id": "B-en",
+      "file": "04.docx",
+      "sha256": "3553eafcc8e31e6d2bf78f01218b5bd1c4837a9a1915db3d09b32f36661d1b5b",
+      "pages": "TI"
+    },
+    {
+      "id": "C-zh",
+      "file": "05.md",
+      "sha256": "9aee79b623163985210e1f9020ff7473ea5dfbccb0640e953208e6921d2ef9fe",
+      "pages": "T"
+    },
+    {
+      "id": "C-en",
+      "file": "06.md",
+      "sha256": "efe561344921b4f84c0f582e768a34cae92dde6e2888dd864d6c880004de3a57",
+      "pages": "T"
+    },
+    {
+      "id": "D-zh",
+      "file": "07.txt",
+      "sha256": "4b5c6ebab0a578a8a30afa1a22aaee5d8b2d68fa4f6bfec3346fdc72b56fca93",
+      "pages": "T"
+    },
+    {
+      "id": "D-en",
+      "file": "08.txt",
+      "sha256": "96859b2f1d221c890a5ef4355ceabb80342c0122d5cc3c6848ed88b1164a0c43",
+      "pages": "T"
+    },
+    {
+      "id": "A-scan-zh",
+      "file": "09.pdf",
+      "sha256": "cd60724c4577845a888f9a48d3aa48f659b708c8ba48394a9df84a4aa8931d38",
+      "pages": "I"
+    },
+    {
+      "id": "A-scan-en",
+      "file": "10.pdf",
+      "sha256": "f790876b8c897da98b55268063afebad70dd03fecadd93ddbc42060bafe4e0da",
+      "pages": "I"
+    },
+    {
+      "id": "B-chart-zh",
+      "file": "11.pdf",
+      "sha256": "4eebd042cd05ee013de6b9bc9da8f526f45b8f29599f1ee213cdad5060670de9",
+      "pages": "TI"
+    },
+    {
+      "id": "B-chart-en",
+      "file": "12.pdf",
+      "sha256": "73a1223926edd05a9ced296508ed5f0e429a155fb61617edb03630f5de2830b0",
+      "pages": "TI"
+    },
+    {
+      "id": "C-mixed",
+      "file": "13.pdf",
+      "sha256": "73dbf8710e6e2d4e2ae7a834e3385d3aa10ec7ddcc82f3594820be8d0e6e8902",
+      "pages": "I,T,I"
+    },
+    {
+      "id": "word-zh",
+      "file": "14.doc",
+      "sha256": "e707cf025967c4a739516e362488f06412d1590dd6a5f3c41818457966990487",
+      "pages": "TI"
+    },
+    {
+      "id": "word-en",
+      "file": "15.doc",
+      "sha256": "8406e70c935e7f208ec360a155d9f9622b4a8cbf121d3f937d2b0890aab38d13",
+      "pages": "TI"
+    },
+    {
+      "id": "ooxml-zh",
+      "file": "16.docx",
+      "sha256": "12efae80c8a88f1aac2f61b1fee34418afe63b94b540b470934553989eb2178b",
+      "pages": "TI"
+    },
+    {
+      "id": "ooxml-en",
+      "file": "17.docx",
+      "sha256": "3d0a61c546a6e79618d61226b7711ed0bdf0b3aadbdacb4dee7529ab7f1b2c69",
+      "pages": "TI"
+    },
+    {
+      "id": "mixed-zh",
+      "file": "18.pdf",
+      "sha256": "0a6d0cb369a63355e95e1ecd171a43207c8df21204d1efb37b139231d40cf7cf",
+      "pages": "T,TI,B,I"
+    },
+    {
+      "id": "mixed-en",
+      "file": "19.pdf",
+      "sha256": "9b2287d665990ad9eca430a254396b242a53df11400a32c79f977f1ff90e15a1",
+      "pages": "T,TI,B,I"
+    }
+  ]
+}

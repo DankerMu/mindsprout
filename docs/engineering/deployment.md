@@ -22,6 +22,7 @@ For a new tag, run these commands in order. Stop at the first failure throughout
 
 ```sh
 pnpm deploy:build &&
+  pnpm test:material-image &&
   pnpm deploy:bundle
 ```
 
@@ -33,6 +34,34 @@ Both files stay uncommitted in `deploy/out/`.
 - `mindsprout-<tag>.tar.sha256`
 
 Freeze the pair from shipment to the acceptance server until the owner ticks the hand-over in the Epic. Keep both originals. After owner acceptance, identify the tag running at acceptance, including any later fix. Verify the archive's SHA-256 against its checksum file, record that tag and digest in the Epic and tell the owner both paths. The owner confirms hand-over and carries those exact files to production. Use the [operator's guide](deployment-operator.md) for placement, checksum verification and installation.
+
+### Converter qualification
+
+Use the same clean commit and local image for all three checks. Record the tag, pinned image ID and passing phases. Each phase runs offline as the application user. To investigate a failure, run one phase at a time.
+
+- `pnpm test:material-image inventory` checks the installed files and links, Writer launchers, Word 97 and Office Open XML import filters, Noto Sans CJK SC and Liberation Sans fonts. It starts each required Poppler utility with `-v`.
+- `pnpm test:material-image sandbox` checks file access, sockets, environment, descriptors, resource limits and refusal on isolation failure. It also checks Chinese table text through the launcher and rejects a non-PDF. Poppler needs the bundled character maps in `/usr/share/poppler` to read CID fonts. The local kernel must meet the [server requirements](deployment-operator.md#what-the-server-needs). CPU emulation alone does not guarantee support.
+- `pnpm test:material-image reader` runs the compiled production reader twice on each of the 19 synthetic documents. It compares ordered text, pages, visuals and disclosure totals and checks the rendered PNGs against visually reviewed references. It exercises a Word hyperlink, macro refusal, child isolation and cleanup after cancellation, a real 60-second timeout and restart. Allow several minutes, especially under emulation.
+
+The reader driver and corpus come from the commit in a read-only mount. The image contains the compiled intake code and the expected driver digest. No host Office installation, privileged container or service is required. The driver stops on the first mismatch. If a rendering change is intentional, inspect the full candidate renders first. Confirm Chinese and English text, marked cells, chart labels and scans against the [reference corpus](../../tests/support/intake/manifest.json) before updating the corresponding checked digests in `scripts/material-image-reader.mjs`. Rebuild and qualify the reviewed commit.
+
+Invoke `/opt/material/launch` directly as UID 10001 in a fresh mode 0700 directory matching `/tmp/mindsprout-XXXXXX` with a generated suffix. Use `doc` or `docx` to convert the matching `source.doc` or `source.docx` to `source.pdf`. For `source.pdf`, use `info`, `text`, `images`, `marks N` or `page N` (1–100) once per output. These write `info`, `text.xml`, `images`, `marks-N.svg` or `page-N.png`. Exit 42 means the launcher refused the operation. Treat it as 422 `conversion-failed` and discard the job.
+
+The supervisor rejects uploaded DOC, DOCX and PDF files larger than 20 MiB before staging. The isolated driver checks the compound file and Word streams for `doc`. For `docx`, it checks the ZIP records, actual expanded sizes, main WordprocessingML document and package relationships in memory before starting Writer. No file is extracted to a package path. External references stay inert.
+
+Writer creates the intermediate PDF in the same private job. It may exceed the upload limit within the 256 MiB workspace. The supervisor checks Writer’s final cross-reference pointer and end marker before invoking the shared PDF reader. A missing, truncated or unsupported intermediate PDF returns 422 `conversion-failed`.
+
+For uploaded PDFs the reader rejects a mismatched signature (launcher exit 45) or an encrypted document with 422 `unsupported-material`. The private files `info.errors`, `text.errors` and `visual.errors` capture Poppler diagnostics. All must be empty even on successful tool exit. Never print their contents. The supervisor removes `visual.errors` after each successful visual step. It removes all remaining artifacts when the job ends. A missing page or damaged output fails the entire job. More than 100 physical pages or 2 MiB of extracted UTF-8 text returns 413 `material-too-large`.
+
+Exit 43 means 422 `unsupported-material` for a different format, protected content, macros or unsafe entry names or links. Exit 44 means 413 `material-too-large` if a DOCX exceeds 2,048 entries or 128 MiB of expanded data. Damaged documents and conversion errors yield 422 `conversion-failed`. The unit suite uses a system C compiler (`/usr/bin/cc`) and the development headers and libraries for zlib and Expat (`zlib1g-dev` and `libexpat1-dev` on Ubuntu) to check the driver without a host Office installation.
+
+The PDF reader checks raster placement with `pdfimages` and inspects the drawing commands emitted by `pdftocairo` for pages that could contain only text or be blank. It never opens SVG links. A report over 4 MiB triggers conservative rendering. Tables, ambiguous pages and visual content receive one full-page PNG in reading orientation from `pdftoppm`. The reader validates the 1600-pixel long edge, aspect ratio, checksums and pixel stream. More than 32 MiB of encoded PNGs returns 413 `material-too-large`. A wholly blank document returns 400 `invalid-material`.
+
+The app runs one Node process per container. Keep its private `/tmp` tmpfs at 256 MiB. The conversion supervisor refuses an unbounded mount. It reserves `/tmp/mindsprout-convert-XXXXXX` for one job at a time and removes abandoned job directories before accepting another source. The 60-second deadline includes preparation and cleanup.
+
+Keep the [converter notices and corresponding sources](deployment-operator.md#converter-notices-and-corresponding-sources) with the image.
+
+If the build or any check fails, stop before bundling. Check the selected local image and the build log. Rebuild from the same clean commit for a transient download failure. For a pin update, review the amd64 base digest, signed [Ubuntu snapshot](https://snapshot.ubuntu.com/), binary and source versions, LibreOfficeKit headers, notices and Writer filter registration together. Recompute the five pins in `scripts/material-image-inventory.sh` from those reviewed artifacts, including the installed payload digest defined in `scripts/material-image-records.sh`. Qualify the new commit. A missing source, unresolved redistribution term or mismatched digest blocks hand-over.
 
 ## Acceptance server
 
@@ -127,6 +156,8 @@ Consult [authority and failure handling](../../AGENTS.md#servers) before retryin
 | `pnpm deploy:tunnel` | The stack stays unchanged. Check the direct destination, authentication and local port availability. Retry after resolving the cause and confirming the old tunnel has ended.                                                                                                                                                                              |
 
 ## Known Limitations
+
+The first converter build needs access to the Ubuntu archive and adds about 1.51 GB of compressed source packages to the image. Allow for the expanded application, the archive and retained prior releases when sizing local and destination storage. The preflight minimum alone does not estimate that working space.
 
 Run one `secrets` command at a time. Concurrent writes can overwrite each other. A power loss just after `secrets init` may leave the file incomplete. Recovery may require the operator's protected copy.
 

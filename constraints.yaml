@@ -313,6 +313,8 @@ verification:
       status: "covered by smoke/api.hurl"
     - path: "/api/ai/import"
       status: "covered by smoke/api.hurl"
+    - path: "/api/ai/material"
+      status: "covered by smoke/api.hurl"
     - path: "/api/ai/chat"
       status: "covered by smoke/api.hurl"
   key_ui_paths:
@@ -354,6 +356,10 @@ verification:
       command: "pnpm deploy:status"
       evidence: "Running tag and health answer through Caddy"
       required_at: "deployment" # A server check needs deployment authority, including for read-only status.
+    material_image:
+      command: "pnpm test:material-image"
+      evidence: "Passing phases and pinned image ID"
+      required_at: "local-image" # Only the local build host holds the commit-tagged app image.
     live_ai_acceptance:
       command: "pnpm e2e:live"
       evidence: "one test + one generation + one 展开 + one import + one chat turn; first-node, completion, 展开, import and chat timings recorded in the PR or Epic; owner key; local only (decision 0039)"

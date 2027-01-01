@@ -1,9 +1,12 @@
 import {
+  MaterialError,
+  type MaterialErrorCode,
   type ProviderErrorCode,
   ProviderOutputError,
   ProviderRefusedError,
   ProviderTransportError,
 } from '../domain/errors';
+import type { MaterialTask } from './import-prompt';
 import type { OpAssembler } from './op-assembler';
 import type { AiEvent, AiTask, Provider } from './provider';
 
@@ -18,6 +21,8 @@ interface GenerateOptions {
   log: GenerationLog;
   source?: 'platform' | 'user';
   timeoutMs?: number;
+  // Only the confirmed material path opts in. Ordinary JSON Import has the original error set.
+  material?: true;
   // Generate, Grow and Import only. Called once on success, never for a discarded attempt.
   onTruncation?: (truncated: boolean) => void;
 }
@@ -26,26 +31,30 @@ interface GenerateOptions {
 const DEFAULT_TIMEOUT_MS = 120_000;
 
 // Fixed diagnostics: never the provider's message, body, key or the topic (design D5).
-const MESSAGES: Record<ProviderErrorCode, string> = {
+type GenerationErrorCode = ProviderErrorCode | MaterialErrorCode;
+const MESSAGES: Record<GenerationErrorCode, string> = {
   timeout: 'The generation exceeded its time limit',
   'provider-error': 'The AI provider request failed',
   'invalid-output': 'The AI provider returned unusable output',
   refused: 'The AI provider refused the topic',
+  'vision-unavailable': 'The selected model cannot process images',
+  'material-incomplete': 'The model did not cover the complete material',
+  'material-too-large': 'The material exceeds the model context limit',
 };
 
 // The only error `generate` throws. Deliberately carries no `cause`: the provider error may hold
 // a response body or a key.
 export class GenerationError extends Error {
   override readonly name = 'GenerationError';
-  readonly code: ProviderErrorCode;
+  readonly code: GenerationErrorCode;
 
-  constructor(code: ProviderErrorCode) {
+  constructor(code: GenerationErrorCode) {
     super(MESSAGES[code]);
     this.code = code;
   }
 }
 
-type Outcome = 'done' | 'aborted' | ProviderErrorCode;
+type Outcome = 'done' | 'aborted' | GenerationErrorCode;
 
 // What generate yields: activity only proves that bytes arrive and stays here (design D3), after
 // restarting an idle timer.
@@ -101,12 +110,11 @@ function linkAbort(caller: AbortSignal, timeoutMs: number, limit: AiTask['limit'
   };
 }
 
+// Never copy a public code from a thrown value, even on a known provider class.
 function codeOf(error: unknown): ProviderErrorCode {
-  const known =
-    error instanceof ProviderTransportError ||
-    error instanceof ProviderOutputError ||
-    error instanceof ProviderRefusedError;
-  return known ? error.code : 'provider-error';
+  if (error instanceof ProviderOutputError) return 'invalid-output';
+  if (error instanceof ProviderRefusedError) return 'refused';
+  return 'provider-error';
 }
 
 // Classification order of design D5; the state decides abort and timeout, never the error type.
@@ -115,9 +123,12 @@ function classify(
   tally: Tally,
   caller: AbortSignal,
   link: AbortLink,
-): 'aborted' | 'retry' | ProviderErrorCode {
+  material: boolean,
+): 'aborted' | 'retry' | GenerationErrorCode {
   if (caller.aborted) return 'aborted';
   if (link.timedOut()) return 'timeout';
+  const failure = material ? MaterialError.codeOf(error) : undefined;
+  if (failure !== undefined) return failure;
   const retryable = error instanceof ProviderTransportError || error instanceof ProviderOutputError;
   if (retryable && tally.emitted === 0 && tally.attempts === 1) return 'retry';
   return codeOf(error);
@@ -131,31 +142,37 @@ function* emit(event: GenerateEvent, tally: Tally): Generator<GenerateEvent, voi
 }
 
 // A retry gets a fresh capture even if an adapter never creates its assembler.
-function trackAttempt(task: AiTask, report: GenerateOptions['onTruncation']) {
+function trackAttempt<T extends AiTask | MaterialTask>(
+  task: T,
+  report: GenerateOptions['onTruncation'],
+  material: boolean,
+) {
   let assembler: OpAssembler | undefined;
   const createAssembler: AiTask['createAssembler'] = (idFactory) => {
     assembler = task.createAssembler(idFactory);
     return assembler;
   };
   return {
-    task: report === undefined ? task : { ...task, createAssembler },
+    task: report === undefined && !material ? task : { ...task, createAssembler },
     complete() {
+      if (material) assembler?.publish?.();
       report?.(assembler?.truncated === true);
     },
   };
 }
 
-async function* runAttempts(
-  provider: Provider,
-  task: AiTask,
+async function* runAttempts<T extends AiTask | MaterialTask>(
+  provider: Provider<T>,
+  task: T,
   signal: AbortSignal,
   link: AbortLink,
   tally: Tally,
   onTruncation: GenerateOptions['onTruncation'],
+  material: boolean,
 ): AsyncGenerator<GenerateEvent, void, undefined> {
   for (;;) {
     tally.attempts += 1;
-    const attempt = trackAttempt(task, onTruncation);
+    const attempt = trackAttempt(task, onTruncation, material);
     // A collect attempt's text, held until the attempt ends normally; a failed one is dropped.
     const held: GenerateEvent[] = [];
     try {
@@ -173,7 +190,7 @@ async function* runAttempts(
       }
       link.signal.throwIfAborted();
     } catch (error) {
-      const verdict = classify(error, tally, signal, link);
+      const verdict = classify(error, tally, signal, link, material);
       if (verdict === 'retry') continue;
       tally.outcome = verdict;
       if (verdict === 'aborted') return;
@@ -189,9 +206,9 @@ async function* runAttempts(
 // one `ai.generate` log entry per exit. Returns normally on success and on client abort (the
 // caller tells them apart by `signal.aborted`); throws GenerationError otherwise.
 // Port precondition: a provider rejects promptly once its signal aborts, so no timer race here.
-export async function* generate(
-  provider: Provider,
-  task: AiTask,
+export async function* generate<T extends AiTask | MaterialTask>(
+  provider: Provider<T>,
+  task: T,
   signal: AbortSignal,
   options: GenerateOptions,
 ): AsyncGenerator<GenerateEvent, void, undefined> {
@@ -203,8 +220,10 @@ export async function* generate(
     ? undefined
     : linkAbort(signal, options.timeoutMs ?? DEFAULT_TIMEOUT_MS, task.limit);
   try {
+    const material =
+      task.mode === 'import' && (options.material === true || typeof task.user !== 'string');
     if (link !== undefined)
-      yield* runAttempts(provider, task, signal, link, tally, options.onTruncation);
+      yield* runAttempts(provider, task, signal, link, tally, options.onTruncation, material);
   } finally {
     link?.release();
     options.log.info({

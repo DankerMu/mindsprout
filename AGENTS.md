@@ -103,6 +103,7 @@ Boundaries enforced by `dependency-cruiser` (`.dependency-cruiser.cjs`, `pnpm bo
 | Dependency patch / native lockfile regressions                         | `pnpm test:stryker-patch` / `pnpm test:native-lockfile`                            |
 | Deployment script tests (bundle commands and wrappers, no Docker)      | `pnpm test:deploy`                                                                 |
 | App image for linux/amd64, tagged by its commit (clean tree only)      | `pnpm deploy:build`                                                                |
+| Check the local commit image offline (all phases, or add `inventory`)  | `pnpm test:material-image`                                                         |
 | Offline bundle of the built tag and its checksum file (`deploy/out/`)  | `pnpm deploy:bundle`                                                               |
 | Copy, verify and unpack the bundle on the target                       | `pnpm deploy:ship`                                                                 |
 | Check the target before deployment without changing it                 | `pnpm deploy:preflight`                                                            |
@@ -126,16 +127,17 @@ All commands route through `package.json` scripts. Do not invent ad-hoc commands
 
 ## Verification Matrix
 
-| Surface                       | Verify with                                            | Command                 | Evidence required                                       |
-| ----------------------------- | ------------------------------------------------------ | ----------------------- | ------------------------------------------------------- |
-| Liveness / health             | Health endpoint probe (`/api/healthz`)                 | `pnpm dev:status`       | HTTP 200 + `$.status == "ok"`                           |
-| API endpoint                  | Smoke test via hurl (`smoke/*.hurl`)                   | `pnpm smoke`            | HTTP status + response body                             |
-| Web page / UI                 | Playwright walk of key routes (`e2e/smoke.spec.ts`)    | `pnpm e2e`              | Screenshot in `.run/ui-evidence/` + zero console errors |
-| License audit                 | Native installed inventory + CLI contracts             | `pnpm anti-drift`       | Contracts pass + version summary + platform recorded    |
-| DB migration                  | Real Postgres schema, RLS, grants, migration atomicity | `pnpm test:integration` | Schema + RLS + grants + atomicity pass                  |
-| Deployment                    | Inspect the stack and probe its HTTPS endpoint         | `pnpm deploy:status`    | Running tag and health answer through Caddy             |
-| Live AI acceptance (platform) | Opt-in live spec, owner key, local only (0039)         | `pnpm e2e:live`         | [Run size + timings][live-ai] in PR or Epic             |
-| Live AI acceptance (user)     | Opt-in live spec, owner key, local only (0039)         | `pnpm e2e:live:user`    | [Run size + timings][live-ai] in PR or Epic; no Grow    |
+| Surface                       | Verify with                                            | Command                    | Evidence required                                       |
+| ----------------------------- | ------------------------------------------------------ | -------------------------- | ------------------------------------------------------- |
+| Liveness / health             | Health endpoint probe (`/api/healthz`)                 | `pnpm dev:status`          | HTTP 200 + `$.status == "ok"`                           |
+| API endpoint                  | Smoke test via hurl (`smoke/*.hurl`)                   | `pnpm smoke`               | HTTP status + response body                             |
+| Web page / UI                 | Playwright walk of key routes (`e2e/smoke.spec.ts`)    | `pnpm e2e`                 | Screenshot in `.run/ui-evidence/` + zero console errors |
+| License audit                 | Native installed inventory + CLI contracts             | `pnpm anti-drift`          | Contracts pass + version summary + platform recorded    |
+| DB migration                  | Real Postgres schema, RLS, grants, migration atomicity | `pnpm test:integration`    | Schema + RLS + grants + atomicity pass                  |
+| Deployment                    | Inspect the stack and probe its HTTPS endpoint         | `pnpm deploy:status`       | Running tag and health answer through Caddy             |
+| Material conversion image     | Local offline driver on the current commit image       | `pnpm test:material-image` | Passing phases and pinned image ID                      |
+| Live AI acceptance (platform) | Opt-in live spec, owner key, local only (0039)         | `pnpm e2e:live`            | [Run size + timings][live-ai] in PR or Epic             |
+| Live AI acceptance (user)     | Opt-in live spec, owner key, local only (0039)         | `pnpm e2e:live:user`       | [Run size + timings][live-ai] in PR or Epic; no Grow    |
 
 - Register API routes and pages in `constraints.yaml` under `verification.key_api_routes` and `verification.key_ui_paths`. Replace `pending` with `covered by <file>` when the Hurl request or Playwright visit lands. `pnpm docs:check` checks both lists.
 - Every command above resolves to a `package.json` script and is mirrored in `constraints.yaml` `verification`. A surface with no verification command is review-only, and the PR must say so.

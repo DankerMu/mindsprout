@@ -55,13 +55,16 @@ Minimal mergeable slice: atomic: The reducer and replay vectors form one executa
 
 ## 4. Model ordered material at the AI port
 
-- [ ] 4.1 Define the conversion port returning ordered text, table and inline PNG/JPEG parts with one-based part and optional page numbers, dimensions and bytes. Give Import a discriminated material input for whole, segment and synthesis tasks. Preserve ordinary text tasks and reject unsupported material before sending anything.
+- [x] 4.1 Define the conversion port returning ordered text, table and inline PNG/JPEG parts with one-based part and optional page numbers, dimensions and bytes. Give Import a discriminated material input for whole, segment and synthesis tasks. Preserve ordinary text tasks and reject unsupported material before sending anything.
   - Module: AI application input contract
   - Current: AiTask accepts a text user turn only.
   - After: 1.1
   - Specs: ai-provider, document-intake
   - Outside: Converter implementation and provider wire encoding.
   - Verify: Vitest provider contract suite preserves a text-only task and scan-only page, validates mixed part order and rejects duplicate ids, empty input, ambiguous text and image representations or invalid dimensions.
+  - Schema and error handling selected. Test each material variant at the application boundary, including reordered pages, ambiguous kinds and incomplete shapes, without outbound calls or source-bearing errors.
+  - Resource limits and legacy compatibility selected. Exercise zero, invalid and positive safe dimensions and ordinals, nonempty payloads and unchanged string tasks in Vitest. Budget computation and file ceilings belong to later tasks.
+  - Public HTTP, configuration, file IO, auth, concurrency, packaging and migration excluded. No real converter, transport, credential, persistent state or new deployment. Verify the scoped contract suite with coverage, typecheck and boundaries.
 
 Suggested fixture level: expanded - Provider and converter share the input shape.
 
@@ -101,13 +104,15 @@ Minimal mergeable slice: atomic: The two scopes consume one common instruction b
 
 ## 7. Preserve terminal material errors across attempts
 
-- [ ] 7.1 Carry fixed vision-unavailable, material-incomplete and material-too-large outcomes through generation without replay or raw diagnostics. Keep caller abort and idle timeout precedence and the existing single transport or invalid-output retry before emission.
+- [x] 7.1 Carry fixed vision-unavailable, material-incomplete and material-too-large outcomes through generation without replay or raw diagnostics. Keep caller abort and idle timeout precedence and the existing single transport or invalid-output retry before emission.
   - Module: AI generation error boundary
   - Current: Unknown failures are normalised to provider-error and malformed tool output can retry.
   - After: 4.1
   - Specs: ai-provider
   - Outside: HTTP status mapping and adapter response parsing.
   - Verify: Vitest generation suite proves each terminal error ends after one attempt with redacted logs, abort and timeout win their races and an ordinary transport error retries only before emission. At this boundary distinguish a well-formed early tree call or missing evidence (terminal material-incomplete, no retry) from malformed wire JSON (ordinary pre-output retry only).
+  - Selected risk packs: error handling, concurrency, secrets, legacy compatibility. Vitest generation suite exercises all three codes, caller cancellation and timeout races, spoofed codes, pre-output malformed-wire retry, redaction and post-output refusal to replay. Verify unaffected text tasks with existing tests.
+  - Excluded: public API, configuration, IO, storage, schema changes, packaging, document limits and migration. No changes to HTTP, provider parsing, credentials or the idle interval.
 
 Suggested fixture level: expanded - Misclassification can repeat a billed attempt or leak input.
 
@@ -115,13 +120,15 @@ Minimal mergeable slice: atomic: Terminal codes and retry classification must cr
 
 ## 8. Validate visual and segment evidence calls
 
-- [ ] 8.1 Define strict record_visuals and record_segment contracts. Match the planned one-based segment and ordered visual part ids exactly. Enforce nonblank summary up to 2048 UTF-16 units and trimmed 2–256 unit observations with a letter or number beyond an id-only answer. Allow an empty visuals list only for a text-only segment.
+- [x] 8.1 Define strict record_visuals and record_segment contracts. Match the planned one-based segment and ordered visual part ids exactly. Enforce nonblank summary up to 2048 UTF-16 units and trimmed 2–256 unit observations with a letter or number beyond an id-only answer. Allow an empty visuals list only for a text-only segment.
   - Module: Import evidence tool contract
   - Current: Import accepts tree-producing tools only.
   - After: 4.1, 7.1
   - Specs: ai-provider
   - Outside: Attempt lifecycle and tree mutation.
   - Verify: Vitest evidence tool suite accepts exact bounds and rejects extra keys, missing, repeated or reordered ids, unreadable, id-only or oversized observations, wrong segment and blank or oversized notes with material-incomplete.
+  - Selected risk packs: schema, error handling, resource limits, secrets and compatibility. Vitest evidence suite checks wire shape, exact limits and ±1, a scan, text-only segment, unknown keys, wrong segment, unreadable and missing, duplicate or reordered observations. Fail with material-incomplete and fixed diagnostics. Typecheck downstream note compatibility.
+  - Excluded: HTTP and CLI, config, IO, auth changes, concurrency, migration and packaging. No turn sequencing, adapters, endpoint, or real models.
 
 Suggested fixture level: expanded - Model-controlled evidence crosses a strict schema.
 
@@ -129,13 +136,15 @@ Minimal mergeable slice: atomic: Visual and segment payloads share one coverage 
 
 ## 9. Finalize evidence on the successful attempt only
 
-- [ ] 9.1 Extend the shared assembler completion contract to require record_visuals first and once for whole visual tasks, or exactly one record_segment and no tree tools for extraction. Release the internal note only on normal completion. Reject malformed wire JSON first. Check decoded tree calls for outstanding evidence before the ordinary tool allowlist and emit no evidence events.
+- [x] 9.1 Extend the shared assembler completion contract to require record_visuals first and once for whole visual tasks, or exactly one record_segment and no tree tools for extraction. Release the internal note only on normal completion. Reject malformed wire JSON first. Check decoded tree calls for outstanding evidence before the ordinary tool allowlist and emit no evidence events.
   - Module: Import tool assembly and turn completion
   - Current: An attempt with no accepted tool normally produces retryable invalid-output.
   - After: 8.1
   - Specs: ai-provider
   - Outside: Transport encoding and segment scheduling.
   - Verify: Vitest turn-loop suite verifies one request and terminal material-incomplete on natural end without evidence, repeated evidence or premature tree calls including node set_title and segment add_children. Without outstanding evidence, an unoffered node title follows ordinary invalid-output rules. Repeated malformed wire JSON or unrelated unoffered calls before emission fail after exactly two requests. No evidence leaks or carries across attempts.
+  - Selected risk packs: error handling, schema, concurrency, secrets and compatibility. Vitest turn and generation suites assert exact call counts, terminal codes, no note on failure, no transfer across retries, no evidence events and continued legacy behavior. Test ordinary completion, abort after evidence and invalid JSON represented by the adapter error.
+  - Excluded: HTTP, configuration, IO, auth changes, resource ceiling changes, release and migration. Transport parsing, model payloads, planning and segment scheduling belong to downstream tasks.
 
 Suggested fixture level: expanded - Attempt state controls paid retries and publication.
 
@@ -143,13 +152,15 @@ Minimal mergeable slice: atomic: Empty and incomplete attempts can only be disti
 
 ## 10. Build whole, segment and synthesis Import tasks
 
-- [ ] 10.1 Reuse the existing scope instructions, tree assembler and fixed tool lists. Label ordered parts with page and scalar ranges and identify each image immediately before it. Add the visual evidence rule and unreadable signal. Extract facts in order in one turn. Reconcile complete ordered notes and observations in synthesis without raw parts. Restrict target outline to node tree production. Preserve medium effort, 8000 output tokens per turn and eight-turn tree limit.
+- [x] 10.1 Reuse the existing scope instructions, tree assembler and fixed tool lists. Label ordered parts with page and scalar ranges and identify each image immediately before it. Add the visual evidence rule and unreadable signal. Extract facts in order in one turn. Reconcile complete ordered notes and observations in synthesis without raw parts. Restrict target outline to node tree production. Preserve medium effort, 8000 output tokens per turn and eight-turn tree limit.
   - Module: Import task builder
   - Current: Import constructs only a whole pasted-text conversation.
   - After: 6.1, 9.1
   - Specs: ai-provider
   - Outside: Provider transport and budget decisions.
   - Verify: Vitest Import task suite compares both scopes across all task kinds, checking fixed system text, tool offerings, source-language rules, conflicting evidence, ordered user blocks, one-turn extraction and unchanged whole paste text.
+  - Selected risk packs: schema, compatibility, secrets, error handling, resource limits. Vitest Import suite covers both scopes and all variants, a scan, page and scalar ranges, corrections and duplicate facts, selected-target outline isolation, ordered note observations, wrong source variants and tool ordering. Verify legacy paste and no new provider calls.
+  - Excluded: HTTP, deployment, file IO, config, auth changes, migration, concurrency. Adapter encoding and context accounting are downstream.
 
 Suggested fixture level: expanded - The task builder controls model inputs and offered tools.
 
@@ -157,13 +168,15 @@ Minimal mergeable slice: atomic: One scope-aware builder must give planning and 
 
 ## 11. Account for visual tiles in context admission
 
-- [ ] 11.1 Estimate the actual initial task text once in wire order with markers and applicable outline, add 1024 tokens per started 512 by 512 image tile and apply the existing four-fifths bound at ratio one. Exclude encoded bytes, history and calibration for material. Keep direct JSON oversize refusal unchanged.
+- [x] 11.1 Estimate the actual initial task text once in wire order with markers and applicable outline, add 1024 tokens per started 512 by 512 image tile and apply the existing four-fifths bound at ratio one. Exclude encoded bytes, history and calibration for material. Keep direct JSON oversize refusal unchanged.
   - Module: AI context estimator
   - Current: The estimator only counts text and optional Chat calibration.
   - After: 4.1
   - Specs: ai-context-budget
   - Outside: Segment packing and provider calls.
   - Verify: Vitest context budget suite accepts 952 text tokens plus a 513 by 512 image at a 3000-token bound, rejects one extra token and proves direct JSON Import still refuses overflow while Chat calibration remains intact.
+  - Selected risk packs: resource limits and compatibility. Vitest checks real ordered task text, markers, outline and image costs, exact-fit and one-token overflow, 512/513 boundaries on both axes and multiple images. Keep text-only rounding, Chat calibration and direct JSON rejection unchanged.
+  - Excluded: public API, config, file IO, schema, auth, concurrency, error recovery, release and migration. Only estimate validated input at ratio one. No segment packing, model access or wire encoding.
 
 Suggested fixture level: compact - Pure occupancy calculation.
 
@@ -171,13 +184,15 @@ Minimal mergeable slice: atomic: The tile adjustment and text rounding jointly d
 
 ## 12. Plan complete bounded material coverage
 
-- [ ] 12.1 Choose whole whenever it fits, otherwise greedily pack longest contiguous prefixes with intact image markers, scalar-safe ranges, page identities and all delimiters. Reject impossible next units, segment 17 and oversized fixed synthesis overhead. Return strategy, segments and retry-inclusive maxCalls of 16 or 2N+16. Check actual final notes against the same bound before synthesis.
+- [x] 12.1 Choose whole whenever it fits, otherwise greedily pack longest contiguous prefixes with intact image markers, scalar-safe ranges, page identities and all delimiters. Reject impossible next units, segment 17 and oversized fixed synthesis overhead. Return strategy, segments and retry-inclusive maxCalls of 16 or 2N+16. Check actual final notes against the same bound before synthesis.
   - Module: AI material planner
   - Current: Oversized requests have only a refusal path.
   - After: 10.1, 11.1
   - Specs: ai-context-budget, ai-provider
   - Outside: Consent binding and executing the plan.
   - Verify: Vitest planner suite reconstructs a mixed source byte-for-byte across scalar boundaries, reproduces the same plan, distinguishes one segment plus synthesis from whole, accepts 16 segments and refuses 17, indivisible overflow or reduction one token over without trimming.
+  - Selected risk packs: resource limits, error handling, compatibility and examples. Vitest planner suite exercises #1044 builder and #1045 estimator at full and sliced boundaries. Use deterministic ordered ranges and real labels including width changes. Prove longest fitting prefixes, exact reconstruction, 16 vs 17, image indivisibility, full and segmented call ceilings, and fixed or actual synthesis overflow returning material-too-large. Keep existing paste behavior.
+  - Excluded: HTTP, config, IO, persisted schemas, auth, concurrency, deployment and migration. Pure in-memory planning only, no model access, scheduling or transport.
 
 Suggested fixture level: compact - Pure deterministic partition and budget policy.
 
@@ -185,13 +200,15 @@ Minimal mergeable slice: atomic: The chosen boundaries and advertised call ceili
 
 ## 13. Send ordered Claude material without fallback
 
-- [ ] 13.1 Encode labelled image blocks inline with matching media type and first-user cache marker on its last block. Keep order on continuation, omit material fallback options, reject fallback blocks and redirects, classify explicit visual refusal as vision-unavailable. Maintain existing user response limits and abort handling.
+- [x] 13.1 Encode labelled image blocks inline with matching media type and first-user cache marker on its last block. Keep order on continuation, omit material fallback options, reject fallback blocks and redirects, classify explicit visual refusal as vision-unavailable. Maintain existing user response limits and abort handling.
   - Module: Anthropic provider adapter
   - Current: Claude sends text and permits server-side fallback.
   - After: 10.1
   - Specs: ai-provider
   - Outside: OpenAI-compatible transport and routing.
   - Verify: Vitest injected Claude transport suite inspects two turns around an intervening table, one-turn segment completion, cache marker, no redirect or fallback replay, one rejection on unsupported images and ordinary text compatibility. At this boundary distinguish a well-formed early tree call or missing evidence (terminal material-incomplete, no retry) from malformed wire JSON (ordinary pre-output retry only).
+  - Selected risk packs: schema, auth and secrets, concurrency, resource limits, error handling and legacy compatibility. Vitest Anthropic transport observes two images with table text, last-block cache breakpoint and identical continuation, one-turn extraction, unsupported image, redirect, fallback, abort, limits, malformed JSON and premature tree calls. Assert codes and request counts including ordinary text controls.
+  - Excluded: public HTTP route, configuration, file IO, release packaging and migration. No real provider, new endpoint, provider selection or changes to the OpenAI-compatible adapter.
 
 Suggested fixture level: expanded - Critical provider path carries private inputs and billing.
 
@@ -199,13 +216,15 @@ Minimal mergeable slice: atomic: Material encoding must never ship through a pat
 
 ## 14. Send ordered OpenAI-compatible material inline
 
-- [ ] 14.1 Send ordered labels and image_url data URLs inline across continuations, disallow redirects and automatic model or text fallback, preserve user response limits and cancellation, classify explicit image rejection as vision-unavailable and keep unrelated transport errors distinct.
+- [x] 14.1 Send ordered labels and image_url data URLs inline across continuations, disallow redirects and automatic model or text fallback, preserve user response limits and cancellation, classify explicit image rejection as vision-unavailable and keep unrelated transport errors distinct.
   - Module: OpenAI-compatible provider adapter
   - Current: Chat Completions receives a string user message.
   - After: 10.1
   - Specs: ai-provider
   - Outside: Claude transport and routing.
   - Verify: Vitest injected OpenAI-compatible transport suite checks two scans around table text across turns, one-turn extraction, redirect refusal, no file API or external media request and exactly one rejected image attempt without platform replay. At this boundary distinguish a well-formed early tree call or missing evidence (terminal material-incomplete, no retry) from malformed wire JSON (ordinary pre-output retry only).
+  - Selected risk packs: schema, auth and secrets, concurrency, resource limits, error handling and legacy compatibility. Vitest injected adapter suite inspects ordered image_url data URLs and table on two turns, single segment extraction, no fallback on text or image material, abort and response bounds, one-request redirect and explicit rejection, malformed retry and compatibility controls.
+  - Excluded: public HTTP route, config, file IO, release packaging and migration. No live provider, alternate protocol or router changes.
 
 Suggested fixture level: expanded - Critical provider path carries private inputs and billing.
 
@@ -213,13 +232,15 @@ Minimal mergeable slice: atomic: The adapter must enforce destination policy on 
 
 ## 15. Exercise material tools with deterministic mock input
 
-- [ ] 15.1 Drive visual observations, segment summaries and tree calls through the same validation path. Use a fixed file subject, keep the original first line of segmented pastes for final production and apply reserved scripts only to tree output.
+- [x] 15.1 Drive visual observations, segment summaries and tree calls through the same validation path. Use a fixed file subject, keep the original first line of segmented pastes for final production and apply reserved scripts only to tree output.
   - Module: Mock provider adapter
   - Current: Mock Import selects tree scripts from a source line.
   - After: 10.1
   - Specs: ai-provider
   - Outside: Real provider traffic and editor controls.
   - Verify: Vitest mock provider suite repeats mixed-page and segmented inputs with stable evidence, shows file contents cannot trigger reserved scripts and preserves whole-paste error and truncation cases without a network request. At this boundary distinguish a well-formed early tree call or missing evidence (terminal material-incomplete, no retry) from malformed wire JSON (ordinary pre-output retry only).
+  - Selected risk packs: schema, privacy, concurrency, error handling and compatibility. Vitest mock suite runs mixed visual and segmented map/node tasks twice and checks the same evidence and call counts, files containing directives, unchanged paste truncation, abort and legacy paths. No real provider or network.
+  - Excluded: public HTTP, file IO, runtime configuration, deployment, migration and new limits. No new production model calls or real adapter changes.
 
 Suggested fixture level: expanded - Shared verification provider must exercise production contracts.
 
@@ -227,13 +248,15 @@ Minimal mergeable slice: atomic: The mock needs the same task dispatch and evide
 
 ## 16. Execute ordered segments and one synthesis
 
-- [ ] 16.1 Consume a validated plan with a single resolved Provider and shared abort signal. Run each extraction serially with independent attempt state and 120-second idle timer, then recheck actual note occupancy and synthesise once. Never replay a completed segment, recursively reduce, store notes or invoke a later task after failure.
+- [x] 16.1 Consume a validated plan with a single resolved Provider and shared abort signal. Run each extraction serially with independent attempt state and 120-second idle timer, then recheck actual note occupancy and synthesise once. Never replay a completed segment, recursively reduce, store notes or invoke a later task after failure.
   - Module: AI material execution use case
   - Current: The Import use case runs one conversation.
   - After: 12.1
   - Specs: ai-provider, ai-context-budget
   - Outside: HTTP transport and editor publication.
   - Verify: Vitest material execution suite with controlled provider events proves whole input uses no extraction, a one-segment plan still synthesises, retry of segment two then timeout of three makes four calls total, oversized notes skip synthesis and cancellation prevents later calls.
+  - Selected risk packs: concurrency, resource limits, privacy, error handling, compatibility. Vitest uses deterministic controlled events and fake time for ordered notes and corrections, whole input, a single segment, 1+2+1 attempts terminating in timeout, synthesis overflow, cancellation and missing evidence. Check exact calls and no raw source in synthesis wire content.
+  - Excluded: public HTTP, configuration, IO, schemas, auth changes, packaging and migration. No raw conversion, endpoint selection or live model. Batch publication and final child gate are task 17.1.
 
 Suggested fixture level: expanded - Task ordering controls cost and cancellation.
 
@@ -241,13 +264,15 @@ Minimal mergeable slice: atomic: A single execution boundary must enforce the ad
 
 ## 17. Release only complete material batches
 
-- [ ] 17.1 Within the execution use case hold validated file or segmented ops until successful completion with at least one emitted child. Preserve scope, fresh ids, caps and truncation reporting. Continue ordinary whole-paste streaming. Count each staged op as emitted for retry and discard the batch on failure, abort or incomplete evidence.
+- [x] 17.1 Within the execution use case hold validated file or segmented ops until successful completion with at least one emitted child. Preserve scope, fresh ids, caps and truncation reporting. Continue ordinary whole-paste streaming. Count each staged op as emitted for retry and discard the batch on failure, abort or incomplete evidence.
   - Module: AI material result stream
   - Current: Import currently yields each validated op immediately.
   - After: 16.1
   - Specs: ai-provider, material-import
   - Outside: Client preview, persistence and SSE framing.
   - Verify: Vitest material stream suite rejects evidence-only or title-only staged output, aborts after the first staged op without replay or release, delivers one successful capped batch with truncation and keeps whole paste incremental. After an op and 120 s idle, whole live paste has delivered that op while staged file or synthesis output is discarded without retry.
+  - Selected risk packs: concurrency, limits, error handling, privacy and compatibility. Vitest compares ordinary paste and staged paths for an op followed by 120 s idle, abort and failure after one op. Prove exact calls, successful batch order, at least one child, follow-up cancellation and fixed redacted error behavior.
+  - Excluded: public API, schema, file IO, deployment, migration, config, auth. No SSE route, editor store, source reader or adapter changes.
 
 Suggested fixture level: expanded - A late failure cannot expose partial map edits.
 
@@ -255,13 +280,15 @@ Minimal mergeable slice: atomic: The buffer and completion check form one observ
 
 ## 18. Freeze genuine bilingual intake fixtures
 
-- [ ] 18.1 Pair synthetic Chinese and English DOC, DOCX, PDF, MD and TXT files with a manifest of format, page order, marked cells, chart labels and expected text endpoints. Include a mixed four-page PDF with a blank page, a scan and a literal external reference. Include exact bilingual A DOC, B DOCX, C MD and D TXT matching the frozen pastes, image-only A and chart-only B PDFs and mixed C with the proposal first and reversal last.
+- [x] 18.1 Pair synthetic Chinese and English DOC, DOCX, PDF, MD and TXT files with a manifest of format, page order, marked cells, chart labels and expected text endpoints. Include a mixed four-page PDF with a blank page, a scan and a literal external reference. Include exact bilingual A DOC, B DOCX, C MD and D TXT matching the frozen pastes, image-only A and chart-only B PDFs and mixed C with the proposal first and reversal last.
   - Module: Document test corpus
   - Current: Mock Import covers pasted strings only.
   - After: 1.1, 2.1
-  - Specs: document-intake
+  - Specs: document-intake, authoring-quality
   - Outside: Quality scoring and provider calls.
   - Verify: Vitest fixture suite checks hashes, authentic binary signatures, bilingual pairs and page expectations against the manifest and rejects a renamed ZIP or missing pair. Pin file digests, IDs and fact equivalence to the frozen keys. Record a context size and filler recipe forcing C across segments without changing its answer.
+  - Selected risk packs: file IO, formats, compatibility examples, error handling, privacy and documentation. Vitest proves manifest integrity, both languages, genuine files, page roles, text and image isolation and malformed controls including renamed ZIP and absent pair. Check A scans have no text layer, B usable quantity only in chart and C reversal last. Verify frozen blob and rendered source fidelity locally.
+  - Excluded: public API, new runtime parser, auth changes, concurrency, config, shipping and migration. No AI calls, file upload UI or production converter.
 
 Suggested fixture level: compact - Test-only reference data with no production reader.
 
@@ -269,13 +296,15 @@ Minimal mergeable slice: atomic: A binary sample without an independently author
 
 ## 19. Register a local disconnected image qualification command
 
-- [ ] 19.1 Register pnpm test:material-image, the daily command table and verification mirror together. Run the selected local commit image with no network, read-only synthetic mounts and a test driver, never a server, model or Docker socket. Support the inventory phase first, adding sandbox and reader phases with their consumers. Without a phase, run all registered phases once on the same image. Flag AGENTS.md for owner acceptance and any constraints changes for full review.
+- [x] 19.1 Register pnpm test:material-image, the daily command table and verification mirror together. Run the selected local commit image with no network, read-only synthetic mounts and a test driver, never a server, model or Docker socket. Support the inventory phase first, adding sandbox and reader phases with their consumers. Without a phase, run all registered phases once on the same image. Flag AGENTS.md for owner acceptance and any constraints changes for full review.
   - Module: Local verification harness
   - Current: The build loads an image without checking the converter.
   - After: 1.1
   - Specs: document-intake
   - Outside: Application parser and remote deployment.
   - Verify: pnpm test:guardrails proves command registration and mirror consistency, refuses missing images or unrecognised phases and asserts no network, pull, credential or elevated execution in generated Docker arguments.
+  - Selected risk packs: CLI, configuration, path safety, permissions and secrets, errors, release compatibility and documentation. pnpm test:guardrails proves registration, exact local arguments and phase dispatch for bare and inventory, rejection of unrecognised phases, absent or incompatible image, remote engine and nonzero driver. Check both command tables and configuration mirror, type/format and scope. No server required.
+  - Excluded: public HTTP, database, concurrency, schema migrations and production parsing. No deployment, networked daemon or model calls. Sandbox and reader phases are added when those consumers land.
 
 Suggested fixture level: expanded - Local CLI and gate configuration.
 
@@ -283,13 +312,15 @@ Minimal mergeable slice: atomic: The command needs a safe invocation and discove
 
 ## 20. Bundle a redistributable offline converter
 
-- [ ] 20.1 Package pinned LibreOffice Word filters, Poppler utilities, CJK fonts and dependencies in the existing amd64 app image. Include package inventory, applicable license notices and required source provisions inside the image. Refuse an unqualified package set.
+- [x] 20.1 Package pinned LibreOffice Word filters, Poppler utilities, CJK fonts and dependencies in the existing amd64 app image. Include package inventory, applicable license notices and required source provisions inside the image. Refuse an unqualified package set.
   - Module: Application image
   - Current: The runtime image lacks office conversion and PDF tools.
   - After: 19.1
   - Specs: document-intake
   - Outside: Compose services, external downloads at runtime and pnpm policy changes.
   - Verify: After pnpm deploy:build loads the candidate, pnpm test:material-image inventory checks the built image offline for every pinned version, filter, glyph family and redistribution record. Missing assets or unresolved licensing block qualification.
+  - Selected risk packs: configuration, CLI, file IO, package inventory schema, release and dependency compatibility, errors and documentation. Run pnpm deploy:build and pnpm test:material-image inventory on the same commit. Cover tampered version, missing dependency, filter, font, copyright and source record with local rejection cases. Run test:guardrails for the command and test:deploy for existing image contracts.
+  - Excluded: remote deployment, runtime network access, supply of user credentials, DB, concurrency, new Compose service, converter sandbox and parser. No change to pnpm licenses.
 
 Suggested fixture level: expanded - Production image and redistribution.
 
@@ -297,13 +328,15 @@ Minimal mergeable slice: atomic: A converter image cannot qualify without a comp
 
 ## 21. Constrain the Linux conversion process
 
-- [ ] 21.1 Launch only allowlisted binaries as an unprivileged child with read-only runtime assets, request-private files, no app credentials, network, shell interpolation or external actions. Enforce 1 GiB per-process address space and 32 processes per job. Fail closed before parsing if controls fail. Add the sandbox phase to the registered local driver.
+- [x] 21.1 Launch only allowlisted binaries as an unprivileged child with read-only runtime assets, request-private files, no app credentials, network, shell interpolation or external actions. Enforce 1 GiB per-process address space and 32 processes per job. Fail closed before parsing if controls fail. Add the sandbox phase to the registered local driver.
   - Module: Conversion launcher
   - Current: External document parsers would inherit app privileges.
   - After: 20.1
   - Specs: document-intake
   - Outside: Task scheduling and document semantics.
   - Verify: pnpm test:material-image sandbox observes a benign child reading only permitted assets, with denied network and unrelated paths, empty secret inheritance, enforced resource limits and 422 conversion-failed on missing isolation, without elevated Docker privileges.
+  - Selected risk packs: process and CLI boundaries, path safety, configuration, resource limits, errors, secrets, release and compatibility. Run guardrail coverage for bare, inventory, sandbox and invalid arguments. Build the actual linux/amd64 tag, run pnpm test:material-image sandbox and recheck inventory. Require positive and negative offline proof, including unavailable isolation. No privileged container or Docker socket mounts.
+  - Excluded: public HTTP registration, database, migration, deployment to a server, scheduling, actual parsing features. Keep AGENTS.md entries valid. No new services, privileges, server or live AI.
 
 Suggested fixture level: expanded - Process isolation and sensitive data.
 
@@ -311,13 +344,15 @@ Minimal mergeable slice: atomic: Launching a parser before all confinement contr
 
 ## 22. Own one temporary conversion lifecycle
 
-- [ ] 22.1 Enforce one slot, fresh profile and generated names, 256 MiB private workspace, 60-second deadline and cancellation of all descendants. Remove residue before release and on startup. Expose only fixed errors, never source, names, images or tool diagnostics.
+- [x] 22.1 Enforce one slot, fresh profile and generated names, 256 MiB private workspace, 60-second deadline and cancellation of all descendants. Remove residue before release and on startup. Expose only fixed errors, never source, names, images or tool diagnostics.
   - Module: Conversion job supervisor
   - Current: The app has no bounded per-container converter slot.
   - After: 21.1
   - Specs: document-intake
   - Outside: Word and PDF content rules.
   - Verify: Vitest supervisor suite simulates contention without queueing (503 conversion-busy), timeout (422 conversion-failed), overflow by one byte (413 material-too-large), successful completion, disconnect and restart. Every exit removes artifacts before reuse and leaks no marker to logs.
+  - Selected risk packs: concurrency, auth and secrets, filesystem safety, limits, errors, configuration and release compatibility. Vitest verifies successful and failed cleanup, active and competing callers, exact-boundary and one-byte-over accounting, late exit after abort, timeout, stale residue, fixed error privacy and rejection before reuse on cleanup failure. Check deployment tests for any required volume change.
+  - Excluded: public HTTP route, user schema, database, migrations and document-specific semantics. No remote deployment or paid provider. Leave parser and admission rules to their slices.
 
 Suggested fixture level: expanded - Shared slot, file lifetime and cancellation.
 
@@ -325,13 +360,15 @@ Minimal mergeable slice: atomic: Slot ownership must last through cleanup or the
 
 ## 23. Bound and decode literal material
 
-- [ ] 23.1 Admit a single nonblank paste or case-insensitive MD or TXT. Count actual UTF-8 bytes, remove an optional file BOM and preserve literal text and links in unpaginated ordered parts. Reject malformed UTF-8, NUL and unsupported encodings in files without guessing.
+- [x] 23.1 Admit a single nonblank paste or case-insensitive MD or TXT. Count actual UTF-8 bytes, remove an optional file BOM and preserve literal text and links in unpaginated ordered parts. Reject malformed UTF-8, NUL and unsupported encodings in files without guessing.
   - Module: Text intake reader
   - Current: The text import path accepts a string without file recognition.
   - After: 4.1, 18.1
   - Specs: document-intake
   - Outside: Heading-to-tree conversion and HTTP framing.
   - Verify: Vitest literal reader suite covers both languages, zero and whitespace-only sources, BOM, malformed files, inert links, 1 MiB paste, 20 MiB file and 2 MiB extracted limits with one-byte overflows. Assert fixed 400, 413 and 422 outcomes without prefixes. Require 422 for malformed encoding or NUL in MD/TXT, 400 for blank text or file, 413 for excess bytes.
+  - Selected risk packs: schema and byte units, untrusted filenames, resource limits, ordering, privacy and errors. Vitest: bilingual literal input and inert links round trip. Empty or blank inputs and invalid paste yield 400 invalid-material, unsupported extension, malformed or NUL files yield 422 unsupported-material. Exercise exact and +1 byte at 1 MiB paste, 20 MiB raw file and 2 MiB extracted. Overflow gives 413 material-too-large before decoding at the raw limit.
+  - Excluded: HTTP admission and duplicate fields belong to 31.1, full format routing to 29.1. No filesystem, shared state, release, configuration, auth, CLI, persistence or direct JSON change.
 
 Suggested fixture level: expanded - Untrusted bytes and parser limits.
 
@@ -339,13 +376,15 @@ Minimal mergeable slice: atomic: Decoding without enforcing the byte and text bo
 
 ## 24. Validate binary Word containers
 
-- [ ] 24.1 Inspect bounded compound-file Word streams under isolation. Accept genuine DOC regardless of generic MIME. Reject wrong containers, encryption, macros, malformed chains and path escapes before office execution.
+- [x] 24.1 Inspect bounded compound-file Word streams under isolation. Accept genuine DOC regardless of generic MIME. Reject wrong containers, encryption, macros, malformed chains and path escapes before office execution.
   - Module: DOC reader
   - Current: A suffix cannot establish that an upload is a Word 97–2003 document.
   - After: 18.1, 22.1
   - Specs: document-intake
   - Outside: DOCX and page rendering.
   - Verify: Vitest DOC reader suite admits the genuine uppercase sample, rejects renamed DOCX, encrypted and macro content as unsupported-material, and refuses damaged recognized input as conversion-failed without opening a converter.
+  - Selected risk packs: binary format, filesystem safety, process isolation, resource limits, privacy, errors and image packaging. Vitest: at exactly 20 MiB continue DOC validation, at one byte over return 413 material-too-large before parsing or Office. Admit real bilingual DOC (uppercase name, generic MIME independent), reject renamed DOCX, unrelated compound data, protected or macro content, traversal and damaged chains with fixed errors before Office. Run supervisor regression tests, native compile checks and deployment checks for image wiring.
+  - Excluded: no HTTP or file picker (29.1 owns final extension routing), shared state change, migration, auth change, DOCX validation (25.1), or rendering (26.1–28.1).
 
 Suggested fixture level: expanded - Untrusted binary format.
 
@@ -353,13 +392,15 @@ Minimal mergeable slice: atomic: The container and Word stream checks jointly di
 
 ## 25. Admit bounded WordprocessingML packages
 
-- [ ] 25.1 Check the Word main document and package structure in isolation. Reject macros, encryption, escaping names and links. Count expanded bytes while reading entries, independently of declared sizes.
+- [x] 25.1 Check the Word main document and package structure in isolation. Reject macros, encryption, escaping names and links. Count expanded bytes while reading entries, independently of declared sizes.
   - Module: DOCX reader
   - Current: ZIP headers and media types alone cannot validate Word inputs.
   - After: 18.1, 22.1
   - Specs: document-intake
   - Outside: DOC and Word rendering.
   - Verify: Vitest DOCX reader suite covers a genuine generic-MIME package, non-Word ZIP, paths outside the workspace, protected packages and damage. Exactly 2,048 entries and 128 MiB expanded pass those checks, the next entry or actual byte returns 413 without a partial package.
+  - Selected risk packs: untrusted archive paths and links, XML and ZIP formats, resource limits, confidentiality, errors, native dependencies and packaging. Vitest: real bilingual DOCX under generic MIME passes, non-Word ZIP, traversal, links, missing main part and damage stop before Office. Macro and encrypted packages each give 422 unsupported-material without calling Office. Marked malformed XML gives 422 conversion-failed with no source, entry names or diagnostics in either output stream or supervisor error. Check exact and +1 at 20 MiB raw, 2,048 entries and 128 MiB total actual expansion including underreported sizes. Verify supervisor and DOC regressions, native build, docs and deployment wiring.
+  - Excluded: no HTTP or filename routing (29.1), shared state, auth, migration or rendering change. Preserve existing DOC checks and launcher policy.
 
 Suggested fixture level: expanded - Archive expansion and path safety.
 
@@ -367,13 +408,15 @@ Minimal mergeable slice: atomic: Inspecting package contents without expansion c
 
 ## 26. Read complete PDF page text and tables
 
-- [ ] 26.1 In isolation check PDF content, encryption, physical page count and every page. Consume Poppler coordinates in reading orientation, retain recoverable paragraph, row, header and cell boundaries and flag uncertain order. Keep one-based blank page positions and bound aggregate text.
+- [x] 26.1 In isolation check PDF content, encryption, physical page count and every page. Consume Poppler coordinates in reading orientation, retain recoverable paragraph, row, header and cell boundaries and flag uncertain order. Keep one-based blank page positions and bound aggregate text.
   - Module: PDF page reader
   - Current: There is no ordered paginated text reader.
   - After: 18.1, 22.1
   - Specs: document-intake
   - Outside: Image creation and Word conversion.
   - Verify: Vitest PDF page suite checks bilingual order, marked cells and blank pages, rejects protected or mismatched files, and discards earlier output on a damaged final page. Accept 100 pages and 2 MiB text, refuse the first excess with 413.
+  - Selected risk packs: PDF format and page ordering, filesystem and process isolation, UTF-8 units, resource limits, confidentiality, error propagation and compatibility. Vitest: bilingual paragraphs, header and marked cells, rotation, ambiguous columns, retained blank pages, repeatability, damaged last page after valid text, wrong signature and encryption, abort and error redaction. Check exact and +1 byte at 20 MiB upload and 2 MiB aggregate text, 100 vs 101 pages. Excess returns 413 material-too-large. Recheck supervisor and native wiring if affected.
+  - Excluded: no HTTP or UI, user auth, persistence, external OCR, image creation (27.1), Word conversion (28.1) or change to the shared slot policy.
 
 Suggested fixture level: expanded - Document decoding and output limits.
 
@@ -381,13 +424,15 @@ Minimal mergeable slice: atomic: Page identity must survive text extraction for 
 
 ## 27. Retain visual pages in reading order
 
-- [ ] 27.1 Use one full-page PNG or JPEG after any extractable text on each page with tables, raster content, graphics, scans or ambiguous classification. Preserve orientation and aspect ratio at 1600 pixels on the long edge. Skip proven blank pages and number parts from one.
+- [x] 27.1 Use one full-page PNG or JPEG after any extractable text on each page with tables, raster content, graphics, scans or ambiguous classification. Preserve orientation and aspect ratio at 1600 pixels on the long edge. Skip proven blank pages and number parts from one.
   - Module: PDF evidence renderer
   - Current: Text extraction alone loses figures and scans.
   - After: 26.1
   - Specs: document-intake
   - Outside: External OCR and remote resources.
   - Verify: Vitest rendering suite compares all four ordered mixed-PDF parts across repeated conversions, including a scan without text. Check linear text alone, uncertain content, unreadable final render and exact 100-visual and 32 MiB pre-base64 bounds versus overflow, with no partial result.
+  - Selected risk packs: image format and units, page order, filesystem and process isolation, resource limits, errors, privacy and release compatibility. Vitest: repeat T, TI, blank, scan as IDs 1–4 on pages 1,2,2,4. Include reliable text, rotated scan, vector on text, uncertain, table-only, blank, cancellation, late damage (422 conversion-failed with no details), 100 vs 101 visuals and 32 MiB vs one extra byte (413). Check native and image wiring where affected.
+  - Excluded: no Word conversion, HTTP surface, user auth changes, OCR, model traffic, persistence, remote assets or UI.
 
 Suggested fixture level: expanded - Binary rendering and memory bounds.
 
@@ -395,13 +440,15 @@ Minimal mergeable slice: atomic: Selection and placement of each rendered page d
 
 ## 28. Convert both admitted Word formats to PDF
 
-- [ ] 28.1 Use the confined LibreOffice converter with fixed fonts, locale, private profile and disabled active content and link updates. Hand the resulting PDF to the same page reader and renderer. Require a complete reproducible result.
+- [x] 28.1 Use the confined LibreOffice converter with fixed fonts, locale, private profile and disabled active content and link updates. Hand the resulting PDF to the same page reader and renderer. Require a complete reproducible result.
   - Module: Office conversion adapter
   - Current: The PDF path cannot consume Word binaries.
   - After: 24.1, 25.1, 27.1
   - Specs: document-intake
   - Outside: Native file submission, PDF extraction rules and alternate conversion services.
   - Verify: Vitest office adapter suite routes both Word formats through the shared PDF path with the correct filter, rejects missing output and incomplete conversion with 422 conversion-failed and never returns a partial tree or raw diagnostic.
+  - Selected risk packs: format compatibility, process isolation, path and profile safety, ordering, limits, confidentiality and failure handling. Vitest exercises both formats repeatedly through the shared path, fixed filter and private profile, complete ordered material, source rejection and overflow, missing, partial or invalid output, abort and late damage without prefix or leaked diagnostics. Accept a valid intermediate PDF larger than 20 MiB with an admitted source and workspace within 256 MiB. Workspace overflow returns 413 material-too-large with cleanup. Verify relevant native wiring and run offline smoke with the candidate when changed.
+  - Excluded: no HTTP, auth change, persistence, external converter, native model upload, or new PDF reading policy.
 
 Suggested fixture level: expanded - Untrusted conversion process and output handling.
 
@@ -409,13 +456,15 @@ Minimal mergeable slice: atomic: Both validated inputs share one conversion boun
 
 ## 29. Expose a complete ordered material reader
 
-- [ ] 29.1 Route one paste or one file through the admitted reader by case-insensitive final extension and verified content. Reject unsupported or mixed input and stop at 20 MiB file or 1 MiB paste before buffering excess. Return complete ordered parts and measured totals for plan and run. Propagate cancellation and fixed errors.
+- [x] 29.1 Route one paste or one file through the admitted reader by case-insensitive final extension and verified content. Reject unsupported or mixed input and stop at 20 MiB file or 1 MiB paste before buffering excess. Return complete ordered parts and measured totals for plan and run. Propagate cancellation and fixed errors.
   - Module: AI intake adapter
   - Current: The application port needs one concrete source-to-parts implementation.
   - After: 23.1, 27.1, 28.1
   - Specs: document-intake
   - Outside: Multipart control, model invocation and consent.
   - Verify: Vitest application-port contract suite verifies stable identities, byte totals, pages and visual counts on repeated reads of each format, blank and unknown input, streamed overflow, late damage and abort. No prefix, user text or filename escapes on failure. Treat binary input as opaque up to the format reader and verify 400 blank versus 422 malformed text files.
+  - Selected risk packs: schema and byte units, untrusted filenames, streaming limits, ordering and cancellation, privacy, error propagation and compatibility. Vitest: repeat paste and all five file formats with stable IDs, source format, original bytes, physical pages, visual count and extracted UTF-8 textBytes including tables. Verify BOM and binary content, blank, unknown, mixed, malformed, abort, busy and late failure. Exact 1 MiB paste or 20 MiB file passes admission. One additional streamed byte returns 413 and stops before reading more or converting.
+  - Excluded: multipart framing and auth belong to 31.1 and later HTTP slices. No model, consent, CLI, configuration, persistence, release or new filesystem paths.
 
 Suggested fixture level: expanded - Parser dispatch and shared application boundary.
 
@@ -423,13 +472,15 @@ Minimal mergeable slice: atomic: A single dispatch contract prevents planning an
 
 ## 30. Prove real conversion without network access
 
-- [ ] 30.1 Provide a repeatable local disconnected rehearsal using the candidate app image and real reader with synthetic fixtures mounted only for the test. Record the candidate and results in the Epic. Block release on missing runtime assets, unstable conversion, unsafe execution or unreadable evidence. Add the reader phase using a test-only launcher for the compiled production intake port in the candidate image. Mount only the matching driver and synthetic corpus read-only. No HTTP route or host parser.
+- [x] 30.1 Provide a repeatable local disconnected rehearsal using the candidate app image and real reader with synthetic fixtures mounted only for the test. Record the candidate and results in the Epic. Block release on missing runtime assets, unstable conversion, unsafe execution or unreadable evidence. Add the reader phase using a test-only launcher for the compiled production intake port in the candidate image. Mount only the matching driver and synthetic corpus read-only. No HTTP route or host parser.
   - Module: Offline conversion rehearsal
   - Current: Injected reader tests cannot establish production-image fidelity or isolation.
   - After: 29.1
   - Specs: document-intake
   - Outside: Live inference, server deployment and authenticated HTTP flows.
   - Verify: After pnpm deploy:build, pnpm test:material-image reader runs the real intake port twice on all five formats, confirms identical ordered evidence and readable Chinese table and chart labels, no link fetch, macros or secret exposure, and empty workspaces after abort, timeout and restart. No host office tools or privileged access.
+  - Selected risk packs: CLI and image configuration, filesystem mounts, process isolation, credentials, output identity, timeout and restart, release packaging and documentation. Run guardrails and deployment tests for bare and named phases, invalid or missing inputs and failed driver. Build with pnpm deploy:build, run pnpm test:material-image reader twice per fixture internally plus inventory and sandbox on the same disconnected candidate. Require expected text, readable bilingual visuals, identical order and content, no leaked markers or remaining jobs after completion, abort, timeout and restart.
+  - Excluded: no HTTP, real user material, model, server, migrations, privileged mode, external tools on the host, production control surface or new deployment access.
 
 Suggested fixture level: expanded - Real image qualification and transient data isolation.
 
@@ -437,13 +488,15 @@ Minimal mergeable slice: atomic: The release claim requires the actual packaged 
 
 ## 31. Bound multipart admission and validate the outline
 
-- [ ] 31.1 Add the streaming multipart reader for control and a single source, checking actual and declared body, part limits, exact fields, target, duplicate IDs, strict UTF-8 and cancellation without exposing raw errors. Decode control and paste only, treating file bytes as opaque. Measure compact canonical run control with plan echo and the projected multipart length before consent.
+- [x] 31.1 Add the streaming multipart reader for control and a single source, checking actual and declared body, part limits, exact fields, target, duplicate IDs, strict UTF-8 and cancellation without exposing raw errors. Decode control and paste only, treating file bytes as opaque. Measure compact canonical run control with plan echo and the projected multipart length before consent.
   - Module: Material request reader
   - Current: The import reader accepts strict JSON only.
   - After: 1.1
   - Specs: material-import, document-intake
   - Outside: Session and converter invocation.
   - Verify: Vitest request reader suite accepts exact limits and deep valid roots, refuses overflow by one, duplicates, malformed boundaries, missing or mixed sources and invalid node scopes without buffering excess bytes. Assert 400 for invalid UTF-8, NUL or blank paste and malformed control, preserving opaque file bytes for 422 handling downstream.
+  - Selected risk packs: public request schema, filename handling, byte limits, ordering and cancellation, privacy, errors, JSON compatibility. Vitest: exact and one byte over declared and streamed 22 MiB body, 1 MiB paste/control, 20 MiB file and both projected limits. Excess gives 413 material-too-large with limit=control for control overflow. Missing media boundary gives 415, malformed framing, duplicate IDs, mixed sources, malformed control and paste give 400. Check opaque MD/TXT, full echo, deep valid/invalid targets and JSON Import regressions. A browser form preserves 会议.DOC and binary bytes. Marked malformed or failed streams reveal no filename, content or diagnostics. Abort while stalled stops pulls, releases the lock and returns no prefix or private reason.
+  - Excluded: no file system, auth, converter, binding verification, provider, published route, database, CLI or deployment change. Session and HTTP publication follow in 33.1–35.1.
 
 Suggested fixture level: expanded - Untrusted body and public schema.
 
@@ -451,13 +504,15 @@ Minimal mergeable slice: atomic: One framing parser must enforce both byte consu
 
 ## 32. Bind consent to a private provider snapshot
 
-- [ ] 32.1 Project destination kind, safe origin and model from the actual resolved configuration. Bind the echoed plan to session, effective credentials, endpoint, source and part identities, outline, scope and five-minute expiry under D3. Recheck before run, retaining no original or credentials beyond request scope.
+- [x] 32.1 Project destination kind, safe origin and model from the actual resolved configuration. Bind the echoed plan to session, effective credentials, endpoint, source and part identities, outline, scope and five-minute expiry under D3. Recheck before run, retaining no original or credentials beyond request scope.
   - Module: AI service resolution
   - Current: The service factory resolves a model but issues no plan identity.
   - After: 1.1
   - Specs: material-import
   - Outside: Multipart parsing and conversion.
   - Verify: Vitest consent suite proves same-input acceptance before expiry, rejection at expiry or after restart, same-origin path or key rotation, equal-length file substitution, owner change and altered cost, with no private fields in output.
+  - Selected risk packs: session and credential confidentiality, destination selection, plan identity and expiry, compatibility, schema and errors. Vitest: same inputs at issuance and +299999 ms pass, +300000 ms and restart fail. Reject changed session, owner, same-origin path, key, provider, scope, target, outline, equal-size source, changed part/order or counts and altered costs as stale. Verify destination redaction, deep outlines, provider precedence and unavailable states with zero live calls. Run existing service tests and scoped coverage.
+  - Excluded: no HTTP publication, new client flow, converter, credential persistence, new config or provider invocation. Existing account and provider contracts stay in force.
 
 Suggested fixture level: expanded - Identity and confidential settings.
 
@@ -465,13 +520,15 @@ Minimal mergeable slice: atomic: Public disclosure and private identity must be 
 
 ## 33. Prepare a material plan without sending a model request
 
-- [ ] 33.1 Combine input reader, isolated extraction, resolved service and planner into the no-store plan response. Account for a single segment plus synthesis, exact call ceilings and plan-time failures, returning no material to the client.
+- [x] 33.1 Combine input reader, isolated extraction, resolved service and planner into the no-store plan response. Account for a single segment plus synthesis, exact call ceilings and plan-time failures, returning no material to the client.
   - Module: Material application orchestration
   - Current: Direct JSON Import starts without a consent response.
   - After: 31.1, 32.1, 29.1, 12.1
   - Specs: material-import, ai-context-budget
   - Outside: Run streaming and browser presentation.
   - Verify: Vitest plan handler suite proves zero model calls, correct counts and cost for whole and segmented sources, rejects conversion, unavailable settings and impossible budgets without retained artifacts. Exact projected run control and framing limits pass, one byte over either gives 413 before consent. Control overflow identifies limit=control.
+  - Selected risk packs: public schema, resource and call limits, selection and session privacy, errors, cancellation and compatibility. Vitest covers map and node, whole paste and visual files, single and multiple segments, 200 no-store disclosure and zero provider calls. Reject malformed input, unavailable service or settings (503), conversion failures, cancellation and impossible budgets without a plan. Use marked source text, filename, endpoint and session. All successes and failures are no-store with neither private markers nor underlying diagnostics in the response or logs. Projected control and body pass at 1 and 22 MiB, excess by one gives 413 with limit=control only on control overflow. Verify JSON Import regressions.
+  - Excluded: no public route, session middleware, persistence, new filesystem rules, run streaming, UI or live provider work.
 
 Suggested fixture level: expanded - Untrusted source and provider boundary.
 
@@ -479,13 +536,15 @@ Minimal mergeable slice: atomic: A plan is observable only after extraction, bud
 
 ## 34. Confirm and stream a bound material run
 
-- [ ] 34.1 Recompute intake and plan for run, reject stale or expired consent before provider contact. Emit Import SSE with fixed errors, stage file and segmented output until success and cancel all work on disconnect. Keep whole-paste streaming and private diagnostics.
+- [x] 34.1 Recompute intake and plan for run, reject stale or expired consent before provider contact. Emit Import SSE with fixed errors, stage file and segmented output until success and cancel all work on disconnect. Keep whole-paste streaming and private diagnostics.
   - Module: Material HTTP handler
   - Current: AI streams have no confirmed preparation phase.
   - After: 33.1, 13.1, 14.1, 15.1, 17.1
   - Specs: material-import, ai-provider
   - Outside: Route publication and editor state.
   - Verify: Vitest handler suite checks 409 without calls, one terminal outcome, unsupported modality, failed middle segment with zero ops, prompt cancellation, no raw markers in errors or logs and no direct JSON regression.
+  - Selected risk packs: billing and consent, stream ordering, cancellation, resource limits, session confidentiality, errors and compatibility. Vitest: changed material, owner or service, edited costs and expired binding return no-store 409 before calls. Confirmed run gives 200 SSE with ops and one done including truncation. Check whole paste progress, file and single/multi-segment success, unsupported images, missing evidence, middle failure, timeout, both disconnect paths, no private markers in errors or logs and JSON Import/Chat regressions. After successful extraction, oversized synthesis notes must yield one material-too-large SSE error, zero ops, no synthesis call and no retry. Use only mock or recorded providers.
+  - Excluded: no new route, OpenAPI publication (35.1), browser state or live provider work.
 
 Suggested fixture level: expanded - Billing, stream state and cancellation.
 
@@ -493,13 +552,15 @@ Minimal mergeable slice: atomic: Consent and stream admission must be exercised 
 
 ## 35. Publish the authenticated material endpoint and contract
 
-- [ ] 35.1 Expose POST /api/ai/material with plan and run on the same route. Enforce media type, session, mandatory matching binding and cross-site refusal before body. Publish OpenAPI, snapshot, Hurl and key-route registration atomically per AGENTS.md. Cover no-store and every documented error. Include plan echo size, strategy, encoding errors by part and limit=control in the published schemas and fixtures.
+- [x] 35.1 Expose POST /api/ai/material with plan and run on the same route. Enforce media type, session, mandatory matching binding and cross-site refusal before body. Publish OpenAPI, snapshot, Hurl and key-route registration atomically per AGENTS.md. Cover no-store and every documented error. Include plan echo size, strategy, encoding errors by part and limit=control in the published schemas and fixtures.
   - Module: Material public API
   - Current: No authenticated multipart material endpoint is published.
   - After: 34.1, 30.1
   - Specs: material-import
   - Outside: Provider changes, deployment and UI.
   - Verify: pnpm smoke on the mock verification server exercises 415, 401, 403, 400, 413, valid plan, changed and expired binding refusal where deterministic, successful run and terminal failures. Require the repository API gates alongside this smoke path.
+  - Selected risk packs: public API, origin and session security, credentials and privacy, request and event schemas, errors, byte and call limits, compatibility, documentation and release. Vitest: same-origin reverse proxy succeeds. With valid credentials and binding, cross-site even with forged forwarded headers returns 403 before body. Cross-origin OPTIONS returns 403 without CORS. Missing or wrong binding gives 401 before body while existing JSON callers may omit it. Cover unreadable body on admission failures, successful plan and confirmed run, 409 mismatch/expiry, 400/413 including control limit, 422 format and conversion, 503 busy or unavailable, safe 500, terminal failures and no-store. Run pnpm test:integration, pnpm smoke (415, 401, 403, 400, 413, valid plan, deterministic stale, SSE success and error), pnpm test:contract and pnpm test:guardrails. Record exits and evidence for each, plus docs and strict spec checks.
+  - Excluded: no provider changes, deployment or editor UI. No paid traffic or real material.
 
 Suggested fixture level: expanded - Public authentication boundary and schema.
 
