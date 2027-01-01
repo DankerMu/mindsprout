@@ -16,8 +16,17 @@ function sameOrigin(request: Request) {
   return origin === url.protocol + '//' + host.toLowerCase().replace(standardPort, '');
 }
 
-export function OPTIONS() {
-  return materialJson({ error: 'forbidden' }, 403);
+export function OPTIONS(request: Request) {
+  if (
+    !sameOrigin(request) ||
+    request.headers.has('access-control-request-method') ||
+    request.headers.has('access-control-request-headers')
+  )
+    return materialJson({ error: 'forbidden' }, 403);
+  return new Response(null, {
+    status: 204,
+    headers: { allow: 'OPTIONS, POST', 'cache-control': 'no-store' },
+  });
 }
 
 export async function POST(request: Request): Promise<Response> {

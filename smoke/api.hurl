@@ -934,6 +934,16 @@ header "Cache-Control" == "no-store"
 jsonpath "$.error" == "forbidden"
 
 OPTIONS {{base_url}}/api/ai/material
+
+HTTP 204
+[Asserts]
+header "Cache-Control" == "no-store"
+header "Allow" == "OPTIONS, POST"
+header "Access-Control-Allow-Origin" not exists
+header "Access-Control-Allow-Methods" not exists
+body == ""
+
+OPTIONS {{base_url}}/api/ai/material
 Origin: https://other.invalid
 Access-Control-Request-Method: POST
 Access-Control-Request-Headers: x-mindsprout-session-binding

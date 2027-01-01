@@ -537,8 +537,19 @@ paths:
                     error: provider-settings-unavailable
   /api/ai/material:
     options:
-      summary: Refuse preflight without granting cross-origin access
+      summary: Report supported methods without granting cross-origin access
+      description: No authentication or body processing. Reject foreign origins, cross-site requests and CORS preflight.
       responses:
+        "204":
+          description: Ordinary method discovery without a response body
+          headers:
+            Allow:
+              required: true
+              schema:
+                type: string
+                const: "OPTIONS, POST"
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
         "403":
           $ref: "#/components/responses/MaterialForbidden"
     post:

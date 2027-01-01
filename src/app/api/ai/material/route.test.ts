@@ -70,10 +70,40 @@ it('requires the exact binding before reading any bytes even for a signed-in use
   expect(request.bodyUsed).toBe(false);
 });
 
-it('refuses cross-origin preflight without granting CORS', async () => {
-  const result = await answer(OPTIONS(), 403);
-  expect(JSON.parse(result.body)).toStrictEqual({ error: 'forbidden' });
-});
+it.each([
+  [{}, 204],
+  [{ origin: 'http://localhost:3000', 'sec-fetch-site': 'same-origin' }, 204],
+  [{ origin: 'https://other.invalid' }, 403],
+  [{ 'sec-fetch-site': 'cross-site' }, 403],
+  [
+    {
+      origin: 'https://other.invalid',
+      'access-control-request-method': 'POST',
+      'access-control-request-headers': 'x-mindsprout-session-binding',
+    },
+    403,
+  ],
+  [{ origin: 'http://localhost:3000', 'access-control-request-method': 'POST' }, 403],
+  [{ 'access-control-request-headers': 'x-mindsprout-session-binding' }, 403],
+] as const)(
+  'checks OPTIONS metadata %# without reading a body or authenticating',
+  async (headers, status) => {
+    const request = new Request(endpoint, { method: 'OPTIONS', body: 'private' });
+    for (const [key, value] of Object.entries(headers)) request.headers.set(key, value);
+    const reply = OPTIONS(request);
+    const result = await answer(reply, status);
+    expect(sql).not.toHaveBeenCalled();
+    expect(request.bodyUsed).toBe(false);
+    expect(reply.headers.has('access-control-allow-methods')).toBe(false);
+    expect(reply.headers.has('access-control-allow-headers')).toBe(false);
+    if (status === 204) {
+      expect(reply.headers.get('allow')).toBe('OPTIONS, POST');
+      expect(reply.body).toBeNull();
+    } else {
+      expect(JSON.parse(result.body)).toStrictEqual({ error: 'forbidden' });
+    }
+  },
+);
 
 it.each(['application/json', 'multipart/form-data', 'multipart/form-data; boundary=""'])(
   'rejects %s before resolving a session or touching the body',
