@@ -535,6 +535,221 @@ paths:
                 provider-settings-unavailable:
                   value:
                     error: provider-settings-unavailable
+  /api/ai/material:
+    options:
+      summary: Refuse preflight without granting cross-origin access
+      responses:
+        "403":
+          $ref: "#/components/responses/MaterialForbidden"
+    post:
+      summary: Plan an import locally or stream a previously confirmed import
+      description: |
+        Send multipart/form-data with a boundary, an authenticated session and its
+        matching binding. Cross-site submissions and foreign origins are forbidden.
+        Check these conditions before reading the body. All responses are no-store.
+        Neither phase reads or writes a stored map. Do not log or persist the original
+        file, its name, extracted content, bindings or conversion diagnostics.
+
+        Plan converts and budgets locally without a model call. Disclose the returned
+        destination, scope, source, strategy and call ceiling before asking for consent.
+        Run resubmits the same source bytes, outline and target with the entire plan.
+        The server repeats extraction, reselects the service and checks the binding
+        before inference. No automatic resubmission or switch to another provider.
+
+        Count declared and actual body bytes including framing, at most 23068672.
+        Check each part's raw byte limit before decoding. Use compact UTF-8 JSON
+        without BOM for the projected run control, recursively sorting object keys by
+        ascending UTF-16 code units while preserving array order and ECMAScript
+        JSON.stringify scalar representation and escaping. Keep boundary width and
+        part headers the same byte length between requests. The projected run size
+        equals observed plan body bytes minus received control bytes plus encoded
+        run control bytes including the echoed binding. Check both limits before
+        returning a plan and check actual limits again on run.
+      security:
+        - MaterialSession: []
+      parameters:
+        - name: x-mindsprout-session-binding
+          in: header
+          required: true
+          description: The authenticated account's exact username encoded as unpadded base64url UTF-8, from mindsprout_session_binding
+          schema:
+            type: string
+            minLength: 1
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [control]
+              oneOf:
+                - required: [text]
+                - required: [file]
+              properties:
+                control:
+                  $ref: "#/components/schemas/MaterialControl"
+                text:
+                  type: string
+                  minLength: 1
+                  description: Nonblank strict UTF-8 without raw NUL, up to 1048576 bytes
+                file:
+                  type: string
+                  format: binary
+                  description: |
+                    One nonempty file up to 20971520 bytes with a filename. Keep
+                    bytes opaque until content validation. Use the case-insensitive
+                    final extension DOC, DOCX, PDF, MD or TXT. MD and TXT require
+                    strict UTF-8 without NUL, with an optional leading BOM.
+            encoding:
+              control:
+                contentType: application/json, text/plain
+      responses:
+        "200":
+          description: |
+            Plan returns MaterialPlan as JSON. Run streams Import events as
+            "event: <name>" followed by "data: <JSON>" and a blank line. Each
+            op is an add_children TreeOp or, once at most for map scope, an
+            update_node on the target setting its text. A connected stream ends
+            once with done (GenerateDone) or error (MaterialStreamError).
+            Whole paste emits progressively. Files and segmented runs stage all
+            operations until success. Disconnect cancels the work and may leave
+            no terminal event. Discard staged results unless done arrives.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MaterialPlan"
+            text/event-stream:
+              schema:
+                type: string
+        "400":
+          description: Malformed multipart or control JSON, duplicate or unknown parts, invalid outline, missing or mixed sources, blank input, invalid UTF-8 or raw NUL in control or paste
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [error]
+                properties:
+                  error:
+                    type: string
+                    enum: [invalid-material]
+        "401":
+          description: Missing or invalid session, or missing or mismatched session binding
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [error]
+                properties:
+                  error:
+                    type: string
+                    enum: [unauthenticated]
+        "403":
+          $ref: "#/components/responses/MaterialForbidden"
+        "409":
+          description: Plan changed or expired, including after process restart. Plan again before confirming.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [error]
+                properties:
+                  error:
+                    type: string
+                    enum: [material-plan-stale]
+        "413":
+          description: Source, part, request, expansion, extraction or model budget exceeded. Includes the projected run. Control overflow identifies the control part.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [error]
+                properties:
+                  error:
+                    type: string
+                    enum: [material-too-large]
+                  limit:
+                    type: string
+                    const: control
+        "415":
+          description: Expected multipart/form-data with a valid boundary
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [error]
+                properties:
+                  error:
+                    type: string
+                    enum: [unsupported-media-type]
+        "422":
+          description: Unsupported extension, mismatched or protected document, macros or malformed UTF-8 or NUL in MD or TXT (unsupported-material). Damaged recognized document or failed isolation or conversion (conversion-failed).
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [error]
+                properties:
+                  error:
+                    type: string
+                    enum: [unsupported-material, conversion-failed]
+        "500":
+          description: Unexpected internal failure
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [error]
+                properties:
+                  error:
+                    type: string
+                    enum: [internal]
+        "503":
+          description: No service, unavailable user settings or occupied converter. No queuing or fallback.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [error]
+                properties:
+                  error:
+                    type: string
+                    enum: [ai-unavailable, provider-settings-unavailable, conversion-busy]
   /api/ai/chat:
     parameters:
       - $ref: "#/components/parameters/SessionBinding"
@@ -1312,6 +1527,27 @@ paths:
               example:
                 error: internal
 components:
+  securitySchemes:
+    MaterialSession:
+      type: apiKey
+      in: cookie
+      name: mindsprout_session
+  responses:
+    MaterialForbidden:
+      description: Cross-site browser request, origin mismatch or preflight. No cross-origin access is granted.
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [error]
+            properties:
+              error:
+                type: string
+                enum: [forbidden]
   parameters:
     SessionBinding:
       name: x-mindsprout-session-binding
@@ -1321,6 +1557,11 @@ components:
       schema:
         type: string
   headers:
+    NoStore:
+      required: true
+      schema:
+        type: string
+        const: no-store
     SessionCookie:
       description: Two Set-Cookie fields set mindsprout_session (HttpOnly) and mindsprout_session_binding (non-HttpOnly base64url UTF-8 exact username); both SameSite=Lax, Path=/, Max-Age=2592000, Secure in production
       schema:
@@ -1723,6 +1964,153 @@ components:
           minItems: 1
           items:
             $ref: "#/components/schemas/OutlineNode"
+    MaterialControl:
+      type: object
+      additionalProperties: false
+      description: |
+        Strict UTF-8 JSON up to 1048576 bytes, without duplicate keys or raw NUL.
+        Use the same unique outline IDs and target rules as ImportRequest at every
+        depth. Map scope targets the only root, which has no children.
+        Include the complete plan only on run.
+      required: [phase, scope, targetId, title, roots]
+      properties:
+        phase:
+          type: string
+          enum: [plan, run]
+        scope:
+          type: string
+          enum: [map, node]
+        targetId:
+          type: string
+          minLength: 1
+        title:
+          type: string
+        roots:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/OutlineNode"
+        plan:
+          $ref: "#/components/schemas/MaterialPlan"
+      if:
+        properties:
+          phase:
+            const: run
+      then:
+        required: [plan]
+      else:
+        not:
+          required: [plan]
+    MaterialPlan:
+      type: object
+      additionalProperties: false
+      required:
+        [destination, source, scope, targetId, strategy, segments, maxCalls, contextTokens, binding]
+      properties:
+        destination:
+          type: object
+          additionalProperties: false
+          required: [kind, origin, model]
+          properties:
+            kind:
+              type: string
+              enum: [platform, user, mock]
+            origin:
+              description: Only scheme, host and effective port. No credentials, path, query, fragment or headers. Null for mock.
+              type: [string, "null"]
+            model:
+              type: string
+              minLength: 1
+          if:
+            properties:
+              kind:
+                const: mock
+          then:
+            properties:
+              origin:
+                type: "null"
+          else:
+            properties:
+              origin:
+                type: string
+                pattern: '^https?://[^\s/@?#\\]+:[0-9]+$'
+        source:
+          type: object
+          additionalProperties: false
+          required: [format, bytes, pages, visuals, textBytes]
+          properties:
+            format:
+              type: string
+              enum: [paste, doc, docx, pdf, md, txt]
+            bytes:
+              type: integer
+              minimum: 1
+              maximum: 20971520
+              description: Original byte count. Paste is limited to 1048576 bytes.
+            pages:
+              type: integer
+              minimum: 0
+              maximum: 100
+              description: Physical pages including blanks. Zero for unpaginated material.
+            visuals:
+              type: integer
+              minimum: 0
+              maximum: 100
+              description: Full page images, at most 33554432 encoded bytes in total before base64
+            textBytes:
+              type: integer
+              minimum: 0
+              maximum: 2097152
+              description: Extracted UTF-8 text including tables
+        scope:
+          type: string
+          enum: [map, node]
+        targetId:
+          type: string
+          minLength: 1
+        strategy:
+          type: string
+          enum: [whole, segmented]
+          description: Whole uses one Import task. Segmented includes a final synthesis even when there is only one segment.
+        segments:
+          type: integer
+          minimum: 1
+          maximum: 16
+          description: One for whole, otherwise the count of ordered extractions
+        maxCalls:
+          type: integer
+          minimum: 1
+          description: Maximum model requests including permitted retries, continuations and synthesis
+        contextTokens:
+          type: integer
+          minimum: 1
+        binding:
+          type: string
+          minLength: 1
+          description: Opaque confirmation tied to this session, service, source, evidence, outline and plan. Expires exactly five minutes after issue.
+    MaterialStreamError:
+      type: object
+      additionalProperties: false
+      required: [code, message, source]
+      properties:
+        code:
+          type: string
+          enum:
+            [
+              timeout,
+              provider-error,
+              invalid-output,
+              refused,
+              vision-unavailable,
+              material-incomplete,
+              material-too-large,
+            ]
+        message:
+          type: string
+          description: Fixed safe diagnostic without source or provider content
+        source:
+          type: string
+          enum: [platform, user]
     ChatRequest:
       type: object
       additionalProperties: false

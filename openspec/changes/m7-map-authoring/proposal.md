@@ -240,3 +240,9 @@ The editor, map store, account persistence, AI tasks and both provider adapters,
 - Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
 - Blast radius: An unchecked confirmation can bill the wrong destination. A failed read or disconnected stream must not leave an apparently successful incomplete batch.
 - Selected risk packs: billing and consent, stream ordering, cancellation, resource limits, session confidentiality, errors and compatibility. Evidence floor: paired tests with per-file coverage, typecheck and boundaries.
+
+### Task 35.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: Exposing an upload without the correct session and origin checks or a matching contract risks private data disclosure and unconfirmed billing.
+- Selected risk packs: public API, origin and session security, credentials and privacy, request and event schemas, errors, byte and call limits, compatibility, documentation and release. Evidence floor: paired tests with per-file coverage, typecheck and boundaries.

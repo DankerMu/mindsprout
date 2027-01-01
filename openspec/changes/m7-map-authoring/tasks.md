@@ -552,13 +552,15 @@ Minimal mergeable slice: atomic: Consent and stream admission must be exercised 
 
 ## 35. Publish the authenticated material endpoint and contract
 
-- [ ] 35.1 Expose POST /api/ai/material with plan and run on the same route. Enforce media type, session, mandatory matching binding and cross-site refusal before body. Publish OpenAPI, snapshot, Hurl and key-route registration atomically per AGENTS.md. Cover no-store and every documented error. Include plan echo size, strategy, encoding errors by part and limit=control in the published schemas and fixtures.
+- [x] 35.1 Expose POST /api/ai/material with plan and run on the same route. Enforce media type, session, mandatory matching binding and cross-site refusal before body. Publish OpenAPI, snapshot, Hurl and key-route registration atomically per AGENTS.md. Cover no-store and every documented error. Include plan echo size, strategy, encoding errors by part and limit=control in the published schemas and fixtures.
   - Module: Material public API
   - Current: No authenticated multipart material endpoint is published.
   - After: 34.1, 30.1
   - Specs: material-import
   - Outside: Provider changes, deployment and UI.
   - Verify: pnpm smoke on the mock verification server exercises 415, 401, 403, 400, 413, valid plan, changed and expired binding refusal where deterministic, successful run and terminal failures. Require the repository API gates alongside this smoke path.
+  - Selected risk packs: public API, origin and session security, credentials and privacy, request and event schemas, errors, byte and call limits, compatibility, documentation and release. Vitest: same-origin reverse proxy succeeds. With valid credentials and binding, cross-site even with forged forwarded headers returns 403 before body. Cross-origin OPTIONS returns 403 without CORS. Missing or wrong binding gives 401 before body while existing JSON callers may omit it. Cover unreadable body on admission failures, successful plan and confirmed run, 409 mismatch/expiry, 400/413 including control limit, 422 format and conversion, 503 busy or unavailable, safe 500, terminal failures and no-store. Run pnpm test:integration, pnpm smoke (415, 401, 403, 400, 413, valid plan, deterministic stale, SSE success and error), pnpm test:contract and pnpm test:guardrails. Record exits and evidence for each, plus docs and strict spec checks.
+  - Excluded: no provider changes, deployment or editor UI. No paid traffic or real material.
 
 Suggested fixture level: expanded - Public authentication boundary and schema.
 

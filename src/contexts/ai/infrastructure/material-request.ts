@@ -55,7 +55,7 @@ function parameters(value: string, type: 'form-data' | 'multipart/form-data') {
   return params;
 }
 
-function boundary(headers: Headers) {
+export function materialBoundary(headers: Headers) {
   try {
     const params = parameters(headers.get('content-type') ?? '', 'multipart/form-data');
     const key = params.get('boundary');
@@ -300,7 +300,7 @@ function active(signal: AbortSignal) {
 
 export async function readMaterialRequest(request: Request) {
   const { body, signal } = request;
-  const form = new Multipart(boundary(request.headers));
+  const form = new Multipart(materialBoundary(request.headers));
   const length = declaredLength(request.headers.get('content-length'), multipartLimits.body);
   if (!body || body.locked || request.bodyUsed) throw invalid;
   const reader = body.getReader();

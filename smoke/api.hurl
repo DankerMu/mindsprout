@@ -787,6 +787,7 @@ Content-Type: application/json
 HTTP 201
 [Captures]
 grow_username: jsonpath "$.username"
+grow_binding: header "Set-Cookie" nth 1 regex /mindsprout_session_binding=([^;]+)/
 [Asserts]
 jsonpath "$.username" startsWith "smoke-grow-"
 jsonpath "$.isAdmin" == false
@@ -890,6 +891,176 @@ header "Content-Type" == "text/event-stream"
 header "Cache-Control" == "no-store"
 body matches /^event: op\ndata: \{"op":"update_node","id":"root","text":"导入示例"\}\n\n(event: op\ndata: \{"op":"add_children","parentId":"[^"]+","children":\[[^\n]*\]\}\n\n){6}event: done\ndata: \{"truncated":false\}\n\n$/
 body contains "要点 1.1.2"
+
+# Material planning requires the binding even for a signed-in caller.
+POST {{base_url}}/api/ai/material
+Content-Type: application/json
+{}
+
+HTTP 415
+[Asserts]
+header "Cache-Control" == "no-store"
+jsonpath "$.error" == "unsupported-media-type"
+
+POST {{base_url}}/api/ai/material
+[MultipartFormData]
+text: smoke
+
+HTTP 401
+[Asserts]
+header "Cache-Control" == "no-store"
+jsonpath "$.error" == "unauthenticated"
+
+POST {{base_url}}/api/ai/material
+x-mindsprout-session-binding: not-this-user
+[MultipartFormData]
+text: smoke
+
+HTTP 401
+[Asserts]
+header "Cache-Control" == "no-store"
+jsonpath "$.error" == "unauthenticated"
+
+POST {{base_url}}/api/ai/material
+x-mindsprout-session-binding: {{grow_binding}}
+Origin: https://other.invalid
+Sec-Fetch-Site: cross-site
+[MultipartFormData]
+text: smoke
+
+HTTP 403
+[Asserts]
+header "Cache-Control" == "no-store"
+jsonpath "$.error" == "forbidden"
+
+OPTIONS {{base_url}}/api/ai/material
+Origin: https://other.invalid
+Access-Control-Request-Method: POST
+Access-Control-Request-Headers: x-mindsprout-session-binding
+
+HTTP 403
+[Asserts]
+header "Cache-Control" == "no-store"
+header "Access-Control-Allow-Origin" not exists
+jsonpath "$.error" == "forbidden"
+
+POST {{base_url}}/api/ai/material
+x-mindsprout-session-binding: {{grow_binding}}
+[MultipartFormData]
+control: {"phase":"plan","roots":[],"scope":"map","targetId":"root","title":""}
+text: smoke
+
+HTTP 400
+[Asserts]
+header "Cache-Control" == "no-store"
+jsonpath "$.error" == "invalid-material"
+
+# Identical NUL bytes in paste and file reach different validators.
+POST {{base_url}}/api/ai/material
+x-mindsprout-session-binding: {{grow_binding}}
+Content-Type: multipart/form-data; boundary=probe
+`--probe\r\nContent-Disposition: form-data; name="control"\r\n\r\n{"phase":"plan","roots":[{"children":[],"id":"root","text":""}],"scope":"map","targetId":"root","title":""}\r\n--probe\r\nContent-Disposition: form-data; name="text"\r\n\r\na\u{0}b\r\n--probe--\r\n`
+
+HTTP 400
+[Asserts]
+header "Cache-Control" == "no-store"
+jsonpath "$.error" == "invalid-material"
+
+POST {{base_url}}/api/ai/material
+x-mindsprout-session-binding: {{grow_binding}}
+Content-Type: multipart/form-data; boundary=probe
+`--probe\r\nContent-Disposition: form-data; name="control"\r\n\r\n{"phase":"plan","roots":[{"children":[],"id":"root","text":""}],"scope":"map","targetId":"root","title":""}\r\n--probe\r\nContent-Disposition: form-data; name="file"; filename="material.txt"\r\n\r\na\u{0}b\r\n--probe--\r\n`
+
+HTTP 422
+[Asserts]
+header "Cache-Control" == "no-store"
+jsonpath "$.error" == "unsupported-material"
+
+# Refuse a declared oversized control before requiring its body.
+POST {{base_url}}/api/ai/material
+x-mindsprout-session-binding: {{grow_binding}}
+Content-Type: multipart/form-data; boundary=probe
+`--probe\r\nContent-Disposition: form-data; name="control"\r\nContent-Length: 1048577\r\n\r\n{}\r\n--probe--\r\n`
+
+HTTP 413
+[Asserts]
+header "Cache-Control" == "no-store"
+jsonpath "$.error" == "material-too-large"
+jsonpath "$.limit" == "control"
+
+POST {{base_url}}/api/ai/material
+x-mindsprout-session-binding: {{grow_binding}}
+[MultipartFormData]
+control: {"phase":"plan","roots":[{"children":[],"id":"root","text":""}],"scope":"map","targetId":"root","title":""}
+text: smoke
+
+HTTP 200
+[Captures]
+material_plan: body
+[Asserts]
+header "Cache-Control" == "no-store"
+jsonpath "$.destination.kind" == "mock"
+jsonpath "$.source.format" == "paste"
+jsonpath "$.source.bytes" == 5
+jsonpath "$.source.textBytes" == 5
+jsonpath "$.source.pages" == 0
+jsonpath "$.source.visuals" == 0
+jsonpath "$.scope" == "map"
+jsonpath "$.targetId" == "root"
+jsonpath "$.strategy" == "whole"
+jsonpath "$.segments" == 1
+jsonpath "$.maxCalls" == 16
+jsonpath "$.binding" exists
+body not contains "smoke"
+
+# An equal-length substitution must not start a stream.
+POST {{base_url}}/api/ai/material
+x-mindsprout-session-binding: {{grow_binding}}
+[MultipartFormData]
+control: {"phase":"run","plan":{{material_plan}},"roots":[{"children":[],"id":"root","text":""}],"scope":"map","targetId":"root","title":""}
+text: other
+
+HTTP 409
+[Asserts]
+header "Cache-Control" == "no-store"
+jsonpath "$.error" == "material-plan-stale"
+
+POST {{base_url}}/api/ai/material
+x-mindsprout-session-binding: {{grow_binding}}
+[MultipartFormData]
+control: {"phase":"run","plan":{{material_plan}},"roots":[{"children":[],"id":"root","text":""}],"scope":"map","targetId":"root","title":""}
+text: smoke
+
+HTTP 200
+[Asserts]
+header "Content-Type" == "text/event-stream"
+header "Cache-Control" == "no-store"
+body matches /^(event: op\ndata: \{[^\n]*\}\n\n){7}event: done\ndata: \{"truncated":false\}\n\n$/
+
+POST {{base_url}}/api/ai/material
+x-mindsprout-session-binding: {{grow_binding}}
+[MultipartFormData]
+control: {"phase":"plan","roots":[{"children":[],"id":"root","text":""}],"scope":"map","targetId":"root","title":""}
+text: mock:refused
+
+HTTP 200
+[Captures]
+refusal_plan: body
+[Asserts]
+header "Cache-Control" == "no-store"
+jsonpath "$.strategy" == "whole"
+
+POST {{base_url}}/api/ai/material
+x-mindsprout-session-binding: {{grow_binding}}
+[MultipartFormData]
+control: {"phase":"run","plan":{{refusal_plan}},"roots":[{"children":[],"id":"root","text":""}],"scope":"map","targetId":"root","title":""}
+text: mock:refused
+
+HTTP 200
+[Asserts]
+header "Content-Type" == "text/event-stream"
+header "Cache-Control" == "no-store"
+body == "event: error\ndata: {\"code\":\"refused\",\"message\":\"The AI provider refused the topic\",\"source\":\"platform\"}\n\n"
 
 # Chat reuses the grow user's session; the 401 case is a binding mismatch. The 404 case names no
 # stored map. The 200 case runs on the grow user's own map: the mock's default script replies, adds
