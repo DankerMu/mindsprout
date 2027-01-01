@@ -776,13 +776,15 @@ Minimal mergeable slice: atomic: Both widths share one selector that must never 
 
 ## 49. Walk layout persistence across browsers
 
-- [ ] 49.1 Add a mock-provider Playwright walk from an old map through measured relayout, autosave, reload in another browser context, a content edit and version restore. Include a second map as control.
+- [x] 49.1 Add a mock-provider Playwright walk from an old map through measured relayout, autosave, reload in another browser context, a content edit and version restore. Include a second map as control.
   - Module: Editor layout browser acceptance
   - Current: No browser test exercises a persisted direction.
   - After: 48.1
   - Specs: map-persistence, map-versions, canvas-layout, editor-chrome
   - Outside: Image download and performance profiling.
   - Verify: pnpm e2e shows the second client sees BOTH, a separate map stays LR, restoring an earlier tree retains BOTH, no layout-only snapshot appears, and screenshots cover both widths with no new console errors.
+  - Selected risk packs: cross-client isolation, ordering, saved state, restore, UI compatibility, timing and evidence privacy. pnpm e2e with mock: old LR to BOTH, saved geometry in an independent browser, second map unchanged LR, zero layout-only snapshots, real content edit creates a version, restore retains BOTH and the earlier roots on subsequent read. Inspect narrow and desktop screenshots and require zero unexpected browser errors.
+  - Excluded: no production edits, image download checks, performance claims or real models. Account isolation at repository level was covered by 38.1.
 
 Suggested fixture level: expanded - Persistent state across sessions.
 

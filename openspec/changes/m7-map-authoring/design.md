@@ -532,3 +532,14 @@ Change surface: shared responsive view menu and effective layout selection on de
 - Review focus: no overflow at 640 and 1280, narrow ordinary and administrator order at 390, active marks, click/keyboard behavior, identity changes and blocked commands.
 
 Required evidence: Vitest and Playwright verify exact order, active states for all layouts, keyboard operation, Escape and focus return on both widths, busy and unavailable cases, saved direction and unchanged prior controls. Run pnpm e2e with screenshots at 390, 640 and 1280, no unexpected console errors, docs and affected coverage.
+
+## Task 49.1 contract
+
+Change surface: Playwright editor acceptance with two independent clients, two maps and real local persistence.
+
+- Invariant: direction belongs to the map, survives autosave and restore, and does not create a version by itself. Omitted layout stays absent until changed. A second map still opens LR.
+- Siblings: 36.1–39.1 persistence, 41.1–43.1 measured layout and 48.1 selector. Use separate real browser contexts for one synthetic account, no shared client caches or mocked persistence. Read original and restored content through the normal UI and local map service.
+- Seams under test: visible branch positions and current radio mark, network save completion, fresh open or reload, same-owner control map, new content version and restore. Check version list before and after content changes. Cleanup contexts and capture errors on both pages.
+- Review focus: no timing assumptions about autosave, real evidence on both widths, no secrets or session state in files or output.
+
+Required evidence: pnpm e2e with mock: old LR to BOTH, saved geometry in an independent browser, second map unchanged LR, zero layout-only snapshots, real content edit creates a version, restore retains BOTH and the earlier roots on subsequent read. Inspect narrow and desktop screenshots and require zero unexpected browser errors.
