@@ -808,13 +808,15 @@ Minimal mergeable slice: atomic: The paired downloads must use the same transien
 
 ## 51. Plan one material source through AiSource
 
-- [ ] 51.1 Extend AiSource with typed material planning and a cancellable multipart plan request carrying one file or unchanged UTF-8 paste, session binding, scope, target, title and outline. Validate the entire no-store plan response before disclosure. Validate strategy even for one segment. Require preflight of the echoed run control size, refuse an impossible run before consent.
+- [x] 51.1 Extend AiSource with typed material planning and a cancellable multipart plan request carrying one file or unchanged UTF-8 paste, session binding, scope, target, title and outline. Validate the entire no-store plan response before disclosure. Validate strategy even for one segment. Require preflight of the echoed run control size, refuse an impossible run before consent.
   - Module: Map HTTP planning adapter
   - Current: Editor imports use a single JSON request.
   - After: 35.1
   - Specs: material-import, text-import
   - Outside: Run stream and server parsing.
   - Verify: Vitest HTTP adapter suite verifies both scopes, exact paste line breaks, omitted notes, layout and positions, no simultaneous sources, boundary limits, malformed plans, aborted reads and no implicit run.
+  - Selected risk packs: multipart encoding and byte limits, session privacy, response schema and consistency, cancellation, error propagation and JSON compatibility. Vitest at HttpAiSource with map and node, file and mixed-newline paste. Reject dual or missing sources and invalid target. Cover inclusive 1 MiB paste/control, 20 MiB file and 22 MiB body ceilings and overflow, especially echoed run control. Reject malformed and mismatched plans, missing binding, redirects and aborted reads without a second fetch. Run existing JSON adapter tests, typecheck and boundaries.
+  - Excluded: no run stream, model traffic, server behavior changes, UI cutover, storage, release or configuration. Retain direct JSON Import.
 
 Suggested fixture level: expanded - Authenticated file transfer.
 

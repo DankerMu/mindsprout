@@ -2,6 +2,8 @@ import { describe, expectTypeOf, it } from 'vitest';
 import type { ChatChanges } from './chat-history';
 import type {
   AiStatus,
+  MaterialInput,
+  MaterialPlan,
   AiSourceEvent,
   ChatInput,
   GenerateInput,
@@ -68,7 +70,13 @@ describe('generate source port', () => {
   });
 
   it('AiSource streams events for Generate, Grow, Import and Chat under the caller signal', () => {
-    expectTypeOf<keyof AiSource>().toEqualTypeOf<'generate' | 'grow' | 'importText' | 'chat'>();
+    expectTypeOf<keyof AiSource>().toEqualTypeOf<
+      'generate' | 'grow' | 'importText' | 'planMaterial' | 'chat'
+    >();
+    expectTypeOf<AiSource['planMaterial']>().toEqualTypeOf<
+      (input: MaterialInput, signal: AbortSignal) => Promise<MaterialPlan>
+    >();
+    expectTypeOf<ImportInput & { file: File }>().not.toExtend<MaterialInput>();
     expectTypeOf<AiSource['generate']>().toEqualTypeOf<
       (input: GenerateInput, signal: AbortSignal) => AsyncIterable<AiSourceEvent>
     >();

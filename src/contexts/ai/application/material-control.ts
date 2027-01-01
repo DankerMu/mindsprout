@@ -14,7 +14,7 @@ const destination = z.union([
 
 // Check the public shape here. Only the bound plan can establish whether the
 // echoed values still match the current source, scope, costs and destination.
-const materialPlanSchema = z.strictObject({
+export const materialPlanSchema = z.strictObject({
   destination,
   source: z.strictObject({
     format: z.enum(['paste', ...materialFileFormats.options]),

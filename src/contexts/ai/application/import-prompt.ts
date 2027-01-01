@@ -5,7 +5,7 @@ import { SET_TITLE_TOOL_NAME } from '../domain/import-tool';
 import { GENERATE_TOOL_DEFINITION } from './generate-prompt';
 import { createImportAssembler } from './import-assembler';
 import { RECORD_SEGMENT_TOOL, RECORD_VISUALS_TOOL } from './material-evidence';
-import type { MaterialInput } from './material-input';
+import { materialLimits, type MaterialInput } from './material-input';
 import { renderOutline } from './outline';
 import type { AiTask, ToolDefinition } from './provider';
 
@@ -136,7 +136,7 @@ function baseTask(
     tools: IMPORT_TOOLS[scope],
     createAssembler: (idFactory) =>
       createImportAssembler({ scope, targetId, idFactory, ...(evidence && { evidence }) }),
-    maxTurns: 8,
+    maxTurns: materialLimits.importTurns,
     effort: 'medium',
     subject,
     aliases: [],

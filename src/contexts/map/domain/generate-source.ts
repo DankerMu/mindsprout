@@ -33,6 +33,30 @@ export interface ImportInput {
   roots: readonly MindNode[];
 }
 
+// A planning result only describes what the user may confirm. It emits no events.
+export type MaterialInput = Omit<ImportInput, 'text'> &
+  ({ text: string; file?: never } | { file: File; text?: never });
+
+export interface MaterialPlan {
+  destination:
+    | { kind: 'mock'; origin: null; model: string }
+    | { kind: 'user' | 'platform'; origin: string; model: string };
+  source: {
+    format: 'paste' | 'doc' | 'docx' | 'md' | 'txt' | 'pdf';
+    bytes: number;
+    textBytes: number;
+    pages: number;
+    visuals: number;
+  };
+  scope: ImportScope;
+  targetId: NodeId;
+  strategy: 'whole' | 'segmented';
+  segments: number;
+  maxCalls: number;
+  contextTokens: number;
+  binding: string;
+}
+
 // One chat message's request input: the selection is taken at send time.
 export interface ChatInput {
   mapId: MindMap['id'];
@@ -59,6 +83,8 @@ export type AiSourceEvent =
  * - it throws one `GenerateError` whose code picks the notice.
  */
 export interface AiSource {
+  // Rejects with the abort reason, a GenerateError or a material admission error.
+  planMaterial(input: MaterialInput, signal: AbortSignal): Promise<MaterialPlan>;
   generate(input: GenerateInput, signal: AbortSignal): AsyncIterable<AiSourceEvent>;
   grow(input: GrowInput, signal: AbortSignal): AsyncIterable<AiSourceEvent>;
   importText(input: ImportInput, signal: AbortSignal): AsyncIterable<AiSourceEvent>;

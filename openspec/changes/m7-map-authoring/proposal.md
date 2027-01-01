@@ -336,3 +336,9 @@ The editor, map store, account persistence, AI tasks and both provider adapters,
 - Issue type: test. Fixture level: expanded. Upstream suggested level: expanded (agree).
 - Blast radius: A stale layout or missing hidden branch can reach one or both downloads despite a correct canvas.
 - Selected risk packs: file IO, coordinate units, pending writes and ordering, format compatibility, resource cleanup and error visibility. Evidence floor: paired tests with per-file coverage, typecheck and boundaries.
+
+### Task 51.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: A misleading destination, missing source data or unusable confirmation invalidates consent.
+- Selected risk packs: multipart encoding and byte limits, session privacy, response schema and consistency, cancellation, error propagation and JSON compatibility. Evidence floor: paired tests with per-file coverage, typecheck and boundaries.
