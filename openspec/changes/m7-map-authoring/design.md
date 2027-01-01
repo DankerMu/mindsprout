@@ -367,3 +367,14 @@ Change surface: server-only material consent and the existing AI service resolut
 - Review focus: fail closed on malformed or stale binding, safe origin projection, private configuration never escapes in a result, consistent snapshot through run and exact five-minute boundary.
 
 Required evidence: Vitest: same inputs at issuance and +299999 ms pass, +300000 ms and restart fail. Reject changed session, owner, same-origin path, key, provider, scope, target, outline, equal-size source, changed part/order or counts and altered costs as stale. Verify destination redaction, deep outlines, provider precedence and unavailable states with zero live calls. Run existing service tests and scoped coverage.
+
+## Task 33.1 contract
+
+Change surface: server-side material plan handler after authenticated admission.
+
+- Invariant: prepare using the real request reader, selected service, intake, planner and consent issuer. No model calls, probes, fallback, map reads or writes. Return only the no-store public disclosure after the complete echo fits. No retained files, extracted content, private configuration or raw diagnostics.
+- Siblings: 29.1 intake, 31.1 framing and byte projection, 32.1 resolution and binding, 34.1 run and 35.1 publication. Keep direct JSON Import unchanged. Preserve control and original bytes through preparation, including selected-node scope. Reuse the same deterministic planner with the effective context, not a second estimate.
+- Seams under test: authenticated plan phase using controlled services and material sources. Return exact format, counts, destination, strategy, budget, scope, target and binding. Use full call ceilings including retries and synthesis even with a single segment.
+- Review focus: zero outbound traffic on every outcome, abort propagation, no-store errors and success, no private data in responses or logs, exact projected body with framing and binding.
+
+Required evidence: Vitest covers map and node, whole paste and visual files, single and multiple segments, 200 no-store disclosure and zero provider calls. Reject malformed input, unavailable service or settings (503), conversion failures, cancellation and impossible budgets without a plan. Use marked source text, filename, endpoint and session. All successes and failures are no-store with neither private markers nor underlying diagnostics in the response or logs. Projected control and body pass at 1 and 22 MiB, excess by one gives 413 with limit=control only on control overflow. Verify JSON Import regressions.
