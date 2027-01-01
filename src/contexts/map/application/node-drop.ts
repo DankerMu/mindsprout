@@ -37,7 +37,10 @@ export function captureNodeDrag(
   }
   const anchor = positions.get(grabbed);
   if (anchor === undefined) return undefined;
-  members.sort((a, b) => a.position.y - b.position.y || a.position.x - b.position.x);
+  // Stable sort keeps topmost's forest preorder when both coordinates tie.
+  members.sort(({ position: a }, { position: b }) =>
+    map.layout === 'TB' ? a.x - b.x || a.y - b.y : a.y - b.y || a.x - b.x,
+  );
   return { selection: selected, members, positions, anchor };
 }
 

@@ -696,13 +696,15 @@ Minimal mergeable slice: atomic: The trigger and cancellation token jointly prev
 
 ## 44. Order dragged members by active projection
 
-- [ ] 44.1 Rank normalised top-most members by x then y in TB and y then x in LR and BOTH, breaking ties by forest preorder. Reuse this order for append and detach with current measured boxes.
+- [x] 44.1 Rank normalised top-most members by x then y in TB and y then x in LR and BOTH, breaking ties by forest preorder. Reuse this order for append and detach with current measured boxes.
   - Module: Map group drop planning
   - Current: A captured group uses y then x in every case.
   - After: 41.1
   - Specs: canvas-editing
   - Outside: Pointer event lifecycle.
   - Verify: Vitest drop suite checks conflicting axes, exact ties with reversed selection, offsets on detach, left-branch reattachment, illegal targets and one undo restoring original indices.
+  - Selected risk packs: ordering, measured coordinates, refusal and compatibility. Vitest compares reversed selection and coincident top-lefts, contrasting x/y and secondary axes across LR, omission, TB and BOTH. Keep topmost selection in forest preorder for ties. Verify identical order on append and detach, measured hit tests, pointer offsets, mirrored branch moves, illegal targets and one grouped undo restoring original indices. Preserve current drag snapshot and TreeOp contracts.
+  - Excluded: no new state, schema, network, auth, resource limits or persistence. Pointer and touch lifecycle follow in 45.1.
 
 Suggested fixture level: compact - Pure drop ordering.
 
