@@ -26,10 +26,11 @@ describe('map domain types', () => {
     }>();
   });
 
-  it('MindMap holds roots plus metadata and no owner', () => {
+  it('MindMap holds roots and metadata including optional layout, with no owner', () => {
     expectTypeOf<MindMap>().toEqualTypeOf<{
       id: string;
       title: string;
+      layout?: 'LR' | 'TB' | 'BOTH';
       roots: MindNode[];
       createdAt: string;
       updatedAt: string;

@@ -5,6 +5,7 @@ import {
   errorFrom,
   mapOf,
   node,
+  nodeIn,
   sampleMap,
 } from '../../../../tests/support/map-domain';
 import { TreeOpError } from './errors';
@@ -55,6 +56,40 @@ function largeMap(): MindMap {
 }
 
 describe('parseMindMap', () => {
+  it.each(['LR', 'TB', 'BOTH'] as const)(
+    'round-trips explicit %s without backfilling old maps',
+    (layout) => {
+      const original = sampleMap();
+      deepFreeze(original);
+      const stored: MindMap = { ...original, layout };
+      deepFreeze(stored);
+      const parsed = parseMindMap(stored);
+      expect(parsed).toStrictEqual(stored);
+      expect(parsed.roots[0]).not.toBe(stored.roots[0]);
+      const oldMap = parseMindMap(original);
+      expect(oldMap).toStrictEqual(original);
+      expect(oldMap).not.toHaveProperty('layout');
+    },
+  );
+
+  it.each([null, undefined, 1, false, '', 'tb', 'Both', 'RL', ' LR', [], {}])(
+    'rejects a present invalid map layout %j',
+    (layout) => {
+      const error = expectInvalidMap({ ...sampleMap(), layout });
+      expect(error.issues).toMatchObject([{ path: ['layout'] }]);
+    },
+  );
+
+  it('allows layout only on the map, never on a primary, nested or floating node', () => {
+    for (const { node: target } of entriesOf(sampleMap())) {
+      const input: MindMap = { ...sampleMap(), layout: 'BOTH' };
+      Object.assign(nodeIn(input, target.id), { layout: 'TB' });
+      expect(expectInvalidMap(input).issues).toMatchObject([
+        { code: 'unrecognized_keys', keys: ['layout'] },
+      ]);
+    }
+  });
+
   it('rejects a floating root without a position', () => {
     expectInvalidMap(mapOf(node('primary'), node('floating')));
   });
@@ -80,22 +115,26 @@ describe('parseMindMap', () => {
     ).toBe(true);
   });
 
-  it('reports the duplicate id at its full path across floating subtrees', () => {
-    const error = expectInvalidMap(
-      mapOf(
-        node('r', [node('duplicate')]),
-        node('f', [node('branch', [node('duplicate')])], { position: { x: 1, y: 2 } }),
-      ),
-    );
-    expect(error.issues).toEqual([
-      {
-        code: 'custom',
-        path: ['roots', 1, 'children', 0, 'children', 0, 'id'],
-        message: 'Duplicate node id: duplicate',
-      },
-    ]);
-    expect(error.message).toContain('roots.1.children.0.children.0.id');
-  });
+  it.each([{}, { layout: 'TB' }])(
+    'reports the duplicate id at its full path across floating subtrees with %j',
+    (metadata) => {
+      const error = expectInvalidMap({
+        ...mapOf(
+          node('r', [node('duplicate')]),
+          node('f', [node('branch', [node('duplicate')])], { position: { x: 1, y: 2 } }),
+        ),
+        ...metadata,
+      });
+      expect(error.issues).toEqual([
+        {
+          code: 'custom',
+          path: ['roots', 1, 'children', 0, 'children', 0, 'id'],
+          message: 'Duplicate node id: duplicate',
+        },
+      ]);
+      expect(error.message).toContain('roots.1.children.0.children.0.id');
+    },
+  );
 
   it('accepts a frozen 500-node forest deep-equal without mutating it', () => {
     const input = largeMap();

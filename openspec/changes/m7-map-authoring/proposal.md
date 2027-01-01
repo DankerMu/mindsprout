@@ -246,3 +246,9 @@ The editor, map store, account persistence, AI tasks and both provider adapters,
 - Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
 - Blast radius: Exposing an upload without the correct session and origin checks or a matching contract risks private data disclosure and unconfirmed billing.
 - Selected risk packs: public API, origin and session security, credentials and privacy, request and event schemas, errors, byte and call limits, compatibility, documentation and release. Evidence floor: paired tests with per-file coverage, typecheck and boundaries.
+
+### Task 36.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: A loose field could corrupt saved maps, while default injection would silently rewrite old envelopes.
+- Selected risk packs: persisted schema, legacy compatibility, validation errors and field ownership. Evidence floor: paired tests with per-file coverage, typecheck and boundaries.

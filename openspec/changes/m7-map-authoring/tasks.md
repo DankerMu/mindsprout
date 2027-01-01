@@ -568,13 +568,15 @@ Minimal mergeable slice: atomic: Publishing a route without its required registr
 
 ## 36. Accept optional layout on the map envelope
 
-- [ ] 36.1 Extend MindMap and parseMindMap with optional layout LR, TB or BOTH. Preserve absence without rewriting a map. Keep node fields strict.
+- [x] 36.1 Extend MindMap and parseMindMap with optional layout LR, TB or BOTH. Preserve absence without rewriting a map. Keep node fields strict.
   - Module: MindMap domain reader
   - Current: The strict schema-1 parser has no direction field.
   - After: 1.1
   - Specs: map-persistence
   - Outside: Preference writes and extra TreeOps.
   - Verify: Vitest map parser suite reads all three values and old maps unchanged and rejects null, wrong case, unknown direction, node layout and duplicate IDs.
+  - Selected risk packs: persisted schema, legacy compatibility, validation errors and field ownership. Vitest parses old maps without inserting layout, round-trips each explicit value and rejects null, undefined, numbers, wrong case, unknown direction, layout on primary, nested or floating nodes and duplicate IDs across trees. Verify affected consumers and types.
+  - Excluded: no preference writes, TreeOp, UI rendering, migration, auth, dependencies or new endpoint. Published schema follows in 37.1, repository proof in 38.1.
 
 Suggested fixture level: expanded - Persisted schema compatibility.
 
