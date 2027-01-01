@@ -2,6 +2,8 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 import type { ColorToken, MindMap, MindNode } from '../../map/domain/types';
 import type { ExportColor, ExportNode } from '../domain/read-model';
 import { imageBounds, nodeSizes } from '../domain/image-geometry';
+import { toMarkdown } from '../domain/markdown';
+import { toOpml } from '../domain/opml';
 import * as acl from './map';
 import { toReadModel } from './map';
 
@@ -201,6 +203,63 @@ function sizesFor(map: MindMap) {
 function branch(id: string, children: MindNode[] = [], text = id): MindNode {
   return { id, text, children };
 }
+
+describe('structural export keeps tree order regardless of layout', () => {
+  const hidden = { ...branch('B1'), note: '甲 & 乙\n再读' };
+  const collapsed = { ...branch('B', [hidden]), collapsed: true };
+  const forest = mapOf([
+    branch('主题', [branch('A'), collapsed, branch('C'), branch('D')]),
+    { ...branch('灵感', [branch('E')]), note: '随记', position: { x: 300, y: 200 } },
+    { ...branch('待办'), position: { x: -300, y: -200 } },
+  ]);
+  const utf8 = new TextEncoder();
+  const markdown = utf8.encode(
+    '# 主题\n\n- A\n- B\n  - B1\n\n    甲 \\& 乙\n    再读\n\n- C\n- D\n\n# 灵感\n\n随记\n\n- E\n\n# 待办\n',
+  );
+  const opml = utf8.encode(
+    [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<opml version="2.0">',
+      '  <head>',
+      '    <title>年度阅读</title>',
+      '  </head>',
+      '  <body>',
+      '    <outline text="主题">',
+      '      <outline text="A"/>',
+      '      <outline text="B">',
+      '        <outline text="B1" _note="甲 &amp; 乙&#10;再读"/>',
+      '      </outline>',
+      '      <outline text="C"/>',
+      '      <outline text="D"/>',
+      '    </outline>',
+      '    <outline text="灵感" _note="随记">',
+      '      <outline text="E"/>',
+      '    </outline>',
+      '    <outline text="待办"/>',
+      '  </body>',
+      '</opml>',
+      '',
+    ].join('\n'),
+  );
+
+  describe.each([{}, { layout: 'LR' }, { layout: 'TB' }, { layout: 'BOTH' }] as const)(
+    'with metadata %j',
+    (metadata) => {
+      it.each([
+        ['Markdown', toMarkdown, markdown],
+        ['OPML', toOpml, opml],
+      ] as const)(
+        'writes the original %s bytes including hidden descendants',
+        (_, serialize, expected) => {
+          const map = structuredClone({ ...forest, ...metadata });
+          const file = serialize(toReadModel(map), map.title);
+          expect(utf8.encode(file)).toStrictEqual(expected);
+          expect(map).toStrictEqual({ ...forest, ...metadata });
+        },
+      );
+    },
+  );
+});
 
 describe('expandedLayout', () => {
   it('expands hidden branches on their measured side and keeps overlapping floating anchors', () => {

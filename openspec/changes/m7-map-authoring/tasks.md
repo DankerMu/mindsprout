@@ -744,13 +744,15 @@ Minimal mergeable slice: atomic: Returning new positions without matching path e
 
 ## 47. Prove structural export order stays stable
 
-- [ ] 47.1 Add a shared Markdown and OPML contract fixture with interleaved bilateral children, notes, collapsed descendants and floating roots. Assert identical bytes for omission, LR, TB and BOTH.
+- [x] 47.1 Add a shared Markdown and OPML contract fixture with interleaved bilateral children, notes, collapsed descendants and floating roots. Assert identical bytes for omission, LR, TB and BOTH.
   - Module: Structural export contract
   - Current: Existing text exports have no cross-direction equality case.
   - After: 36.1
   - Specs: map-export
   - Outside: Image geometry and layout metadata in emitted text.
   - Verify: Vitest structural export suite compares each format byte-for-byte to its original tree-order expectation for the same forest in all directions.
+  - Selected risk packs: public file formats, ordering, compatibility and encoding. Vitest asserts full UTF-8 byte equality for both formats against fixed expectations in each direction and rejects a controlled reordered or incomplete comparison. Run existing structural suites, typecheck and boundaries.
+  - Excluded: no image geometry, runtime change, network, storage, auth or new dependency. Existing error handling is unchanged.
 
 Suggested fixture level: expanded - Published file compatibility.
 

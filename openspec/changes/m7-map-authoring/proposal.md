@@ -312,3 +312,9 @@ The editor, map store, account persistence, AI tasks and both provider adapters,
 - Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
 - Blast radius: Oriented positions with stale curve endpoints would export detached edges or clipped branches.
 - Selected risk packs: export schema and order, coordinate units, image compatibility, confidentiality, geometry errors and resource bounds. Evidence floor: paired tests with per-file coverage, typecheck and boundaries.
+
+### Task 47.1
+
+- Issue type: test. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: Comparing layouts only with each other would miss a shared ordering regression or loss of a hidden node.
+- Selected risk packs: public file formats, ordering, compatibility and encoding. Evidence floor: paired tests with per-file coverage, typecheck and boundaries.

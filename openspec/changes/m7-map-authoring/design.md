@@ -510,3 +510,14 @@ Change surface: export ACL, measured expanded geometry and SVG serialisation fee
 - Review focus: asymmetric measured sizes, mirrored descendants, hidden branches, orientation in floating trees, missing or invalid inputs, no partial SVG and existing privacy rules.
 
 Required evidence: Vitest checks exact horizontal, left and vertical cubic paths, sizes, 24 px padding, negative anchors and overlapping expanded roots, omitted LR parity, invalid measurement and unchanged input. Verify PNG consumes the same SVG, existing size limits and absence of notes and controls. Run affected export and layout suites.
+
+## Task 47.1 contract
+
+Change surface: structural export contract tests at the export ACL and both existing serialisers.
+
+- Invariant: only changing the visual direction cannot change either structural file. Preserve the map’s original root and descendant order, including hidden children and notes. Never include layout or positional metadata.
+- Siblings: toReadModel, toMarkdown, toOpml, the current map title and UTF-8 file encoding. Keep both serializers canonical and verify from a full map input. Do not derive expected strings by running the same serializer.
+- Seams under test: same shared forest with interleaved odd and even branches, a collapsed subtree, notes and floating roots. Test original omission, explicit LR, TB and BOTH. Keep inputs unmodified.
+- Review focus: exact bytes, including separators, escaping, structure and line endings, compared to independent expectations rather than only cross-direction equality.
+
+Required evidence: Vitest asserts full UTF-8 byte equality for both formats against fixed expectations in each direction and rejects a controlled reordered or incomplete comparison. Run existing structural suites, typecheck and boundaries.
