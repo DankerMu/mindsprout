@@ -627,3 +627,55 @@ it('ignores the delayed cancellation of a prior touch after a fresh drag starts'
   expect(store.getState().map?.roots.at(-1)?.id).toBe('p');
   expect(store.getState().dragOwner).toBeNull();
 });
+
+it('keeps a fresh touch drag when a previous pointer is cancelled after blur', () => {
+  const { store } = setup();
+  fireEvent.pointerDown(nodeWrapper('a'), { pointerId: 41, pointerType: 'touch' });
+  touchPreview('a', 7);
+  fireEvent.blur(window);
+  fireEvent.pointerDown(nodeWrapper('p'), { pointerId: 42, pointerType: 'touch' });
+  const next = touchPreview('p', 8);
+  const owner = store.getState().dragOwner;
+  fireEvent.pointerCancel(window, { pointerId: 41, pointerType: 'touch' });
+  expect(store.getState().dragOwner).toBe(owner);
+  expect(renderedPosition('p')).toEqual({ x: 400, y: 300 });
+  fireEvent.touchEnd(next.target, { touches: [], changedTouches: [next.moved] });
+  expect(store.getState().map?.roots.at(-1)?.id).toBe('p');
+  expect(store.getState().dragOwner).toBeNull();
+  fireEvent.pointerDown(nodeWrapper('a'), { pointerId: 47, pointerType: 'mouse' });
+  start('a');
+  move(420, 310);
+  expect(store.getState().dragOwner).not.toBeNull();
+  fireEvent.pointerCancel(window, { pointerId: 47, pointerType: 'mouse' });
+  expect(store.getState().dragOwner).toBeNull();
+  stop(420, 310);
+  expect(store.getState().map?.roots.at(-1)?.id).toBe('p');
+});
+
+it('releases touch ownership as Space hands the canvas to pan, before touchend', async () => {
+  const { store, repository } = setup();
+  const initial = store.getState().map;
+  const { target, moved, origin } = touchPreview('a', 7);
+  expect(store.getState().dragOwner).not.toBeNull();
+  fireEvent.keyDown(window, { key: ' ', code: 'Space' });
+  expect(store.getState().dragOwner).toBeNull();
+  expect(renderedPosition('a')).toEqual(origin);
+  fireEvent.touchEnd(target, { touches: [], changedTouches: [moved] });
+  fireEvent.keyUp(window, { key: ' ', code: 'Space' });
+  expect(store.getState().map).toBe(initial);
+  expect(store.getState().canUndo).toBe(false);
+  await act(() => store.getState().flush());
+  expect(repository.puts).toEqual([]);
+  act(() => {
+    store.getState().setLayout('BOTH');
+  });
+  const next = touchPreview('p', 9);
+  fireEvent.touchEnd(next.target, { touches: [], changedTouches: [next.moved] });
+  expect(store.getState().map?.roots.at(-1)?.id).toBe('p');
+  expect(store.getState().dragOwner).toBeNull();
+  act(() => {
+    store.getState().undo();
+  });
+  expect(store.getState().map).toMatchObject({ layout: 'BOTH', roots: MAP.roots });
+  expect(store.getState().canUndo).toBe(false);
+});

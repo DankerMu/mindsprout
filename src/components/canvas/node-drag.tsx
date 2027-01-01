@@ -77,6 +77,12 @@ function captureGesture(
 function useNativeDragInputs(gesture: RefObject<Gesture | null>, cancel: () => void) {
   const inputs = useRef({ mouseDown: false, touches: 0, colliding: false });
   useEffect(() => {
+    // Pointer IDs and Touch identifiers are different namespaces. Remember the
+    // pointer that preceded the gesture, not the most recent additional finger.
+    let pointerId: number | undefined;
+    const pointerDown = (event: PointerEvent) => {
+      if (gesture.current === null && event.button === 0) pointerId = event.pointerId;
+    };
     const interrupt = () => {
       inputs.current.colliding = true;
       cancel();
@@ -84,6 +90,7 @@ function useNativeDragInputs(gesture: RefObject<Gesture | null>, cancel: () => v
     const releaseIfIdle = () => {
       if (!inputs.current.mouseDown && inputs.current.touches === 0) {
         inputs.current.colliding = false;
+        pointerId = undefined;
       }
     };
     const mouseDown = (event: MouseEvent) => {
@@ -112,8 +119,12 @@ function useNativeDragInputs(gesture: RefObject<Gesture | null>, cancel: () => v
       releaseIfIdle();
     };
     const resetInputs = () => {
+      pointerId = undefined;
       inputs.current = { mouseDown: false, touches: 0, colliding: false };
       cancel();
+    };
+    const pointerCancel = (event: PointerEvent) => {
+      if (pointerId === undefined || event.pointerId === pointerId) resetInputs();
     };
     const escape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') cancel();
@@ -125,7 +136,8 @@ function useNativeDragInputs(gesture: RefObject<Gesture | null>, cancel: () => v
     window.addEventListener('touchmove', touchMove, true);
     window.addEventListener('touchend', touchEnd, true);
     window.addEventListener('touchcancel', touchEnd, true);
-    window.addEventListener('pointercancel', resetInputs);
+    window.addEventListener('pointerdown', pointerDown, true);
+    window.addEventListener('pointercancel', pointerCancel, true);
     window.addEventListener('blur', resetInputs);
     window.addEventListener('keydown', escape);
     return () => {
@@ -136,7 +148,8 @@ function useNativeDragInputs(gesture: RefObject<Gesture | null>, cancel: () => v
       window.removeEventListener('touchmove', touchMove, true);
       window.removeEventListener('touchend', touchEnd, true);
       window.removeEventListener('touchcancel', touchEnd, true);
-      window.removeEventListener('pointercancel', resetInputs);
+      window.removeEventListener('pointerdown', pointerDown, true);
+      window.removeEventListener('pointercancel', pointerCancel, true);
       window.removeEventListener('blur', resetInputs);
       window.removeEventListener('keydown', escape);
     };

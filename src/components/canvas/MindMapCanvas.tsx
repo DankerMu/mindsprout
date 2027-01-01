@@ -340,7 +340,7 @@ function CanvasView({ map, selection, titleEditing, history, deletion, drag, men
     layout,
     nodes,
     selection,
-    drag,
+    space ? undefined : drag,
     blocked,
     cancelFit,
   );
@@ -391,7 +391,6 @@ function CanvasView({ map, selection, titleEditing, history, deletion, drag, men
               onMove={onNavigation}
               edges={edges}
               nodeTypes={NODE_TYPES}
-              nodesDraggable={dragView.nodesDraggable && !space}
               nodeDragThreshold={
                 0 /* Capture the grab offset at pointer-down, not the first move. */
               }
