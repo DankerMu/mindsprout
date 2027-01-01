@@ -760,13 +760,15 @@ Minimal mergeable slice: atomic: Only comparisons against the identical input in
 
 ## 48. Expose the saved layout selector in the editor
 
-- [ ] 48.1 Add 视图与操作 after 版本 at 640 px and above and immediately before 导出 and 版本 inside 更多 below it. Wire mutually exclusive LR, TB and BOTH choices, active mark, focus return and busy guards. Keep layout available without AI. Sync the published LR-only limitation. Update both exact user and admin overflow menu assertions and desktop geometry checks in the same cutover.
+- [x] 48.1 Add 视图与操作 after 版本 at 640 px and above and immediately before 导出 and 版本 inside 更多 below it. Wire mutually exclusive LR, TB and BOTH choices, active mark, focus return and busy guards. Keep layout available without AI. Sync the published LR-only limitation. Update both exact user and admin overflow menu assertions and desktop geometry checks in the same cutover.
   - Module: Responsive editor menu
   - Current: No layout selector exists in either header.
   - After: 37.1, 38.1, 39.1, 43.1, 45.1, 46.1, 47.1
   - Specs: editor-chrome, map-persistence, canvas-layout
   - Outside: Other menu actions and new layout modes.
   - Verify: pnpm e2e proves exact ordinary and administrator menu order at 390 px with 视图与操作 immediately before the final 导出 and 版本, keyboard focus return, geometry at 640 and 1280 px, busy guards and AI-unavailable access to manual layouts.
+  - Selected risk packs: public UI, focus and keyboard access, responsive geometry, editor busy state, persistence compatibility and documentation. Vitest and Playwright verify exact order, active states for all layouts, keyboard operation, Escape and focus return on both widths, busy and unavailable cases, saved direction and unchanged prior controls. Run pnpm e2e with screenshots at 390, 640 and 1280, no unexpected console errors, docs and affected coverage.
+  - Excluded: no regeneration action yet (65.1), new layout algorithms, new route or AI calls. Cross-browser persistence and real export walks follow in 49.1 and 50.1.
 
 Suggested fixture level: expanded - Public editor command and shared state.
 

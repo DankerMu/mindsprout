@@ -24,7 +24,16 @@ interface Rect {
   height: number;
 }
 type Rects = Record<
-  'back' | 'title' | 'saveStatus' | 'aiStatus' | 'export' | 'versions' | 'chat' | 'menu' | 'header',
+  | 'back'
+  | 'title'
+  | 'saveStatus'
+  | 'aiStatus'
+  | 'export'
+  | 'versions'
+  | 'view'
+  | 'chat'
+  | 'menu'
+  | 'header',
   Rect
 >;
 interface Sample {
@@ -71,6 +80,7 @@ async function sample(page: Page, generating: boolean): Promise<Sample> {
           aiStatus: box(aiStatus),
           export: box(byText('button', '导出')),
           versions: box(byText('button', '版本')),
+          view: box(byText('button', '视图与操作')),
           chat: box(byText('button', '对话')),
           menu: box(root.querySelector('[data-testid="session-username"]')?.parentElement),
           header: box(root),
@@ -89,13 +99,14 @@ async function sample(page: Page, generating: boolean): Promise<Sample> {
   return value;
 }
 
-async function openNewMap(page: Page): Promise<void> {
+async function openNewMap(page: Page, narrow = false): Promise<void> {
   await page.goto('/');
   await expect(page.getByText('还没有导图')).toBeVisible();
   await page.getByRole('button', { name: '新建导图' }).click();
   await expect(page.getByTestId('map-editor-ready')).toBeVisible();
   await expect(nodes(page)).toHaveText(['新导图']);
-  await expect(page.getByTestId('session-username')).toBeVisible();
+  await expect(page.getByTestId('session-username')).toBeAttached();
+  if (!narrow) await expect(page.getByTestId('session-username')).toBeVisible();
 }
 
 async function submit(page: Page): Promise<void> {
@@ -154,6 +165,93 @@ test.describe('editor-header', () => {
   });
   test.afterEach(async () => {
     expect(await noise()).toEqual([]);
+  });
+
+  for (const width of [390, 640, 1280]) {
+    test(`saved layout choices work by keyboard without AI at ${String(width)} px`, async ({
+      page,
+    }) => {
+      const narrow = width < 640;
+      await page.setViewportSize({ width, height: 800 });
+      await page.route('**/api/ai/status', (route) =>
+        route.fulfill({ json: { available: false } }),
+      );
+      await openNewMap(page, narrow);
+      await expect(page.getByText('AI 未配置', { exact: true })).toBeVisible();
+      const trigger = header(page).getByRole('button', { name: narrow ? '更多' : '视图与操作' });
+      const group = page.getByRole('group', { name: '布局' });
+      const choices = group.getByRole('menuitemradio');
+      if (narrow) {
+        await expect(header(page).getByText('视图与操作')).toHaveCount(0);
+      } else {
+        const { rects } = await sample(page, false);
+        const row = [
+          rects.back,
+          rects.title,
+          rects.saveStatus,
+          rects.aiStatus,
+          rects.export,
+          rects.versions,
+          rects.view,
+          rects.chat,
+          rects.menu,
+        ];
+        for (const [index, box] of row.entries()) {
+          expect(box.width).toBeGreaterThan(0);
+          expect(box.x).toBeGreaterThanOrEqual(0);
+          expect(box.x + box.width).toBeLessThanOrEqual(width);
+          const prev = row[index - 1];
+          if (prev && box.y < prev.y + prev.height)
+            expect(box.x).toBeGreaterThanOrEqual(prev.x + prev.width);
+        }
+        expect(rects.header.height).toBeLessThanOrEqual(width === 640 ? 81 : 49);
+      }
+      async function open(active: string) {
+        await trigger.press('Enter');
+        if (narrow) {
+          await page.getByRole('menuitem', { name: '视图与操作' }).press('ArrowRight');
+        }
+        await expect(choices).toHaveText(['从左向右', '从上向下', '左右展开']);
+        await expect(group.getByRole('menuitemradio', { checked: true })).toHaveText(active);
+        await expect(group).toBeInViewport({ ratio: 1 });
+      }
+      await open('从左向右');
+      await page.screenshot({ path: `${EVIDENCE}/1082-view-${String(width)}.png` });
+      await page.keyboard.press('Escape');
+      if (narrow) await page.keyboard.press('Escape');
+      await expect(trigger).toBeFocused();
+      await open('从左向右');
+      await page.keyboard.press('Home');
+      await page.keyboard.press('ArrowDown');
+      await expect(choices.nth(1)).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(trigger).toBeFocused();
+      await waitForSaved(page);
+      await page.reload();
+      await open('从上向下');
+      await choices.last().click();
+      await expect(trigger).toBeFocused();
+      await waitForSaved(page);
+      await open('左右展开');
+      await choices.first().click();
+      await expect(trigger).toBeFocused();
+      await waitForSaved(page);
+    });
+  }
+
+  test('pressing the disabled view control leaves an inline draft untouched', async ({ page }) => {
+    await openNewMap(page);
+    await nodes(page).first().dblclick();
+    const draft = page.getByRole('textbox', { name: '节点标题' });
+    await draft.fill('未提交的草稿');
+    const view = header(page).getByRole('button', { name: '视图与操作' });
+    await expect(view).toBeDisabled();
+    await view.click({ force: true });
+    await expect(draft).toBeFocused();
+    await expect(draft).toHaveValue('未提交的草稿');
+    await draft.press('Escape');
+    await expect(view).toBeEnabled();
+    await expect(nodes(page)).toHaveText(['新导图']);
   });
 
   test('controls keep their position when a generation starts and ends', async ({ page }) => {
@@ -231,7 +329,7 @@ test.describe('editor-header', () => {
         expect(facts.headerFits && facts.pageFits).toBe(true);
         // The title shares a row with the same controls at both widths.
         const { back, title, saveStatus, aiStatus, versions, chat, menu } = rects;
-        const row = [back, title, saveStatus, aiStatus, rects.export, versions, chat];
+        const row = [back, title, saveStatus, aiStatus, rects.export, versions, rects.view, chat];
         for (const box of row) {
           expect(box.width).toBeGreaterThan(0);
           expect(Math.abs(box.y + box.height / 2 - title.y - title.height / 2)).toBeLessThan(2);

@@ -236,14 +236,14 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(root).toHaveClass(/selected/);
     await expect(undo(page)).toBeEnabled();
     const behind = await page
-      .getByRole('button', { name: /^(导出|版本|对话)$/ })
+      .getByRole('button', { name: /^(导出|版本|视图与操作|对话)$/ })
       .evaluateAll((buttons) =>
         buttons.map((button) => {
           const box = button.getBoundingClientRect();
           return [box.x + box.width / 2, box.y + box.height / 2] as const;
         }),
       );
-    expect(behind).toHaveLength(3);
+    expect(behind).toHaveLength(4);
     await page.getByRole('button', { name: '版本', exact: true }).click();
     const history = page.getByRole('dialog', { name: '版本历史' });
     const rows = history.getByRole('listitem');

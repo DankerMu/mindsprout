@@ -34,6 +34,7 @@ import { NoticeOverlay } from './NoticeOverlay';
 import { SaveStatus } from './SaveStatus';
 import { TopicForm } from './TopicForm';
 import { useVersionHistory } from './VersionHistory';
+import { ViewMenu } from './ViewMenu';
 
 interface ImportRequest {
   mapId: string;
@@ -172,19 +173,19 @@ function NoteDrawer({
 // the note card and the notice overlay (design D11), then the chat panel while it is open (design
 // D12).
 // The header (design D9, task 6.4) holds, in order: the back link, the title, the save status
-// (SaveStatus, task 6.3), the AI status place, 导出, 版本, 对话 and the session menu. The title
+// (SaveStatus, task 6.3), the AI status place, 导出, 版本, 视图与操作, 对话 and the session menu. The title
 // alone takes the free width, keeps at least 5rem and truncates; the other items never wrap or
 // shrink, and the save status and the AI status place keep their size in every state, so nothing
 // else in the header moves when a save or a session starts or ends. When the row has no room for
 // the header prop (the session menu, whose own layout is task 4.2) it moves to a second row
 // instead of pushing the header past the window or squeezing the title away; at 1280 px
 // everything is one row.
-// Grow the desktop inset continuously from 0.5rem to 1rem between 40rem and 80rem. A sudden
-// increase steals title space. Keep the gap 0.25rem smaller so a third row at 640 × 480
-// does not shorten the fitted canvas and put the floating root behind the note panel.
+// Keep the tablet buttons compact so the row still fits a seven-character title at 767 px.
+// At 640 px the session entries share row two with the last buttons. A third row would put
+// the floating root behind the note panel at 640 × 480.
 // Below 640 px (design D13, task 10.2), when the caller supplies `overflowItems`, 对话 and the
 // header prop are hidden and a 更多 trigger closes the row; its menu holds 对话, 备注, the
-// session entries, 导出 and 版本. Without overflow items the header has
+// session entries, 视图与操作, 导出 and 版本. Without overflow items the header has
 // no narrow form, as nothing could take the header prop's place. The row tightens below 640 px:
 // smaller gap and padding, the back link reads 返回 (its name stays 返回导图列表), the save status
 // sizes to its content, the AI status shows only 停止生成 and takes no place while empty, and the
@@ -219,12 +220,14 @@ function HeaderEnd({
   headerAlert,
   toggleChat,
   chatOpen,
+  importOpen,
   narrow,
   noteNode,
   requestNote,
 }: EditorHeaderSlots & {
   toggleChat: () => void;
   chatOpen: boolean;
+  importOpen: boolean;
   narrow: boolean;
   noteNode: MindNode | undefined;
   requestNote: (target: string) => void;
@@ -232,18 +235,22 @@ function HeaderEnd({
   const more = useRef<HTMLButtonElement>(null);
   const versions = useRef<HTMLButtonElement>(null);
   const history = useVersionHistory(narrow ? more : versions);
+  const view = <ViewMenu submenu={narrow} modalOpen={importOpen || history.dialog !== null} />;
   return (
     <>
-      {!narrow && <ExportMenu />}
       {!narrow && (
-        <Button
-          ref={versions}
-          aria-haspopup="dialog"
-          disabled={history.disabled}
-          onClick={history.open}
-        >
-          版本
-        </Button>
+        <>
+          <ExportMenu />
+          <Button
+            ref={versions}
+            aria-haspopup="dialog"
+            disabled={history.disabled}
+            onClick={history.open}
+          >
+            版本
+          </Button>
+          {view}
+        </>
       )}
       <Button
         aria-pressed={chatOpen}
@@ -256,7 +263,7 @@ function HeaderEnd({
         header
       ) : (
         <>
-          <div className="contents max-sm:hidden">{header}</div>
+          <div className="contents *:gap-2 max-sm:hidden [&>div>span]:max-w-32">{header}</div>
           <DropdownMenu>
             <DropdownMenuTrigger ref={more} render={<Button className="sm:hidden" />}>
               更多
@@ -276,11 +283,14 @@ function HeaderEnd({
                 备注
               </DropdownMenuItem>
               {overflowItems}
-              {narrow && <ExportMenu submenu />}
               {narrow && (
-                <DropdownMenuItem disabled={history.disabled} onClick={history.open}>
-                  版本
-                </DropdownMenuItem>
+                <>
+                  {view}
+                  <ExportMenu submenu />
+                  <DropdownMenuItem disabled={history.disabled} onClick={history.open}>
+                    版本
+                  </DropdownMenuItem>
+                </>
               )}
             </DropdownMenuContent>
           </DropdownMenu>
@@ -454,7 +464,7 @@ export function EditorView({ header, overflowItems, headerAlert }: EditorHeaderS
       }}
     >
       <title>{tabTitle(map.title)}</title>
-      <header className="flex flex-none flex-wrap items-center gap-x-2 border-b border-border px-2 py-2 sm:[--header-inset:clamp(0.5rem,1.25vw,1rem)] sm:gap-x-[calc(var(--header-inset)-0.25rem)] sm:px-(--header-inset)">
+      <header className="flex flex-none flex-wrap items-center gap-x-2 border-b border-border px-2 py-2 sm:gap-x-1 sm:[&>button]:px-1 lg:[&>button]:px-2">
         <Link
           href="/"
           aria-label="返回导图列表"
@@ -477,7 +487,7 @@ export function EditorView({ header, overflowItems, headerAlert }: EditorHeaderS
         />
         <div
           data-testid="ai-status"
-          className="flex h-8 shrink-0 items-center justify-end gap-2 text-sm whitespace-nowrap max-sm:empty:hidden sm:w-48"
+          className="flex h-8 shrink-0 items-center justify-end gap-2 text-sm whitespace-nowrap max-sm:empty:hidden sm:w-45 sm:gap-1"
         >
           {selection.generating && (
             <>
@@ -499,6 +509,7 @@ export function EditorView({ header, overflowItems, headerAlert }: EditorHeaderS
           overflowItems={overflowItems}
           narrow={layout.narrow}
           chatOpen={selection.chatOpen}
+          importOpen={importRequest !== null}
           headerAlert={headerAlert}
           toggleChat={toggleChat}
           noteNode={noteNode}
