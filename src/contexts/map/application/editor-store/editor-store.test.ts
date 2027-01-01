@@ -297,6 +297,29 @@ describe('createEditorStore: explicit groups', () => {
 });
 
 describe('createEditorStore: layout metadata', () => {
+  it('binds the drag to the loaded document and ignores a late cleanup after reload', () => {
+    const original = sampleMap();
+    const store = loaded(original);
+    const state = store.getState();
+    expect(state.beginNodeDrag({ ...original })).toBeUndefined();
+    const previous = state.beginNodeDrag(original);
+    const owner = store.getState();
+    expect(state.beginNodeDrag(original)).toBeUndefined();
+    state.setLayout('LR');
+    expect(store.getState()).toBe(owner);
+    state.load(original);
+    expect(store.getState().dragOwner).toBeNull();
+    const release = state.beginNodeDrag(original);
+    expect(previous?.()).toBe(false);
+    expect(() => {
+      state.setLayout('TB');
+    }).toThrow(expect.objectContaining({ code: 'dragging' }));
+    expect(release?.()).toBe(true);
+    expect(release?.()).toBe(false);
+    state.setLayout('TB');
+    expect(store.getState().map?.layout).toBe('TB');
+  });
+
   it('keeps both history stacks and the current layout through tree undo and redo', () => {
     const { store, base, afterA, afterB } = intact();
     store.getState().setLayout('TB');

@@ -488,3 +488,14 @@ Change surface: canvas viewport lifecycle on effective layout changes.
 - Review focus: stale measurement and cancellation races, repeated identical choices, actual visible bounds after wrapping, continued manual navigation.
 
 Required evidence: Vitest checks centre, padding, normal zoom and both limits with all visible trees, one fit per effective change, rapid supersession, cancellation by manual navigation, replacement and unmount, no fit on ordinary edits, LR omission or same choice. Verify motion and opening regressions. Playwright plus screenshot and zero console errors for the canvas.
+
+## Task 45.1 contract
+
+Change surface: active canvas node drag and editor layout-change guard.
+
+- Invariant: the drag owns its captured map, measured projection, membership and input identity until stop or cancellation. Refuse an effective layout switch during an active drag without touching content, history, autosave, selection or viewport. Expose the actual guard to downstream menu code without adding a second gesture implementation.
+- Siblings: 39.1 setLayout, 42.1 canvas handles, 44.1 node drop, store commit and 48.1 command enablement. Preserve existing threshold, click, keyboard, tap, multi-touch, cancellation, motion and one-step history behavior.
+- Seams under test: real editor actions and the canvas drag hook. Replacement (including reused node IDs), remeasurement or changed membership invalidates old mouse or touch release. Cancel on blur, Escape, pointer or touch cancellation and unmount. A stale event or cleanup cannot release a newer owner.
+- Review focus: no sticky lock or stale operation, no extra render-driven cancellation, immediate busy state and safe recovery for next mouse or touch gesture.
+
+Required evidence: Vitest covers live refusal, stale stop on replacement and reflow for pointer and touch, cancellation, teardown, new valid gesture and one undo. Exercise normal and refused drops, absence of stale save or history and direction switch after release. Playwright verifies drag and touch with screenshot evidence and no console errors. Run pnpm e2e.
