@@ -520,13 +520,15 @@ Minimal mergeable slice: atomic: Public disclosure and private identity must be 
 
 ## 33. Prepare a material plan without sending a model request
 
-- [ ] 33.1 Combine input reader, isolated extraction, resolved service and planner into the no-store plan response. Account for a single segment plus synthesis, exact call ceilings and plan-time failures, returning no material to the client.
+- [x] 33.1 Combine input reader, isolated extraction, resolved service and planner into the no-store plan response. Account for a single segment plus synthesis, exact call ceilings and plan-time failures, returning no material to the client.
   - Module: Material application orchestration
   - Current: Direct JSON Import starts without a consent response.
   - After: 31.1, 32.1, 29.1, 12.1
   - Specs: material-import, ai-context-budget
   - Outside: Run streaming and browser presentation.
   - Verify: Vitest plan handler suite proves zero model calls, correct counts and cost for whole and segmented sources, rejects conversion, unavailable settings and impossible budgets without retained artifacts. Exact projected run control and framing limits pass, one byte over either gives 413 before consent. Control overflow identifies limit=control.
+  - Selected risk packs: public schema, resource and call limits, selection and session privacy, errors, cancellation and compatibility. Vitest covers map and node, whole paste and visual files, single and multiple segments, 200 no-store disclosure and zero provider calls. Reject malformed input, unavailable service or settings (503), conversion failures, cancellation and impossible budgets without a plan. Use marked source text, filename, endpoint and session. All successes and failures are no-store with neither private markers nor underlying diagnostics in the response or logs. Projected control and body pass at 1 and 22 MiB, excess by one gives 413 with limit=control only on control overflow. Verify JSON Import regressions.
+  - Excluded: no public route, session middleware, persistence, new filesystem rules, run streaming, UI or live provider work.
 
 Suggested fixture level: expanded - Untrusted source and provider boundary.
 

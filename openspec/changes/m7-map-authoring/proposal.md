@@ -228,3 +228,9 @@ The editor, map store, account persistence, AI tasks and both provider adapters,
 - Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
 - Blast radius: If public disclosure and the actual run diverge, private document evidence may reach a different destination or be billed outside consent.
 - Selected risk packs: session and credential confidentiality, destination selection, plan identity and expiry, compatibility, schema and errors. Evidence floor: paired unit tests with per-file coverage, typecheck and boundaries.
+
+### Task 33.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: Returning an unaffordable or inaccurate plan would let a user confirm a different submission or disclose private material.
+- Selected risk packs: public schema, resource and call limits, selection and session privacy, errors, cancellation and compatibility. Evidence floor: paired tests with per-file coverage, typecheck and boundaries.
