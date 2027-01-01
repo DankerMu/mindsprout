@@ -444,3 +444,14 @@ Change surface: editor store metadata action, tree history and existing ordered 
 - Review focus: no-op identity, effective timestamps, pending cross-map writes, failure state, retry and content history preservation.
 
 Required evidence: Vitest: omitted LR and same explicit choices do nothing. Two switches 200 ms apart save only the latest 500 ms after the second. Preserve selection and collapse. Undo, switch and redo without restoring stale metadata. Check no map and locked states, outstanding writes, retry with current layout and the 1 MiB save boundary including one byte over. Verify affected consumers and existing autosave tests.
+
+## Task 40.1 contract
+
+Change surface: shared layoutForest projection for upright top-down trees and facing edge orientation.
+
+- Invariant: one deterministic geometry implementation for LR and TB. A primary root starts at (0,0), each floating root stays at its exact anchor. Respect visible tree boundaries and original preorder. No mutation or edge between trees.
+- Siblings: measurement and wrap estimation, contentBounds, canvas flow elements, node drop and export ACL. Preserve LR output and existing explicit LR callers. Never rotate labels or swap returned dimensions. Keep invalid-size fallback and finite anchor validation.
+- Seams under test: TB uses measured widths for separation and heights for progression. Siblings follow array order left to right, children strictly below their parents for positive gaps. Supply bottom-to-top orientation from the shared projection. Preserve collapse pruning before layout.
+- Review focus: stable old LR coordinates, unequal heights and wide siblings, multilayer non-overlap, zero gap, mixed estimates, invisible descendants and independent floating trees.
+
+Required evidence: Vitest compares deterministic LR, TB with uneven measurements, wrapped CJK and Latin text, collapsed subtrees, incomplete measurements, custom gap, facing edges, bounds and negative floating anchors. In TB invalid measurements use the wrapped estimate and non-finite floating anchors fail. Confirm input unchanged and exercise existing consumers. Check geometry and size bounds here. Task 72.1 owns the 500-node production performance walk.

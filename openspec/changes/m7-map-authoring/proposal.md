@@ -270,3 +270,9 @@ The editor, map store, account persistence, AI tasks and both provider adapters,
 - Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
 - Blast radius: Changing a viewing preference must not silently restore old content, clear redo or lose a newer save.
 - Selected risk packs: shared editor state, locks and ordering, persisted compatibility, byte limits, errors and retry. Evidence floor: paired tests with per-file coverage, typecheck and boundaries.
+
+### Task 40.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: compact. Override to expanded because the shared geometry contract feeds canvas, drag and export.
+- Blast radius: Ignoring a measured dimension would overlap siblings or put a wrapped parent on top of its child.
+- Selected risk packs: geometry and order, shared layout schema, compatibility, invalid sizes and resource bounds. Evidence floor: paired tests with per-file coverage, typecheck and boundaries.

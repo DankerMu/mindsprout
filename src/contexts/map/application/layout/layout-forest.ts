@@ -1,7 +1,7 @@
 import { hierarchy, tree, type HierarchyNode } from 'd3-hierarchy';
 import type { MindMap, MindNode, NodeId, Position } from '../../domain/types';
 
-// Left-to-right tree layout (design D4, "Fixture — issue #8"). Pure: no mutation of the map or
+// Measured tree layout (design D4 and M7 D6). Pure: no mutation of the map or
 // options, no clock, no randomness — the same inputs give toStrictEqual outputs.
 //
 // Coordinate convention (shared with 3.2, 6.1 and 8.x):
@@ -10,11 +10,9 @@ import type { MindMap, MindNode, NodeId, Position } from '../../domain/types';
 //   stored position: every tree is laid out by the same routine with its root at (0, 0), then
 //   translated by its anchor; columns and rows are computed per tree from that tree's visible
 //   nodes only, so an edit in one tree never moves another (trees may overlap each other);
-// - columns: a node at depth d has x = Σ_{k<d} (widest visible node at depth k + gap), so nodes
-//   at different depths never overlap horizontally;
-// - rows: d3 tree() with nodeSize([1, 1]) and separation (height(a) + height(b)) / 2 + gap gives
-//   each vertical centre in pixels; adjacent same-depth nodes are at least that far apart, so
-//   same-depth boxes never overlap, and a parent is centred on its first and last child.
+// - advance by the maximum extent at each depth plus the gap: width for LR, height for TB;
+// - across that axis, d3 separates node centres by half of each box's span plus the gap.
+//   A parent is centred on its first and last child. The boxes themselves stay upright.
 //
 // Every root is laid out: positions, sizes and edges list the primary tree first, then each floating
 // tree in roots order, each in pre-order; no edge joins two roots. A collapsed node is positioned,
@@ -26,8 +24,7 @@ export interface NodeSize {
 }
 
 export interface LayoutOptions {
-  // Only LR exists in M1 (design Non-Goals); the parameter keeps the call sites stable.
-  direction: 'LR';
+  direction: 'LR' | 'TB';
   // Measured sizes from the rendered nodes (task 6.1); invalid or missing entries use the estimate.
   nodeSize?: ReadonlyMap<NodeId, NodeSize>;
   gap?: number;
@@ -37,7 +34,8 @@ export interface ForestLayout {
   positions: Map<NodeId, Position>;
   // The size actually used for every positioned node: same keys, same order as positions.
   sizes: Map<NodeId, NodeSize>;
-  edges: { source: NodeId; target: NodeId }[];
+  // Existing LR edges omit sides and join the parent's right to the child's left.
+  edges: { source: NodeId; target: NodeId; sides?: { source: 'bottom'; target: 'top' } }[];
 }
 
 // Used when options.gap is absent, not finite or negative; 0 lets boxes touch, never overlap.
@@ -195,16 +193,17 @@ function sizedTree(current: MindNode, nodeSize: LayoutOptions['nodeSize']): Size
   };
 }
 
-function widestPerDepth(root: HierarchyNode<SizedNode>): number[] {
-  const widest: number[] = [];
+function depthOffsets(root: HierarchyNode<SizedNode>, axis: keyof NodeSize, gap: number) {
+  const extents: number[] = [];
   root.each(({ depth, data }) => {
-    widest[depth] = Math.max(widest[depth] ?? 0, data.size.width);
+    extents[depth] = Math.max(extents[depth] ?? 0, data.size[axis]);
   });
-  return widest;
-}
-
-function heightOf({ data }: HierarchyNode<SizedNode>): number {
-  return data.size.height;
+  let offset = 0;
+  return extents.map((extent) => {
+    const start = offset;
+    offset = offset + extent + gap;
+    return start;
+  });
 }
 
 // One tree, root top-left at `anchor`: local coordinates (root at (0, 0)) plus the anchor.
@@ -216,18 +215,26 @@ function layoutTree(
 ): void {
   const gap = gapOf(options.gap);
   const root = hierarchy(sizedTree(treeRoot, options.nodeSize));
-  const widest = widestPerDepth(root);
+  const down = options.direction === 'TB';
+  const offsets = depthOffsets(root, down ? 'height' : 'width', gap);
+  const span = down ? 'width' : 'height';
   const rows = tree<SizedNode>()
     .nodeSize([1, 1])
-    .separation((a, b) => (heightOf(a) + heightOf(b)) / 2 + gap)(root);
-  const rootTop = rows.x - heightOf(rows) / 2;
+    .separation((a, b) => (a.data.size[span] + b.data.size[span]) / 2 + gap)(root);
+  const start = rows.x - rows.data.size[span] / 2;
   rows.eachBefore((current) => {
     const { id, size } = current.data;
-    const x = widest.slice(0, current.depth).reduce((sum, width) => sum + width + gap, 0);
-    const y = current.x - size.height / 2 - rootTop;
-    out.positions.set(id, { x: x + anchor.x, y: y + anchor.y });
+    const advance = offsets[current.depth] ?? 0;
+    const across = current.x - size[span] / 2 - start;
+    out.positions.set(id, {
+      x: anchor.x + (down ? across : advance),
+      y: anchor.y + (down ? advance : across),
+    });
     out.sizes.set(id, size);
-    if (current.parent !== null) out.edges.push({ source: current.parent.data.id, target: id });
+    if (current.parent !== null) {
+      const edge = { source: current.parent.data.id, target: id };
+      out.edges.push(down ? { ...edge, sides: { source: 'bottom', target: 'top' } } : edge);
+    }
   });
 }
 
