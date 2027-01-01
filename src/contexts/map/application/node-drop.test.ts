@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { deepFreeze, mapOf, node } from '../../../../tests/support/map-domain';
+import { deepFreeze, idsOf, mapOf, node, nodeIn } from '../../../../tests/support/map-domain';
+import type { MindMap } from '../domain/types';
+import { History } from './history/history';
 import { layoutForest, type ForestLayout } from './layout/layout-forest';
-import { dropRefusal, hitDropTarget, planNodeDrop } from './node-drop';
+import { captureNodeDrag, dropRefusal, hitDropTarget, planNodeDrop } from './node-drop';
 
 const map = mapOf(
   node('r', [node('a', [node('d')]), node('p')]),
@@ -233,5 +235,105 @@ describe('node drop', () => {
     expect(planNodeDrop(map, layout, ['f'], 'missing', at('p'), { x: 400, y: 300 })).toStrictEqual({
       refusal: 'stale',
     });
+  });
+});
+
+describe('group drops in the active layout', () => {
+  const forest = mapOf(
+    node('r', [node('b'), node('a', [node('d')]), node('c'), node('e'), node('p', [node('q')])]),
+  );
+  const selection = ['e', 'c', 'd', 'a', 'b'];
+  const position = { x: 390, y: 280 };
+
+  // A and B disagree on the two axes. C and E share both coordinates and
+  // precede A and B on their respective secondary axes despite the click order.
+  function capture(map: MindMap) {
+    const boxes = layoutForest(map, {
+      direction: map.layout ?? 'LR',
+      nodeSize: new Map([['p', { width: 170, height: 72 }]]),
+    });
+    boxes.positions.set('a', { x: 200, y: 80 });
+    boxes.positions.set('b', { x: 40, y: 200 });
+    boxes.positions.set('c', { x: 40, y: 80 });
+    boxes.positions.set('e', { x: 40, y: 80 });
+    boxes.positions.set('d', { x: 210, y: 100 });
+    boxes.positions.set('p', { x: 500, y: 300 });
+    return boxes;
+  }
+
+  function moveGroup(map: MindMap, boxes: ForestLayout, pointer: typeof position) {
+    const plan = planNodeDrop(map, boxes, selection, 'd', pointer, position);
+    if ('refusal' in plan) throw new Error(plan.refusal);
+    const history = new History();
+    history.beginGroup('drag');
+    const moved = plan.ops.reduce((current, op) => history.dispatch(current, op), map);
+    history.endGroup();
+    expect(history.undo(moved)).toStrictEqual(map);
+    expect(history.canUndo).toBe(false);
+    return moved;
+  }
+
+  it('captures and appends by visual axes then preorder, including a measured target edge', () => {
+    for (const [metadata, order] of [
+      [{}, ['c', 'e', 'a', 'b']],
+      [{ layout: 'LR' }, ['c', 'e', 'a', 'b']],
+      [{ layout: 'BOTH' }, ['c', 'e', 'a', 'b']],
+      [{ layout: 'TB' }, ['c', 'e', 'b', 'a']],
+    ] as const) {
+      const map = { ...forest, ...metadata };
+      const boxes = capture(map);
+      const drag = captureNodeDrag(map, boxes, selection, 'd');
+      expect(drag?.members.map(({ id }) => id)).toEqual(order);
+      const moved = moveGroup(map, boxes, { x: 669, y: 371 });
+      expect(idsOf(nodeIn(moved, 'p').children)).toEqual(['q', ...order]);
+      expect(idsOf(nodeIn(moved, 'a').children)).toEqual(['d']);
+    }
+  });
+
+  it('detaches in top-down order with offsets from the grabbed descendant', () => {
+    const map = { ...forest, layout: 'TB' } as const;
+    const boxes = capture(map);
+    const moved = moveGroup(map, boxes, { x: 670, y: 371 });
+    expect(moved.roots).toStrictEqual([
+      node('r', [node('p', [node('q')])]),
+      node('c', [], { position: { x: 220, y: 260 } }),
+      node('e', [], { position: { x: 220, y: 260 } }),
+      node('b', [], { position: { x: 220, y: 380 } }),
+      node('a', [node('d')], { position: { x: 380, y: 260 } }),
+    ]);
+  });
+
+  it('detaches and reattaches a measured left branch without allowing a self or cycle drop', () => {
+    const map = {
+      ...mapOf(node('r', [node('a'), node('b', [node('c')])])),
+      layout: 'BOTH',
+    } as const;
+    const options = {
+      direction: map.layout,
+      nodeSize: new Map([['b', { width: 160, height: 32 }]]),
+    };
+    const boxes = layoutForest(map, options);
+    for (const [x, refusal] of [
+      [-33, 'self'],
+      [-272, 'cycle'],
+    ] as const) {
+      expect(planNodeDrop(map, boxes, ['a', 'b'], 'b', { x, y: 5 }, position)).toStrictEqual({
+        refusal,
+      });
+    }
+    const detach = planNodeDrop(map, boxes, ['b'], 'b', position, position);
+    if (!('ops' in detach) || !detach.ops[0]) throw new Error('Expected detach');
+    const history = new History();
+    const floating = history.dispatch(map, detach.ops[0]);
+    const moved = layoutForest(floating, options);
+    expect(moved.positions.get('b')).toEqual(position);
+    expect(moved.positions.get('c')).toEqual({ x: 582, y: 280 });
+    const attach = planNodeDrop(floating, moved, ['b'], 'b', { x: 10, y: 5 }, position);
+    if (!('ops' in attach) || !attach.ops[0]) throw new Error('Expected reattachment');
+    const restored = history.dispatch(floating, attach.ops[0]);
+    expect(restored).toStrictEqual(map);
+    expect(layoutForest(restored, options).positions.get('b')).toEqual({ x: -192, y: 0 });
+    expect(history.undo(restored)).toStrictEqual(floating);
+    expect(history.undo(floating)).toStrictEqual(map);
   });
 });

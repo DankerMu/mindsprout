@@ -85,7 +85,9 @@ it('imports the untrimmed text under the right-clicked node, not the selected on
   act(() => {
     state().select('b');
   });
+  const view = screen.getByRole<HTMLButtonElement>('button', { name: '视图与操作' });
   chooseImport('a');
+  expect(view.disabled).toBe(true);
   expect(dialog()?.closest('[role="region"]')).toBeNull();
   expect(document.activeElement).toBe(textInput());
   expect(importButton().disabled).toBe(true);

@@ -1,4 +1,4 @@
-import type { Edge, Node } from '@xyflow/react';
+import { Position as Side, type Edge, type Node } from '@xyflow/react';
 import {
   isValidNodeSize,
   type ForestLayout,
@@ -20,6 +20,7 @@ interface MindNodeData extends Record<string, unknown> {
   hasChildren: boolean;
   // The primary root (roots[0]) or a floating root; derived from the map, never stored.
   isRoot: boolean;
+  bilateralRoot?: true;
 }
 
 export type MindFlowNode = Node<MindNodeData, 'mindNode'>;
@@ -69,6 +70,21 @@ function flowNodeOf(
   return flowNode;
 }
 
+// React Flow adopts measured nodes before the DOM observer sees the new left
+// handle. Supply its bounds in the same update as the first edge that uses it.
+function bilateralRoot(node: MindFlowNode) {
+  node.sourcePosition = Side.Right;
+  node.data.bilateralRoot = true;
+  const { width, height } = node.measured ?? {};
+  if (width === undefined || height === undefined) return;
+  const centre = { y: height / 2, width: 0, height: 0 };
+  node.handles = [
+    { ...centre, type: 'target', position: Side.Left, x: 0 },
+    { ...centre, type: 'source', position: Side.Right, x: width },
+    { ...centre, type: 'source', id: Side.Left, position: Side.Left, x: 0 },
+  ];
+}
+
 // One node per laid-out id, in layout order (layoutForest lists positions in the map's pre-order,
 // hidden nodes skipped). Never a width, height or style, and never layout.sizes: estimates written
 // back would be measured back and the layout would never converge. `measured` comes only from the
@@ -80,13 +96,35 @@ export function toFlowElements(
   measured: ReadonlyMap<NodeId, NodeSize>,
 ): { nodes: MindFlowNode[]; edges: Edge[] } {
   const nodes: MindFlowNode[] = [];
-  const roots = new Set(map.roots);
+  const roots = new Set(map.roots.map((root) => root.id));
+  // The incoming edge identifies the outward side even on a collapsed branch.
+  // Floating anchors can place a left branch anywhere in canvas coordinates.
+  const left = new Set<NodeId>();
+  const edges = layout.edges.map(({ source, target, sides }) => {
+    const edge: Edge = { id: target, source, target };
+    if (sides?.source === 'left') {
+      left.add(target);
+      if (roots.has(source)) edge.sourceHandle = Side.Left;
+    }
+    return edge;
+  });
   for (const current of preorder(map.roots)) {
     const position = layout.positions.get(current.id);
     if (position !== undefined) {
-      nodes.push(flowNodeOf(current, position, measured.get(current.id), roots.has(current)));
+      const node = flowNodeOf(current, position, measured.get(current.id), roots.has(current.id));
+      // React Flow remeasures handles when sourcePosition or targetPosition changes,
+      // including a side reassignment with unchanged box dimensions.
+      if (map.layout === 'TB') {
+        node.sourcePosition = Side.Bottom;
+        node.targetPosition = Side.Top;
+      } else if (left.has(current.id)) {
+        node.sourcePosition = Side.Left;
+        node.targetPosition = Side.Right;
+      } else if (node.data.isRoot && map.layout === 'BOTH') {
+        bilateralRoot(node);
+      }
+      nodes.push(node);
     }
   }
-  const edges = layout.edges.map(({ source, target }) => ({ id: target, source, target }));
   return { nodes, edges };
 }

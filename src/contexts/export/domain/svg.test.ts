@@ -136,6 +136,7 @@ const pair: ExportNode[] = [
 ];
 function boxes(y = 0): ImageLayout {
   return {
+    incoming: new Map([['c', 'right']]),
     positions: new Map([
       ['p', { x: 0, y: 0 }],
       ['c', { x: 184, y }],
@@ -160,6 +161,33 @@ it.each([
     expect(svg).toContain('<tspan x="265"');
   },
 );
+
+it.each([
+  ['left', 'M208 40 C178 40 178 116 148 116'],
+  ['bottom', 'M86 56 C86 78 270 78 270 100'],
+] as const)('connects the %s face with the specified cubic controls', (side, path) => {
+  const layout = boxes(76);
+  const positions =
+    side === 'left'
+      ? new Map([
+          ['p', { x: 184, y: 0 }],
+          ['c', { x: 0, y: 76 }],
+        ])
+      : layout.positions;
+  const svg = toSvg(
+    pair,
+    { ...layout, positions, incoming: new Map([['c', side]]) },
+    measure,
+    palette,
+  );
+  expect(svg).toContain(`<path d="${path}" stroke="#222222" fill="none"/>`);
+});
+
+it('refuses a missing edge orientation instead of drawing a disconnected edge', () => {
+  expect(() => toSvg(pair, { ...boxes(), incoming: new Map() }, measure, palette)).toThrow(
+    'Missing image geometry',
+  );
+});
 
 it('refuses missing layout data and invalid dimensions or measurements', () => {
   const draw = (layout: ImageLayout) => toSvg(pair, layout, measure, palette);

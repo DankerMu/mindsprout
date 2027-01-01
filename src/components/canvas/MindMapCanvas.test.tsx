@@ -571,3 +571,160 @@ describe('MindMapCanvas colour mode', () => {
     expect(modeClasses()).toStrictEqual(['dark']);
   });
 });
+
+it('updates facing handles on measured nodes and on both sides of every root', () => {
+  const map = mapOf(
+    node('r', [node('a'), node('b', [node('c')])]),
+    node('f', [node('u'), node('v', [node('w')])], { position: { x: 900, y: 120 } }),
+  );
+  const { rerender } = render(<MindMapCanvas map={map} />);
+  const ids = ['r', 'a', 'b', 'c', 'f', 'u', 'v', 'w'];
+  canvasObserverOf(observers()).fire(ids.map((id) => borderBoxEntry(mindNodeElement(id), 100, 32)));
+  reactFlowNodeObserverOf(observers()).fire(ids.map((id) => sizedWrapperEntry(id, 100, 32)));
+  const handles = (id: string, type: string) =>
+    Array.from(nodeWrapper(id).querySelectorAll('.react-flow__handle.' + type), (element) =>
+      element.getAttribute('data-handlepos'),
+    ).sort();
+  const right = ['left', 'right'];
+  const down = ['top', 'bottom'];
+  for (const [layout, exits, first, second, position] of [
+    ['TB', ['bottom'], down, down, { x: 66, y: 128 }],
+    ['BOTH', ['left', 'right'], right, ['right', 'left'], { x: -264, y: 0 }],
+    ['LR', ['right'], right, right, { x: 264, y: 32 }],
+  ] as const) {
+    rerender(<MindMapCanvas map={{ ...map, layout }} />);
+    for (const root of ['r', 'f']) {
+      expect(handles(root, 'source')).toEqual(exits);
+      expect(nodeWrapper(root).querySelectorAll(':scope > button')).toHaveLength(1);
+    }
+    for (const id of ['a', 'b', 'c', 'u', 'v', 'w']) {
+      const [incoming, outgoing] = id === 'a' || id === 'u' ? first : second;
+      expect(handles(id, 'target')).toEqual([incoming]);
+      expect(handles(id, 'source')).toEqual([outgoing]);
+      expect(nodeWrapper(id).style.visibility).toBe('visible');
+    }
+    expect(renderedPosition('c')).toEqual(position);
+  }
+});
+
+describe('viewport after a layout switch', () => {
+  function ready() {
+    sizeCanvas(800, 600);
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
+    const view = render(<MindMapCanvas map={rootWithChild()} />);
+    const pane = view.container.querySelector('.react-flow__pane');
+    if (!pane) throw Error('no pane');
+    const observer = canvasObserverOf(observers());
+    const measure = (id: string, width = 100, height = 32) => {
+      observer.fire([borderBoxEntry(mindNodeElement(id), width, height)]);
+    };
+    measure('r');
+    measure('a');
+    expect(viewportTransform()).toEqual({ x: 284, y: 284, zoom: 1 });
+    const show = (map: MindMap) => {
+      view.rerender(<MindMapCanvas map={map} />);
+    };
+    return { ...view, show, pane, measure, observer };
+  }
+
+  function settle() {
+    act(() => {
+      vi.advanceTimersToNextFrame();
+      vi.advanceTimersToNextFrame();
+    });
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('uses the latest measured visible bounds once and preserves later navigation', () => {
+    const { show, measure, pane } = ready();
+    dragViewport(pane, 1, 100);
+    show({ ...rootWithChild(), layout: 'LR' });
+    settle();
+    expect(viewportTransform()).toEqual({ x: 384, y: 284, zoom: 1 });
+    const map = mapOf(
+      node('r', [node('a', [node('hidden')], { collapsed: true })]),
+      node('f', [], { position: { x: -100, y: 860 } }),
+    );
+    show({ ...map, layout: 'TB' });
+    settle();
+    expect(viewportTransform()).toEqual({ x: 384, y: 284, zoom: 1 });
+    measure('f', 100, 50);
+    // Width 200, height 910. Padding leaves 546 px vertically, hence 60%.
+    settle();
+    expect(viewportTransform()).toEqual({ x: 400, y: 27, zoom: 0.6 });
+    dragViewport(pane, 1, 80);
+    const moved = viewportTransform();
+    expect(moved.x).toBe(480);
+    show({ ...map, layout: 'TB', title: 'renamed' });
+    measure('a', 180, 52);
+    settle();
+    expect(viewportTransform()).toEqual(moved);
+  });
+
+  it('supersedes a pending switch and uses the current direction after wrapping', () => {
+    const { show, measure } = ready();
+    show({ ...rootWithChild(), layout: 'TB' });
+    show({ ...rootWithChild(), layout: 'BOTH' });
+    measure('a', 4000);
+    settle();
+    expect(viewportTransform()).toEqual({ x: -116.5, y: 296, zoom: 0.25 });
+    show({ ...rootWithChild(), layout: 'TB' });
+    measure('a', 160, 72);
+    settle();
+    expect(viewportTransform()).toEqual({ x: 350, y: 232, zoom: 1 });
+  });
+
+  it.each(['pan', 'zoom'])('gives %s priority over delayed measurements', async (action) => {
+    const { show, pane, measure } = ready();
+    const large = mapOf(node('r', [node('a'), node('b')]));
+    show({ ...large, layout: 'TB' });
+    if (action === 'pan') dragViewport(pane, 1, 50);
+    else fireEvent.wheel(pane, { deltaY: 500, clientX: 100, clientY: 80 });
+    const moved = viewportTransform();
+    expect(moved).not.toEqual({ x: 284, y: 284, zoom: 1 });
+    measure('b');
+    settle();
+    expect(viewportTransform()).toEqual(moved);
+    // A second wheel event can continue the same gesture without a second
+    // move-start, this time after all boxes are measured and a fit is scheduled.
+    show({ ...large, layout: 'LR' });
+    act(() => {
+      vi.advanceTimersToNextFrame();
+    });
+    if (action === 'pan') dragViewport(pane, 1, 50);
+    else fireEvent.wheel(pane, { deltaY: 500, clientX: 100, clientY: 80 });
+    const continued = viewportTransform();
+    expect(continued).not.toEqual(moved);
+    settle();
+    expect(viewportTransform()).toEqual(continued);
+    if (action === 'zoom') await act(() => delay(200));
+    show({ ...large, layout: 'BOTH' });
+    settle();
+    expect(viewportTransform()).toEqual({ x: 350, y: 284, zoom: 1 });
+  });
+
+  it('drops pending frames on replacement and unmount even with matching node ids', () => {
+    const { show, observer, unmount } = ready();
+    show({ ...rootWithChild(), layout: 'TB' });
+    settle();
+    expect(viewportTransform()).toEqual({ x: 350, y: 252, zoom: 1 });
+    show({ ...rootWithChild(), layout: 'LR' });
+    const stale = borderBoxEntry(mindNodeElement('r'), 500, 100);
+    const replacement = { ...mapOf(node('r')), id: 'next' };
+    show(replacement);
+    observer.deliver([stale]);
+    settle();
+    expect(viewportTransform()).toEqual({ x: 0, y: 0, zoom: 1 });
+    const current = observers().find((entry) => entry.observed.has(mindNodeElement('r')));
+    if (!current) throw Error('no replacement observer');
+    current.fire([borderBoxEntry(mindNodeElement('r'), 140, 40)]);
+    expect(viewportTransform()).toEqual({ x: 330, y: 280, zoom: 1 });
+    show({ ...replacement, layout: 'TB' });
+    unmount();
+    settle();
+    expect(current.observed.size).toBe(0);
+  });
+});

@@ -329,6 +329,12 @@ describe('restoreVersion: map changes during the flight', () => {
         state.rename('新标题');
       },
     ],
+    [
+      'setLayout',
+      (state) => {
+        state.setLayout('TB');
+      },
+    ],
     ['createNode', (state) => state.createNode('a')],
     [
       'deleteSelection',

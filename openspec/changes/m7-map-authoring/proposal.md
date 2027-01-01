@@ -264,3 +264,75 @@ The editor, map store, account persistence, AI tasks and both provider adapters,
 - Issue type: test. Fixture level: expanded. Upstream suggested level: expanded (agree).
 - Blast radius: A metadata-only update could consume a content snapshot, overwrite another account or restore a stale direction.
 - Selected risk packs: owner isolation, persisted JSON, timestamps, version ordering and retention, compatibility and failure behavior. Evidence floor: paired tests with per-file coverage, typecheck and boundaries.
+
+### Task 39.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: Changing a viewing preference must not silently restore old content, clear redo or lose a newer save.
+- Selected risk packs: shared editor state, locks and ordering, persisted compatibility, byte limits, errors and retry. Evidence floor: paired tests with per-file coverage, typecheck and boundaries.
+
+### Task 40.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: compact. Override to expanded because the shared geometry contract feeds canvas, drag and export.
+- Blast radius: Ignoring a measured dimension would overlap siblings or put a wrapped parent on top of its child.
+- Selected risk packs: geometry and order, shared layout schema, compatibility, invalid sizes and resource bounds. Evidence floor: paired tests with per-file coverage, typecheck and boundaries.
+
+### Task 41.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: compact. Override to expanded because the shared geometry contract feeds canvas, drag and export.
+- Blast radius: Reordering children during layout would change side assignment, drag behavior and export order.
+- Selected risk packs: shared geometry, branch ordering, compatibility, bounds and invalid input. Evidence floor: paired tests with per-file coverage, typecheck and boundaries.
+
+### Task 42.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: Stale or incorrect handle bounds can detach an edge or cover a control even with correct tree coordinates.
+- Selected risk packs: shared renderer, measurement and ordering, interactions, accessibility and compatibility. Evidence floor: paired tests with per-file coverage, typecheck and boundaries.
+
+### Task 43.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: A late fit after manual navigation can lose the user’s place or move a newly opened map.
+- Selected risk packs: measurement timing, cancellation, geometry bounds, shared state, compatibility and motion preferences. Evidence floor: paired tests with per-file coverage, typecheck and boundaries.
+
+### Task 44.1
+
+- Issue type: feature. Fixture level: compact. Upstream suggested level: compact (agree, pure logic).
+- Blast radius: If append and detach order differ, undo or a subsequent layout may show unexpected siblings.
+- Selected risk packs: ordering, measured coordinates, refusal and compatibility. Evidence floor: scoped Vitest, typecheck and boundaries.
+
+### Task 45.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: A late release against different geometry could move unrelated nodes or leave layout changes permanently blocked.
+- Selected risk packs: gesture ownership, ordering and stale events, cancellation, interaction compatibility and errors. Evidence floor: paired tests with per-file coverage, typecheck and boundaries.
+
+### Task 46.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: Oriented positions with stale curve endpoints would export detached edges or clipped branches.
+- Selected risk packs: export schema and order, coordinate units, image compatibility, confidentiality, geometry errors and resource bounds. Evidence floor: paired tests with per-file coverage, typecheck and boundaries.
+
+### Task 47.1
+
+- Issue type: test. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: Comparing layouts only with each other would miss a shared ordering regression or loss of a hidden node.
+- Selected risk packs: public file formats, ordering, compatibility and encoding. Evidence floor: paired tests with per-file coverage, typecheck and boundaries.
+
+### Task 48.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: The header is shared with user and administrator actions. A misplaced control can block navigation, commit an edit or hide Stop.
+- Selected risk packs: public UI, focus and keyboard access, responsive geometry, editor busy state, persistence compatibility and documentation. Evidence floor: paired tests with per-file coverage, typecheck and boundaries.
+
+### Task 49.1
+
+- Issue type: test. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: A client-only preference or a stale restored layout could appear correct without another browser session.
+- Selected risk packs: cross-client isolation, ordering, saved state, restore, UI compatibility, timing and evidence privacy. Evidence floor: paired tests with per-file coverage, typecheck and boundaries.
+
+### Task 50.1
+
+- Issue type: test. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: A stale layout or missing hidden branch can reach one or both downloads despite a correct canvas.
+- Selected risk packs: file IO, coordinate units, pending writes and ordering, format compatibility, resource cleanup and error visibility. Evidence floor: paired tests with per-file coverage, typecheck and boundaries.

@@ -46,6 +46,7 @@ it('round-trips the same title as an OPML attribute and SVG text through the XML
   const text = 'A & B <C>';
   const roots = [{ ...leaf, title: text }];
   const layout = {
+    incoming: new Map(),
     positions: new Map([['leaf', { x: 0, y: 0 }]]),
     sizes: new Map([['leaf', { width: 114, height: 32, lines: [text] }]]),
     bounds: { minX: 0, minY: 0, maxX: 114, maxY: 32 },

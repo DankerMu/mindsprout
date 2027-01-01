@@ -433,3 +433,124 @@ Change surface: real PostgreSQL map repository and authenticated save, read and 
 - Review focus: no sleep-based window tests, before/after version IDs and timestamps, unchanged rows on rejection, no layout values copied into historical roots.
 
 Required evidence: pnpm test:integration on real local PostgreSQL 16 proves no version for layout-only or layout plus rename. A mixed roots and layout save one minute later still snapshots the overwritten roots. Preserve the 10-minute rule and 20-version retention, confirm restore for BOTH and absence, verify list order and isolation for two users. Run contract and type checks.
+
+## Task 39.1 contract
+
+Change surface: editor store metadata action, tree history and existing ordered autosave.
+
+- Invariant: omission and LR are the same effective direction. Same choice makes no change or notification. A real change touches only layout and updatedAt through existing metadata and ordered autosave. Preserve roots, selection, collapse, title, undo and redo. Undo or redo after switching must keep the current direction.
+- Siblings: 36.1 parser, save state, rename, history, load, restore, retry and downstream viewport and selector. No backfill on load. Honor store-owned editing, grouping, active AI and restore locks. Preserve bound repository and map identity across outstanding writes. Do not add another save queue.
+- Seams under test: real editor state, fake clock, repository writes and retry. Distinguish old and explicit values even with equal timestamps when restoring metadata, keep normal size-limit failure behavior and never silently truncate.
+- Review focus: no-op identity, effective timestamps, pending cross-map writes, failure state, retry and content history preservation.
+
+Required evidence: Vitest: omitted LR and same explicit choices do nothing. Two switches 200 ms apart save only the latest 500 ms after the second. Preserve selection and collapse. Undo, switch and redo without restoring stale metadata. Check no map and locked states, outstanding writes, retry with current layout and the 1 MiB save boundary including one byte over. Verify affected consumers and existing autosave tests.
+
+## Task 40.1 contract
+
+Change surface: shared layoutForest projection for upright top-down trees and facing edge orientation.
+
+- Invariant: one deterministic geometry implementation for LR and TB. A primary root starts at (0,0), each floating root stays at its exact anchor. Respect visible tree boundaries and original preorder. No mutation or edge between trees.
+- Siblings: measurement and wrap estimation, contentBounds, canvas flow elements, node drop and export ACL. Preserve LR output and existing explicit LR callers. Never rotate labels or swap returned dimensions. Keep invalid-size fallback and finite anchor validation.
+- Seams under test: TB uses measured widths for separation and heights for progression. Siblings follow array order left to right, children strictly below their parents for positive gaps. Supply bottom-to-top orientation from the shared projection. Preserve collapse pruning before layout.
+- Review focus: stable old LR coordinates, unequal heights and wide siblings, multilayer non-overlap, zero gap, mixed estimates, invisible descendants and independent floating trees.
+
+Required evidence: Vitest compares deterministic LR, TB with uneven measurements, wrapped CJK and Latin text, collapsed subtrees, incomplete measurements, custom gap, facing edges, bounds and negative floating anchors. In TB invalid measurements use the wrapped estimate and non-finite floating anchors fail. Confirm input unchanged and exercise existing consumers. Check geometry and size bounds here. Task 72.1 owns the 500-node production performance walk.
+
+## Task 41.1 contract
+
+Change surface: shared measured forest projection and per-edge orientation for BOTH.
+
+- Invariant: the original full root child array determines side. A/C right, B/D left. Restart for each floating tree, maintain top-to-bottom order per side and keep all descendants on the same side. Never reorder the stored map or emitted preorder. Only a structural edit may reindex siblings.
+- Siblings: shared LR and TB calculation, visible layout bounds, history, later canvas, drop ranking and image export. Preserve LR and TB, upright box measurements, collapsed pruning, anchor validation and position of every root.
+- Seams under test: measure unequal children and grandchildren on each side. Advance horizontally beyond the facing edges, including left-to-right attachment for every mirrored edge. No overlap within one tree, even with zero gap and unequal widths. Distinct trees may overlap.
+- Review focus: one canonical layout routine, no duplicate roots or synthetic edges, negative bounds, stable identity on collapse and reindex on delete then undo.
+
+Required evidence: Vitest checks alternating siblings, descendants and facing sides, repeated roots and fixed anchors, collapsed siblings/roots, odd and single-child cases, invalid measurements and non-finite anchors, deterministic order and bounds, deletion and undo, LR/TB and downstream regressions.
+
+## Task 42.1 contract
+
+Change surface: canvas projection, React Flow nodes and edges and the exterior collapse control.
+
+- Invariant: use map.layout with omission meaning LR and the single shared projection. Connect facing midpoints, including both sides of each bilateral root. Do not derive left/right from global coordinates. Keep one control on the exterior of each parent, below in TB, outward on BOTH branches and right on LR or bilateral roots.
+- Siblings: measured sizes, collapse metadata including hidden descendants, React Flow handle identity and remeasurement, selection, logical keyboard navigation, floating trees and original tree order. Preserve LR styling, focus, editing and touch hit areas. Do not rotate titles or include controls in node measurements.
+- Seams under test: actual canvas data and renderer, mixed depths, side reassignment on edit and undo, layout changes with unchanged measured sizes, collapsed branches without visible outgoing edges and independent floating roots.
+- Review focus: avoid stale handles or extra control copies when changing layouts, keep arrow navigation logical and selected nodes stable, ensure no console errors in a real browser.
+
+Required evidence: Vitest covers measured incoming and outgoing edges, both root handles, control position and counts, selection, collapse and keyboard navigation in LR, TB and BOTH. Playwright loads saved layouts and checks visible edges and controls in the actual DOM with screenshots and zero console errors. Run affected layout and canvas suites and pnpm e2e.
+
+## Task 43.1 contract
+
+Change surface: canvas viewport lifecycle on effective layout changes.
+
+- Invariant: one settled automatic fit per effective layout change. Treat absent layout and LR as equal. Use visible measured bounds across all trees with the existing padding and 25–100% automatic limits, centred at the minimum for oversized content. Exclude hidden descendants. Preserve prior single-node opening and explicit manual fit behavior.
+- Siblings: measured sizes, viewport initialization, ordinary edit reveal, manual pan/zoom, reduced motion, replacement and unmount. Keep selection, tree structure, collapsed flags and anchor positions. Do not persist zoom or recenter on ordinary edits.
+- Seams under test: rerender with the same map ID and a new direction, existing measurements, delayed measurements, stale callbacks, hidden and floating nodes. A later switch supersedes outstanding work. User navigation and unmount cancel pending fits. Do not replay an old map’s fit.
+- Review focus: stale measurement and cancellation races, repeated identical choices, actual visible bounds after wrapping, continued manual navigation.
+
+Required evidence: Vitest checks centre, padding, normal zoom and both limits with all visible trees, one fit per effective change, rapid supersession, cancellation by manual navigation, replacement and unmount, no fit on ordinary edits, LR omission or same choice. Verify motion and opening regressions. Playwright plus screenshot and zero console errors for the canvas.
+
+## Task 45.1 contract
+
+Change surface: active canvas node drag and editor layout-change guard.
+
+- Invariant: the drag owns its captured map, measured projection, membership and input identity until stop or cancellation. Refuse an effective layout switch during an active drag without touching content, history, autosave, selection or viewport. Expose the actual guard to downstream menu code without adding a second gesture implementation.
+- Siblings: 39.1 setLayout, 42.1 canvas handles, 44.1 node drop, store commit and 48.1 command enablement. Preserve existing threshold, click, keyboard, tap, multi-touch, cancellation, motion and one-step history behavior.
+- Seams under test: real editor actions and the canvas drag hook. Replacement (including reused node IDs), remeasurement or changed membership invalidates old mouse or touch release. Cancel on blur, Escape, pointer or touch cancellation and unmount. A stale event or cleanup cannot release a newer owner.
+- Review focus: no sticky lock or stale operation, no extra render-driven cancellation, immediate busy state and safe recovery for next mouse or touch gesture.
+
+Required evidence: Vitest covers live refusal, stale stop on replacement and reflow for pointer and touch, cancellation, teardown, new valid gesture and one undo. Exercise normal and refused drops, absence of stale save or history and direction switch after release. Playwright verifies drag and touch with screenshot evidence and no console errors. Run pnpm e2e.
+
+## Task 46.1 contract
+
+Change surface: export ACL, measured expanded geometry and SVG serialisation feeding PNG.
+
+- Invariant: use the editor’s current unsaved direction and export-specific measured boxes through the one shared forest projection. Expand every node without changing the original. Keep primary and floating anchors even on overlap. Preserve padded negative extents, preorder, title wrapping and one path per true edge.
+- Siblings: 40.1 and 41.1 measured orientations, export ACL and image read model, SVG writer and PNG rasterisation. Keep LR as the absent default and preserve image scale limits. No node notes, selection or controls in the output. Keep Markdown and OPML independent.
+- Seams under test: once oriented, start and end at facing midpoints. Horizontal controls use the midpoint x at each endpoint y, including mirrored sides. Downward controls use midpoint y at each endpoint x. No second direction algorithm or dependency on saved state.
+- Review focus: asymmetric measured sizes, mirrored descendants, hidden branches, orientation in floating trees, missing or invalid inputs, no partial SVG and existing privacy rules.
+
+Required evidence: Vitest checks exact horizontal, left and vertical cubic paths, sizes, 24 px padding, negative anchors and overlapping expanded roots, omitted LR parity, invalid measurement and unchanged input. Verify PNG consumes the same SVG, existing size limits and absence of notes and controls. Run affected export and layout suites.
+
+## Task 47.1 contract
+
+Change surface: structural export contract tests at the export ACL and both existing serialisers.
+
+- Invariant: only changing the visual direction cannot change either structural file. Preserve the map’s original root and descendant order, including hidden children and notes. Never include layout or positional metadata.
+- Siblings: toReadModel, toMarkdown, toOpml, the current map title and UTF-8 file encoding. Keep both serializers canonical and verify from a full map input. Do not derive expected strings by running the same serializer.
+- Seams under test: same shared forest with interleaved odd and even branches, a collapsed subtree, notes and floating roots. Test original omission, explicit LR, TB and BOTH. Keep inputs unmodified.
+- Review focus: exact bytes, including separators, escaping, structure and line endings, compared to independent expectations rather than only cross-direction equality.
+
+Required evidence: Vitest asserts full UTF-8 byte equality for both formats against fixed expectations in each direction and rejects a controlled reordered or incomplete comparison. Run existing structural suites, typecheck and boundaries.
+
+## Task 48.1 contract
+
+Change surface: shared responsive view menu and effective layout selection on desktop and in 更多.
+
+- Invariant: a single accessible group in order LR, TB, BOTH with exactly one selected. Use current store metadata, default absent LR and existing setLayout. No write or viewport jump for the effective choice. No model needed. Preserve focus and keyboard navigation.
+- Siblings: header, 更多, session entries, 导出, 版本, 对话, save and AI status, busy states, active drag, editing, modal and restore. Recheck locks during action. A blocked action must not commit or change the map. Keep existing controls reachable, including Stop. Do not expose a placeholder regeneration item.
+- Seams under test: desktop 视图与操作 after 版本 and before 对话, and below 640 only as a submenu immediately before the final 导出 and 版本 entries. Dismissal returns focus to the trigger at the current width. Keep the selector available when AI is unavailable. Sync current user-facing LR-only limitations while preserving original historical requirements.
+- Review focus: no overflow at 640 and 1280, narrow ordinary and administrator order at 390, active marks, click/keyboard behavior, identity changes and blocked commands.
+
+Required evidence: Vitest and Playwright verify exact order, active states for all layouts, keyboard operation, Escape and focus return on both widths, busy and unavailable cases, saved direction and unchanged prior controls. Run pnpm e2e with screenshots at 390, 640 and 1280, no unexpected console errors, docs and affected coverage.
+
+## Task 49.1 contract
+
+Change surface: Playwright editor acceptance with two independent clients, two maps and real local persistence.
+
+- Invariant: direction belongs to the map, survives autosave and restore, and does not create a version by itself. Omitted layout stays absent until changed. A second map still opens LR.
+- Siblings: 36.1–39.1 persistence, 41.1–43.1 measured layout and 48.1 selector. Use separate real browser contexts for one synthetic account, no shared client caches or mocked persistence. Read original and restored content through the normal UI and local map service.
+- Seams under test: visible branch positions and current radio mark, network save completion, fresh open or reload, same-owner control map, new content version and restore. Check version list before and after content changes. Cleanup contexts and capture errors on both pages.
+- Review focus: no timing assumptions about autosave, real evidence on both widths, no secrets or session state in files or output.
+
+Required evidence: pnpm e2e with mock: old LR to BOTH, saved geometry in an independent browser, second map unchanged LR, zero layout-only snapshots, real content edit creates a version, restore retains BOTH and the earlier roots on subsequent read. Inspect narrow and desktop screenshots and require zero unexpected browser errors.
+
+## Task 50.1 contract
+
+Change surface: Playwright coverage of editor image downloads while a layout write is pending.
+
+- Invariant: the two real downloads reflect the same current fully expanded tree even while storage still holds the earlier direction. The canvas stays collapsed and the floating root keeps its anchor.
+- Siblings: editor layout menu, save controls, export menu, SVG producer and PNG rasterization. Preserve existing LR and structural export tests.
+- Seams under test: hold writes through paired downloads, inspect the actual SVG geometry and decoded PNG pixels against the fixture, including the floating subtree. A stale or incomplete image must fail even if its dimensions are valid.
+- Review focus: independent layout expectations, image scale and bounds, no sleeps, release held requests on failure, use test-owned download paths and synthetic data only.
+
+Required evidence: pnpm e2e with mock: hold saves after switching from LR. In BOTH assert A and C right, B left, hidden D further left. In TB assert A, B, C below the root in order and D below B. Check both images for each direction with floating tree and bounds, verify the editor still hides D and saves resume. Inspect screenshots and require no unexpected browser errors.

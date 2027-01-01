@@ -128,6 +128,7 @@ test.describe('note-drawer', () => {
       '备注',
       '模型设置',
       '退出登录',
+      '视图与操作',
       '导出',
       '版本',
     ]);
@@ -149,7 +150,7 @@ test.describe('note-drawer', () => {
     await openNote(page);
     // The header row stays operable, and the open drawer's own entry leaves it open.
     await more(page).click();
-    await expect(overflow(page).getByRole('menuitem')).toHaveCount(6);
+    await expect(overflow(page).getByRole('menuitem')).toHaveCount(7);
     await expect(drawer(page)).toBeVisible();
     await entry(page, '备注').click();
     await expect(overflow(page)).toHaveCount(0);

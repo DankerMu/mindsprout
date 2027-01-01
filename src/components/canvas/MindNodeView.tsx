@@ -36,10 +36,9 @@ export const NODE_COLOR_CLASSES: Record<ColorToken, string> = {
 const NODE_BOX =
   'box-border flex w-max min-h-8 items-center gap-1.5 rounded-md px-3 py-1.5 text-sm leading-5';
 const INDICATOR = 'flex-none text-xs text-muted-foreground';
-// Hidden but laid out: React Flow places edge ends from each handle's getBoundingClientRect, which
-// display: none would zero. React Flow's stylesheet is unlayered and beats any layered utility, so
-// these are important.
-const HANDLE = 'opacity-0! pointer-events-none!';
+// React Flow attaches to the outer edge of a handle. A zero-size, positioned
+// handle keeps that endpoint on the box itself, including when zoomed.
+const HANDLE = 'opacity-0! pointer-events-none! size-0! min-h-0! min-w-0! border-0!';
 
 interface NodeLook {
   color: ColorToken | null;
@@ -83,7 +82,15 @@ function useMeasuredBox(id: NodeId) {
   );
 }
 
-function MindNodeBody({ id, data, selected, width, height }: NodeProps<MindFlowNode>) {
+function MindNodeBody({
+  id,
+  data,
+  selected,
+  width,
+  height,
+  sourcePosition = Position.Right,
+  targetPosition = Position.Left,
+}: NodeProps<MindFlowNode>) {
   const measuredBox = useMeasuredBox(id);
   const titleEditing = useContext(TitleEditingContext);
   // Kept from mount until the fade ends: React reinserts wrappers when a move reorders them, and a
@@ -94,7 +101,7 @@ function MindNodeBody({ id, data, selected, width, height }: NodeProps<MindFlowN
   };
   return (
     <>
-      <Handle type="target" position={Position.Left} isConnectable={false} className={HANDLE} />
+      <Handle type="target" position={targetPosition} isConnectable={false} className={HANDLE} />
       <div
         ref={measuredBox}
         className={classNameOf({ color: data.color, selected, isRoot: data.isRoot, entering })}
@@ -120,9 +127,23 @@ function MindNodeBody({ id, data, selected, width, height }: NodeProps<MindFlowN
         )}
       </div>
       {data.hasChildren && (
-        <CollapseControl id={id} hiddenCount={data.hiddenCount} selected={selected} />
+        <CollapseControl
+          id={id}
+          hiddenCount={data.hiddenCount}
+          selected={selected}
+          side={sourcePosition}
+        />
       )}
-      <Handle type="source" position={Position.Right} isConnectable={false} className={HANDLE} />
+      <Handle type="source" position={sourcePosition} isConnectable={false} className={HANDLE} />
+      {data.bilateralRoot && (
+        <Handle
+          type="source"
+          id={Position.Left}
+          position={Position.Left}
+          isConnectable={false}
+          className={HANDLE}
+        />
+      )}
     </>
   );
 }

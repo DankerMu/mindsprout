@@ -218,6 +218,7 @@ test.describe('editor-narrow-header', () => {
       '备注',
       '模型设置',
       '退出登录',
+      '视图与操作',
       '导出',
       '版本',
     ]);
@@ -244,6 +245,7 @@ test.describe('editor-narrow-header', () => {
       '管理后台',
       '模型设置',
       '退出登录',
+      '视图与操作',
       '导出',
       '版本',
     ]);
@@ -293,6 +295,9 @@ test.describe('editor-narrow-header', () => {
     await page.getByRole('textbox', { name: '主题' }).fill('学习 TypeScript');
     await page.getByRole('button', { name: '生成', exact: true }).click();
     expectOneRow(await rowSample(page, true), RUNNING);
+    await openOverflow(page);
+    await expect(entry(page, '视图与操作')).toBeDisabled();
+    await page.keyboard.press('Escape');
     await stopFromRow(page);
     await expectStopped(page, release, 1);
     await expect(page.locator('.react-flow__node')).toHaveText(['新导图']);
@@ -324,6 +329,9 @@ test.describe('editor-narrow-header', () => {
     await page.getByRole('textbox', { name: '粘贴文本' }).fill(PASTED);
     await page.getByRole('button', { name: '导入', exact: true }).click();
     expectOneRow(await rowSample(page, true), RUNNING);
+    await openOverflow(page);
+    await expect(entry(page, '视图与操作')).toBeDisabled();
+    await page.keyboard.press('Escape');
     await stopFromRow(page);
     await expectStopped(page, release, 1);
     await expect(page.locator('.react-flow__node')).toHaveText(['新导图']);

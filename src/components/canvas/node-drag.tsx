@@ -2,12 +2,14 @@ import { useReactFlow, type NodeChange, type OnNodeDrag } from '@xyflow/react';
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
   type RefObject,
 } from 'react';
+import type { EditorState } from '../../contexts/map/application/editor-store/editor-store';
 import { findNode } from '../../contexts/map/application/editor-store/selection';
 import type { ForestLayout } from '../../contexts/map/application/layout/layout-forest';
 import {
@@ -23,7 +25,7 @@ import type { CanvasSelection } from './selection-input';
 // The shared-layer class (globals.css) that animates layout changes on the React Flow root.
 export const CANVAS_MOTION = 'canvas-motion';
 
-export interface CanvasDrag {
+export interface CanvasDrag extends Pick<EditorState, 'beginNodeDrag'> {
   commitDrop: (expectedMap: MindMap, selection: readonly string[], ops: readonly TreeOp[]) => void;
 }
 interface Gesture {
@@ -32,6 +34,7 @@ interface Gesture {
   source: MindNode;
   touchId: number | null;
   drag: DragSnapshot;
+  release: () => boolean;
 }
 interface Preview extends Gesture {
   position: Position;
@@ -60,18 +63,26 @@ function captureGesture(
   selectedIds: readonly string[],
   id: string,
   event: MouseEvent | TouchEvent,
+  controls: CanvasDrag,
 ): Gesture | null {
   const touchId = 'changedTouches' in event ? event.changedTouches[0]?.identifier : null;
   if (touchId === undefined) return null;
   const source = findNode(map, id);
   const drag = captureNodeDrag(map, layout, selectedIds, id);
   if (source === undefined || drag === undefined) return null;
-  return { map, layout, source, touchId, drag };
+  const release = controls.beginNodeDrag(map);
+  return release ? { map, layout, source, touchId, drag, release } : null;
 }
 
 function useNativeDragInputs(gesture: RefObject<Gesture | null>, cancel: () => void) {
   const inputs = useRef({ mouseDown: false, touches: 0, colliding: false });
   useEffect(() => {
+    // Pointer IDs and Touch identifiers are different namespaces. Remember the
+    // pointer that preceded the gesture, not the most recent additional finger.
+    let pointerId: number | undefined;
+    const pointerDown = (event: PointerEvent) => {
+      if (gesture.current === null && event.button === 0) pointerId = event.pointerId;
+    };
     const interrupt = () => {
       inputs.current.colliding = true;
       cancel();
@@ -79,6 +90,7 @@ function useNativeDragInputs(gesture: RefObject<Gesture | null>, cancel: () => v
     const releaseIfIdle = () => {
       if (!inputs.current.mouseDown && inputs.current.touches === 0) {
         inputs.current.colliding = false;
+        pointerId = undefined;
       }
     };
     const mouseDown = (event: MouseEvent) => {
@@ -102,12 +114,17 @@ function useNativeDragInputs(gesture: RefObject<Gesture | null>, cancel: () => v
     };
     const touchEnd = (event: TouchEvent) => {
       inputs.current.touches = event.touches.length;
-      if (event.type === 'touchcancel') cancel();
+      const current = gesture.current;
+      if (event.type === 'touchcancel' && current && releasePoint(current.touchId, event)) cancel();
       releaseIfIdle();
     };
     const resetInputs = () => {
+      pointerId = undefined;
       inputs.current = { mouseDown: false, touches: 0, colliding: false };
       cancel();
+    };
+    const pointerCancel = (event: PointerEvent) => {
+      if (pointerId === undefined || event.pointerId === pointerId) resetInputs();
     };
     const escape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') cancel();
@@ -119,7 +136,8 @@ function useNativeDragInputs(gesture: RefObject<Gesture | null>, cancel: () => v
     window.addEventListener('touchmove', touchMove, true);
     window.addEventListener('touchend', touchEnd, true);
     window.addEventListener('touchcancel', touchEnd, true);
-    window.addEventListener('pointercancel', resetInputs);
+    window.addEventListener('pointerdown', pointerDown, true);
+    window.addEventListener('pointercancel', pointerCancel, true);
     window.addEventListener('blur', resetInputs);
     window.addEventListener('keydown', escape);
     return () => {
@@ -130,7 +148,8 @@ function useNativeDragInputs(gesture: RefObject<Gesture | null>, cancel: () => v
       window.removeEventListener('touchmove', touchMove, true);
       window.removeEventListener('touchend', touchEnd, true);
       window.removeEventListener('touchcancel', touchEnd, true);
-      window.removeEventListener('pointercancel', resetInputs);
+      window.removeEventListener('pointerdown', pointerDown, true);
+      window.removeEventListener('pointercancel', pointerCancel, true);
       window.removeEventListener('blur', resetInputs);
       window.removeEventListener('keydown', escape);
     };
@@ -154,10 +173,12 @@ export function useNodeDrag(
   const [quiescing, setQuiescing] = useState(false);
   const enabled = controls !== undefined && selection?.editing === null && !selection.generating;
   const cancel = useCallback(() => {
-    if (gesture.current !== null) setQuiescing(true);
+    const current = gesture.current;
+    if (current !== null) setQuiescing(true);
     gesture.current = null;
     setActive(null);
     setPreview(null);
+    return current?.release() ?? false;
   }, []);
   const inputs = useNativeDragInputs(gesture, cancel);
 
@@ -173,7 +194,12 @@ export function useNodeDrag(
   }, [quiescing]);
 
   // Identity cleanup must not reorder native capture listeners behind D3's release handler.
-  useEffect(() => cancel, [map, layout, enabled, cancel]);
+  useLayoutEffect(
+    () => () => {
+      cancel();
+    },
+    [map, layout, enabled, cancel],
+  );
 
   const selectedIds = selection?.selectedIds;
   const membershipMatches = useCallback(
@@ -183,7 +209,7 @@ export function useNodeDrag(
     [selectedIds],
   );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (gesture.current !== null && !membershipMatches(gesture.current)) cancel();
   }, [membershipMatches, cancel]);
 
@@ -206,7 +232,7 @@ export function useNodeDrag(
       cancel();
       return;
     }
-    const current = captureGesture(map, layout, selection.selectedIds, node.id, event);
+    const current = captureGesture(map, layout, selection.selectedIds, node.id, event, controls);
     if (current === null) return;
     gesture.current = current;
     setActive(current);
@@ -234,7 +260,7 @@ export function useNodeDrag(
     if (current.source.id !== node.id) return;
     const point = releasePoint(current.touchId, event);
     if (point === undefined) return;
-    cancel();
+    if (!cancel()) return;
     if (blocked(event.target) || isClick(node.position, current.drag.anchor, getZoom())) return;
     const pointer = screenToFlowPosition({ x: point.clientX, y: point.clientY });
     const plan = planNodeDrop(

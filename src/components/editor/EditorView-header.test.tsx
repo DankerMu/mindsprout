@@ -76,7 +76,7 @@ function expectIdle(): void {
 }
 
 describe('EditorView header', () => {
-  it('holds back link, title, save status, AI status, 导出, 版本, 对话 and then the header content', () => {
+  it('holds back link, title, save status, AI status, 导出, 版本, 视图与操作, 对话 and then the header content', () => {
     setup();
     const children = [...header().children];
     expect(children).toStrictEqual([
@@ -86,6 +86,7 @@ describe('EditorView header', () => {
       aiStatus(),
       within(header()).getByRole('button', { name: '导出' }),
       within(header()).getByRole('button', { name: '版本' }),
+      within(header()).getByRole('button', { name: '视图与操作' }),
       within(header()).getByRole('button', { name: '对话' }),
       within(header()).getByTestId('header-content'),
     ]);
@@ -109,6 +110,7 @@ describe('EditorView header', () => {
   it.each(SESSIONS)('shows AI 正在生成… and 停止生成 during a $kind session', async ({ start }) => {
     const { source, state } = setup();
     const versions = within(header()).getByRole<HTMLButtonElement>('button', { name: '版本' });
+    const view = within(header()).getByRole<HTMLButtonElement>('button', { name: '视图与操作' });
     let session!: ReturnType<Start>;
     act(() => {
       session = start(state(), source);
@@ -117,6 +119,7 @@ describe('EditorView header', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     const trigger = () => within(header()).getByRole<HTMLButtonElement>('button', { name: '导出' });
     expect(versions.disabled).toBe(true);
+    expect(view.disabled).toBe(true);
     expect(trigger().disabled).toBe(true);
     expect(state().generating).toBe(true);
     expect(within(aiStatus()).getByText('AI 正在生成…').tagName).not.toBe('BUTTON');
@@ -130,6 +133,7 @@ describe('EditorView header', () => {
     });
     expect(trigger().disabled).toBe(false);
     expect(versions.disabled).toBe(false);
+    expect(view.disabled).toBe(false);
     expect(state().generating).toBe(false);
     expectIdle();
   });

@@ -1,7 +1,8 @@
 import { expect, type Page } from '@playwright/test';
 import * as fs from 'node:fs';
 import type { MindMap, MindNode } from '../src/contexts/map/domain/types';
-import { position } from './support/canvas-geometry';
+import { viewportOf } from './support/viewport';
+import { edgeGeometry, panAcrossCanvas, position, type Box } from './support/canvas-geometry';
 import {
   A,
   B,
@@ -17,6 +18,7 @@ import {
   undo,
 } from './support/context-menu';
 import { test } from './support/session';
+import { envelopeOf, seedRecords } from './support/seed';
 import { seedTheme } from './support/theme';
 
 // Delta canvas-editing "Collapse control on the node" and canvas-layout "Collapsed nodes hide their
@@ -256,4 +258,103 @@ test.describe('touch', () => {
     await expect.poll(() => positions(page, visible)).toEqual(before.at);
     await expect(undo(page)).toBeDisabled();
   });
+});
+
+type Facing = 'left' | 'right' | 'top' | 'bottom';
+
+function midpoint(rect: Box, side: Facing) {
+  return {
+    x: rect.x + rect.width * (side === 'left' ? 0 : side === 'right' ? 1 : 0.5),
+    y: rect.y + rect.height * (side === 'top' ? 0 : side === 'bottom' ? 1 : 0.5),
+  };
+}
+
+async function facingEdge(
+  page: Page,
+  source: string,
+  target: string,
+  side: 'left' | 'right' | 'bottom',
+) {
+  await expect(async () => {
+    const [edge] = await edgeGeometry(page, [{ source, target }]);
+    if (!edge) throw Error('Missing edge');
+    const from = midpoint(edge.source.node, side);
+    const to = midpoint(
+      edge.target.node,
+      side === 'left' ? 'right' : side === 'right' ? 'left' : 'top',
+    );
+    for (const coord of ['x', 'y'] as const) {
+      expect(Math.abs(edge.start[coord] - from[coord])).toBeLessThanOrEqual(1);
+      expect(Math.abs(edge.end[coord] - to[coord])).toBeLessThanOrEqual(1);
+    }
+  }).toPass({ timeout: 5000 }); // Allow the edge path to settle after React Flow updates its handle bounds.
+}
+
+for (const layout of ['LR', 'TB', 'BOTH'] as const) {
+  test('Measured canvas edges and collapse control in ' + layout, async ({ page }) => {
+    await loadMap(page, { ...MAP, layout });
+    const main = layout === 'TB' ? 'bottom' : 'right';
+    const other = layout === 'BOTH' ? 'left' : main;
+    await facingEdge(page, 'r', 'a', main);
+    await facingEdge(page, 'r', 'b', other);
+    await facingEdge(page, 'b', 'ba', other);
+    await facingEdge(page, 'f', 'fc', other);
+    await facingEdge(page, 'fc', 'fd', other);
+    await box(page, 'b').click();
+    const collapse = control(page, 'b', '折叠子节点');
+    const centrePoint = await centre(collapse);
+    const node = await box(page, 'b').boundingBox();
+    if (!node) throw Error('Missing branch');
+    const point = midpoint(node, other);
+    if (other === 'bottom') {
+      expect(centrePoint.y).toBeGreaterThan(point.y);
+      expect(Math.abs(centrePoint.x - point.x)).toBeLessThanOrEqual(1);
+    } else {
+      expect((centrePoint.x - point.x) * (other === 'left' ? -1 : 1)).toBeGreaterThan(0);
+      expect(Math.abs(centrePoint.y - point.y)).toBeLessThanOrEqual(1);
+    }
+    await page.screenshot({ path: EVIDENCE + '/1076-' + layout + '.png' });
+    await collapse.click();
+    await expect(control(page, 'b', '展开子节点（已折叠 1 个节点）')).toBeVisible();
+    expect(await selectedIds(page)).toEqual(['b']);
+    await page.keyboard.press('ControlOrMeta+z');
+    await facingEdge(page, 'b', 'ba', other);
+    if (layout === 'BOTH') {
+      await box(page, 'a').click();
+      await page.keyboard.press('Delete');
+      await facingEdge(page, 'r', 'b', 'right');
+      await facingEdge(page, 'b', 'ba', 'right');
+      await page.keyboard.press('ControlOrMeta+z');
+      await facingEdge(page, 'r', 'b', 'left');
+      await facingEdge(page, 'b', 'ba', 'left');
+    }
+  });
+}
+
+test('Measured canvas edges follow a new direction on restore without resizing nodes', async ({
+  page,
+}) => {
+  await loadMap(page);
+  await facingEdge(page, 'r', 'b', 'right');
+  await panAcrossCanvas(page, 'left');
+  const panned = await viewportOf(page);
+  // Another client saved BOTH and changed the content. Restoring the original
+  // tree in this tab keeps the live direction while all box sizes stay equal.
+  const renamed = { ...ROOT, text: 'Revision' };
+  const updated: MindMap = { ...MAP, layout: 'BOTH', roots: [renamed, F] };
+  await seedRecords(page, [envelopeOf(updated)]);
+  await page.getByRole('button', { name: '版本', exact: true }).click();
+  const history = page.getByRole('dialog', { name: '版本历史' });
+  await history.getByRole('listitem').getByRole('button').click();
+  await page.getByRole('alertdialog').getByRole('button', { name: '恢复' }).click();
+  await expect(history).toHaveCount(0);
+  await expect.poll(() => viewportOf(page)).not.toEqual(panned);
+  await facingEdge(page, 'r', 'b', 'left');
+  await facingEdge(page, 'b', 'ba', 'left');
+  const fitted = await viewportOf(page);
+  await page.screenshot({ path: EVIDENCE + '/1077-layout-fit.png' });
+  // The settled viewport should match reopening the identical measured forest.
+  await page.reload();
+  await expect(page.getByTestId('map-editor-ready')).toBeVisible();
+  await expect.poll(() => viewportOf(page)).toEqual(fitted);
 });

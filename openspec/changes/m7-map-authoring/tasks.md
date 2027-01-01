@@ -616,13 +616,15 @@ Minimal mergeable slice: atomic: Only a full save-to-restore sequence detects ac
 
 ## 39. Save an effective direction outside undo history
 
-- [ ] 39.1 Set effective layout through the existing metadata and ordered autosave path. Default omission to LR. Preserve selection, collapse, undo and redo. Block changes under existing editor locks and handle the 1 MiB save bound.
+- [x] 39.1 Set effective layout through the existing metadata and ordered autosave path. Default omission to LR. Preserve selection, collapse, undo and redo. Block changes under existing editor locks and handle the 1 MiB save bound.
   - Module: Editor map state
   - Current: The application saves title metadata without a layout action.
   - After: 36.1
   - Specs: map-persistence
   - Outside: Rendering and menu placement.
   - Verify: Vitest editor store suite proves identical choices do nothing, switching twice 200 ms apart saves only the last value after 500 ms, retry retains it and tree undo/redo never reverts it.
+  - Selected risk packs: shared editor state, locks and ordering, persisted compatibility, byte limits, errors and retry. Vitest: omitted LR and same explicit choices do nothing. Two switches 200 ms apart save only the latest 500 ms after the second. Preserve selection and collapse. Undo, switch and redo without restoring stale metadata. Check no map and locked states, outstanding writes, retry with current layout and the 1 MiB save boundary including one byte over. Verify affected consumers and existing autosave tests.
+  - Excluded: no selector, viewport, geometry, route change or new TreeOp. Gesture and menu-owned locks follow in 45.1 and 48.1.
 
 Suggested fixture level: expanded - Shared editor state and ordered writes.
 
@@ -630,13 +632,15 @@ Minimal mergeable slice: atomic: The action and persistence notification must ag
 
 ## 40. Lay out measured trees from top to bottom
 
-- [ ] 40.1 Extend layoutForest with TB, preserving LR defaults. Compute downward positions and facing-edge orientation using measured width and height or the wrapping estimate, per visible tree.
+- [x] 40.1 Extend layoutForest with TB, preserving LR defaults. Compute downward positions and facing-edge orientation using measured width and height or the wrapping estimate, per visible tree.
   - Module: Map forest geometry
   - Current: The shared layout function accepts only LR.
   - After: 36.1
   - Specs: canvas-layout
   - Outside: Bilateral sides and UI rendering.
   - Verify: Vitest forest layout suite places unequal siblings left to right, leaves upright wrapped titles clear at every depth, hides collapsed descendants and fixes primary and floating anchors with deterministic LR results.
+  - Selected risk packs: geometry and order, shared layout schema, compatibility, invalid sizes and resource bounds. Vitest compares deterministic LR, TB with uneven measurements, wrapped CJK and Latin text, collapsed subtrees, incomplete measurements, custom gap, facing edges, bounds and negative floating anchors. In TB invalid measurements use the wrapped estimate and non-finite floating anchors fail. Confirm input unchanged and exercise existing consumers. Check geometry and size bounds here. Task 72.1 owns the 500-node production performance walk.
+  - Excluded: no selector, UI rendering, bilateral placement, persistence, auth, network or new packages. Canvas, drag and exports consume the projection in later slices.
 
 Suggested fixture level: compact - Pure coordinate calculation.
 
@@ -644,13 +648,15 @@ Minimal mergeable slice: atomic: One axis projection needs both measured dimensi
 
 ## 41. Alternate outward branches from each root
 
-- [ ] 41.1 Extend the shared projection to BOTH. Send one-based odd children right and even left, retain the side at depth, restart at each floating root and preserve forest traversal order.
+- [x] 41.1 Extend the shared projection to BOTH. Send one-based odd children right and even left, retain the side at depth, restart at each floating root and preserve forest traversal order.
   - Module: Map forest geometry
   - Current: A tree advances on one axis in one direction.
   - After: 40.1
   - Specs: canvas-layout
   - Outside: User side assignment and inter-tree collision avoidance.
   - Verify: Vitest forest layout suite checks A/C right and B/D left, mirrored child edges, edit and undo reindexing, collapse stability, no overlap within one tree and fixed anchors when trees overlap.
+  - Selected risk packs: shared geometry, branch ordering, compatibility, bounds and invalid input. Vitest checks alternating siblings, descendants and facing sides, repeated roots and fixed anchors, collapsed siblings/roots, odd and single-child cases, invalid measurements and non-finite anchors, deterministic order and bounds, deletion and undo, LR/TB and downstream regressions.
+  - Excluded: no UI, persistence, user-assigned sides, inter-tree collision avoidance or external dependencies. Task 72.1 owns production performance.
 
 Suggested fixture level: compact - Pure branch projection.
 
@@ -658,13 +664,15 @@ Minimal mergeable slice: atomic: Root partition and descendant orientation are o
 
 ## 42. Orient canvas edges and collapse controls
 
-- [ ] 42.1 Consume the map direction and shared edge orientation. Connect facing midpoints with correct handles on both sides of a root. Keep one exterior collapse control below in TB, outward on bilateral branches and right on LR and bilateral roots.
+- [x] 42.1 Consume the map direction and shared edge orientation. Connect facing midpoints with correct handles on both sides of a root. Keep one exterior collapse control below in TB, outward on bilateral branches and right on LR and bilateral roots.
   - Module: Canvas node rendering
   - Current: React Flow uses fixed left and right handles and an LR layout.
   - After: 41.1
   - Specs: canvas-layout, canvas-editing
   - Outside: Fitting the viewport and exporting images.
   - Verify: Vitest canvas render suite checks measured incoming and outgoing handle sides for mixed depths, control placement, collapse counts, unchanged selection and logical keyboard navigation across all directions.
+  - Selected risk packs: shared renderer, measurement and ordering, interactions, accessibility and compatibility. Vitest covers measured incoming and outgoing edges, both root handles, control position and counts, selection, collapse and keyboard navigation in LR, TB and BOTH. Playwright loads saved layouts and checks visible edges and controls in the actual DOM with screenshots and zero console errors. Run affected layout and canvas suites and pnpm e2e.
+  - Excluded: no selector, viewport fitting (43.1), drag order (44.1), gesture lifecycle (45.1), image export or network calls.
 
 Suggested fixture level: expanded - Shared canvas renderer.
 
@@ -672,13 +680,15 @@ Minimal mergeable slice: atomic: Endpoint assignment and control placement must 
 
 ## 43. Fit visible trees once after a direction change
 
-- [ ] 43.1 Reuse padded measured fitting after an effective change. Preserve motion preferences and supersede pending fits on another switch, manual pan or zoom, map replacement or unmount.
+- [x] 43.1 Reuse padded measured fitting after an effective change. Preserve motion preferences and supersede pending fits on another switch, manual pan or zoom, map replacement or unmount.
   - Module: Canvas viewport lifecycle
   - Current: Measured auto-fit is tied to opening a map.
   - After: 42.1
   - Specs: canvas-layout
   - Outside: Changing stored positions or zoom metadata.
   - Verify: Vitest viewport lifecycle suite centres visible bounds with 25–100% clamps, cancels late measurements after navigation and ignores same-choice selection and ordinary edits.
+  - Selected risk packs: measurement timing, cancellation, geometry bounds, shared state, compatibility and motion preferences. Vitest checks centre, padding, normal zoom and both limits with all visible trees, one fit per effective change, rapid supersession, cancellation by manual navigation, replacement and unmount, no fit on ordinary edits, LR omission or same choice. Verify motion and opening regressions. Playwright plus screenshot and zero console errors for the canvas.
+  - Excluded: no stored positions or viewport metadata, direction menu (48.1), drag ranking, export or external services.
 
 Suggested fixture level: expanded - Concurrent measurement callbacks.
 
@@ -686,13 +696,15 @@ Minimal mergeable slice: atomic: The trigger and cancellation token jointly prev
 
 ## 44. Order dragged members by active projection
 
-- [ ] 44.1 Rank normalised top-most members by x then y in TB and y then x in LR and BOTH, breaking ties by forest preorder. Reuse this order for append and detach with current measured boxes.
+- [x] 44.1 Rank normalised top-most members by x then y in TB and y then x in LR and BOTH, breaking ties by forest preorder. Reuse this order for append and detach with current measured boxes.
   - Module: Map group drop planning
   - Current: A captured group uses y then x in every case.
   - After: 41.1
   - Specs: canvas-editing
   - Outside: Pointer event lifecycle.
   - Verify: Vitest drop suite checks conflicting axes, exact ties with reversed selection, offsets on detach, left-branch reattachment, illegal targets and one undo restoring original indices.
+  - Selected risk packs: ordering, measured coordinates, refusal and compatibility. Vitest compares reversed selection and coincident top-lefts, contrasting x/y and secondary axes across LR, omission, TB and BOTH. Keep topmost selection in forest preorder for ties. Verify identical order on append and detach, measured hit tests, pointer offsets, mirrored branch moves, illegal targets and one grouped undo restoring original indices. Preserve current drag snapshot and TreeOp contracts.
+  - Excluded: no new state, schema, network, auth, resource limits or persistence. Pointer and touch lifecycle follow in 45.1.
 
 Suggested fixture level: compact - Pure drop ordering.
 
@@ -700,13 +712,15 @@ Minimal mergeable slice: atomic: Both outcomes consume the same captured order a
 
 ## 45. Cancel gestures on superseded geometry
 
-- [ ] 45.1 Bind the pointer and touch gesture to the captured map and projection. Refuse switching during a live drag and cancel stale release on replacement or reflow without dispatch.
+- [x] 45.1 Bind the pointer and touch gesture to the captured map and projection. Refuse switching during a live drag and cancel stale release on replacement or reflow without dispatch.
   - Module: Canvas drag lifecycle
   - Current: Existing gesture cancellation has no direction-switch coverage.
   - After: 42.1, 44.1
   - Specs: canvas-editing
   - Outside: Reordering algorithm and new shortcuts.
   - Verify: Vitest canvas gesture suite proves a late pointer or touch end changes neither map nor history and a subsequent valid gesture still works.
+  - Selected risk packs: gesture ownership, ordering and stale events, cancellation, interaction compatibility and errors. Vitest covers live refusal, stale stop on replacement and reflow for pointer and touch, cancellation, teardown, new valid gesture and one undo. Exercise normal and refused drops, absence of stale save or history and direction switch after release. Playwright verifies drag and touch with screenshot evidence and no console errors. Run pnpm e2e.
+  - Excluded: no new shortcuts, menu design, drop algorithm, schema or persistence changes. Selector presentation follows in 48.1.
 
 Suggested fixture level: expanded - Gesture ownership and stale release.
 
@@ -714,13 +728,15 @@ Minimal mergeable slice: atomic: Capture and release checks must refer to the sa
 
 ## 46. Use oriented expanded geometry for image export
 
-- [ ] 46.1 Feed the unsaved map direction and fully expanded sizes through the existing ACL. Return oriented edge geometry for SVG and its PNG source. Use midpoint control coordinates along the advancing axis and preserve anchored bounds.
+- [x] 46.1 Feed the unsaved map direction and fully expanded sizes through the existing ACL. Return oriented edge geometry for SVG and its PNG source. Use midpoint control coordinates along the advancing axis and preserve anchored bounds.
   - Module: Export image projection
   - Current: The read-only ACL supplies LR and the SVG serializer always curves horizontally.
   - After: 41.1
   - Specs: map-export, canvas-layout
   - Outside: Changing raster scales or structural order.
   - Verify: Vitest image export suite checks horizontal, mirrored and vertical cubic endpoints and controls, padded negative bounds, hidden descendants, overlapping trees and an unmodified input map.
+  - Selected risk packs: export schema and order, coordinate units, image compatibility, confidentiality, geometry errors and resource bounds. Vitest checks exact horizontal, left and vertical cubic paths, sizes, 24 px padding, negative anchors and overlapping expanded roots, omitted LR parity, invalid measurement and unchanged input. Verify PNG consumes the same SVG, existing size limits and absence of notes and controls. Run affected export and layout suites.
+  - Excluded: no raster scale changes, diagram repositioning, structural exports, model, new API or persisted data. Browser switch and download walk follows at 50.1.
 
 Suggested fixture level: expanded - Image format and ACL contract.
 
@@ -728,13 +744,15 @@ Minimal mergeable slice: atomic: Returning new positions without matching path e
 
 ## 47. Prove structural export order stays stable
 
-- [ ] 47.1 Add a shared Markdown and OPML contract fixture with interleaved bilateral children, notes, collapsed descendants and floating roots. Assert identical bytes for omission, LR, TB and BOTH.
+- [x] 47.1 Add a shared Markdown and OPML contract fixture with interleaved bilateral children, notes, collapsed descendants and floating roots. Assert identical bytes for omission, LR, TB and BOTH.
   - Module: Structural export contract
   - Current: Existing text exports have no cross-direction equality case.
   - After: 36.1
   - Specs: map-export
   - Outside: Image geometry and layout metadata in emitted text.
   - Verify: Vitest structural export suite compares each format byte-for-byte to its original tree-order expectation for the same forest in all directions.
+  - Selected risk packs: public file formats, ordering, compatibility and encoding. Vitest asserts full UTF-8 byte equality for both formats against fixed expectations in each direction and rejects a controlled reordered or incomplete comparison. Run existing structural suites, typecheck and boundaries.
+  - Excluded: no image geometry, runtime change, network, storage, auth or new dependency. Existing error handling is unchanged.
 
 Suggested fixture level: expanded - Published file compatibility.
 
@@ -742,13 +760,15 @@ Minimal mergeable slice: atomic: Only comparisons against the identical input in
 
 ## 48. Expose the saved layout selector in the editor
 
-- [ ] 48.1 Add 视图与操作 after 版本 at 640 px and above and immediately before 导出 and 版本 inside 更多 below it. Wire mutually exclusive LR, TB and BOTH choices, active mark, focus return and busy guards. Keep layout available without AI. Sync the published LR-only limitation. Update both exact user and admin overflow menu assertions and desktop geometry checks in the same cutover.
+- [x] 48.1 Add 视图与操作 after 版本 at 640 px and above and immediately before 导出 and 版本 inside 更多 below it. Wire mutually exclusive LR, TB and BOTH choices, active mark, focus return and busy guards. Keep layout available without AI. Sync the published LR-only limitation. Update both exact user and admin overflow menu assertions and desktop geometry checks in the same cutover.
   - Module: Responsive editor menu
   - Current: No layout selector exists in either header.
   - After: 37.1, 38.1, 39.1, 43.1, 45.1, 46.1, 47.1
   - Specs: editor-chrome, map-persistence, canvas-layout
   - Outside: Other menu actions and new layout modes.
   - Verify: pnpm e2e proves exact ordinary and administrator menu order at 390 px with 视图与操作 immediately before the final 导出 and 版本, keyboard focus return, geometry at 640 and 1280 px, busy guards and AI-unavailable access to manual layouts.
+  - Selected risk packs: public UI, focus and keyboard access, responsive geometry, editor busy state, persistence compatibility and documentation. Vitest and Playwright verify exact order, active states for all layouts, keyboard operation, Escape and focus return on both widths, busy and unavailable cases, saved direction and unchanged prior controls. Run pnpm e2e with screenshots at 390, 640 and 1280, no unexpected console errors, docs and affected coverage.
+  - Excluded: no regeneration action yet (65.1), new layout algorithms, new route or AI calls. Cross-browser persistence and real export walks follow in 49.1 and 50.1.
 
 Suggested fixture level: expanded - Public editor command and shared state.
 
@@ -756,13 +776,15 @@ Minimal mergeable slice: atomic: Both widths share one selector that must never 
 
 ## 49. Walk layout persistence across browsers
 
-- [ ] 49.1 Add a mock-provider Playwright walk from an old map through measured relayout, autosave, reload in another browser context, a content edit and version restore. Include a second map as control.
+- [x] 49.1 Add a mock-provider Playwright walk from an old map through measured relayout, autosave, reload in another browser context, a content edit and version restore. Include a second map as control.
   - Module: Editor layout browser acceptance
   - Current: No browser test exercises a persisted direction.
   - After: 48.1
   - Specs: map-persistence, map-versions, canvas-layout, editor-chrome
   - Outside: Image download and performance profiling.
   - Verify: pnpm e2e shows the second client sees BOTH, a separate map stays LR, restoring an earlier tree retains BOTH, no layout-only snapshot appears, and screenshots cover both widths with no new console errors.
+  - Selected risk packs: cross-client isolation, ordering, saved state, restore, UI compatibility, timing and evidence privacy. pnpm e2e with mock: old LR to BOTH, saved geometry in an independent browser, second map unchanged LR, zero layout-only snapshots, real content edit creates a version, restore retains BOTH and the earlier roots on subsequent read. Inspect narrow and desktop screenshots and require zero unexpected browser errors.
+  - Excluded: no production edits, image download checks, performance claims or real models. Account isolation at repository level was covered by 38.1.
 
 Suggested fixture level: expanded - Persistent state across sessions.
 
@@ -770,13 +792,15 @@ Minimal mergeable slice: atomic: The evidence depends on observing one saved pre
 
 ## 50. Verify image downloads follow unsaved direction
 
-- [ ] 50.1 Exercise SVG and PNG downloads immediately after switching direction with a collapsed branch and floating tree. Compare oriented node positions and visible descendants to the expanded fixture.
+- [x] 50.1 Exercise SVG and PNG downloads immediately after switching direction with a collapsed branch and floating tree. Compare oriented node positions and visible descendants to the expanded fixture.
   - Module: Editor export browser acceptance
   - Current: Existing download coverage lacks a layout switch before save.
   - After: 48.1
   - Specs: map-export
   - Outside: Changing the export format or benchmark.
   - Verify: pnpm e2e confirms both downloads include a hidden left descendant in BOTH and place it below its parent in TB before save completion, with screenshot evidence and no new console errors.
+  - Selected risk packs: file IO, coordinate units, pending writes and ordering, format compatibility, resource cleanup and error visibility. pnpm e2e with mock: hold saves after switching from LR. In BOTH assert A and C right, B left, hidden D further left. In TB assert A, B, C below the root in order and D below B. Check both images for each direction with floating tree and bounds, verify the editor still hides D and saves resume. Inspect screenshots and require no unexpected browser errors.
+  - Excluded: test-only, no changes to production, format, benchmark, authentication, packaging or configuration.
 
 Suggested fixture level: expanded - Downloaded files and unsaved state.
 
