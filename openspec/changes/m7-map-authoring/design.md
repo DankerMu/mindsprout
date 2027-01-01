@@ -422,3 +422,14 @@ Change surface: shared schema-1 MindMap in OpenAPI, its recorded snapshot and co
 - Review focus: old payload compatibility, no alternate map schema, matching failure response and no unrelated snapshot drift.
 
 Required evidence: Run pnpm test:contract for exact optional enum, schema number 1, unchanged strict nodes and version fields, GET/PUT/restore references and invalid-map. Require byte-identical snapshot, current domain regression tests and documentation checks.
+
+## Task 38.1 contract
+
+Change surface: real PostgreSQL map repository and authenticated save, read and restore integration evidence.
+
+- Invariant: the live map owns its optional direction. Layout and title are not content. Only changed roots consume the normal save window. Keep version payloads roots-only and restore the previous roots under the current preference.
+- Siblings: 36.1 parser, 37.1 envelope, PostgresMapStore, route responses, account-scoped list and restore. Use existing RLS roles and real transactions. Seed and inspect isolated test data only. Do not replace persistence with mocks or change the SQL clock.
+- Seams under test: save incoming timestamps and rename, preserve an absent preference and BOTH on restore. Confirm the fresh database timestamp matches response, later GET and list order against another map. Exercise another owner with the same map ID, including reads, writes and attempted foreign restore.
+- Review focus: no sleep-based window tests, before/after version IDs and timestamps, unchanged rows on rejection, no layout values copied into historical roots.
+
+Required evidence: pnpm test:integration on real local PostgreSQL 16 proves no version for layout-only or layout plus rename. A mixed roots and layout save one minute later still snapshots the overwritten roots. Preserve the 10-minute rule and 20-version retention, confirm restore for BOTH and absence, verify list order and isolation for two users. Run contract and type checks.

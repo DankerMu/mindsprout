@@ -7,20 +7,25 @@ import { withScratchDatabase } from '../../scripts/test-database.mjs';
 import { type MindMap, UnsupportedSchemaVersionError } from '../../src/contexts/account/acl/map';
 import { PostgresChatHistoryStore } from '../../src/contexts/account/infrastructure/chat-history-store';
 import { PostgresMapStore } from '../../src/contexts/account/infrastructure/map-store';
+import { renameMap } from '../../src/contexts/map/application/rename-map';
 import { mapOf, node } from '../support/map-domain';
 
-const { requireUser, mapsForUser } = vi.hoisted(() => ({
+const { requireUser, mapsForUser, versionsForUser } = vi.hoisted(() => ({
   requireUser: vi.fn(),
   mapsForUser: vi.fn(),
+  versionsForUser: vi.fn(),
 }));
 // Only the session lookup and the composition root are replaced; the store is the real one.
 vi.mock('@/app/server/account-services', async (importOriginal) => ({
   ...(await importOriginal<typeof AccountServices>()),
   requireUser,
   mapsForUser,
+  versionsForUser,
 }));
 
-import { PUT } from '../../src/app/api/maps/[id]/route';
+import { GET as listMaps } from '../../src/app/api/maps/route';
+import { GET, PUT } from '../../src/app/api/maps/[id]/route';
+import { POST as restore } from '../../src/app/api/maps/[id]/versions/[versionId]/restore/route';
 
 type Hook = (tx: TransactionSql) => Promise<void> | void;
 interface Database {
@@ -119,7 +124,55 @@ function save(userId: string, body: unknown) {
   );
 }
 
+async function saveAndRead({ store, userId }: Database, map: MindMap) {
+  mapsForUser.mockImplementation((id: string) => store.forUser(id));
+  expect((await save(userId, { schemaVersion: 1, map })).status).toBe(204);
+  expect(await store.forUser(userId).get('m1')).toStrictEqual(map);
+}
+
 describe('PostgresMapStore stores the overwritten roots as a version on save', () => {
+  it('keeps the full version window and its timestamps on layout and title edits', async () => {
+    await withDatabase(async (database) => {
+      const { userId, store } = database;
+      const maps = store.forUser(userId);
+      await maps.put(SIX);
+      const renamed = { ...SIX, title: 'Renamed', updatedAt: '2026-11-05T10:01:00.000Z' };
+      await saveAndRead(database, { ...renamed, layout: 'TB' });
+      expect(await versions(database)).toEqual([]);
+
+      const ids = await seed(database, 'm1', 20, '11 minutes');
+      const history = store.versionsForUser(userId);
+      const rows = await versions(database);
+      const summaries = await history.list('m1');
+      await saveAndRead(database, {
+        ...renamed,
+        layout: 'BOTH',
+        updatedAt: '2026-11-05T10:02:00.000Z',
+      });
+      await saveAndRead(database, {
+        ...renamed,
+        layout: 'LR',
+        title: 'Again',
+        updatedAt: '2026-11-05T10:03:00.000Z',
+      });
+      expect(await versions(database)).toStrictEqual(rows);
+      expect(await history.list('m1')).toStrictEqual(summaries);
+      const mixed: MindMap = { ...ONE, layout: 'TB', updatedAt: '2026-11-05T10:04:00.000Z' };
+      await saveAndRead(database, mixed);
+      const kept = await versions(database);
+      expect(kept).toHaveLength(20);
+      expect(kept.slice(0, 19).map((row) => row.id)).toEqual(ids.slice(1));
+      expect(kept.at(-1)).toMatchObject({ roots: SIX.roots, nodeCount: 6 });
+      const newest = kept.at(-1)?.id ?? '';
+      await aged(database, { [newest]: '1 minute' }).put({ ...FLOATING, layout: 'BOTH' });
+      expect(await versions(database)).toStrictEqual(kept);
+      await aged(database, { [newest]: '10 minutes' }).put(mixed);
+      const next = await versions(database);
+      expect(next).toHaveLength(20);
+      expect(next.at(-1)).toMatchObject({ roots: FLOATING.roots, nodeCount: 4 });
+    });
+  });
+
   it('stores none on the first save and the overwritten roots with every node counted', async () => {
     await withDatabase(async (database) => {
       const maps = database.store.forUser(database.userId);
@@ -417,6 +470,86 @@ describe('PostgresMapStore restores a version of a map', () => {
     ...(await owner`select owner_id, id, schema_version, map from maps order by owner_id, id`),
     ...(await owner`select * from map_versions order by id`),
   ];
+
+  it.each([{}, { layout: 'BOTH' }] as const)(
+    'keeps live layout %j through restore, GET and recency ordering under owner isolation',
+    async (preference) => {
+      await withDatabase(async (database) => {
+        const { userId, store } = database;
+        const maps = store.forUser(userId);
+        const second = { ...ONE, id: 'm2', updatedAt: '2026-11-06T00:00:00.000Z' };
+        await maps.put(SIX);
+        await maps.put(second);
+        await saveAndRead(database, {
+          ...SIX,
+          layout: 'TB',
+          updatedAt: '2026-11-05T10:01:00.000Z',
+        });
+        expect(await versions(database)).toEqual([]);
+        const current = { ...ONE, ...preference, updatedAt: '2026-11-05T10:02:00.000Z' };
+        await saveAndRead(database, current);
+        expect(await contents(database)).toEqual([{ roots: SIX.roots, nodeCount: 6 }]);
+        const [stored] = await versions(database);
+        const versionId = stored?.id ?? '';
+        const renamed = { ...current, title: '新标题', updatedAt: '2026-11-05T10:03:00.000Z' };
+        await renameMap(maps, 'm1', renamed.title, { now: () => new Date(renamed.updatedAt) });
+        expect(await maps.get('m1')).toStrictEqual(renamed);
+        expect((await maps.list()).map((m) => m.id)).toEqual(['m2', 'm1']);
+
+        versionsForUser.mockImplementation((id: string) => store.versionsForUser(id));
+        const url = 'http://localhost/api/maps/m1';
+        const read = () => GET(new Request(url), { params: Promise.resolve({ id: 'm1' }) });
+        const restoreVersion = () =>
+          restore(
+            new Request(url + '/versions/' + versionId + '/restore', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+            }),
+            { params: Promise.resolve({ id: 'm1', versionId }) },
+          );
+        const bob = randomUUID();
+        await database.owner`insert into users (id, username, password_hash) values (${bob}, ${bob}, 'h')`;
+        requireUser.mockResolvedValue({ id: bob });
+        expect((await read()).status).toBe(404);
+        const other: MindMap = { ...FLOATING, layout: 'LR' };
+        await saveAndRead({ ...database, userId: bob }, other);
+        expect(await (await read()).json()).toStrictEqual({ schemaVersion: 1, map: other });
+        expect(await maps.get('m1')).toStrictEqual(renamed);
+        const before = await everything(database);
+        expect((await restoreVersion()).status).toBe(404);
+        expect(await everything(database)).toEqual(before);
+
+        const invalid = await save(userId, { schemaVersion: 1, map: { ...SIX, layout: 'tb' } });
+        expect(invalid.status).toBe(400);
+        expect(await invalid.json()).toEqual({ error: 'invalid-map' });
+        expect(await everything(database)).toEqual(before);
+        requireUser.mockResolvedValue({ id: userId });
+        const response = await restoreVersion();
+        expect(response.status).toBe(200);
+        // The restore snapshot and the updated map use the same database transaction clock.
+        const [snapshot] = await store.versionsForUser(userId).list('m1');
+        const clock = snapshot?.createdAt;
+        const expected = { ...renamed, roots: SIX.roots, updatedAt: clock };
+        const envelope = { schemaVersion: 1, map: expected };
+        expect(await response.json()).toStrictEqual(envelope);
+        const next = await read();
+        expect(next.status).toBe(200);
+        expect(await next.json()).toStrictEqual(envelope);
+        const list = await listMaps(new Request('http://localhost/api/maps'));
+        expect(list.status).toBe(200);
+        expect(await list.json()).toStrictEqual([
+          { id: 'm1', title: renamed.title, updatedAt: clock },
+          { id: 'm2', title: second.title, updatedAt: second.updatedAt },
+        ]);
+        expect(await contents(database)).toEqual([
+          { roots: SIX.roots, nodeCount: 6 },
+          { roots: ONE.roots, nodeCount: 1 },
+        ]);
+        expect(await store.forUser(bob).get('m1')).toStrictEqual(other);
+        expect(await store.versionsForUser(bob).list('m1')).toEqual([]);
+      });
+    },
+  );
   // Holds the restore right after its map-row lock statement until `pause` settles; restore
   // issues only plain statements, so the transaction is replaced by a plain tag.
   const pausedAfterLock = (sql: Sql, pause: () => Promise<void>) => {

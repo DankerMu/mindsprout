@@ -258,3 +258,9 @@ The editor, map store, account persistence, AI tasks and both provider adapters,
 - Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
 - Blast radius: A contract that requires layout or omits it on a wire path could invalidate old maps or lose the saved direction on restore.
 - Selected risk packs: public schema, field ownership, backwards compatibility, documentation and errors. Evidence floor: paired tests with per-file coverage, typecheck and boundaries.
+
+### Task 38.1
+
+- Issue type: test. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: A metadata-only update could consume a content snapshot, overwrite another account or restore a stale direction.
+- Selected risk packs: owner isolation, persisted JSON, timestamps, version ordering and retention, compatibility and failure behavior. Evidence floor: paired tests with per-file coverage, typecheck and boundaries.
