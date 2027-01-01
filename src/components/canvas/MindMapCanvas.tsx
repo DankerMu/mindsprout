@@ -133,7 +133,7 @@ class SharedNodeObserver implements NodeMeasurer {
   }
 }
 
-function useNodeSizes(): [NodeSizes, SharedNodeObserver] {
+function useMeasuredLayout(map: MindMap) {
   const [sizes, setSizes] = useState<NodeSizes>(() => new Map());
   const [measurer] = useState(
     () =>
@@ -147,7 +147,12 @@ function useNodeSizes(): [NodeSizes, SharedNodeObserver] {
     },
     [measurer],
   );
-  return [sizes, measurer];
+  const direction = map.layout ?? 'LR';
+  const layout = useMemo(
+    () => layoutForest(map, { direction, nodeSize: sizes }),
+    [map, direction, sizes],
+  );
+  return { direction, layout, sizes, measurer };
 }
 
 function rectOf({ minX, minY, maxX, maxY }: ContentBounds) {
@@ -178,18 +183,22 @@ function revealNode(
   if (dx || dy) void flow.setViewport({ ...viewport, x: viewport.x + dx, y: viewport.y + dy });
 }
 
+type PendingFit = 'opening' | 'switch' | null;
+
 function ViewportControls({
   nodes,
   layout,
   editId,
   measurer,
-  initialFitPendingRef,
+  pendingFitRef,
+  direction,
 }: {
   nodes: readonly MindFlowNode[];
   layout: ForestLayout;
   editId: NodeId | undefined;
   measurer: SharedNodeObserver;
-  initialFitPendingRef: RefObject<boolean>;
+  pendingFitRef: RefObject<PendingFit>;
+  direction: NonNullable<MindMap['layout']>;
 }) {
   const bounds = useMemo(() => contentBounds(layout), [layout]);
   const flow = useReactFlow();
@@ -205,15 +214,33 @@ function ViewportControls({
     },
     [bounds, flow, width, height],
   );
-  useEffect(() => {
-    if (editId !== undefined) initialFitPendingRef.current = false;
-    if (
-      initialFitPendingRef.current &&
-      nodes.every((node) => node.measured !== undefined) &&
-      fit(1, nodes.length === 1 ? 1 : MIN_ZOOM)
-    )
-      initialFitPendingRef.current = false;
-  }, [editId, fit, initialFitPendingRef, nodes]);
+  const previousDirection = useRef(direction);
+  useLayoutEffect(() => {
+    if (previousDirection.current !== direction) {
+      previousDirection.current = direction;
+      pendingFitRef.current = 'switch';
+    }
+  }, [direction, pendingFitRef]);
+  useLayoutEffect(() => {
+    if (editId !== undefined) pendingFitRef.current = null;
+    if (!pendingFitRef.current || nodes.some((node) => node.measured === undefined)) return;
+    if (pendingFitRef.current === 'opening') {
+      if (fit(1, nodes.length === 1 ? 1 : MIN_ZOOM)) pendingFitRef.current = null;
+      return;
+    }
+
+    // An existing node id can acquire a different wrapped size on the same
+    // commit. Let ResizeObserver publish that batch before fitting. A newer
+    // projection, map replacement or unmount cancels the old frame.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        if (pendingFitRef.current && fit(1)) pendingFitRef.current = null;
+      });
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [editId, fit, pendingFitRef, nodes]);
   useEffect(() => {
     if (editId === undefined || !flow.viewportInitialized || !width || !height) return;
     const position = layout.positions.get(editId);
@@ -228,7 +255,7 @@ function ViewportControls({
       type="button"
       disabled={bounds === undefined}
       onClick={() => {
-        if (fit(MAX_ZOOM)) initialFitPendingRef.current = false;
+        if (fit(MAX_ZOOM)) pendingFitRef.current = null;
       }}
     >
       适应画布
@@ -284,24 +311,20 @@ function CanvasView({ map, selection, titleEditing, history, deletion, drag, men
   const colorMode = colorModeOf(useTheme().resolvedTheme);
   const composing = useRef(false);
   const region = useFocusAfterGeneration(selection?.generating === true);
-  const initialFitPendingRef = useRef(true);
-  const supersedeInitialFit = useCallback(() => {
-    initialFitPendingRef.current = false;
+  const pendingFitRef = useRef<PendingFit>('opening');
+  const cancelFit = useCallback(() => {
+    pendingFitRef.current = null;
   }, []);
-  const onMoveStart = useCallback(
+  const onNavigation = useCallback(
     (event: MouseEvent | TouchEvent | null) => {
-      if (event instanceof Event) supersedeInitialFit();
+      if (event instanceof Event) cancelFit();
     },
-    [supersedeInitialFit],
+    [cancelFit],
   );
   const space = useKeyPress('Space', {
     target: typeof window === 'undefined' ? null : window,
   });
-  const [sizes, measurer] = useNodeSizes();
-  const layout = useMemo(
-    () => layoutForest(map, { direction: map.layout ?? 'LR', nodeSize: sizes }),
-    [map, sizes],
-  );
+  const { direction, layout, sizes, measurer } = useMeasuredLayout(map);
   const { nodes, edges } = useMemo(() => {
     const elements = toFlowElements(map, layout, sizes);
     const selected = new Set(selection?.selectedIds);
@@ -319,7 +342,7 @@ function CanvasView({ map, selection, titleEditing, history, deletion, drag, men
     selection,
     drag,
     blocked,
-    supersedeInitialFit,
+    cancelFit,
   );
   const { rectangle, ...rubberBand } = useRubberBand(layout, blocked, (ids) =>
     selection?.setSelection(ids),
@@ -364,7 +387,8 @@ function CanvasView({ map, selection, titleEditing, history, deletion, drag, men
               colorMode={colorMode}
               // The canvas paints the page tokens; React Flow's dark mode would paint its own #141414.
               className={cn(CANVAS_BACKGROUND, CANVAS_EDGES, dragView.className)}
-              onMoveStart={onMoveStart}
+              onMoveStart={onNavigation}
+              onMove={onNavigation}
               edges={edges}
               nodeTypes={NODE_TYPES}
               nodesDraggable={dragView.nodesDraggable && !space}
@@ -413,7 +437,8 @@ function CanvasView({ map, selection, titleEditing, history, deletion, drag, men
                   layout={layout}
                   editId={titleEditing?.editing?.id}
                   measurer={measurer}
-                  initialFitPendingRef={initialFitPendingRef}
+                  pendingFitRef={pendingFitRef}
+                  direction={direction}
                 />
               </Panel>
             </ReactFlow>
