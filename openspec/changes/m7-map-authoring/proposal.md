@@ -294,3 +294,9 @@ The editor, map store, account persistence, AI tasks and both provider adapters,
 - Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
 - Blast radius: A late fit after manual navigation can lose the user’s place or move a newly opened map.
 - Selected risk packs: measurement timing, cancellation, geometry bounds, shared state, compatibility and motion preferences. Evidence floor: paired tests with per-file coverage, typecheck and boundaries.
+
+### Task 44.1
+
+- Issue type: feature. Fixture level: compact. Upstream suggested level: compact (agree, pure logic).
+- Blast radius: If append and detach order differ, undo or a subsequent layout may show unexpected siblings.
+- Selected risk packs: ordering, measured coordinates, refusal and compatibility. Evidence floor: scoped Vitest, typecheck and boundaries.
