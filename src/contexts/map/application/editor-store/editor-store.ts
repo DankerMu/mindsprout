@@ -12,7 +12,7 @@ import type { MapRepository } from '../../domain/map-repository';
 import type { MapVersions, MapVersionSummary } from '../../domain/map-versions';
 import type { TreeOp } from '../../domain/tree-op';
 import type { MindMap, MindNode, NodeId } from '../../domain/types';
-import { GroupCancelledError, History, type HistoryEntry } from '../history/history';
+import { GroupCancelledError, History, type HistoryEntry, HistoryError } from '../history/history';
 import { renameMetadata } from '../rename-map';
 import { createAiSession, type AiSessionFlags, type RetryOffer } from './ai-session';
 import { createAutosave, type Autosave, type FlushOutcome } from './autosave';
@@ -39,7 +39,7 @@ export { AUTOSAVE_DELAY_MS } from './autosave';
 export { SESSION_EXPIRED } from './generation-notice';
 
 // The editor store (design D3, D10; decision 0003): the map changes only through History.dispatch
-// → applyOp, metadata only through rename; load and a version restore replace the whole document
+// → applyOp, metadata through rename or setLayout; load and a version restore replace the document
 // outside History (restore: design D8 of m6-export-and-history). The History is private; its
 // canUndo / canRedo / groupOpen are mirrored into state in the same set() as every map change.
 // Vanilla store only: the React binding (`useStore` from `zustand`) lives in src/components.
@@ -118,6 +118,7 @@ export interface EditorState extends SelectionSlice, StoredChatSlice, NoticeSlic
   cancelGroup(): void;
   runGrouped(label: string, fn: () => void): void;
   rename(title: string): void;
+  setLayout(layout: NonNullable<MindMap['layout']>): void;
   // No default level: every raise site names its own (design D11).
   showNotice(message: string, level: NoticeLevel, action?: NoticeAction): void;
   clearNotice(): void;
@@ -186,11 +187,12 @@ const CREATION_LABEL = 'add node';
 // form reads it too, so its disabled Generate and this refusal share one limit.
 export const TOPIC_MAX_LENGTH = 200;
 
-// Every field but the tree: what rename and load change.
+// Every field but the tree, including the distinction between omission and explicit LR.
 function sameMetadata(a: MindMap, b: MindMap): boolean {
   return (
     a.id === b.id &&
     a.title === b.title &&
+    a.layout === b.layout &&
     a.createdAt === b.createdAt &&
     a.updatedAt === b.updatedAt
   );
@@ -258,6 +260,10 @@ export function createEditorStore(
     });
 
     const saveStateFor = (map: MindMap | null): SaveState => autosave?.stateOf(map) ?? 'saved';
+
+    const commitMetadata = (map: MindMap): void => {
+      set({ map, saveState: saveStateFor(map) });
+    };
 
     const requireMap = (action: string): MindMap => {
       const { map } = get();
@@ -636,8 +642,16 @@ export function createEditorStore(
       // lock: a generation renames the map mid-session.
       rename(title) {
         requireNotRestoring('rename');
-        const renamed = renameMetadata(requireMap('rename'), title, now().toISOString());
-        set({ map: renamed, saveState: saveStateFor(renamed) });
+        commitMetadata(renameMetadata(requireMap('rename'), title, now().toISOString()));
+      },
+
+      setLayout(layout) {
+        const map = requireMap('setLayout');
+        if ((map.layout ?? 'LR') === layout) return;
+        requireNotGenerating('setLayout');
+        requireIdle('setLayout');
+        if (history.groupOpen) throw new HistoryError('group-open', 'setLayout in an open group');
+        commitMetadata({ ...map, layout, updatedAt: now().toISOString() });
       },
 
       // A raised undo-retry action never revives an earlier offer.

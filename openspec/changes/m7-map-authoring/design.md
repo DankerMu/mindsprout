@@ -433,3 +433,14 @@ Change surface: real PostgreSQL map repository and authenticated save, read and 
 - Review focus: no sleep-based window tests, before/after version IDs and timestamps, unchanged rows on rejection, no layout values copied into historical roots.
 
 Required evidence: pnpm test:integration on real local PostgreSQL 16 proves no version for layout-only or layout plus rename. A mixed roots and layout save one minute later still snapshots the overwritten roots. Preserve the 10-minute rule and 20-version retention, confirm restore for BOTH and absence, verify list order and isolation for two users. Run contract and type checks.
+
+## Task 39.1 contract
+
+Change surface: editor store metadata action, tree history and existing ordered autosave.
+
+- Invariant: omission and LR are the same effective direction. Same choice makes no change or notification. A real change touches only layout and updatedAt through existing metadata and ordered autosave. Preserve roots, selection, collapse, title, undo and redo. Undo or redo after switching must keep the current direction.
+- Siblings: 36.1 parser, save state, rename, history, load, restore, retry and downstream viewport and selector. No backfill on load. Honor store-owned editing, grouping, active AI and restore locks. Preserve bound repository and map identity across outstanding writes. Do not add another save queue.
+- Seams under test: real editor state, fake clock, repository writes and retry. Distinguish old and explicit values even with equal timestamps when restoring metadata, keep normal size-limit failure behavior and never silently truncate.
+- Review focus: no-op identity, effective timestamps, pending cross-map writes, failure state, retry and content history preservation.
+
+Required evidence: Vitest: omitted LR and same explicit choices do nothing. Two switches 200 ms apart save only the latest 500 ms after the second. Preserve selection and collapse. Undo, switch and redo without restoring stale metadata. Check no map and locked states, outstanding writes, retry with current layout and the 1 MiB save boundary including one byte over. Verify affected consumers and existing autosave tests.

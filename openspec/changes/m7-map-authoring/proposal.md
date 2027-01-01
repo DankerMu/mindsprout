@@ -264,3 +264,9 @@ The editor, map store, account persistence, AI tasks and both provider adapters,
 - Issue type: test. Fixture level: expanded. Upstream suggested level: expanded (agree).
 - Blast radius: A metadata-only update could consume a content snapshot, overwrite another account or restore a stale direction.
 - Selected risk packs: owner isolation, persisted JSON, timestamps, version ordering and retention, compatibility and failure behavior. Evidence floor: paired tests with per-file coverage, typecheck and boundaries.
+
+### Task 39.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: Changing a viewing preference must not silently restore old content, clear redo or lose a newer save.
+- Selected risk packs: shared editor state, locks and ordering, persisted compatibility, byte limits, errors and retry. Evidence floor: paired tests with per-file coverage, typecheck and boundaries.
