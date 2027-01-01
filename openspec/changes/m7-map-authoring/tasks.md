@@ -600,13 +600,15 @@ Minimal mergeable slice: atomic: The published field and recorded snapshot const
 
 ## 38. Prove map preference isolation and restore on PostgreSQL
 
-- [ ] 38.1 Exercise the real repository with two owners. Preserve layout through save, rename and restore. Keep incoming updatedAt on save and rename, stamp a fresh server time on restore. Retain roots-only comparison and existing version window without migration.
+- [x] 38.1 Exercise the real repository with two owners. Preserve layout through save, rename and restore. Keep incoming updatedAt on save and rename, stamp a fresh server time on restore. Retain roots-only comparison and existing version window without migration.
   - Module: Account map repository
   - Current: The JSONB store compares roots for snapshots but has no layout regression proof.
   - After: 36.1
   - Specs: map-versions, map-persistence
   - Outside: Editor undo and UI.
   - Verify: pnpm test:integration proves layout plus title alone takes no snapshot, a mixed roots write a minute later still snapshots previous roots, restore preserves BOTH or absence, and another owner cannot read or change the preference. Verify restore response, subsequent GET and list order reflect the fresh server timestamp.
+  - Selected risk packs: owner isolation, persisted JSON, timestamps, version ordering and retention, compatibility and failure behavior. pnpm test:integration on real local PostgreSQL 16 proves no version for layout-only or layout plus rename. A mixed roots and layout save one minute later still snapshots the overwritten roots. Preserve the 10-minute rule and 20-version retention, confirm restore for BOTH and absence, verify list order and isolation for two users. Run contract and type checks.
+  - Excluded: no migration, new route, browser UI, editor undo or added runtime preference logic.
 
 Suggested fixture level: expanded - RLS and snapshot retention.
 
