@@ -664,13 +664,15 @@ Minimal mergeable slice: atomic: Root partition and descendant orientation are o
 
 ## 42. Orient canvas edges and collapse controls
 
-- [ ] 42.1 Consume the map direction and shared edge orientation. Connect facing midpoints with correct handles on both sides of a root. Keep one exterior collapse control below in TB, outward on bilateral branches and right on LR and bilateral roots.
+- [x] 42.1 Consume the map direction and shared edge orientation. Connect facing midpoints with correct handles on both sides of a root. Keep one exterior collapse control below in TB, outward on bilateral branches and right on LR and bilateral roots.
   - Module: Canvas node rendering
   - Current: React Flow uses fixed left and right handles and an LR layout.
   - After: 41.1
   - Specs: canvas-layout, canvas-editing
   - Outside: Fitting the viewport and exporting images.
   - Verify: Vitest canvas render suite checks measured incoming and outgoing handle sides for mixed depths, control placement, collapse counts, unchanged selection and logical keyboard navigation across all directions.
+  - Selected risk packs: shared renderer, measurement and ordering, interactions, accessibility and compatibility. Vitest covers measured incoming and outgoing edges, both root handles, control position and counts, selection, collapse and keyboard navigation in LR, TB and BOTH. Playwright loads saved layouts and checks visible edges and controls in the actual DOM with screenshots and zero console errors. Run affected layout and canvas suites and pnpm e2e.
+  - Excluded: no selector, viewport fitting (43.1), drag order (44.1), gesture lifecycle (45.1), image export or network calls.
 
 Suggested fixture level: expanded - Shared canvas renderer.
 

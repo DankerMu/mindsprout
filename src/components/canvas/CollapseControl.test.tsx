@@ -490,3 +490,56 @@ describe('CollapseControl outside MindMapCanvas', () => {
     expect(control.textContent).toBe('2');
   });
 });
+
+describe('layout changes in the open editor', () => {
+  it('keeps selection and logical navigation while controls face outward, even when collapsed', () => {
+    const { state } = editor();
+    const canvas = screen.getByRole('region', { name: '思维导图画布' });
+    act(() => {
+      state().select('b');
+    });
+    for (const [layout, root, branch] of [
+      ['TB', 'top-full', 'top-full'],
+      ['BOTH', 'left-full', 'right-full'],
+      ['LR', 'left-full', 'left-full'],
+    ] as const) {
+      act(() => {
+        state().setLayout(layout);
+      });
+      expect(state().selectedIds).toEqual(['b']);
+      expect(controlOf('r').classList.contains(root)).toBe(true);
+      expect(controlOf('a').classList.contains(root)).toBe(true);
+      expect(controlOf('b').classList.contains(branch)).toBe(true);
+      expect(controlOf('b').getAttribute('aria-label')).toBe(expandName(1));
+      expect(controlOf('b').textContent).toBe('1');
+      for (const [key, target] of [
+        ['ArrowLeft', 'r'],
+        ['ArrowRight', 'a'],
+        ['ArrowDown', 'b'],
+      ] as const) {
+        fireEvent.keyDown(canvas, { key });
+        expect(state().selectedIds).toEqual([target]);
+      }
+    }
+  });
+
+  it('updates the same visible node on a branch reassignment and undo', () => {
+    const { state } = editor({ ...MAP, layout: 'BOTH' });
+    const control = controlOf('b');
+    expect(control.classList.contains('right-full')).toBe(true);
+    act(() => {
+      state().dispatch({ op: 'delete_node', id: 'a' });
+    });
+    expect(controlOf('b')).toBe(control);
+    expect(control.classList.contains('left-full')).toBe(true);
+    act(() => {
+      state().undo();
+    });
+    expect(control.classList.contains('right-full')).toBe(true);
+    act(() => {
+      press(control);
+    });
+    expect(mindNodeElement('ba').textContent).toBe('BA');
+    expect(controlOf('b').classList.contains('right-full')).toBe(true);
+  });
+});

@@ -299,7 +299,7 @@ function CanvasView({ map, selection, titleEditing, history, deletion, drag, men
   });
   const [sizes, measurer] = useNodeSizes();
   const layout = useMemo(
-    () => layoutForest(map, { direction: 'LR', nodeSize: sizes }),
+    () => layoutForest(map, { direction: map.layout ?? 'LR', nodeSize: sizes }),
     [map, sizes],
   );
   const { nodes, edges } = useMemo(() => {

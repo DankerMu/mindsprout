@@ -466,3 +466,14 @@ Change surface: shared measured forest projection and per-edge orientation for B
 - Review focus: one canonical layout routine, no duplicate roots or synthetic edges, negative bounds, stable identity on collapse and reindex on delete then undo.
 
 Required evidence: Vitest checks alternating siblings, descendants and facing sides, repeated roots and fixed anchors, collapsed siblings/roots, odd and single-child cases, invalid measurements and non-finite anchors, deterministic order and bounds, deletion and undo, LR/TB and downstream regressions.
+
+## Task 42.1 contract
+
+Change surface: canvas projection, React Flow nodes and edges and the exterior collapse control.
+
+- Invariant: use map.layout with omission meaning LR and the single shared projection. Connect facing midpoints, including both sides of each bilateral root. Do not derive left/right from global coordinates. Keep one control on the exterior of each parent, below in TB, outward on BOTH branches and right on LR or bilateral roots.
+- Siblings: measured sizes, collapse metadata including hidden descendants, React Flow handle identity and remeasurement, selection, logical keyboard navigation, floating trees and original tree order. Preserve LR styling, focus, editing and touch hit areas. Do not rotate titles or include controls in node measurements.
+- Seams under test: actual canvas data and renderer, mixed depths, side reassignment on edit and undo, layout changes with unchanged measured sizes, collapsed branches without visible outgoing edges and independent floating roots.
+- Review focus: avoid stale handles or extra control copies when changing layouts, keep arrow navigation logical and selected nodes stable, ensure no console errors in a real browser.
+
+Required evidence: Vitest covers measured incoming and outgoing edges, both root handles, control position and counts, selection, collapse and keyboard navigation in LR, TB and BOTH. Playwright loads saved layouts and checks visible edges and controls in the actual DOM with screenshots and zero console errors. Run affected layout and canvas suites and pnpm e2e.
