@@ -411,3 +411,14 @@ Change surface: map domain MindMap type and the single parseMindMap runtime read
 - Review focus: case sensitivity, present undefined versus omission, no preference inside any node, no loosening unknown fields.
 
 Required evidence: Vitest parses old maps without inserting layout, round-trips each explicit value and rejects null, undefined, numbers, wrong case, unknown direction, layout on primary, nested or floating nodes and duplicate IDs across trees. Verify affected consumers and types.
+
+## Task 37.1 contract
+
+Change surface: shared schema-1 MindMap in OpenAPI, its recorded snapshot and contract assertions.
+
+- Invariant: one optional string enum on MindMap, exactly LR, TB and BOTH. Omission means LR without introducing a stored default or changing schema version.
+- Siblings: 36.1 strict domain reader, MapEnvelope references from GET, PUT and restore, MindNode and MapVersionSummary, 400 invalid-map. Preserve all required keys and strictness. Do not add layout to versions or nodes.
+- Seams under test: parse actual OpenAPI with the existing YAML library. Verify the shared references, exact allowed values and optionality in addition to snapshot parity. Review generated snapshot change against the source.
+- Review focus: old payload compatibility, no alternate map schema, matching failure response and no unrelated snapshot drift.
+
+Required evidence: Run pnpm test:contract for exact optional enum, schema number 1, unchanged strict nodes and version fields, GET/PUT/restore references and invalid-map. Require byte-identical snapshot, current domain regression tests and documentation checks.

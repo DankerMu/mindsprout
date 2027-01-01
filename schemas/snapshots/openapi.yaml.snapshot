@@ -1790,6 +1790,10 @@ components:
           type: string
         title:
           type: string
+        layout:
+          type: string
+          enum: [LR, TB, BOTH]
+          description: LR grows rightward, TB downward and BOTH to both sides. Omission means LR. Restoring a version preserves the current layout, including its absence.
         createdAt:
           type: string
         updatedAt:
