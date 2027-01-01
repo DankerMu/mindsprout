@@ -477,3 +477,14 @@ Change surface: canvas projection, React Flow nodes and edges and the exterior c
 - Review focus: avoid stale handles or extra control copies when changing layouts, keep arrow navigation logical and selected nodes stable, ensure no console errors in a real browser.
 
 Required evidence: Vitest covers measured incoming and outgoing edges, both root handles, control position and counts, selection, collapse and keyboard navigation in LR, TB and BOTH. Playwright loads saved layouts and checks visible edges and controls in the actual DOM with screenshots and zero console errors. Run affected layout and canvas suites and pnpm e2e.
+
+## Task 43.1 contract
+
+Change surface: canvas viewport lifecycle on effective layout changes.
+
+- Invariant: one settled automatic fit per effective layout change. Treat absent layout and LR as equal. Use visible measured bounds across all trees with the existing padding and 25–100% automatic limits, centred at the minimum for oversized content. Exclude hidden descendants. Preserve prior single-node opening and explicit manual fit behavior.
+- Siblings: measured sizes, viewport initialization, ordinary edit reveal, manual pan/zoom, reduced motion, replacement and unmount. Keep selection, tree structure, collapsed flags and anchor positions. Do not persist zoom or recenter on ordinary edits.
+- Seams under test: rerender with the same map ID and a new direction, existing measurements, delayed measurements, stale callbacks, hidden and floating nodes. A later switch supersedes outstanding work. User navigation and unmount cancel pending fits. Do not replay an old map’s fit.
+- Review focus: stale measurement and cancellation races, repeated identical choices, actual visible bounds after wrapping, continued manual navigation.
+
+Required evidence: Vitest checks centre, padding, normal zoom and both limits with all visible trees, one fit per effective change, rapid supersession, cancellation by manual navigation, replacement and unmount, no fit on ordinary edits, LR omission or same choice. Verify motion and opening regressions. Playwright plus screenshot and zero console errors for the canvas.

@@ -1,7 +1,8 @@
 import { expect, type Page } from '@playwright/test';
 import * as fs from 'node:fs';
 import type { MindMap, MindNode } from '../src/contexts/map/domain/types';
-import { edgeGeometry, position, type Box } from './support/canvas-geometry';
+import { viewportOf } from './support/viewport';
+import { edgeGeometry, panAcrossCanvas, position, type Box } from './support/canvas-geometry';
 import {
   A,
   B,
@@ -335,6 +336,8 @@ test('Measured canvas edges follow a new direction on restore without resizing n
 }) => {
   await loadMap(page);
   await facingEdge(page, 'r', 'b', 'right');
+  await panAcrossCanvas(page, 'left');
+  const panned = await viewportOf(page);
   // Another client saved BOTH and changed the content. Restoring the original
   // tree in this tab keeps the live direction while all box sizes stay equal.
   const renamed = { ...ROOT, text: 'Revision' };
@@ -345,6 +348,13 @@ test('Measured canvas edges follow a new direction on restore without resizing n
   await history.getByRole('listitem').getByRole('button').click();
   await page.getByRole('alertdialog').getByRole('button', { name: '恢复' }).click();
   await expect(history).toHaveCount(0);
+  await expect.poll(() => viewportOf(page)).not.toEqual(panned);
   await facingEdge(page, 'r', 'b', 'left');
   await facingEdge(page, 'b', 'ba', 'left');
+  const fitted = await viewportOf(page);
+  await page.screenshot({ path: EVIDENCE + '/1077-layout-fit.png' });
+  // The settled viewport should match reopening the identical measured forest.
+  await page.reload();
+  await expect(page.getByTestId('map-editor-ready')).toBeVisible();
+  await expect.poll(() => viewportOf(page)).toEqual(fitted);
 });

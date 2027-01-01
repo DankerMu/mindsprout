@@ -288,3 +288,9 @@ The editor, map store, account persistence, AI tasks and both provider adapters,
 - Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
 - Blast radius: Stale or incorrect handle bounds can detach an edge or cover a control even with correct tree coordinates.
 - Selected risk packs: shared renderer, measurement and ordering, interactions, accessibility and compatibility. Evidence floor: paired tests with per-file coverage, typecheck and boundaries.
+
+### Task 43.1
+
+- Issue type: feature. Fixture level: expanded. Upstream suggested level: expanded (agree).
+- Blast radius: A late fit after manual navigation can lose the user’s place or move a newly opened map.
+- Selected risk packs: measurement timing, cancellation, geometry bounds, shared state, compatibility and motion preferences. Evidence floor: paired tests with per-file coverage, typecheck and boundaries.

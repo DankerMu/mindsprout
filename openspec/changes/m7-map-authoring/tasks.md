@@ -680,13 +680,15 @@ Minimal mergeable slice: atomic: Endpoint assignment and control placement must 
 
 ## 43. Fit visible trees once after a direction change
 
-- [ ] 43.1 Reuse padded measured fitting after an effective change. Preserve motion preferences and supersede pending fits on another switch, manual pan or zoom, map replacement or unmount.
+- [x] 43.1 Reuse padded measured fitting after an effective change. Preserve motion preferences and supersede pending fits on another switch, manual pan or zoom, map replacement or unmount.
   - Module: Canvas viewport lifecycle
   - Current: Measured auto-fit is tied to opening a map.
   - After: 42.1
   - Specs: canvas-layout
   - Outside: Changing stored positions or zoom metadata.
   - Verify: Vitest viewport lifecycle suite centres visible bounds with 25–100% clamps, cancels late measurements after navigation and ignores same-choice selection and ordinary edits.
+  - Selected risk packs: measurement timing, cancellation, geometry bounds, shared state, compatibility and motion preferences. Vitest checks centre, padding, normal zoom and both limits with all visible trees, one fit per effective change, rapid supersession, cancellation by manual navigation, replacement and unmount, no fit on ordinary edits, LR omission or same choice. Verify motion and opening regressions. Playwright plus screenshot and zero console errors for the canvas.
+  - Excluded: no stored positions or viewport metadata, direction menu (48.1), drag ranking, export or external services.
 
 Suggested fixture level: expanded - Concurrent measurement callbacks.
 
