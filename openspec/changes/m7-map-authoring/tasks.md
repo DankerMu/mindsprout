@@ -632,13 +632,15 @@ Minimal mergeable slice: atomic: The action and persistence notification must ag
 
 ## 40. Lay out measured trees from top to bottom
 
-- [ ] 40.1 Extend layoutForest with TB, preserving LR defaults. Compute downward positions and facing-edge orientation using measured width and height or the wrapping estimate, per visible tree.
+- [x] 40.1 Extend layoutForest with TB, preserving LR defaults. Compute downward positions and facing-edge orientation using measured width and height or the wrapping estimate, per visible tree.
   - Module: Map forest geometry
   - Current: The shared layout function accepts only LR.
   - After: 36.1
   - Specs: canvas-layout
   - Outside: Bilateral sides and UI rendering.
   - Verify: Vitest forest layout suite places unequal siblings left to right, leaves upright wrapped titles clear at every depth, hides collapsed descendants and fixes primary and floating anchors with deterministic LR results.
+  - Selected risk packs: geometry and order, shared layout schema, compatibility, invalid sizes and resource bounds. Vitest compares deterministic LR, TB with uneven measurements, wrapped CJK and Latin text, collapsed subtrees, incomplete measurements, custom gap, facing edges, bounds and negative floating anchors. In TB invalid measurements use the wrapped estimate and non-finite floating anchors fail. Confirm input unchanged and exercise existing consumers. Check geometry and size bounds here. Task 72.1 owns the 500-node production performance walk.
+  - Excluded: no selector, UI rendering, bilateral placement, persistence, auth, network or new packages. Canvas, drag and exports consume the projection in later slices.
 
 Suggested fixture level: compact - Pure coordinate calculation.
 
